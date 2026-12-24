@@ -1,0 +1,8 @@
+{
+ "note": "Work order 131 (issue #4): the one recorded board with a shape plate AND the GO and END marks of 起結有序 (relic stage, boss bar 2, 2026-12-13). rows = the typed board that the commander checked against the screen (sat-1212/relic/w6b2.board, the same rows as SAT-REPORT.md); mask = the gold outline (the whole column 3; `--puzzle auto --puzzle-image` reads the same five cells from sat-1212/relic/360-3.png); start = the GO tag, end = the END mark. The move that was played then (16 moves, GO to END) did not follow the shape: the team ignored the shape rule.",
+ "rows": ["g h d f h h", "w w d f l l", "l h g h w w", "g f w g d g", "f w l d w g"],
+ "mask": "3,0;3,1;3,2;3,3;3,4",
+ "start": "2,0",
+ "end": "0,4",
+ "sources": {"board": "sat-1212/relic/w6b2.board", "capture": "sat-1212/relic/360-3.png", "planning_capture": "sat-1212/relic/b2t1.ref.raw", "plan_that_was_sent": "sat-1212/relic/w6-b2totalcombosmax.txt"}
+}

@@ -11,6 +11,10 @@
  *   For multiple approved turns, use turn.py on a verified wave. See
  *   .agents/skills/tos-phone-tour/scripts/help/drag.txt (drag.py --help). Do not retry an uncertain move.
  *   node phone/autospin.js --puzzle auto --dry # detect and solve an exact outlined match; see docs/game/puzzle-shield.md
+ *   node phone/autospin.js --puzzle "3,0;3,1;3,2;3,3;3,4" --board B --start 2,0 --end 0,4 --dry   # work order 131 (issue #4): a shape together with the GO and END cells of
+ *                                             # 起結有序 on a TYPED board (plain runes; all three options together; --puzzle auto --puzzle-image PNG reads the outline from a
+ *                                             # capture, the colours stay typed). The route starts on --start, ends on --end and leaves the exact shape, or the tool says why
+ *                                             # not: PUZZLE_CANNOT=by-count ... (a proof by counting) or PUZZLE_CANNOT=not-found ... (nothing inside the time budget: no proof).
  *   node phone/autospin.js --dry              # everything except the touch
  *   node phone/autospin.js --turn-frame --dry # ordinary-turn solver: read one 1080x2340 RGBA frame from stdin, never ADB
  *   node phone/autospin.js --confirm          # print recognized board + path, then
@@ -44,6 +48,16 @@
  *                                                # (not the picked-up rune, which always keeps
  *                                                # its own type) turn into Wood as touched.
  *                                                # --convert water:max converts the whole path.
+ *   node phone/autospin.js --board B --dry --convert start:10 --convert-link usb   # work order 131 (issue #5, phone/convert-start.js): the touch conversion of the forced
+ *                                                # team P2 (公主 ‧ 夜刀神十香 as leader): moves 1 to 10 turn the rune that the finger ENTERS into the colour of the START rune
+ *                                                # (counted by move; the start rune is not counted), every entered rune becomes an enhanced race rune. The planner picks the
+ *                                                # start rune itself (Wood, Light or Dark: the start colours that were recorded) and asks for 10 or more runes in the first
+ *                                                # batch (the bonus line of the team skill, TEXT ONLY; --first-runes N or N+ changes the count). Typed board and --dry only;
+ *                                                # also accepted: --max-moves N, --search-states N, --start c,r, --end c,r, --raw-board-log. Anything else, a start on Water,
+ *                                                # Fire or Heart, a count other than 10, a cell that is not a plain rune, or --convert-link wifi is an ABORT with its reason
+ *                                                # (no plan): the recordings do not cover it. Lines: CONVERT_RULE, CONVERT_START_TYPES, CONVERT_START, CONVERT_CONVERTED,
+ *                                                # CONVERT_TOUCHED, CONVERT_REENTRY, CONVERT_BONUS, CONVERT_RESULT (the plan is replayed by code that does not use the solver). Replay-proven on
+ *                                                # the recorded moves (node phone/convert-start.js --replay-recorded), NOT proven by a planned move on the phone.
  *   node phone/autospin.js --want-group water:5  # BEST-EFFORT (never aborts): want a match
  *                                                # group of EXACTLY 5 Water cells somewhere
  *                                                # across ANY cascade wave, not just wave 1.
@@ -2506,6 +2520,10 @@ async function runComboPolicy(args) {
 async function main() {
   const args = process.argv.slice(2);
   // Work order 88: a touch route or probe (phone/touch-mode.js) runs the ordinary solve (solveDispatch) with its own route limit and adds the padding walk inside it.
+  // Work order 131 (issue #5): --convert start:N (the touch conversion of the forced team P2: the first N touched runes take the colour of the START rune) is planned by
+  // phone/convert-start.js on a typed board, dry only, with its own list of accepted options. The ordinary --convert TYPE:N (a fixed colour) is not this mode and runs as before.
+  const convertStart = require('./convert-start');
+  if (convertStart.requested(args)) { convertStart.run(args, { readBoard: readBoardFromFile, cellLabel, logBoard }); return; }
   if (args.some(a => a === '--touch-route' || a === '--touch-two-phase' || a === '--touch-probe' || a.startsWith('--touch-probe='))) return require('./touch-mode').runTouch(args, solveDispatch);
   return solveDispatch(args);
 }
@@ -2627,6 +2645,13 @@ async function mainSolve() {
   }
   if (args.some(s => s.startsWith('--puzzle'))) {
     return require('./puzzle-mode').runPuzzle(process.argv.slice(2), {
+      // Work order 131 (issue #4): the typed board of a shape with start and end cells (--board FILE --start c,r --end c,r). Plain runes only: a token with a suffix is refused.
+      board(file) {
+        return readBoardFromFile(file).flat().map((c, k) => {
+          if (cellLabel(c) !== TYPE_NAMES[c.type] || (c.flags ?? 0) !== 0 || c.thorn || c.enhanced) throw Error(`Uncertain or modified puzzle cell ${k % 6},${Math.floor(k / 6)} in the typed board (plain runes only; no touch)`);
+          return c.type;
+        });
+      },
       capture() {
         const activity = execSync('adb shell dumpsys activity activities', { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
         if (!activity.split('\n').some(line => /(?:mResumedActivity|topResumedActivity).*com\.madhead\.tos\.zh\//.test(line))) {

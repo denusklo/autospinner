@@ -244,7 +244,7 @@
    "first_touched_to_start_type": 10,
    "touched_to_enhanced": true,
    "touched_to_race": "X",
-   "note": "One hand route h1 (Dark start, 11-cell snake over two rows) fits the rule (50 combos shown, more than a quadrillion damage) but the conversion itself was not observed: the after-frames show only the settled board. The solver has --convert TYPE:N (a fixed type) and models neither the start type nor the enhanced race runes. Not tried live for this team."
+   "note": "One hand route h1 (Dark start, 11-cell snake over two rows) fits the rule (50 combos shown, more than a quadrillion damage) and its screen recording shows the runes of the route turn Dark with the badge one after the other. Work order 131 (replay only): the rule \"moves 1 to 10 turn the entered rune into the colour of the start rune, counted by move\" gives the settled board of the four other USB moves in all 30 cells and of two of the three Wi-Fi moves; the Wi-Fi move sun-play c1 is not reproduced with the planned route (docs/game/preset-teams.md, section The touch conversion of P2). The solver plans it on a typed board: autospin.js --board B --dry --convert start:10 --convert-link usb. Not tried live: no planned move was sent on the phone."
   },
   "turn_end_conversion": {
    "status": "text only",
@@ -304,7 +304,7 @@
   "route_limit": null,
   "combo_policy": "auto",
   "solver": {},
-  "note": "The tools stop with hand_route for this team: the first 10 touched runes become the start type and the solver cannot plan that. Hand route: start on a Dark rune, a snake of at least 11 cells over two adjacent rows so that the 11 start-type runes form one group (>= 10 runes cleared: ATK x10, +10 combos)."
+  "note": "The tools stop with hand_route for this team: the first 10 touched runes become the start type and the tools pass no option for that (work order 131: the solver plans it on a typed board only, autospin.js --convert start:10 --convert-link usb; replay-proven, not phone-proven). Hand route: start on a Dark rune, a snake of at least 11 cells over two adjacent rows so that the 11 start-type runes form one group (>= 10 runes cleared: ATK x10, +10 combos)."
  },
  "actives": [
   {

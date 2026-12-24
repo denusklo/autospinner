@@ -1,0 +1,278 @@
+{
+ "note": "Work order 131: the recorded moves of the forced team P2 as typed boards (replay131.py --write-fixture reads them from the recordings with the real reader). Tokens: colour letter, `*` = enhanced race rune (eye badge), `e` = enhanced rune without a badge. expect = what the rule of phone/convert-start.js gives.",
+ "moves": [
+  {
+   "name": "preset-run/s2/t1",
+   "link": "usb",
+   "drag_exit": 0,
+   "before": [
+    "l l g l h f",
+    "w w f w h d",
+    "g h h l l g",
+    "f g g f w f",
+    "h h g h f l"
+   ],
+   "path": "2,0 3,0 3,1 4,1 4,2 3,2 3,3 2,3 2,4 3,4 4,4 5,4 5,3 4,3 4,4 3,4 3,3 3,2 3,1 3,0 4,0 4,1 4,2 4,3 3,3 3,4 4,4 4,3 3,3 2,3 1,3 1,2 1,1 0,1 0,2 1,2 1,1 2,1 3,1 3,2 2,2 2,1",
+   "sources": {
+    "before": "preset-run/s2/t1.ref.raw",
+    "plan": "preset-run/s2/t1.log",
+    "after": "preset-run/s2/t1.png"
+   },
+   "after": [
+    "w h w l w f",
+    "l l f f g d",
+    "g* f* d f l g",
+    "w* w* d d g* w*",
+    "f h* w h* l* f*"
+   ],
+   "after_equals_next_planning_capture": true,
+   "expect": "reproduced"
+  },
+  {
+   "name": "preset-run/s2/c1",
+   "link": "usb",
+   "drag_exit": 0,
+   "before": [
+    "w h w l w f",
+    "l l f f g d",
+    "g* f* d f l g",
+    "w* w* d d g* w*",
+    "f h* w h* l* f*"
+   ],
+   "path": "1,1 1,2 2,2 2,3 2,4 3,4 4,4 4,3 4,2 4,1 3,1 3,2 3,3 4,3 4,2 5,2 5,1 5,0",
+   "sources": {
+    "before": "preset-run/s2/c1.ref.raw",
+    "plan": "preset-run/s2/c1.txt",
+    "after": "preset-run/s2/c1-after.png"
+   },
+   "after": [
+    "f g w l d l",
+    "g h d g w f*",
+    "w h h l w d*",
+    "g* l* w f* l* w*",
+    "f h* f d* g* f*"
+   ],
+   "after_equals_next_planning_capture": true,
+   "expect": "reproduced"
+  },
+  {
+   "name": "preset-run/s2/c2",
+   "link": "usb",
+   "drag_exit": 0,
+   "before": [
+    "f g w l d l",
+    "g h d g w f*",
+    "w h h l w d*",
+    "g* l* w f* l* w*",
+    "f h* f d* g* f*"
+   ],
+   "path": "3,4 3,3 2,3 1,3 1,4 2,4 3,4 3,3 3,2 3,1 2,1 2,2 3,2 4,2 4,1 4,0 3,0 2,0 2,1",
+   "sources": {
+    "before": "preset-run/s2/c2.ref.raw",
+    "plan": "preset-run/s2/c2.txt",
+    "after": "preset-run/s2/c2-after.png"
+   },
+   "after": [
+    "f d de f w l",
+    "g g f f l* f*",
+    "w g d d w* d*",
+    "g* h f w* l* w*",
+    "f h h* w* g* f*"
+   ],
+   "after_equals_next_planning_capture": true,
+   "expect": "reproduced"
+  },
+  {
+   "name": "preset-run/s2/c3",
+   "link": "usb",
+   "drag_exit": 0,
+   "before": [
+    "f d de f w l",
+    "g g f f l* f*",
+    "w g d d w* d*",
+    "g* h f w* l* w*",
+    "f h h* w* g* f*"
+   ],
+   "path": "4,3 4,2 5,2 5,1 4,1 3,1 2,1 1,1 1,2 1,3 1,4 2,4 3,4 4,4 5,4",
+   "sources": {
+    "before": "preset-run/s2/c3.ref.raw",
+    "plan": "preset-run/s2/c3.txt",
+    "after": "preset-run/s2/c3-after.png"
+   },
+   "after": [
+    "f w f l h g",
+    "g h h d h g",
+    "w w de l w f",
+    "g* d f f l w",
+    "f h* w* g* f* l*"
+   ],
+   "expect": "reproduced"
+  },
+  {
+   "name": "preset-run/s2/h1",
+   "link": "usb",
+   "drag_exit": 0,
+   "before": [
+    "g h f h w w",
+    "f* g* l f g w",
+    "g* d* d* w* w* d",
+    "d* f* w* g* l* f",
+    "h* f* w* f l* g"
+   ],
+   "path": "0,3 1,3 2,3 3,3 4,3 5,3 5,4 4,4 3,4 2,4 1,4",
+   "sources": {
+    "before": "preset-run/s2/h1.ref.raw",
+    "plan": "preset-run/s2/h1.txt",
+    "after": null
+   },
+   "after": null,
+   "why_no_after": "the move ended the wave (VICTORY): no settled board; the screen recording h1.mp4 shows the drag",
+   "expect": "no-settled-board"
+  },
+  {
+   "name": "sun-play/a1",
+   "link": "wifi",
+   "drag_exit": 3,
+   "before": [
+    "l l w w d h",
+    "l w f h d l",
+    "d g g l g g",
+    "d f l h w d",
+    "f l d h d l"
+   ],
+   "path": "4,4 3,4 3,3 3,2 2,2 1,2 1,3 1,4 0,4 0,3 0,2 0,1 0,0 1,0 1,1 1,2 1,3 1,4 0,4 0,3 1,3 1,2 1,1 2,1 2,2 1,2 1,1 2,1 3,1 4,1 4,0 5,0 5,1",
+   "sources": {
+    "before": "sun-play/a1.ref.raw",
+    "plan": "sun-play/a1.log",
+    "after": "sun-play/a2.ref.raw"
+   },
+   "after": [
+    "f h h f w l",
+    "h l g w w l*",
+    "h d* h* f h* g",
+    "l f* d* g g d",
+    "d* d* l h w l"
+   ],
+   "after_equals_next_planning_capture": true,
+   "expect": "reproduced"
+  },
+  {
+   "name": "sun-play/c1",
+   "link": "wifi",
+   "drag_exit": 3,
+   "before": [
+    "f h h f w l",
+    "h l g w w l*",
+    "h d* h* f h* g",
+    "l f* d* g g d",
+    "d* d* l h w l"
+   ],
+   "path": "2,4 2,3 2,2 3,2 4,2 4,3 3,3 2,3 2,2 2,1 3,1 3,0 4,0 4,1 4,2 5,2",
+   "sources": {
+    "before": "sun-play/c1.ref.raw",
+    "plan": "sun-play/c1.txt",
+    "after": "sun-play/c1-after.png"
+   },
+   "after": [
+    "f h d f l h",
+    "h l d f w* l",
+    "h d* w w* l* w",
+    "l f* l l* g* d",
+    "d* d* h h w l"
+   ],
+   "after_equals_next_planning_capture": true,
+   "expect": "not-reproduced",
+   "reproduced_when_one_cell_is_not_touched": [
+    {
+     "move": 11,
+     "cell": "3,0",
+     "fell": 0
+    }
+   ]
+  },
+  {
+   "name": "sun-play/c2",
+   "link": "wifi",
+   "drag_exit": 3,
+   "before": [
+    "f h d f l h",
+    "h l d f w* l",
+    "h d* w w* l* w",
+    "l f* l l* g* d",
+    "d* d* h h w l"
+   ],
+   "path": "4,3 4,2 4,1 4,0 3,0 2,0 2,1 1,1 1,0 0,0 0,1 1,1 1,0 2,0 3,0 3,1 2,1 1,1 1,0",
+   "sources": {
+    "before": "sun-play/c2.ref.raw",
+    "plan": "sun-play/c2.txt",
+    "after": "sun-play/c2-after.png"
+   },
+   "after": [
+    "g f l f w h",
+    "f l w d h h",
+    "h d* d g w l",
+    "l f* d f* w d",
+    "d* d* h h g l"
+   ],
+   "after_equals_next_planning_capture": true,
+   "expect": "reproduced"
+  },
+  {
+   "name": "sun-play/c3",
+   "link": "wifi",
+   "drag_exit": 3,
+   "before": [
+    "g f l f w h",
+    "f l w d h h",
+    "h d* d g w l",
+    "l f* d f* w d",
+    "d* d* h h g l"
+   ],
+   "path": "5,2 5,1 4,1 4,2 4,3 4,4 3,4 2,4 2,3 3,3 3,2 3,1 2,1 1,1 0,1 0,2 0,3 1,3 2,3",
+   "sources": {
+    "before": "sun-play/c3.ref.raw",
+    "plan": "sun-play/c3.txt",
+    "after": null
+   },
+   "after": null,
+   "why_no_after": "the move ended the stage: the capture after it shows no board",
+   "expect": "no-settled-board"
+  }
+ ],
+ "video": {
+  "move": "preset-run/s2/h1",
+  "file": "h1.mp4",
+  "frames_per_second": 42,
+  "states": [
+   {
+    "frame": 186,
+    "route": "d* f* w* g* l* f g l* f w* f*"
+   },
+   {
+    "frame": 194,
+    "route": "d* w ? ? l f g l* f w f*"
+   },
+   {
+    "frame": 197,
+    "route": "d* d* d* ? ? h g l f w* f*"
+   },
+   {
+    "frame": 200,
+    "route": "d* d* d* d* f ? f l f w* f*"
+   },
+   {
+    "frame": 203,
+    "route": "d* d* d* ? d* d* ? ? f w* f*"
+   },
+   {
+    "frame": 206,
+    "route": "d* ? d* d* d* d* d* f ? ? f"
+   },
+   {
+    "frame": 207,
+    "route": "d* ? d* d* d* d* d* d* ? ? f"
+   }
+  ],
+  "note": "the reader on single frames of the screen recording of h1: the token of every route cell, `?` = covered by the finger or by a moving rune"
+ }
+}

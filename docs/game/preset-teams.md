@@ -21,7 +21,7 @@
 
 1. **Before entry:** find the profile of the team (`team_profile.py show ID`). No profile, a stub, or `text_complete: false` = read the team text in full first (the reading rule below) and write the profile (`team_profile.py new ID --kind K`; recipe in [LESSONS.md](../../.agents/skills/tos-phone-tour/LESSONS.md) lesson 9).
 2. **On 戰鬥準備** (leader tab open): `team_profile.py check FRAME --team ID` compares the label, the leader skill name (OCR) and the leader portrait with the profile and REFUSES a mismatch. The helper follows the work order 86 rule: the dialog name decides, never the portrait. Members 2 to 5 are not read by any tool: look at them yourself.
-3. **In the tools:** `turn.py --team ID` (or the plan field `team_profile`) and `spin.sh --team ID` print ONE `TEAM` line (id, what is applied, the rules in force, the ignores), cap the route (`defaults.route_limit`), add the default flags of the team where nothing is typed and refuse a stub, an incomplete profile (without `--team-incomplete-ok`) and a hand-route team (touch rule `first N touched runes become the start type`: preset-tohka; the solver cannot plan it, see its profile). The default stays the STRICT demand: `--use-team-ignores` relaxes only an entry of `ignores.proven`, and today only a lone greyed shape shield of an arena defender (a compound reading keeps its stop). Only the commander passes `--team-incomplete-ok`.
+3. **In the tools:** `turn.py --team ID` (or the plan field `team_profile`) and `spin.sh --team ID` print ONE `TEAM` line (id, what is applied, the rules in force, the ignores), cap the route (`defaults.route_limit`), add the default flags of the team where nothing is typed and refuse a stub, an incomplete profile (without `--team-incomplete-ok`) and a hand-route team (touch rule `first N touched runes become the start type`: preset-tohka; the tools do not plan it. Work order 131: the solver plans it on a TYPED board, `autospin.js --board B --dry --convert start:10 --convert-link usb`, see "The touch conversion of P2" below). The default stays the STRICT demand: `--use-team-ignores` relaxes only an entry of `ignores.proven`, and today only a lone greyed shape shield of an arena defender (a compound reading keeps its stop). Only the commander passes `--team-incomplete-ok`.
 4. **Mistakes this page exists for:** plans computed on a board that changes (十香 team: the first 10 touched runes become the start type); a combo bonus assumed to count against a combo shield (狂三 team: probably not, one case); "the team ignores 五屬盾" (true four times, false once: 1-28 has it in proven_not); actives assumed ready (read the CD of the dialog; the CD at entry is not what the text says); a leader swap that switched the team skill off (新手適用: never swap the leader without swapping back).
 
 ## Human notes that are not facts of a profile
@@ -29,6 +29,35 @@
 - The collab "X" members of P2 and P3 are written [X] in the texts (the DATE A LIVE icon); the icons are not text.
 - Eye badge and butterfly badge: [rune-states.md](rune-states.md). The tools read a badge cell as its base colour since work order 85 (replay-proven; on the phone only team 1-28 was run with the gate: 16 tool turns, no refusal).
 - Normal damage of team 1-29 (issue #53, measured 2026-12-18 on the free stage, plain moves, no launch): the table is `engine.damage` of [`1-29.json`](../../.agents/skills/tos-phone-tour/teams/1-29.json). Mean about 1.42 兆 per move without 數據解析 (0.24 to 3.1), about 8.6 兆 under it (2.9 to 14.0; five readable moves), so about 65 plain moves per 92-unit enemy or about 11 moves under the skill (derived). A play sheet for a no-launch wave states these moves and how the team heals meanwhile.
+
+## The touch conversion of P2 (work order 131, issue #5): what the recorded moves show
+
+Text of the team skill: 「移動符石時：將觸碰的符石添加為[種族]符石；將觸碰的符石轉化為強化符石；將觸碰的首 10 粒符石轉化為起手的種類符石」. The rule below is stated only as far as the recordings agree (model and planner: `phone/convert-start.js`; table: `node phone/convert-start.js --replay-recorded --models`; from the recordings: `replay131.py`; typed boards: `phone/fixtures/convert-start/recorded.json`).
+
+1. The rune that the finger picks up keeps its colour and is not one of the 10.
+2. Each of the first 10 MOVES turns the rune that the finger enters into the colour of the start rune, at the touch. The count is by move: a move that enters a rune that was turned before still counts.
+3. Moves 11 and later turn nothing.
+4. Every rune that the finger enters becomes an enhanced race rune (eye badge) and plays as its colour. Whether the start rune gets the badge too is not decided (no plan depends on it).
+
+How a move is checked: the game shows the board only after the runes dissolved and new runes fell in. The model plays the route, dissolves and drops its own runes, and must give the settled board of the next capture in all 30 cells (colour and look). A rune that fell in and stayed is read from that capture (it never has a badge); runes that fell in and dissolved are searched, the fewest first.
+
+| move (folder under `phone/screenshots`) | link, drag exit | start rune | moves | the rule | other readings that also give the board |
+|---|---|---|---|---|---|
+| preset-run/s2 t1 | USB, 0 | Wood 2,0 | 41 | 30 of 30 cells, 1 fallen rune dissolved | 10 different runes |
+| preset-run/s2 c1 | USB, 0 | Light 1,1 | 17 | 30 of 30, 1 fallen rune | 10 different runes |
+| preset-run/s2 c2 | USB, 0 | Dark (badge) 3,4 | 18 | 30 of 30, none | start rune counted as the first |
+| preset-run/s2 c3 | USB, 0 | Light (badge) 4,3 | 14 | 30 of 30, 1 fallen rune | 10 different runes |
+| preset-run/s2 h1 | USB, 0 | Dark (badge) 0,3 | 10 | no settled board (the move won the wave). Screen recording `h1.mp4`: on single frames the reader sees the route cells turn Dark with the badge one after the other (1, 3, 4, 6, 7, 8 cells), 8 of 10 before the runes dissolve | |
+| sun-play a1 | Wi-Fi, 3 | Dark 4,4 | 32 | 30 of 30, none | 10 different runes; start rune counted |
+| sun-play c1 | Wi-Fi, 3 | Light 2,4 | 15 | **NOT reproduced** with the planned route: 19 of the 21 runes that the model keeps are in place, the Fire rune of move 11 (corner cell 3,0) is not on the recorded board. It is reproduced, with no fallen rune, when the finger did not touch that one cell (no other single cell, and no other reading of the rule, gives the board) | none |
+| sun-play c2 | Wi-Fi, 3 | Wood (badge) 4,3 | 18 | 30 of 30 with 3 fallen runes that dissolved (a weak row) | 10 different runes; 11 moves |
+| sun-play c3 | Wi-Fi, 3 | Light 5,2 | 18 | no settled board (the move ended the stage) | |
+
+No conversion (the ordinary solver model), "every move converts" and "11 moves convert" fail on all four USB moves; "the start rune is the first of the 10" fails on t1, c1 and c3; "10 different runes" fails on c2. Only the rule gives all four.
+
+What the planner does with it (`autospin.js --board B --dry --convert start:10 --convert-link usb`, typed board only): it picks the start rune, plans with the conversion (the search is the solver's own `convertType` code, once per start colour), asks for 10 or more runes in the FIRST batch (the bonus line 「消除符石數量 ≥ 10：攻擊力 10 倍；增加 10 連擊」 is TEXT ONLY; the first batch is the count that holds whichever batch the game counts), replays the plan with code that does not use the solver, and prints `CONVERT_CONVERTED`, `CONVERT_TOUCHED` (the cells that will show the badge) and `CONVERT_REENTRY` (the moves of the first 10 that enter a rune that was turned before: they count and turn nothing new; one recorded USB move, s2 c2, shows that). The move time (+10 s by the text) is the caller's `--max-moves`.
+
+It says `cannot` (an `ABORT` line with the reason, no plan) where the recordings are missing or do not agree: a start on Water, Fire or Heart (recorded starts: Wood, Light, Dark); a count other than 10; a cell that is not a plain rune; `--convert-link wifi` (the row sun-play c1: over Wi-Fi the executed route is not proven); any option outside its short list. Replay-proven; NOT proven by a planned move on the phone. The tools (`turn.py`, `spin.sh`) still stop with `hand_route` for this team.
 
 ## Reading rule: read the team text in full BEFORE the first move
 

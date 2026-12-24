@@ -40,6 +40,11 @@ class PresenterTest {
     }
 
     @Test
+    fun `the bar of the overlay has its six keys in each phase - only the test screen has a bar without keys`() {
+        for (phase in Phase.entries) assertEquals("$phase", 6, bar(view(phase)).keys.size) // `BarView` hides the row of the keys for a bar that has none
+    }
+
+    @Test
     fun `each tap is one that the state machine takes in this phase, and Go names the plan on the screen`() {
         for (phase in Phase.entries) for (key in bar(view(phase)).keys) key.tap?.let { assertTrue("${key.label} in $phase", it.button in phase.buttons) }
         val keys = bar(view(Phase.READY)).keys.associateBy { it.label }

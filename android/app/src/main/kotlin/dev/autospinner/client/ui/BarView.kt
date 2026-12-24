@@ -22,13 +22,13 @@ class BarView(context: Context, private val fingers: Fingers, clock: Clock, priv
         setAutoSizeTextTypeUniformWithConfiguration(20, 36, 1, TypedValue.COMPLEX_UNIT_PX)
     }
     private val keys = List(KEYS + 1) { text(28f).apply { gravity = Gravity.CENTER; maxLines = 1 } }
+    private val row = LinearLayout(context)
 
     init {
         val line = FrameLayout(context)
         line.addView(status, LayoutParams(LayoutParams.MATCH_PARENT, STATUS_HEIGHT).apply { leftMargin = Lamp.X + Lamp.SIZE + 12; rightMargin = 8 })
         line.addView(View(context).apply { setBackgroundColor(Lamp.COLOR) }, LayoutParams(Lamp.SIZE, Lamp.SIZE).apply { leftMargin = Lamp.X; topMargin = Lamp.Y - Place.BAR_TOP })
         content.addView(line, LayoutParams.MATCH_PARENT, STATUS_HEIGHT)
-        val row = LinearLayout(context)
         for (key in keys) row.addView(key, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(3, 2, 3, 4) })
         content.addView(row, LayoutParams.MATCH_PARENT, Place.BAR_HEIGHT - STATUS_HEIGHT)
         addView(content, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
@@ -37,6 +37,7 @@ class BarView(context: Context, private val fingers: Fingers, clock: Clock, priv
     fun set(bar: Bar) {
         content.setBackgroundColor(when (bar.tone) { Tone.NORMAL -> 0xFF101820.toInt(); Tone.LOOK -> 0xFF7A3E00.toInt(); Tone.MOVING -> 0xFF8E0000.toInt() })
         status.text = bar.status
+        row.visibility = if (bar.keys.isEmpty()) View.INVISIBLE else View.VISIBLE // a bar without keys (the test screen, work order 129): only the status line. The overlay always gives six keys
         rest.set(bar.keys)
         bar.keys.forEachIndexed { i, key -> set(keys[i], key.label, key.tap?.let { tap -> { if (rest.takes(i)) onTap(tap) } }) }
         set(keys[KEYS], if (bar.fast) "Fast" else "Full", if (bar.speedFree) onSpeed else null)

@@ -25,6 +25,12 @@
             </intent-filter>
         </activity>
 
+        <!-- The test screen of the root helper (work order 129): not exported, no intent filter. Only the key of the settings screen opens it (test/Trial.kt, `Ways`). -->
+        <activity
+            android:name=".test.TestActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <service
             android:name=".OverlayService"
             android:exported="false" />

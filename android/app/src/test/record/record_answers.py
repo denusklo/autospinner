@@ -10,7 +10,9 @@ Run it again after a change of bridge/PROTOCOL.md: the tests compare every reque
 import json
 from pathlib import Path
 import sys
+import tempfile
 import time
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[4]
@@ -312,22 +314,27 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
 
 
 def live(folder):
-    """What LiveServiceTest needs: the service with its real clock, the pictures of an auto wave of two turns, and one arena screen."""
+    """What LiveServiceTest needs: the pictures of an auto wave of two turns and one arena screen, and a service with its REAL clock. The service is made here and not by the class `Http` of the bridge tests:
+    a test may give that one a clock that stands still. Only the text reader of the screen is the stand-in of those tests."""
     folder.mkdir(parents=True, exist_ok=True)
     for name, picture in dict(before=raw(filled(80)), after=raw(filled(60), other()), wave2=frame(other(2), **NEW_WAVE), arena=raw(filled(80, arena=True))).items():
         (folder / f'{name}.raw').write_bytes(picture)
-    (folder / 'service.txt').write_text(f'{fixtures.Http.service.server.server_port}\n{fixtures.Http.service.token}\n', encoding='ascii')
-    print('live', flush=True)
-    until = time.monotonic() + 170
-    while not (folder / 'stop').exists() and time.monotonic() < until:
-        time.sleep(0.2)
+    with tempfile.TemporaryDirectory() as runs, patch.object(fixtures.turn, 'scan', lambda *_: dict(fixtures.SCREEN)), \
+            fixtures.replay_client.Service(Path(runs), warm=False, speeds=dict(full=(fixtures.FEW, None))) as service:
+        service.bridge.seam.pool = fixtures.nodepool.Pool()   # the node processes of the service, without the OCR engine
+        service.bridge.reader = object()
+        (folder / 'service.txt').write_text(f'{service.server.server_port}\n{service.token}\n', encoding='ascii')
+        print('live', flush=True)
+        until = time.monotonic() + 170
+        while not (folder / 'stop').exists() and time.monotonic() < until:
+            time.sleep(0.2)
 
 
 def main():
+    if sys.argv[1:2] == ['--live']:
+        return live(Path(sys.argv[2]))
     fixtures.Http.setUpClass()
     try:
-        if sys.argv[1:2] == ['--live']:
-            return live(Path(sys.argv[2]))
         for name, scene in ((n, SCENES[n]) for n in sys.argv[1:] or SCENES):
             fixtures.Http.screen = {}
             app = fixtures.Http.service.app()

@@ -625,6 +625,21 @@ class AutoWave(Http):
         plan = self.app.plan(raw(filled(80)))['plan']
         self.assertEqual(self.app.confirm(plan, lambda: raw(filled(95)))['refused']['code'], 'wave_not_same')
 
+    def test_a_bar_that_rose_between_two_captures_stops(self):
+        """Review 126 (Low): core._still reads the HP-bar answer of two captures with no move between. A bar that rose without being full is no new wave and no next bar for the wave
+        signal (`no`, bar_changed false): only the HP-bar answer `unknown` refuses it, before the confirm and before the next plan."""
+        self.auto()
+        plan = self.app.plan(raw(filled(60)))['plan']
+        refused = self.app.confirm(plan, lambda: raw(filled(75)))['refused']
+        self.assertEqual(refused['code'], 'wave_not_same', refused)
+        self.assertIn('wave no: ', refused['text'])
+        self.assertIn('HP bar unknown: an enemy HP bar rose', refused['text'])
+        _, answer = self.played(raw(filled(60), other_board()))
+        self.assertTrue(answer['auto']['may_continue'], answer)
+        refused = self.app.plan(raw(filled(75), other_board()))['refused']   # the planning frame against the settled frame after the move
+        self.assertEqual(refused['code'], 'wave_not_same', refused)
+        self.assertIn('HP bar unknown: an enemy HP bar rose', refused['text'])
+
     def test_no_plan_before_the_result(self):
         self.auto()
         self.go(raw(filled(80)), raw(filled(80)))
@@ -825,6 +840,31 @@ class Arena(Http):
         answer = self.play(self.other(), frame(other_board(2), bars='one_a100', art=200, arena=True))   # a move without damage: the result frame is the last judged one
         self.assertEqual((answer['wave'], answer['sub_wave'], answer['read_defender']), ('same', 'unknown', False), answer)
         self.assertEqual(self.code(self.app.plan(self.shot())), 'read_defender')
+
+    def test_a_defender_without_a_readable_bar_goes_on_with_the_same_picture_only(self):
+        """Review 126 (Medium): no HP bar is found on the frame of the read and none on the planning frame (a defender behind a shield effect). Between the two picture limits a known
+        and equal icon let the plan pass (two different defenders behind the same shield: sat-1212/b2 wave 2 and sat-1212/b5 wave 3). Now only the same picture passes."""
+        def hidden(rows=0, board=PLAIN):
+            out = drag.raw_frame(frame(bars=None, arena=True)).copy()
+            out[150:150 + round(rows * 290 / 14)] = 230   # the first ROWS of the 14 grid rows of the enemy picture show something else
+            return raw(out, board)
+        self.begin()
+        self.app.read(hidden())
+        state = wave_change.load_state(self.session.folder)
+        self.assertEqual((state['fp']['bars'], state['icon']), ([], 'unknown'))
+        wave_change.save_state(self.session.folder, dict(state, icon='light_cross'))   # the grey fixture picture has no icon: the label of the read is said to be known
+        with patch.object(wave_change, 'icon_of', return_value='light_cross'):
+            self.assertEqual(self.code(self.app.plan(hidden())), 'plan')
+            self.assertEqual(self.code(self.app.plan(hidden(2))), 'plan')        # an idle animation: a share of SAME_SHARE or less
+            answer = self.app.plan(hidden(3))                                    # between the limits, the same known icon
+            self.assertEqual(self.code(answer), 'read_defender', answer)
+            self.assertIn('no HP bar is found on either frame', answer['refused']['text'])
+            self.assertRegex(answer['refused']['text'], r'picture share 0\.2\d\d; skill icon `light_cross`, before `light_cross`')
+            self.assertEqual(self.code(self.app.plan(hidden())), 'plan')         # nothing was written by the stop
+            self.app.read(hidden(3))                                             # the read step makes that frame the last judged one
+            wave_change.save_state(self.session.folder, dict(wave_change.load_state(self.session.folder), icon='light_cross'))
+            self.assertEqual(self.code(self.app.plan(hidden(3))), 'plan')
+            self.assertEqual(self.code(self.app.plan(hidden())), 'read_defender')
 
     def test_a_refilled_bar_asks_for_a_read_in_the_arena_only(self):
         self.begin()

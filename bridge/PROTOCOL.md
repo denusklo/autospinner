@@ -180,7 +180,7 @@ The rules are those of `spin.sh`. The next move needs a read of the defender (`r
 
 - on the first wave of each battle, also after a result screen in the same session;
 - after a wave change, and after a frame that cannot decide it. In the arena, an HP bar that is full again, an upper bar that is gone and an HP bar that cannot be read are such frames;
-- when the planning frame does not show the enemy of the last judged frame of the session (work order 126: the HP bars, the enemy picture, the counter and the skill icon are compared; a wave that ended outside the app, for example by a hand move, is seen here). The same enemy behind an effect: send a new planning frame;
+- when the planning frame does not show the enemy of the last judged frame of the session (work order 126: the HP bars, the enemy picture, the counter and the skill icon are compared; a wave that ended outside the app, for example by a hand move, is seen here). When no HP bar is found on either frame (an enemy behind a shield effect), only the same picture passes (a share of 0.15 or less): such an enemy can be refused more than once while its effect moves. The same enemy behind an effect: send a new planning frame, or make the read;
 - after a move without a judged frame.
 
 The read is a step of its own. The user reads the text of the enemy and closes the dialog. Then the app captures a new frame and sends `session/wave` with `defender` (a name of the defender list, or `unlisted`), `device` and this one frame. The service records the read with the code of `status.py`, on a settled battle screen only. The answer has `read`: the name, the signal and the lines of the defender list. In every other case the answer is `read_not_recorded` and nothing changes.

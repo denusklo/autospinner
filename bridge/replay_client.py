@@ -316,7 +316,9 @@ def times_summary(rows):
 
 
 def results(app, runs=('sat-1212/b1', 'sat-1212/b2', 'sat-1212/b3', 'sat-1212/b4', 'sat-1212/b5')):
-    """What `result` says on the kept frame about 9 s after each sent move (NAME.png), in auto-wave, against the wave of the NEXT sent move of the run (the names say it: w2m1).
+    """What `result` says on the kept frame about 9 s after each sent move (NAME.png), against the wave of the NEXT sent move of the run (the names say it: w2m1).
+    The session is a PREVIEW session (App.start gives `mode='preview'`; review 126: an older text said auto-wave): the wave answer and the HP-bar answer are the same in both modes,
+    but `auto` is null in preview, so `may_continue` prints None on every line. The stop of auto-wave is not replayed here (test_bridge.py AutoWave has it on fixture frames).
     Work order 126: `--runs A,B` names other run folders (a boss with two HP bars: preset-run/s4/b); a move whose name has no wave is replayed too, and the line shows the HP bars."""
     rows = []
     for run in runs:

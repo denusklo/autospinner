@@ -34,7 +34,9 @@ The tools do not stop on it (in the arena the next bar and an unreadable bar are
 (bridge/core.py reads this same Verdict).
 
 The state file is not the only witness (work order 126, issue #83): `capture_check` compares the planning capture of every arena move with the last judged frame of the run folder, so
-that a wave that ended outside spin.sh and turn.py (a typed plan through drag.py, a hand move) stops the next tool move. Its text says exactly what is compared.
+that a wave that ended outside spin.sh and turn.py (a typed plan through drag.py, a hand move) stops the next tool move. Its text says exactly what is compared, the rule for a
+defender whose HP bar is found on neither frame (only a picture share of enemy.SAME_SHARE or less passes), and what the check does NOT see (another defender behind the same effect
+with the same icon and nearly the same picture; a second equal defender; a stage; turn.py, which has no capture check).
 
 The run folder keeps `wave-state.json` (the fingerprint of the last frame, `wave_seen` = the waves counted so far (starts at 1, +1 for each `yes`), `pending_read` =
 the operator has to read the defender before the next move, `defender` = what the operator named last, None = nothing was read in this battle). `READ_DEFENDER` is pending after `yes` and after `unsure`,
@@ -390,16 +392,24 @@ def capture_check(run_dir, frame, arena=True):
     NOT compared: the wave counter (`Battle n/m` is a banner at the start of a wave, not on a settled screen), the board, the team.
     The move goes on only when
       * `judge` says `no` (the same bars, the same picture) and the two icon labels are not both known and different; or
-      * the bars agree and the picture changed by a share BETWEEN the two limits (enemy.SAME_SHARE, enemy.NEW_SHARE) and the two icon labels are known and equal. Measured on the recorded
-        arena captures of ONE still screen (the planning capture and the capture before the touch of the same move, 223 pairs): the same defender moves up to 0.257 of the cells (plates
-        that turn round it, a glow). By the bars and the picture alone 12 of the 223 are not `no`: 7 between the limits, 4 with no bar found (0.16 to 0.25), 1 at 0.257. The icon label
-        is equal on 223 of 223 (known on 173, unknown on both on 50). With this rule 9 of the 12 go on and 3 stop (false stops). On the 91 recorded changes of the defender the share is
-        0.27 and more, and the two labels are never known and equal (both known on 50, different on all 50). The margin between 0.257 and 0.27 is thin: that is why a share of NEW_SHARE
-        and more always stops, with any icon.
-      * A defender whose bars are found on NEITHER frame (a glow over the bar, a bar in a colour that is not read) is judged by the picture and the icon alone, with the same two rules:
-        `judge` says `unsure` for it and the read step cannot change that, so without this every capture of such a defender would stop with no way on. Only here; every other caller of
-        `judge` keeps `unsure`.
-    Everything else stops: `yes`, a share of NEW_SHARE and more, a bar that is full again, another place, a bar that is readable on one frame only, an unknown icon between the limits.
+      * the bars are FOUND on both frames and agree, the HP-bar answer is `same` (review 126: every bar readable and none higher; a bar that is full again stops here too), the picture
+        changed by a share BETWEEN the two limits (enemy.SAME_SHARE, enemy.NEW_SHARE) and the two icon labels are known and equal. Measured on the recorded arena captures of ONE still
+        screen (the planning capture and the capture before the touch of the same move, 223 pairs): the same defender moves up to 0.257 of the cells (plates that turn round it, a
+        glow). By the bars and the picture alone 12 of the 223 are not `no`: 7 between the limits with bars (all 7 go on: the icon is known and equal, the HP-bar answer is `same`),
+        4 with no bar found (0.16 to 0.25), 1 at 0.257. The icon label is equal on 223 of 223 (known on 173, unknown on both on 50). On the recorded changes of the defender inside
+        one battle the share is 0.27 and more, and the two labels are never known and equal (both known on 50, different on all 50). The margin between 0.257 and 0.27 is thin: that
+        is why a share of NEW_SHARE and more always stops, with any icon.
+      * A defender whose bars are found on NEITHER frame (a translucent shield or ring over the bar, a glow: 38 of the 223 still pairs; review 126 counted 82 of the 415 recorded
+        arena planning captures) has the picture and the icon as its only witnesses: `judge` says `unsure` for it and the read step cannot change that, so without a rule every
+        capture of such a defender would stop with no way on. The STRICT rule (review 126, the commander's decision): it goes on only with a share of SAME_SHARE or less and no two known, different icons.
+        Between the limits it stops, also with a known and equal icon: two different defenders behind the same shield effect have the same icon and differ by 0.238 of the picture
+        (sat-1212/b2 wave 2 against sat-1212/b5 wave 3: that pair passed before). Cost: of the 38 no-bar still pairs 34 go on and 4 stop (before: 36 and 2). Only here; every other
+        caller of `judge` keeps `unsure`.
+    Everything else stops: `yes`, a share of NEW_SHARE and more, a bar that is full again, another place, a bar that is readable on one frame only, an unknown icon between the limits,
+    no bar on either frame with a share above SAME_SHARE.
+    NOT seen (the limits of this check): another defender behind the same effect with the same icon whose picture differs by SAME_SHARE or less from the last judged frame (no bar is
+    found, so nothing else can speak); a second defender that looks the same with the same bars; anything in a stage (no wave gate there); a kill outside the tools when the folder
+    has no judged frame; turn.py (it has no capture check: a new turn.py run trusts its typed --wave and --defender).
     Nothing is written: a stop that came from an effect over the enemy is gone with the next capture, and a real change stops every capture until the read step
     (status.py --capture --run DIR --defender NAME) makes its frame the last judged one. A folder without a judged frame (no state, or a read without a frame: mark_read) has nothing to
     compare: `unread` decides there."""
@@ -408,12 +418,17 @@ def capture_check(run_dir, frame, arena=True):
         return None
     seen = fingerprint(frame)
     verdict = judge(state['fp'], seen, arena=arena, moved=False)
-    same, between = verdict.changed == 'no', verdict.changed == 'unsure' and verdict.code == 'between'
-    if verdict.code == 'bars' and not state['fp']['bars'] and not seen['bars'] and not _counter_stepped(state['fp']['counter'], seen['counter']):
-        # No bar was found when the frame before was judged (or read by the operator), and none is found now (a glow, a bar in a colour that is not read: arena-1215/b5 wave 3, b7 wave 4).
-        # `judge` says `unsure` for that, and the read step cannot change it: without this rule every capture of such a defender would stop and no step would open it. Only the
-        # picture and the icon can speak here, with the two rules of the text above.
-        same, between = verdict.share <= enemy.SAME_SHARE, enemy.SAME_SHARE < verdict.share < enemy.NEW_SHARE
+    # Review 126 (Low): `judge` gives the code `between` before it looks at the bars, so a bar that was damaged and is full again came here too. The HP-bar answer (no move between the
+    # two frames) must be `same`: every bar readable on both frames and none higher.
+    same, between = verdict.changed == 'no', verdict.changed == 'unsure' and verdict.code == 'between' and verdict.sub_wave == 'same'
+    no_bar = verdict.code == 'bars' and not state['fp']['bars'] and not seen['bars']
+    stepped = no_bar and _counter_stepped(state['fp']['counter'], seen['counter'])   # a stage counter that stepped: an enemy died (the arena shows its points there, which do not step)
+    if no_bar and not stepped:
+        # No bar was found when the frame before was judged (or read by the operator), and none is found now (a translucent shield or ring over the bar, a glow: arena-1215/b5 wave 3,
+        # b7 wave 4). `judge` says `unsure` for that, and the read step cannot change it: without this rule every capture of such a defender would stop and no step would open it.
+        # Only the picture and the icon can speak here. Review 126 (Medium), the strict rule: only a share of SAME_SHARE or less is the same defender; between the limits an equal
+        # icon is NOT enough (two defenders behind the same shield have the same icon: sat-1212/b2 wave 2 and sat-1212/b5 wave 3, share 0.238).
+        same, between = verdict.share <= enemy.SAME_SHARE, False
     was, now = state.get('icon'), icon_of(frame)
     both = icon_known(was) and icon_known(now)
     if same:
@@ -422,15 +437,19 @@ def capture_check(run_dir, frame, arena=True):
         return None
     if between and both and was == now:
         return None   # the same defender behind an animation: the icon is the second witness
-    return (f'the planning capture does not show the enemy of the last judged frame of this run folder ({verdict.text()}: {verdict.reason}; '
-            f'skill icon `{now or "?"}`, before `{was or "?"}`)')
+    extra = ('no HP bar is found on either frame and the counter at the top left stepped; ' if stepped else
+             f'no HP bar is found on either frame, so only a picture share of {enemy.SAME_SHARE} or less passes as the same enemy; ' if no_bar else
+             f'HP bar {verdict.sub_wave}: {verdict.sub_reason}; ' if verdict.code == 'between' and verdict.sub_wave != 'same' else '')
+    return (f'the planning capture does not show the enemy of the last judged frame of this run folder ({verdict.text()}: {verdict.reason}; {extra}'
+            f'picture share {verdict.share:.3f}; skill icon `{now or "?"}`, before `{was or "?"}`)')
 
 
 def capture_line(why):
     """The READ_DEFENDER line of a capture_check stop."""
     return (f'READ_DEFENDER: {why}. A wave that ended outside spin.sh and turn.py (a typed plan through drag.py, a hand move) leaves no mark in the run folder: this capture is the only witness. '
             'Look at the screen. Another defender: long-press the enemy (540,620), read its text, close the dialog, then `status.py --capture --run RUN_DIR --defender NAME` '
-            '(a name of defender_list.py list, or unlisted). The same defender behind an effect: run the move again with a new name (nothing was sent, a new capture is judged). '
+            '(a name of defender_list.py list, or unlisted). The same defender behind an effect: run the move again with a new name (nothing was sent, a new capture is judged), '
+            'or make the read step (its frame becomes the last judged one). '
             'spin.sh refuses the move until the capture shows the enemy of the last judged frame.')
 
 

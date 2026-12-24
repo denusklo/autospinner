@@ -134,11 +134,18 @@ the phone app. In the arena the next bar of the same enemy and a bar that cannot
 A WAVE THAT ENDED OUTSIDE THE TOOLS (work order 126, issue #83; replay-proven, NOT phone-proven). The run folder knows only the moves of spin.sh and turn.py. A wave that ended by a typed plan through
 drag.py or by a hand move leaves no mark there. So each arena move compares its planning capture with the LAST JUDGED FRAME of the folder (the frame after the last move, or the frame of the last read
 step): the enemy HP bars (how many, where, every bar), the enemy picture (rows 150 to 440 as a grid), the counter at the top left and the label of the skill icon beside the enemy. Not compared: the wave
-counter (a banner, not on a settled screen), the board, the team. The move goes on when the bars and the picture are the same, or when the picture moved by a share between the two limits and the icon is
-readable and the same (a defender with plates that turn round it). Everything else stops before the solver: `read_defender: READ_DEFENDER: the planning capture does not show the enemy of the last judged
-frame ...`. Another defender is on the screen: make the read step. The same defender behind an effect: run the move again with a new name (nothing was sent; nothing is written by this stop).
-Counted on the recordings: all 11 wave changes that passed before stop; of 69 moves on the same wave no new one stops; of 223 pairs of two captures of one still arena screen 3 stop (false stops).
-NOT seen: a second defender that looks the same with the same bars; anything in a stage (no wave gate there); a kill outside the tools when the run folder has no judged frame.
+counter (a banner, not on a settled screen), the board, the team. The move goes on in three cases only. (1) The bars and the picture are the same (a picture share of 0.15 or less) and the two icons
+are not both readable and different. (2) The bars are found on both captures, every bar is readable and none is higher than before, the picture moved by a share between the two limits (0.15 and
+0.25) and the icon is readable and the same (a defender with plates that turn round it). (3) NO HP bar is found on either capture (a defender behind a translucent shield or ring, a glow: about one
+arena capture in five): the picture share is 0.15 or less and the two icons are not both readable and different. With no bar an equal icon is NOT enough between the limits (review 126: two
+different defenders behind the same shield effect have the same icon and differ by 0.24 of the picture). Everything else stops before the solver: `read_defender: READ_DEFENDER: the planning capture
+does not show the enemy of the last judged frame ... picture share 0.xxx; skill icon ...`. Another defender is on the screen: make the read step. The same defender behind an effect: run the move
+again with a new name (nothing was sent; nothing is written by this stop), or make the read step. A defender without a readable bar that moves a lot can stop more than once.
+Counted on the recordings: all 11 wave changes that passed before stop; of 69 moves on the same wave no new one stops; of 223 pairs of two captures of one still arena screen 5 stop (false stops;
+4 of the 5 are defenders with no HP bar found).
+NOT seen: another defender behind the same effect (no HP bar found on either capture) with the same icon whose picture differs by 0.15 or less from the last judged frame; a second defender that
+looks the same with the same bars; anything in a stage (no wave gate there); a kill outside the tools when the run folder has no judged frame. turn.py has NO capture check: a new turn.py run
+trusts the typed --wave and --defender.
 
 SHOCKED RUNE ON A REAL FRAME (work order 90, item 4)
 `spin.sh RUN NAME --dissolve-later C,R --first-wave-no X [--defender NAME]` (電擊 + 首批消除X: 米基利, 琳叩斯, 波羅斯) plans the frame itself: the shocked rune plays as the colour X (give EXACTLY one colour in

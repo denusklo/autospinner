@@ -181,7 +181,7 @@ class WaveSignal(unittest.TestCase):
         self.assertEqual(judge(frame('video_a'), frame('video_a'), arena=True, moved=False).changed, 'no')
         self.assertEqual(judge(frame('two_a81'), frame('video_a'), arena=True, moved=False).changed, 'unsure')
         self.assertEqual(judge(frame('video_a'), frame('two_a81'), arena=True, moved=False).changed, 'unsure')
-        for moved in (True, False):   # no bar on either frame (a glow, a bar in a colour that is not read): the signal never says `no` (only capture_check has a rule for it)
+        for moved in (True, False):   # no bar on either frame (a shield or a glow over the bar): the signal never says `no` (only capture_check has a rule for it)
             for arena in (True, False):
                 none = judge(frame(None), frame(None), arena=arena, moved=moved)
                 self.assertEqual((none.changed, none.code, none.sub_wave), ('unsure', 'bars', 'unknown'))
@@ -266,10 +266,31 @@ class CaptureCheck(unittest.TestCase):
         for now in ('unknown', None, 'combo_floor:6', 'none'):
             self.assertIsNotNone(self.check(moving, now=now), now)
         self.assertIsNotNone(self.check(frame(rows=4), now='five_colour'))   # at the limit of a new picture and above: always a stop
+        read_step(self.run_dir, with_fill(frame(), 40), icon='five_colour')   # review 126: the same with a DAMAGED bar (`judge` says unsure there, not yes) and an equal icon
+        self.assertIsNone(self.check(with_fill(frame(rows=3), 40), now='five_colour'))
+        for rows in (4, 6):
+            why = self.check(with_fill(frame(rows=rows), 40), now='five_colour')
+            self.assertIn('a bar is damaged', why, rows)
+            self.assertRegex(why, r'picture share 0\.\d{3}; skill icon `five_colour`, before `five_colour`')
         read_step(self.run_dir, frame(), icon='unknown')
         self.assertIsNotNone(self.check(moving, now='unknown'))          # two unknown icons are no witness
         read_step(self.run_dir, frame(), icon='none')
         self.assertIsNone(self.check(moving, now='none'))                # `none` is a reading: no icon under the CD label on both frames
+
+    def test_between_the_picture_limits_the_bars_must_say_same(self):
+        """Review 126 (Low): `judge` gives the code `between` before it looks at the bars. A bar that was damaged on the last judged frame and is full on the capture is the next
+        defender of the same kind (or the next bar): an equal icon does not let it pass."""
+        read_step(self.run_dir, with_fill(frame(), 40), icon='five_colour')
+        self.assertIsNone(self.check(with_fill(frame(rows=3), 40)))      # the same damaged bar behind the turning plates
+        self.assertIsNone(self.check(with_fill(frame(rows=3), 25)))      # a hit from outside the tools: the bar fell
+        why = self.check(frame(rows=3))
+        self.assertIn('HP bar ended: an enemy HP bar is full again', why)
+        self.assertIn('wave_changed=unsure sub_wave=ended', why)
+        self.assertIn('HP bar unknown: an enemy HP bar rose', self.check(with_fill(frame(rows=3), 70)))
+        read_step(self.run_dir, frame('two_a81'), icon='five_colour')
+        self.assertIsNone(self.check(frame('two_a40', rows=3)))
+        self.assertIn('HP bar unknown', self.check(frame('video_a', rows=3)))   # a bar that cannot be read on the capture
+        self.assertIn('HP bar ended', self.check(frame('one_a100', rows=3)))    # the upper bar is gone
 
     def test_a_known_other_icon_stops_also_with_the_same_picture(self):
         read_step(self.run_dir, frame(), icon='five_colour')
@@ -279,10 +300,11 @@ class CaptureCheck(unittest.TestCase):
         self.assertIsNone(self.check(frame(), now=None))
 
     def test_bars_that_were_hidden_at_the_read_and_still_are_do_not_stop_every_move(self):
-        """arena-1215/b5 wave 3 (a bar in a colour that is not read) and b7 wave 4 (a glow): the read step saw no bar. A stop on every capture would have no way on."""
+        """arena-1215/b5 wave 3 (a bar under a translucent ring) and b7 wave 4 (a glow): the read step saw no bar. A stop on every capture would have no way on."""
         read_step(self.run_dir, frame(None), icon='disguise')
         self.assertIsNone(self.check(frame(None), now='disguise'))
-        self.assertIsNone(self.check(frame(None, rows=3), now='disguise'))
+        self.assertIsNone(self.check(frame(None, rows=2), now='disguise'))   # an idle animation: SAME_SHARE or less
+        self.assertIsNone(self.check(frame(None, rows=2), now='unknown'))    # an icon behind an effect on one capture: the picture decides
         self.assertIsNotNone(self.check(frame(None, rows=3), now='unknown'))
         self.assertIsNotNone(self.check(frame(None, rows=6), now='disguise'))
         self.assertIsNotNone(self.check(frame(), now='disguise'))
@@ -291,6 +313,29 @@ class CaptureCheck(unittest.TestCase):
             wc.update(tmp, frame(None), arena=True, icon='disguise')
             verdict, state = wc.update(tmp, frame(None), arena=True, icon='disguise')
             self.assertEqual((verdict.changed, state['pending_read']), ('unsure', True))
+
+    def test_with_no_bar_on_either_frame_only_the_same_picture_passes(self):
+        """Review 126 (Medium), the strict rule. Two different defenders behind the same shield effect (sat-1212/b2 wave 2 and sat-1212/b5 wave 3): no bar is found on either frame, the
+        icon label is known and equal, the picture differs by 0.238. With bars an equal icon is the second witness between the limits; with no bar it is the only one, and it is the
+        icon of both defenders."""
+        read_step(self.run_dir, frame(None), icon='light_cross')
+        why = self.check(frame(None, rows=3), now='light_cross')         # between the limits, a known and equal icon: this passed before
+        self.assertIn('does not show the enemy of the last judged frame', why)
+        self.assertIn(f'no HP bar is found on either frame, so only a picture share of {enemy.SAME_SHARE} or less passes as the same enemy', why)
+        self.assertRegex(why, r'picture share 0\.2\d\d; skill icon `light_cross`, before `light_cross`')
+        self.assertIn('status.py --capture --run RUN_DIR --defender NAME', wc.capture_line(why))
+        read_step(self.run_dir, frame(None, rows=3), icon='light_cross')   # the read step on that capture opens it
+        self.assertIsNone(self.check(frame(None, rows=3), now='light_cross'))
+        self.assertIsNotNone(self.check(frame(None), now='light_cross'))   # and the first picture is now the other one
+        read_step(self.run_dir, frame(), icon='light_cross')              # with a bar on both frames the icon still is the second witness (the plates of sat-1212/b2 wave 1)
+        self.assertIsNone(self.check(frame(rows=3), now='light_cross'))
+
+    def test_with_no_bar_a_counter_that_stepped_stops_also_with_the_same_picture(self):
+        read_step(self.run_dir, frame(None), icon='light_cross')
+        stepped = frame(None)
+        stepped[100:135, 0:190] = 230                                    # the chest and coin counter of a stage shows another number: an enemy died
+        self.assertIsNone(self.check(frame(None), now='light_cross'))
+        self.assertIn('no HP bar is found on either frame and the counter at the top left stepped', self.check(stepped, now='light_cross'))
 
     def test_nothing_to_compare_is_left_to_the_state(self):
         self.assertIsNone(self.check(frame()))                           # no state: `unread` stops the first wave
@@ -399,6 +444,18 @@ class DragAndThePrompt(unittest.TestCase):
         send = source[source.index('def send_once('):source.index('def main(args):')]
         self.assertLess(send.index('no_selection_prompt(frame)'), send.index('compare_boards(reference, before'))
 
+    def test_a_prompt_on_another_board_than_the_reference_is_named_as_a_prompt(self):
+        """Review 126 (Low): the prompt check runs BEFORE the board comparison. A hand that moved the board and opened a prompt must not read `Board comparison refused` (the operator would
+        capture again and plan on the prompt)."""
+        moved = frame()
+        moved[620:1070] = moved[620:1070, ::-1]
+        self.assertTrue(drag.compare_boards(drag.board(frame()), drag.board(moved))[0])   # the comparison alone refuses this capture
+        code, touches, log, served = self.typed(frame(), fx.paint(moved))
+        self.assertEqual((code, touches), (1, []))
+        self.assertIn(('gate', 'x'), served)
+        self.assertIn('GuardRefusal: selection_prompt: ', log)
+        self.assertNotIn('Board comparison refused', log)
+
     def test_a_reference_file_that_cannot_be_read_is_left_to_the_reader_and_the_capture_is_still_checked(self):
         """Callers with their own reader (tests, replays) pass a reference that is no file: the prompt check of the reference does not refuse for the file, the reader below does."""
         from unittest.mock import Mock
@@ -448,6 +505,36 @@ class EndReason(unittest.TestCase):
         self.assertNotIn('enemy.changed(', (HERE / 'drag.py').read_text(encoding='utf-8').split('def end_reason(')[1].split('def dissolve_reason(')[0].split('"""')[2])
 
 
+class NextDefenderOfTurn(unittest.TestCase):
+    """turn.arena_next_wave after a banner: a frame with another enemy picture is the next defender only when no bar of it is readable and damaged, the upper bar too (turn.damaged_bar)."""
+
+    def next_wave(self, upper):
+        """The answer for a frame after a banner whose enemy has a full lower bar and the upper bar UPPER, with another picture than the reference."""
+        ref, now = frame(), frame(art=200)
+        a = type('A', (), {})()
+        a.stage, a.wave = dict(kind='arena', waves=[1, 2, 3]), 1
+        data = dict(hp=(1, 1), dialog=[], warnings=[], transition=False, result=False)
+        stack = lambda f: [(100, 440, 100, None if f is ref else upper)]   # noqa: E731
+        with patch.object(enemy, 'hp_bars', return_value=[(100, 440, 100)]), patch.object(enemy, 'hp_stack', side_effect=stack), \
+                patch.object(turn, 'arena_panel_unchanged', side_effect=lambda name, *_: name == 'party'):
+            return turn.arena_next_wave(a, ref, now, data, (1, 1), banner=True), wc.judge_frames(ref, now, arena=True)
+
+    def test_a_damaged_upper_bar_is_never_the_next_defender(self):
+        """Review 126 (Low): the lower bar of a two-bar enemy is full all the time, so the old test of the lower bars alone let this frame count as the next defender."""
+        went, verdict = self.next_wave(40)
+        self.assertEqual((verdict.changed, verdict.code), ('unsure', 'picture'))   # the signal alone opens the banner rule
+        self.assertIsNone(went)
+        self.assertTrue(turn.damaged_bar(frame('two_a40')))
+        self.assertFalse(turn.damaged_bar(frame('two_b100')))
+        self.assertFalse(turn.damaged_bar(frame('video_a')))            # a bar that is not readable is not damaged
+        self.assertFalse(turn.damaged_bar(frame(None)))
+
+    def test_the_banner_rule_still_opens_for_a_full_and_for_an_unreadable_bar(self):
+        self.assertEqual(self.next_wave(100)[0], 2)                      # every bar full: `yes`
+        went, verdict = self.next_wave('?')                              # work order 68: the next defender behind a glow, after its banner
+        self.assertEqual((verdict.changed, went), ('unsure', 2))
+
+
 @unittest.skipUnless((replay_session.data_root() / 'arena-1215' / 'b1' / 'w4a.ref.raw').is_file(), 'needs the recordings of the main folder')
 class Recorded(unittest.TestCase):
     """The 11 recorded wave changes that passed without a read (review 118): the move before was refused and the wave was ended outside spin.sh."""
@@ -487,6 +574,27 @@ class Recorded(unittest.TestCase):
             with self.subTest(battle), tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
                 read_step(tmp, replay126.frame_of(folder / turn_.ref))
                 spin_one.capture_gate(tmp, dict(defender=None, arena=False, use_ignores=False), replay126.frame_of(folder / turn_.gate['id']))
+
+    def test_two_defenders_behind_the_same_shield_effect_stop(self):
+        """Review 126 (Medium): sat-1212/b2 wave 2 and sat-1212/b5 wave 3 are two different enemies behind the yellow light-cross shield. No HP bar is found on either frame, the icon
+        label is `light_cross` on both, the picture differs by 0.238: the pair passed the capture check in both directions. The same defender on two captures still goes on."""
+        root = replay_session.data_root()
+        one, other = replay126.frame_of(root / 'sat-1212/b2/w2m2.ref.raw'), replay126.frame_of(root / 'sat-1212/b5/w3m1.ref.raw')
+        self.assertEqual((enemy.hp_stack(one), enemy.hp_stack(other)), ([], []))
+        self.assertEqual((wc.icon_of(one), wc.icon_of(other)), ('light_cross', 'light_cross'))
+        for read, capture in ((one, other), (other, one)):
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+                read_step(tmp, read)
+                spin_one.capture_gate(tmp, dict(defender=None, arena=False, use_ignores=False), read)   # the defender that was read goes on
+                with self.assertRaisesRegex(turn.Stop, r'^read_defender: READ_DEFENDER: the planning capture does not show the enemy .*no HP bar is found on either frame.*picture share 0\.2\d\d'):
+                    spin_one.capture_gate(tmp, dict(defender=None, arena=False, use_ignores=False), capture)
+                read_step(tmp, capture)                                  # the read step opens it
+                spin_one.capture_gate(tmp, dict(defender=None, arena=False, use_ignores=False), capture)
+        folder = root / 'sat-1212/b2'
+        turn_ = next(t for t in replay_session.parse_actions(folder) if t.name == 'w2m2')   # two captures of this defender on one still screen
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            read_step(tmp, one)
+            spin_one.capture_gate(tmp, dict(defender=None, arena=False, use_ignores=False), replay126.frame_of(folder / turn_.gate['id']))
 
     def test_the_recorded_two_bar_boss(self):
         """preset-run/s4/b: the upper bar falls over nine moves and is gone after r4; diva/hl q02 to q03: the same damaged boss behind an effect was called a new wave."""

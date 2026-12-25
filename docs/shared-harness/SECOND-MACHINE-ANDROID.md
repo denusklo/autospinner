@@ -162,7 +162,7 @@ What the sign does:
 - An Android run that is under way ends itself with the same words. On the real machine this took 2 s.
 - An older copy of `remote-android.js` cannot start a run: `env.sh` stops it (section 5). If a run of an older copy is under way, it does not end itself. Then the command says `NOT FREE`.
 - `remote-run.js` (the Python and Node tests) needs its own look at this file. The command counts such runs, and it says `NOT FREE` while one is there.
-- It does not touch the program of the owner, and it does not look at his port.
+- It does not touch the program that sends the calls of the owner to the PC, and not its port. That program can stay on all the time.
 
 Two guards work without the sign, for the day when nobody made it:
 

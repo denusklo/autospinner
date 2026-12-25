@@ -738,23 +738,13 @@ def conversations(tree, names=(), base=None):
     code = compile(ast.fix_missing_locations(Noted().visit(ast.parse(source.read_text(encoding='utf-8')))), str(source), 'exec')
     recorder = dict(__name__='record_answers', __file__=str(source), _noted=lambda passed, line: passed or failed.append(line))
     exec(code, recorder)   # noqa: S102  (the tracked recorder of this repository, with its assertions made into notes)
-
-    class Talk(recorder['Talk']):
-        def confirm(self, plan, live, late=0):
-            """The recorder moves the ticket back by LATE seconds; on its real clock the time of the checks came on top, and the picture was too old. The clock of these fixtures stands still:
-            the ticket goes back a little more."""
-            ticket = self.say('ticket', plan=plan['plan'])['ticket']
-            if late:
-                name, when = self.bridge.session.plan['ticket']
-                self.bridge.session.plan['ticket'] = name, when - late - 0.05
-            return self.say('confirm', [live], plan=plan['plan'], ticket=ticket, device=DEVICE, captured_ms_ago=0)
     out = []
     fixtures.Http.setUpClass()
     try:
         for name in names or recorder['SCENES']:
             fixtures.Http.screen, failed[:] = {}, []
             app = fixtures.Http.service.app()
-            talk = Talk(app.http, fixtures.Http.service.bridge, fixtures.Http.service.token)
+            talk = recorder['Talk'](app.http, fixtures.Http.service.bridge, fixtures.Http.service.token)
             fault = None
             try:
                 recorder['SCENES'][name](talk)

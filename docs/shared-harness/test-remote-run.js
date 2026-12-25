@@ -71,7 +71,11 @@ const exit = { fail: 1, slow: 3 }[mode] || 0;
 const files = [{ file: 'a.py', base: 'a.py', code: exit === 1 ? 1 : 0, ms: 5, kind: 'unittest', tests: [['A.one', exit === 1 ? 'fail' : 'ok', '', missing], ['A.two', 'skip', 'no data', []]], missing: [] }];
 const report = () => perTest.buildReport({ before, after: perTest.gitState(root), layout: 'main folder', tier: argv[0].slice(2), filter: argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : '', started: new Date().toISOString(), wallMs: 1000, jobs: 1,
   verdict: { code: exit, line: ['RUN_TESTS PASS (full)', 'RUN_TESTS FAIL (full)', '', 'RUN_TESTS INCOMPLETE: 1 files slow'][exit] }, planned: ['a.py'], notRun: [], results: files, statusOf: () => 'PASS' });
-if (mode === 'wait') { console.log('IN THE MIDDLE'); setTimeout(() => {}, 120000); }
+if (mode === 'holder') {   // a process that outlives this one and keeps its output open
+  const holder = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: ['ignore', 'inherit', 'ignore'], detached: true });
+  fs.writeFileSync(process.env.STUB_PID + '.holder', String(holder.pid));
+}
+if (mode === 'wait' || mode === 'holder') { console.log('IN THE MIDDLE'); setTimeout(() => {}, 120000); }
 else {
   if (mode === 'dirty') fs.writeFileSync(path.join(root, 'left-behind.txt'), 'x');
   if (mode !== 'silent') perTest.writeReport(argv[argv.indexOf('--json') + 1], report());
@@ -164,6 +168,18 @@ test('the connection breaks in the middle of the run: INCOMPLETE, no report, and
   assert.strictEqual((await w.call()).code, 0, 'the next call');
 });
 
+test('after a lost connection the lock comes back also when a process there still holds the output of the runner', async () => {
+  const w = makeWorld();
+  const { code, out } = await w.call(['--silence', '600'], { STUB: 'holder', SSH_MODE: 'cut' });
+  const holder = Number(fs.readFileSync(`${w.pidFile}.holder`, 'utf8'));
+  try {
+    assert.strictEqual(code, 3, out);
+    for (let n = 0; n < 300 && w.gitFiles().length; n++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.deepStrictEqual(w.gitFiles(), []);
+    assert.ok(alive(holder), 'the holder still lives: the agent did not wait for it');
+  } finally { if (alive(holder)) process.kill(holder); }   // the process that this test started, by its ID, seen alive one line before
+});
+
 test('a connection that stays open but silent, and a run over the time limit, end the run there too: INCOMPLETE', async () => {
   const [deaf, late] = [makeWorld(), makeWorld()];
   const [a, b] = await Promise.all([deaf.call(['--silence', '3'], { STUB: 'wait', SSH_MODE: 'deaf' }), late.call(['--limit', '0.15'], { STUB: 'wait' })]);
@@ -249,6 +265,23 @@ test('the verdict: no report, another exit code or an empty run is never a pass'
   }
 });
 
+test('two processes find the lock of an ended process at the same moment: the slower one gives the new lock back and is busy', () => {
+  const file = path.join(SCRATCH, 'race.lock');
+  const ended = Number(spawnSync(NODE, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' }).stdout);
+  const faster = JSON.stringify({ pid: process.ppid, commit: 'd'.repeat(40), started: 'now' });   // a live process: the one that started this test
+  fs.writeFileSync(file, JSON.stringify({ pid: ended, commit: 'c', started: 'yesterday' }));
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => { fs.renameSync = rename; fs.writeFileSync(file, faster); return rename(from, to); };   // the other process takes the lock between the look and the rename
+  try { assert.match(remote.takeLock(file, { commit: 'x', started: 'now' }).busy, new RegExp(`process ${process.ppid} holds the lock`)); } finally { fs.renameSync = rename; }
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), faster);
+  assert.deepStrictEqual(fs.readdirSync(SCRATCH).filter(name => name.startsWith('race.lock')), ['race.lock']);
+  fs.writeFileSync(file, JSON.stringify({ pid: ended, commit: 'c', started: 'yesterday' }));
+  const give = remote.takeLock(file, { commit: 'x', started: 'now' });
+  assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid);
+  give();
+  assert.ok(!fs.existsSync(file));
+});
+
 test('a folder with fewer recordings there than here is named; one with the same number, or more there, is not', () => {
   const report = { files: [{ folders: { 'screenshots/a': 3, 'screenshots/b': 5 } }, { folders: { 'screenshots/a': 3, 'screenshots/c': 1 } }, {}] };
   assert.deepStrictEqual(remote.thinFolders(report, folder => ({ 'screenshots/a': 4, 'screenshots/b': 5, 'screenshots/c': 0 }[folder])), [['screenshots/a', 3, 4]]);
@@ -273,7 +306,7 @@ test('the settings: an address, a name or a folder only from the local file, and
   const read = data => { fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); return remote.readSettings(file); };
   const ok = { host: 'second', repo: 'code/clone/', path: ['/opt/x/bin'] };
   assert.deepStrictEqual(read(ok), { host: 'second', repo: 'code/clone', path: ['/opt/x/bin'], ssh: ['ssh'] });
-  for (const bad of ['{', 'null', {}, { ...ok, host: '-oProxyCommand=x' }, { ...ok, host: 'a b' }, { ...ok, repo: '$(x)' }, { ...ok, repo: "a'b" }, { ...ok, repo: 'a b' }, { ...ok, repo: 'a/../../b' }, { ...ok, path: '/x' }, { ...ok, path: ['/x;y'] }, { ...ok, ssh: [] }, { ...ok, ssh: ['a"b'] }]) {
+  for (const bad of ['{', 'null', {}, { ...ok, host: '-oProxyCommand=x' }, { ...ok, host: 'a b' }, { ...ok, repo: '$(x)' }, { ...ok, repo: '-x' }, { ...ok, repo: "a'b" }, { ...ok, repo: 'a b' }, { ...ok, repo: 'a/../../b' }, { ...ok, path: '/x' }, { ...ok, path: ['/x;y'] }, { ...ok, ssh: [] }, { ...ok, ssh: ['a"b'] }]) {
     assert.throws(() => read(bad), remote.Refused, JSON.stringify(bad));
   }
   assert.throws(() => remote.readSettings(path.join(SCRATCH, 'none.json')), /no settings of the second machine/);

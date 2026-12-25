@@ -29,9 +29,9 @@ One pair for the proof, after a merge: (1) the full check of the PC with `RUN_TE
 ## 3. Tests that do not run on every platform
 
 - `platform-skips.json` names each of them with the reason. The names are exact, there are no patterns, and `run-tests.js` checks the list at the start of every run on every platform: an entry without its test stops the run. The run prints the number and every name (`PLATFORM SKIP`).
-- Put a test there only when it cannot run elsewhere (drive paths, a program of one system). A test that only needs a small change to run everywhere gets the change.
+- Put a test there only when it cannot run elsewhere (drive paths, a program of one system). A test that only needs a small change to run everywhere gets the change. An entry takes the test out of every run there and out of the comparison, so the review of its order must accept each new one.
 - A test without its recording is a skip with a reason. The run counts them on every machine (`SKIPPED TESTS`); a file whose tests were all skipped shows `SKIP`, not `PASS`.
-- A test that passes although it looked in vain for a recording is named in the report (`missing`). `remote-run.js` compares these names with the recordings of the PC: when the PC has the file, the call is INCOMPLETE.
+- A Python test that passes although it looked in vain for a recording is named in the report (`missing`). `remote-run.js` compares these names with the recordings of the PC: when the PC has the file, the call is INCOMPLETE. JavaScript tests are read from their printed lines: a test without its recording must print `SKIP name :: reason`.
 
 ## 4. Set-up
 

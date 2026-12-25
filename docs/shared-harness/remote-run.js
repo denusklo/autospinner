@@ -40,7 +40,8 @@ const MARK = '@@REMOTE-RUN';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-/** The lock of the clone. Returns a function that gives it back, or {busy: text}. A lock whose process has ended is taken away (renamed first: only one process can do that). */
+/** The lock of the clone. Returns a function that gives it back, or {busy: text}. A lock whose process has ended is taken away: renamed first, and given back when the renamed file is no
+ *  longer the one that was read (another process was faster and holds the lock now). */
 function takeLock(file, note) {
   for (let n = 0; n < 5; n++) {
     try {
@@ -54,7 +55,11 @@ function takeLock(file, note) {
       try { process.kill(held.pid, 0); } catch (error) { lives = error.code === 'EPERM'; }   // signal 0 only asks
       if (lives) return { busy: `process ${held.pid} holds the lock (commit ${String(held.commit).slice(0, 12)}, since ${held.started})` };
       const old = `${file}.${process.pid}.old`;
-      try { fs.renameSync(file, old); fs.unlinkSync(old); } catch (_) { /* another process was faster */ }
+      try {
+        fs.renameSync(file, old);
+        if (JSON.parse(fs.readFileSync(old, 'utf8')).pid !== held.pid) fs.linkSync(old, file);
+      } catch (_) { /* another process was faster */ }
+      try { fs.unlinkSync(old); } catch (_) { /* nothing was renamed */ }
     } else spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 200)']);
   }
   return { busy: 'the lock file cannot be read' };
@@ -101,8 +106,13 @@ async function agent(a, table) {
     await say('start', { platform: process.platform, node: process.version });
     const child = spawn(process.execPath, ['docs/shared-harness/run-tests.js', ...a.args, '--json', file], { stdio: ['ignore', 'pipe', 'pipe'] });
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => process.stdout.write(chunk));
-    const ended = new Promise(resolve => { child.on('error', () => resolve(null)); child.on('close', code => resolve(code)); });
+    let done;
+    const ended = new Promise(resolve => { done = resolve; });
+    child.on('error', () => done(null));
+    child.on('close', code => done(code));
+    child.on('exit', code => { if (lost) done(code); });   // nobody listens any more: do not wait for the output (a process that holds the pipe would keep the lock)
     stop = () => {   // our own child, through its handle. SIGTERM: run-tests.js ends its children by process ID and removes their temp folders
+      if (child.exitCode !== null || child.signalCode !== null) { done(child.exitCode); return; }
       child.kill('SIGTERM');
       setTimeout(() => child.kill('SIGKILL'), 30000).unref();
     };
@@ -126,7 +136,7 @@ const { processTable } = require('./platform.js');
 const ROOT = path.resolve(__dirname, '..', '..');
 const SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,40}$/;
-const FOLDER = /^[A-Za-z0-9_./~+-]+$/;   // no space, no quote: the text goes into a command line there
+const FOLDER = /^(?!-)[A-Za-z0-9_./~+-]+$/;   // no space, no quote: the text goes into a command line there
 const HOST = /^[A-Za-z0-9_][A-Za-z0-9_.@-]*$/;
 const SHA = /^[0-9a-f]{40}$/;
 

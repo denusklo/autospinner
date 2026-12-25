@@ -459,14 +459,27 @@ def recorded(folder, session, names):
         known_states.REVIEW = Path(os.environ['TOS_REVIEW'])
     seam, drag, rules, run = fixtures.seam, fixtures.drag, fixtures.core.rules, resolve(session)
     size = drag.RAW_BYTES
-    turns = [t for t in parse_actions(run) if t.kind == 'spin' and t.gate and (run / t.gate['id']).is_file()]
+    turns = [t for t in parse_actions(run) if t.gate and (run / t.gate['id']).is_file()]   # also a move whose plan a person typed (`drag`): its options are not in the log, and the session has none
     board = lambda data: drag.board(seam.decode(data)[1])   # noqa: E731
+
+    def read(name):
+        """The bytes of a recorded frame in the form of the recorder, or None. A planning frame that was kept as a PNG of 540x1170 has the pixels of the recorder (as in bridge/auto_stops.py)."""
+        if not (run / name).is_file():
+            return None
+        data = (run / name).read_bytes()
+        if len(data) == size:
+            return data
+        try:
+            pixels, _, kind = seam.decode(data)
+        except (seam.BadFrame, ValueError):
+            return None
+        return bytes(pixels) if kind == 'png540' else None
+
     folder.mkdir(parents=True, exist_ok=True)
     done = []
     for i, t in enumerate(turns):
         if t.name not in names:
             continue
-        read = lambda name: (run / name).read_bytes() if (run / name).is_file() and (run / name).stat().st_size == size else None   # noqa: B023, E731
         before = [read(t.ref), read(t.gate['id'])]
         after = [read(t.gate['id'][:-4] + '.post.raw')]
         if None in before or None in after:

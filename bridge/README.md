@@ -18,6 +18,58 @@ Replay-proven only. No phone has used it.
 
 It needs only the packages of `requirements.txt`. The server is `http.server` of the standard library: one phone, one request at a time, no new dependency.
 
+## Away from home
+
+The phone reaches the PC over a private VPN (Tailscale). You need no cable and no home Wi-Fi. This page says what to set, how to see if the route is good, and what the bar says when it is not. The numbers "now" are from a replay of recorded moves (work order 147), not from the phone: the first session away from home proves them.
+
+**Set it one time.**
+
+1. Tailscale runs on the PC and on the phone, with the same account. Each device has an address of the VPN. It begins with `100.` and stays the same on every network.
+2. Start the service with the VPN address of the PC: `--host` and that address. The service then answers only on the VPN.
+3. In the app, type the same address, the port and the token. Tap Test connection: "Connected: the PC service answers".
+
+Use this address at home too. Then nothing changes when you take the phone away.
+
+**Direct or through a relay.** Tailscale tries to connect the two devices directly. When that is not possible, it sends the data through a relay server of Tailscale. A relay is much slower and the delay changes from second to second.
+
+- A relay is used when both ends are behind a router that changes the port for each target, or when the network stops UDP. Typical: mobile data, the hotspot of another phone, the Wi-Fi of a hotel, an office or a guest network.
+- To see it, run `tailscale status` on the PC. The line of the phone says `direct` or `relay`. `tailscale ping` with the name of the phone shows it for each packet (`via DERP` is a relay), and the delay.
+- A direct route is more likely when the router of the PC lets Tailscale open a port (UPnP or NAT-PMP on), or when it forwards UDP port 41641 to the PC. `tailscale netcheck` on the PC shows what the network of the PC permits.
+
+**What a turn needs.** The app sends a picture for each plan, one for each Go, and two or more after each move.
+
+| Picture | Bytes until work order 147 | Now (median, largest of the recorded moves) |
+|---|---|---|
+| Plan, the first of a session or of another screen | 1,895 KB | 1,085 KB (1,130 KB) |
+| Plan again, or the next plan in preview | 1,895 KB | 30 to 92 KB |
+| Go (the live picture) | 1,895 KB | 75 KB (142 KB) |
+| The first picture after a move | 1,895 KB | 509 KB (566 KB) |
+
+**The Go has 3.0 s.** From its ticket to the end of its checks the PC permits 3.0 s, on every route. In this time nobody looks at the screen, so a slow route gets a refusal, not more time. Nothing is touched then.
+
+| Route (measured 2026-12-25, whole pictures) | Plan: the picture on its way | Go: ticket to end of checks | Now, from the bytes (not proven on the phone) |
+|---|---|---|---|
+| Cable | 0.1 s | 0.6 to 0.7 s | the same |
+| Home Wi-Fi | 1.2 s | 1.8 s | Plan 0.7 s, Go about 0.7 s |
+| Tailscale on the home Wi-Fi, direct | 1.5 to 1.8 s | 2.1 to 3.3 s (1 of 3 refused, on a busy PC) | Plan 0.9 s, Go 1.1 to 2.0 s |
+| Hotspot of another phone, Tailscale through a relay | 8 to 22 s, 1 of 8 without an answer | 9 to 14 s (0 of 3 passed) | Plan 4 to 12 s, Go 1.6 to 3.9 s: it passes only in good moments |
+
+Rules of thumb: a first plan needs about 9 s at 1 Mbit/s up and 2 s at 5 Mbit/s. A Go needs the ticket answer, the capture (0.5 s), the picture on its way and the checks (0.1 s, up to 1 s on a busy PC) inside 3.0 s. With a delay (ping) above about 0.4 s, or when packets are lost, the Go fails most times.
+
+**What the bar says, and what to do.**
+
+| The bar | Meaning | Do this |
+|---|---|---|
+| The picture was too old. Capturing again. | The checks of the Go ended later than 3.0 s. Nothing was touched. The plan is still open. | Tap Go again (5 pictures for one plan). When it comes each time: the route is too slow now. |
+| Too slow: the picture is older than 3 s | The phone itself counted more than 3.0 s before the touch. Nothing was touched. | The same. |
+| The PC does not answer (plan) | No answer in 40 s. | Look at the route (`tailscale status`). Tap Plan again. |
+| The PC does not answer (confirm) | No answer in time, for example a lost packet. Nothing was touched. The plan is closed. | Tap Plan again: the next picture is small. |
+| No connection to the PC | The PC, the service or the VPN is off. | Test connection on the settings screen. |
+
+When the Go fails again and again, play this turn by hand, or go to a network with a direct route. Do not look for a setting that gives more time: there is none.
+
+**For the log.** Each GO line of `actions.log` says where the time went: `the request came 1.402 s after the ticket, its body took 0.551 s, the checks 0.110 s`. A long first or second part is the route, a long third part is the PC. `python bridge/wire_table.py --before LOGCAT RUN` makes the table of a session.
+
 ## Files
 
 | File | Content |
@@ -39,6 +91,7 @@ It needs only the packages of `requirements.txt`. The server is `http.server` of
 | `auto_stops.py`, `golden/auto-moves.json` | how often auto-wave stops on the recorded battles and why; the recorded moves with what really happened after each |
 | `golden_events.py`, `golden/touch-events.json` | the event lists against the packets of `drag.py`; the file for the tests of the app |
 | `reduced_table.py` | the readers and the gate on native pictures (2x2 average) against the frames of the recorder |
+| `wire_table.py` | work order 147: the bytes of each call as the app sends them (packed, differences), each recorded send through the service on both ways, and the time table of a session from its logs |
 | [PROTOCOL.md](PROTOCOL.md) | the calls |
 
 ## The run folder

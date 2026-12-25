@@ -146,13 +146,14 @@ class Handler(BaseHTTPRequestHandler):
         if len(data) != int(length):
             self.close_connection = True
             return None
+        whole = self.server.bridge.clock.monotonic()   # work order 147: the last byte of the body is here. `came` to `whole` is the time of the upload, as this PC saw it
         try:
             try:
                 body, frames = parse(name, data)
             except (ValueError, TypeError, RecursionError) as error:
                 self.server.bridge.not_valid(name, error)
                 raise
-            answer = self.server.bridge.call(name, body, frames, came)
+            answer = self.server.bridge.call(name, body, frames, came, whole)
         except (ValueError, TypeError, RecursionError) as error:
             return self.reply(400, dict(error=str(error)[:300]))
         except Exception as error:  # a fault of the service is never a GO

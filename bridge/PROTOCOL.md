@@ -73,6 +73,26 @@ The service unpacks at most one frame, applies the base and compares the SHA-256
 
 After a move the board is new, so a difference saves little. `packed` without a base is almost as good there.
 
+### What the app sends (work order 147)
+
+Until work order 147 the app sent every frame whole: 1,895,400 bytes for each plan, each confirm and each result frame. Now `net/Packing.kt` packs each frame of the recorder (zlib, level 1), as a difference when the service surely has a base. The protocol did not change: the service of work order 122 reads these frames, and the service of today reads the whole frames of an older app.
+
+**The rule of the app for a base.** The service gives one ID to each frame that it tries to read, and `frame_ids` names them. The app takes a frame as a base only from an answer with the status 200 and without a refusal that names its ID (a refusal can come before or after the service read the frame). It uses the newest such frame, and only while fewer than 4 IDs came after it. After a call without a usable answer (a timeout, another status, a broken answer, Stop) nothing is a base, and after `base_gone` or `bad_frame` nothing is a base either: the next frame goes packed alone. A difference that is larger than 800 KB is compared with the frame packed alone, and the smaller one goes. A frame that is not `recorder` with 1,895,400 bytes goes as it is.
+
+The frames of several requests are never the base of each other inside one request: the service unpacks all frames of a request before it reads the first one.
+
+| Bytes of the body, order 147 (`wire_table.py --sends`; before: 1,895 KB for each frame) | Sends | Median | 90 % | Largest |
+|---|---|---|---|---|
+| planning frame, the first of a session (packed alone): the 27 moves of the app itself, 2026-12-25 | 27 | 1,085 KB | 1,128 KB | 1,130 KB |
+| live frame of a confirm (difference to the planning frame): the same 27 moves | 27 | 75 KB | 120 KB | 142 KB |
+| first frame after the move (difference to the live frame; the board is new) | 16 | 509 KB | 554 KB | 566 KB |
+| planning frame in preview after a judged move (difference to the last result frame; measured on the files, 5 moves) | 5 | 73 KB | - | 92 KB |
+| planning frame of the same board again (Plan tapped again; measured on the files) | 19 | 30 KB | 82 KB | 83 KB |
+
+The report of work order 147 has the same table for the 370 recorded sends of the PC tools. All 27 moves of the app got the same answers with whole frames and with these frames (plan, confirm and result, field by field without IDs and times).
+
+**What packing costs.** On the JVM of the PC (busy at that time): 54 ms for a frame packed alone, 29 ms for a difference of 500 KB (the hash and the difference included). Level 6 makes a frame 6 % smaller and takes 94 ms. The phone is taken as two to three times slower (an assumption: not measured on the phone). So level 1 stays.
+
 `device` is what `drag.py` asks the phone before a capture. Read it on the phone each time: `{"awake": true, "game_foreground": true, "display": "1080x2340"}`.
 
 ## Answers
@@ -96,6 +116,8 @@ A refusal is `{"refused": {"code", "phone", "text", "cells", "again"}}`. Show `p
 
 A refusal `text` that the tools wrote for the PC can name an option that the app cannot set (`--sticky`, `--shocked-series`). The service cuts such a sentence and ends the text with `In the app: ` and the `phone` text. The whole text is in `actions.log`.
 
+`line` (work order 147, in each answer to a request with frames) is what the service saw of the way of the request: `bytes` (the frames as they came), `upload_ms` (from the head of the request to the last byte of its body) and, for a `confirm` that came to the check, `to_request_ms` (from the ticket to the head of the request: the ticket answer on its way, the capture and the packing on the phone, the request on its way). No rule reads these numbers. A busy PC shows in `ms`, a slow line in `line`. The GO line of `actions.log` has the same three parts in words.
+
 `frame_ids` gives the ID of each frame of the request (`f1`, `f2`, ...). `ms` gives the time of each stage: `decode`, `read` (every reading before the search), `solve`, `check` (every cell of the plan against the frame), `gate` (the check before the touch, on the planning frame or on the live frame), `gate_ahead` (in a plan: the check of a live frame, done on the planning frame for `same_pixels`), `text` (the wait for the text reading).
 
 ## Another capture (work order 130)
@@ -118,6 +140,8 @@ A spark, a heart or a hit effect hides an enemy HP bar for 0.1 to 0.4 s, and som
 | `result` | `settled: false` with `again_ms` and `again`; at most 3 tries for one move | wait `again_ms`, capture, send `result` again. This is the loop that the app has for a board that moves |
 | `plan`, auto-wave | `need` with `code` and `phone`: 3 captures, 400 ms apart, once for each plan | send the captures in one request, as for GO and END marks. The first one that shows every bar is the planning frame |
 | `confirm`, auto-wave | a refusal `wave_not_same` or `capture_too_old` with `refused.again: fresh_frame`, and `again` beside `refused`; at most 5 live frames for one plan | wait `after_ms`, ask for a new ticket, capture, confirm again. **An app that does not do this stops, as before** |
+
+**Preview (work order 147).** A `confirm` that was refused only because its checks ended more than 3.0 s after the ticket has `again` with the code `too_old` in preview too. It changes nothing at the service: the plan stays open for the next live frame as before (at most 5 for one plan), and each one needs its own ticket and is judged from zero. An app can use it to capture again inside the same Go; the app of today shows the refusal and waits for another Go. A live frame from before its ticket gets no `again`.
 
 After such a `confirm`, `auto.may_continue` is false: auto-wave is stopped. Only the next live frame of the SAME plan can open it again, when it passes every check. Another call, another fault of that frame or an old ticket leaves it stopped.
 
@@ -183,6 +207,8 @@ With `go: true` the answer has `path`, `touch` (the finished event list) and `to
 - `captured_ms_ago` can only refuse: a value larger than the time since the ticket means a capture before the ticket. The time stamps can refuse too (see "Time stamps").
 - The service cannot see the way back. Thus the app starts a stopwatch when it sends the ticket request, and it does not touch when this stopwatch is above 3,000 ms at the touch-down. It also does not touch later than `touch_within_ms` after the answer came. Both are durations on one clock, so a wrong time of day on the phone changes nothing.
 - An old picture with a wrong `captured_ms_ago` is found by its time stamp, or when the session has seen it before (`old_frame`). The board comparison refuses another board. What stays open: an old picture of the same board that the service never saw, with a new time stamp.
+
+**The limit is the same on every line (work order 147).** The 3.0 s guard the time in which nobody looks at the screen: from the start of the last capture to the touch-down. A slow line makes this time longer, so a slow line gets a refusal, not a longer limit. The service counts from the ticket because it is the last moment on its own clock that is surely before the capture. No field of a request and no measurement of the line (`line`) moves the limit; `limits.capture_age_ms` of `session/start` is 3000 for every session. The report of work order 147 has what else guards the same time, and what a phone session must record before the limit can be another number.
 
 One GO for each plan. If the answer does not arrive, do not touch and do not repeat the confirm: send `result` with `not_sent`, then plan again. A plan takes at most 5 live frames, and only after `again: fresh_frame`.
 

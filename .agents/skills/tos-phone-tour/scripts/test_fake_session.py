@@ -41,9 +41,12 @@ case "$d" in
   *) d=$((d * ${TOS_TEST_TIMEOUT_SCALE:-8})) ;;
 esac
 if [ -n "$TOS_TEST_TIMEOUT_DRY" ]; then echo "timeout $d $*"; exit 0; fi
-if [ -x /usr/bin/timeout ]; then exec /usr/bin/timeout "$d" "$@"; fi
+for real in /usr/bin/timeout "$TOS_TEST_TIMEOUT_REAL"; do
+  if [ -x "$real" ]; then exec "$real" "$d" "$@"; fi
+done
 exec "$@"
 '''
+STAND_IN = ROOT / 'docs' / 'shared-harness' / 'posix-bin' / 'timeout'   # work order 135: macOS has no `timeout`
 
 
 def finished(done, limit=15 * TIMEOUT_SCALE):
@@ -111,6 +114,7 @@ class Rig:
         shim.mkdir()
         (shim / 'timeout').write_bytes(TIMEOUT_SHIM)
         (shim / 'timeout').chmod(0o755)
+        self.env['TOS_TEST_TIMEOUT_REAL'] = str(STAND_IN)
         self.env['PATH'] = f'{shim}{os.pathsep}{self.env.get("PATH", "")}'   # first: the scripts find this timeout before any other
         self.tool = None   # the tool run that owns the calls (TOS_FAKE_CMD); None = a raw adb typed by the operator
 

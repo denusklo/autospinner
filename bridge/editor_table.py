@@ -1,6 +1,6 @@
 """Work order 136 (ED-0 of the board editor, issue #87): what would an answer from the phone open? Recorded planning frames through the real service. Replay only: no phone, no adb. No tool is changed.
 
-    python bridge/editor_table.py --copy DIR [--without ID]                    a copy of the saved answers of the user (`review` and `labelled`) in DIR: each command below reads such a copy
+    python bridge/editor_table.py --copy DIR [--without ID,ID]                 a copy of the saved answers of the user (`review` and `labelled`) in DIR: each command below reads such a copy
     python bridge/editor_table.py --list LIST                                  every recorded planning frame, one line of JSON each (the same picture once)
     python bridge/editor_table.py --frames LIST --store DIR --out ROWS         (1) how the plan of each frame ends today
     python bridge/editor_table.py --answers ROWS --store DIR --out TRIED       (2) each frame of ROWS that ends in `unknown_rune` or `answer_missing`: an answer for the cell that the PC names, and plan again
@@ -8,8 +8,9 @@
     python bridge/editor_table.py --time ROWS --only NAMES --store DIR --out TIMES [--rounds 3]     (4) the time of a plan before and after a change of `provisional.jsonl` alone
     python bridge/editor_table.py --tables FILE [FILE ...]                     the tables of (1) to (4) from these files
 
---part I/N does every N-th line; each part that runs at the same time needs a copy of its own. A run that was stopped goes on where it was. All processes run below normal priority.
---without ID leaves one saved answer out of the copy (the start of its ID): what would be open if the user had not given it?
+--part I/N does every N-th line; each part that runs at the same time needs a copy of its own. --seconds S takes no new frame after S seconds, and the same command again goes on where it stopped (it
+skips the frames of --out). All processes run below normal priority.
+--without leaves saved answers out of the copy (the start of each ID): what would be open if the user had not given them?
 
 An answer here is what the design of the editor (section 4.2) gives to an answer of the app: a provisional record for one cell of the planning frame, with the colour that the reader gave, normal or
 enhanced, and no special handling. The store has no source `app` yet (order ED-1): the record names a model of judge-policy.json, and `app_rule` stands in the place of the policy. The key `today` of a
@@ -44,6 +45,7 @@ import judge_store  # noqa: E402
 import known_states  # noqa: E402
 import labelled  # noqa: E402
 import nodepool  # noqa: E402
+import numpy as np  # noqa: E402
 import reduced_table  # noqa: E402
 import replay_client  # noqa: E402
 import replay_session  # noqa: E402
@@ -56,16 +58,21 @@ STATES = 20_000                              # the work of one search (the one o
 MODEL = 'anthropic/claude-opus-5-5'          # a model of judge-policy.json: the store takes a record of a listed model only
 COLOURS = tuple(v.lower() for v in turn.NAMES.values())
 MOST = 30                                    # cells of a board
+NEAR = 64                                    # levels between the mean colours of two cells: more is another board (it saves the comparison of all pixels)
+SHEET = 'the answers of the sheet'
+CHAINS = 'normal', 'enhanced', 'wrong normal', 'wrong enhanced'   # what pass (2) answers. `wrong` is the control: one answer with a colour that the reader did not give
+CLOSED = 'an old answer for this place cannot be compared'
+OPEN = 'answers-of-a-run-are-inside'          # a file beside the copy while it holds answers of a run
 
 
 # ---- the copy of the saved answers ---------------------------------------------------------------------------------------------------
 def copy_store(to, without=''):
-    """`review` and `labelled` of the main folder in TO. The originals are only read. WITHOUT: the start of the ID of one answer that the copy does not have (in both sheets)."""
+    """`review` and `labelled` of the main folder in TO. The originals are only read. WITHOUT: the starts of the IDs of the answers that the copy does not have (in both sheets), joined by commas."""
     real, to = replay_session.main_folder() / 'phone' / 'datasets', Path(to)
     for name in ('review', 'labelled'):
         shutil.copytree(real / name, to / name)
-    if without:
-        key, = (k for k in review_queue.sheet(to / 'review') if k.startswith(without))
+    for start in filter(None, without.split(',')):
+        key, = (k for k in review_queue.sheet(to / 'review') if k.startswith(start))
         for path, column, value in ((to / 'review' / 'labels.csv', 'id', key), (to / 'labelled' / 'labels.csv', 'sample', labelled.sample_key(review_queue.item(to / 'review', key)))):
             with path.open(encoding='utf-8-sig', newline='') as sheet:
                 reader = csv.DictReader(sheet)
@@ -84,6 +91,8 @@ def answers_from(store):
         raise ValueError('--store names the real answers of the user: make a copy with --copy')
     if not (review / 'labels.csv').is_file():
         raise ValueError('--store: no copy there (make one with --copy)')
+    if (review.parent / OPEN).exists():
+        raise ValueError('--store: a run was stopped while its answers were in this copy: make a new copy with --copy')
     with patch.dict(os.environ, {'TOS_REVIEW': str(review), review_queue.SANDBOX_ENV: '1'}), patch.object(known_states, 'REVIEW', review):
         yield review
 
@@ -122,8 +131,9 @@ def pixels(path):
 
 
 def listed(shots):
-    """`recorded`, the same picture once (the one of a tool with options before a typed plan), each with the name of its board: the first frame of the same run folder that shows the same board."""
-    seen, folders = {}, {}
+    """`recorded`, the same picture once (the one of a tool with options before a typed plan), each with the name of its board: the first of these frames that shows the same board (for the gate:
+    drag.changed_cells), in any run folder. Some stages start with the same board each time."""
+    seen, shown = {}, []   # shown: (name, file, the mean colour of each of the 30 cells) of every board
     for case in recorded(shots):
         raw = pixels(shots / case['file'])
         if raw is None:
@@ -137,12 +147,12 @@ def listed(shots):
             if better:
                 one.update({k: case[k] for k in ('name', 'kind', 'options', 'then')})
             continue
-        board, near = drag.board(drag.raw_frame(raw)).copy(), folders.setdefault(case['name'].rpartition('/')[0], [])
-        first = next((name for name, other in reversed(near) if reduced_table.same_board(other, board)), None)
-        if first is None:
-            near.append((case['name'], board))
-            del near[:-12]
-        seen[key] = dict(case, board=first or case['name'], also=[])
+        board = drag.board(drag.raw_frame(raw))
+        look = board.reshape(5, 90, 6, 90, 3).mean(axis=(1, 3))
+        same = next((name for name, file, other in shown if np.abs(other - look).max() < NEAR and reduced_table.same_board(drag.board(drag.raw_frame(pixels(shots / file))), board)), None)
+        if same is None:
+            shown.append((case['name'], case['file'], look))
+        seen[key] = dict(case, board=same or case['name'], also=[])
     return list(seen.values())
 
 
@@ -182,11 +192,11 @@ def group_of(stop):
     return stop['check'], 'eye badge, colour not sure' if 'race_badge' in stop['text'] else ' and '.join(sorted({look_of(label) for _, label in stop['cells']}))
 
 
-def outcome(stop, then):
-    """What came of an answer for the cells of STOP: `path` (a plan, and the GO of the early check), another cell, the same cell again, or the code of another refusal."""
+def outcome(stop, then, given=()):
+    """What came of an answer for the cells of STOP: `path` (a plan, and the GO of the early check), another cell, a cell that has an answer already (GIVEN: all of them), or the code of another refusal."""
     if then['code'] not in ASKED:
         return then['code'] if then['code'] == 'path' else f'{then["code"]} ({"after" if then["planned"] else "before"} a plan)'
-    if {cell for cell, _ in then['cells']} - {cell for cell, _ in stop['cells']}:
+    if {cell for cell, _ in then['cells']} - {cell for cell, _ in stop['cells']} - set(given):
         return 'next cell'
     return 'same cell' if then['check'] == stop['check'] else f'same cell, now by the {then["check"]}'
 
@@ -308,10 +318,13 @@ class Answers:
 
     @contextlib.contextmanager
     def count(self):
-        """The answers count by the rule of the design. The line of each use is kept here and not written: the file of the uses lies in the review folder, and each new line makes the service
-        read every saved answer again (what this costs: `--time`)."""
+        """The answers count by the rule of the design; at the end the copy is as it was. The line of each use is kept here and not written: the file of the uses lies in the review folder, and each new
+        line makes the service read every saved answer again (what this costs: `--time`)."""
         with patch.object(judge_store, 'decide', app_rule), patch.object(judge_store, '_append', lambda _review, _name, line: self.uses.append(line)):
-            yield self
+            try:
+                yield self
+            finally:
+                self.clear()
 
     def picture(self, raw):
         """The PNG of a raw frame that the items of its cells cite."""
@@ -321,38 +334,49 @@ class Answers:
         return path
 
     def clear(self):
+        """The copy as it was."""
         for path, content in self.sheets.items():
             if path.read_bytes() != content:
                 path.write_bytes(content)
         for folder, names in self.before.items():
             for name in set(os.listdir(folder)) - names:
                 shutil.rmtree(folder / name) if (folder / name).is_dir() else (folder / name).unlink()
+        (self.review.parent / OPEN).unlink(missing_ok=True)
 
     def give(self, picture, cell, colour, state):
-        """An answer for CELL of the frame PICTURE. dict(refused: why the store takes no such record; today: why judge-policy.json lets it not count on a phone); '' where it does."""
+        """An answer for CELL of the frame PICTURE. dict(refused: why the store takes no such record; today: why judge-policy.json lets it not count on a phone); '' where it does. The store says `the user
+        answered the same rune` also when it cannot compare the frame of an old answer with this one (judge_store.same_rune, unreadable=True): then no record is taken for this place of ANY board."""
+        (self.review.parent / OPEN).touch()
         _, (key,) = self.make(picture.parent, [cell], image=picture.name, review=self.review, reask=True)
         record = judge_store.make_record(key, MODEL, dict(base=colour, states=[state], handling=review_queue.ORDINARY, confidence=1, reason='work order 136: as an answer of the app'))
         try:
             judge_store.put(self.review, record)
         except judge_store.StoreError as error:
-            return dict(refused=str(error)[:200], today='')
+            told = any(other != key and judge_store.user_answered(row) and judge_store.same_rune(self.review, key, other) for other, row in review_queue.sheet(self.review).items())
+            return dict(refused='the user has answered this rune' if told else CLOSED if 'the same rune' in str(error) else 'another reason', said=str(error)[:200], today='')
         return dict(refused='', today=self.decide(self.review, record, self.policy, 'phone')[1])
 
 
-def chain(desk, answers, picture, start, colour_of, state, most=MOST):
-    """START is a plan that stopped on cells that the PC does not know. An answer for each of them, the plan again, and so on until a path, another stop, or a stop that names no new cell.
-    COLOUR_OF(label): the colour of the answer. Returns one row for each round of answers: dict(answers, came = `outcome`, then = how the plan now ends, doors = the checks that used an answer)."""
-    answers.clear()
+def chain(desk, answers, raw, start, colour_of, state, live=None, most=MOST):
+    """START is a plan on the frame RAW that stopped on cells that the PC does not know. An answer for each of them, the plan again, and so on until a path, another stop, or a stop that names no new
+    cell. COLOUR_OF(label): the colour of the answer. After a path also the check before the touch, on LIVE (the recorded live capture of this board) or on RAW again. Returns one row for each round of
+    answers: dict(answers, came = `outcome`, then = how the plan now ends, doors = the checks that used an answer)."""
     now, given, rounds = start, set(), []
-    while now['code'] in ASKED and len(rounds) < most:
-        new = [dict(cell=cell, label=label, colour=colour_of(label)) for cell, label in now['cells'] if cell not in given]
-        if not new:
-            break
-        given |= {one['cell'] for one in new}
-        put = [dict(one, **answers.give(picture, one['cell'], one['colour'], state)) for one in new]
-        answers.uses, stop = [], now
-        now = desk.again()
-        rounds.append(dict(answers=put, came=outcome(stop, now), then=now, doors=sorted({use['what'] for use in answers.uses})))
+    with answers.count():
+        while now['code'] in ASKED and len(rounds) < most:
+            new = [dict(cell=cell, label=label, colour=colour_of(label)) for cell, label in now['cells'] if cell not in given]
+            if not new:
+                break
+            given |= {one['cell'] for one in new}
+            put = [dict(one, **answers.give(answers.picture(raw), one['cell'], one['colour'], state)) for one in new]
+            if all(one['refused'] for one in put):
+                rounds.append(dict(answers=put, came=f'no record: {put[0]["refused"]}', then=now, doors=[]))
+                break
+            answers.uses, stop = [], now
+            now = desk.again()
+            rounds.append(dict(answers=put, came=outcome(stop, now, given), then=now, doors=sorted({use['what'] for use in answers.uses})))
+        if now['code'] == 'path':
+            now['confirm'] = dict(desk.confirm(now['plan'], desk.another(live or raw)), live='the recorded live capture' if live else 'the planning picture again')
     return rounds
 
 
@@ -382,27 +406,19 @@ def asked(row):
     return next((stop for stop in (row, row.get('behind') or {}) if stop.get('code') in ASKED), None)
 
 
-def tried(desk, answers, case):
-    """(2) What the answers of the app open on the frame of CASE (a row of --frames that `asked` names)."""
-    raw = pixels(desk.shots / case['file'])
+def tried(desk, answers, case, chains, most=MOST):
+    """(2) What the answers of the app open on the frame of CASE (a row of --frames that `asked` names). One row for each of CHAINS, with at most MOST rounds of answers."""
+    raw, live = pixels(desk.shots / case['file']), pixels(desk.shots / case['live']) if case['live'] else None
     start = desk.ask(case, rules=case['code'] in ASKED)
     row = dict({k: case.get(k) for k in ('name', 'file', 'kind', 'then', 'board', 'flagged')}, start=start)
     if (start['code'], start['text']) != (asked(case)['code'], asked(case)['text']):
-        return dict(row, other=True)   # not the stop of (1)
-    picture = answers.picture(raw)
+        yield dict(row, chain=None)   # not the stop of (1)
+        return
     reader = lambda label: (colours_of(label) or COLOURS)[0]   # noqa: E731  a label without a colour: Water, one of the six keys
-    wrong = lambda label: next(c for c in COLOURS if c not in colours_of(label))   # noqa: E731
-    with answers.count():
-        for state in ('normal', 'enhanced'):
-            row[state] = chain(desk, answers, picture, start, reader, state)
-            end = row[state][-1]['then'] if row[state] else start
-            if end['code'] == 'path':   # and the check before the touch, on the recorded live capture where there is one
-                live = pixels(desk.shots / case['live']) if case['live'] else None
-                end['confirm'] = dict(desk.confirm(end['plan'], live or desk.another(raw)), live='the recorded live capture' if live else 'the planning picture again')
-        for state in ('normal', 'enhanced'):   # the control: a colour that the reader did not give, one round
-            row[f'wrong {state}'] = chain(desk, answers, picture, start, wrong, state, most=1)
-        answers.clear()
-    return row
+    foreign = lambda label: next(c for c in COLOURS if c not in colours_of(label))   # noqa: E731
+    for name in chains:
+        control, state = name.startswith('wrong '), name.split()[-1]
+        yield dict(row, chain=name, rounds=chain(desk, answers, raw, start, foreign if control else reader, state, live, 1 if control else most))
 
 
 # ---- (3) the saved answers of the user beside the reader -----------------------------------------------------------------------------------
@@ -447,7 +463,7 @@ def saved(review):
 
 
 def in_force(shots, review, case):
-    """(3) The saved answers that rule b of the cell check finds for the board of a planning frame (the same cell, the same pixels, the 30 cells of the board unchanged), beside what the reader says."""
+    """(3) The saved answers that rule b of the cell check finds for the board of the planning frame of CASE (the same cell, the same pixels, the 30 cells of the board unchanged), beside the reader."""
     frame = drag.raw_frame(pixels(shots / case['file']))
     found = board_answers.recent(review, board=turn.tiles(drag.board(frame)), similar=turn.answer_pixels)
     labels = reading(frame) if found else {}
@@ -559,34 +575,38 @@ def table_frames(rows):
 
 
 def table_tried(rows):
-    odd, rows = [row for row in rows if row.get('other')], [row for row in rows if not row.get('other')]
+    odd = sorted({row['name'] for row in rows if not row['chain']})
     if odd:
-        print(f'\nNOT the stop of (1) when it was asked again: {[row["name"] for row in odd]}')
-    came = lambda row, state: row[state][0]['came'] if row[state] else 'no record'   # noqa: E731
-    end = lambda row, state: row[state][-1]['came'] if row[state] else 'no record'   # noqa: E731
-    lines = []
-    for (check, look), mine in grouped(rows, lambda row: row['start']):
-        for state in ('normal', 'enhanced'):
-            opened = [row for row in mine if end(row, state) == 'path']
-            confirmed = [row[state][-1]['then']['confirm'] for row in opened]
-            lines.append((check, look, f'{len(mine)} ({boards(mine)})', state, counted(came(row, state) for row in mine), counted(end(row, state) for row in mine),
-                          counted(sum(len(r['answers']) for r in row[state]) for row in opened), counted(f'{c["code"]} on {c["live"]}' for c in confirmed), counted(came(row, f'wrong {state}') for row in mine)))
-    table(f'(2) An answer for the named cell, {len(rows)} frames ({boards(rows)} boards)', ('check', 'the reader says', 'frames (boards)', 'answer', 'after the first answer', 'at the end', 'answers until the path: frames', 'check before the touch', 'control: a colour that the reader did not give'), lines)
-    given = [(state, one) for row in rows for state in ('normal', 'enhanced') for r in row[state] for one in r['answers']]
-    table(f'(2) The {len(given)} records', ('state', 'records', 'not taken by the store', 'would count on a phone with the policy file of today', 'why not'),
-          [(state, len(mine), sum(bool(one['refused']) for one in mine), sum(not one['refused'] and not one['today'] for one in mine), counted(one['refused'][:90] or one['today'][:90] for one in mine if one['refused'] or one['today']))
-           for state in ('normal', 'enhanced') if (mine := [one for name, one in given if name == state])])
-    used = defaultdict(set)
+        print(f'\nNOT the stop of (1) when it was asked again: {odd}')
+    frames = {}
     for row in rows:
+        if row['chain']:
+            frames.setdefault(row['name'], dict(row))[row['chain']] = row['rounds']
+    frames = list(frames.values())
+    came = lambda mine, name, n: counted(row[name][n]['came'] for row in mine if name in row)   # noqa: E731
+    lines = []
+    for (check, look), mine in grouped(frames, lambda row: row['start']):
         for state in ('normal', 'enhanced'):
-            for r in row[state]:
-                for door in r['doors']:
-                    used[state, re.sub(r'(?:for cell )?[0-5],[0-4]|(?:Water|Fire|Wood|Light|Dark|Heart|water|fire|wood|light|dark|heart)(?=[ /])', '..', door)].add(row['name'])
+            opened = [row[state] for row in mine if state in row and row[state][-1]['came'] == 'path']
+            confirmed = [rounds[-1]['then']['confirm'] for rounds in opened]
+            lines.append((check, look, f'{len(mine)} ({boards(mine)})', state, came(mine, state, 0), came(mine, state, -1), counted(sum(len(r['answers']) for r in rounds) for rounds in opened),
+                          counted(f'{c["code"]} on {c["live"]}' for c in confirmed), came(mine, f'wrong {state}', 0)))
+    table(f'(2) An answer for the named cell, {len(frames)} frames ({boards(frames)} boards)', ('check', 'the reader says', 'frames (boards)', 'answer', 'after the first answer', 'at the end', 'answers until the path: frames', 'check before the touch', 'control: a colour that the reader did not give'), lines)
+    lines, used = [], defaultdict(set)
+    for state in ('normal', 'enhanced'):
+        rounds = [(row['name'], r) for row in frames for r in row.get(state, ())]
+        given = [one for _, r in rounds for one in r['answers']]
+        lines.append((state, len(given), sum(bool(one['refused']) for one in given), sum(not one['refused'] and not one['today'] for one in given), counted(one['refused'] or re.sub('(?:' + '|'.join(COLOURS) + ')(?= )', '..', one['today'])[:90] for one in given if one['refused'] or one['today'])))
+        for name, r in rounds:
+            for door in r['doors']:
+                used[state, re.sub(r'(?:for cell )?[0-5],[0-4]|(?:' + '|'.join(turn.NAMES.values()) + ')(?=/)', '..', door)].add(name)
+    table('(2) The records', ('state', 'records', 'not taken by the store', 'would count on a phone with the policy file of today', 'why not'), lines)
     table('(2) Which rules read the records (the line that the tools log for each use)', ('state', 'use', 'frames'), [(state, door, len(names)) for (state, door), names in sorted(used.items())])
 
 
 def table_saved(rows):
-    sheet, plans = [row for row in rows if 'handling' in row], [row for row in rows if 'handling' not in row]
+    sheet, plans = ([one for row in rows if (row['name'] == SHEET) == wanted for one in row['saved']] for wanted in (True, False))
+    print(f'\n(3) reads the sheet of the user ({len(sheet)} rune answers on {len({one["frame"] for one in sheet})} frames) and {len(rows) - 1} planning frames')
     kind = lambda row: 'not read' if row['says'] == 'not read' else f'{"sure" if row["sure"] else "not sure"}: {row["says"]}'   # noqa: E731
     lines = []
     for title, mine in (('the rune answers of the sheet, on the frame of the question', sheet), ('the planning frames of (1) with a saved answer in force for their board (rule b)', plans)):
@@ -595,7 +615,7 @@ def table_saved(rows):
             found[kind(row)].append(row)
         lines += [(title, says, len(group), len({row.get('board', row['frame']) for row in group})) for says, group in sorted(found.items())]
     table('(3) What the reader says about a cell that the user has answered', ('cells', 'the reader is: its colour is', 'cells', 'boards'), lines)
-    table('(3) Each cell where the colours differ', ('frame', 'cell', 'the user', 'the reader'), [(row['frame'], row['cell'], row['user'], row['reader']) for row in rows if row['says'] == 'other colour'])
+    table('(3) Each cell where the colours differ', ('frame', 'cell', 'the user', 'the reader'), [(row['frame'], row['cell'], row['user'], row['reader']) for row in sheet + plans if row['says'] == 'other colour'])
 
 
 def table_times(rows):
@@ -613,7 +633,7 @@ def tables(rows):
     failed = [row for row in rows if 'failed' in row]
     if failed:
         print(f'NOT asked, because the service did not take the request: {len(failed)}: ' + '; '.join(f'{row["name"]} ({row["failed"][:80]})' for row in failed))
-    for show, key in ((table_frames, 'options'), (table_tried, 'start'), (table_saved, 'says'), (table_times, 'what')):
+    for show, key in ((table_frames, 'options'), (table_tried, 'start'), (table_saved, 'saved'), (table_times, 'what')):
         mine = [row for row in rows if key in row]
         if mine:
             show(mine)
@@ -634,12 +654,14 @@ def main(argv=None):
     what.add_argument('--saved', type=Path, metavar='ROWS')
     what.add_argument('--time', type=Path, metavar='ROWS')
     what.add_argument('--tables', type=Path, nargs='+', metavar='FILE')
-    p.add_argument('--without', default='', metavar='ID', help='with --copy: the start of the ID of one saved answer that the copy does not have')
+    p.add_argument('--without', default='', metavar='ID', help='with --copy: the start of the ID of each saved answer that the copy does not have, joined by commas')
     p.add_argument('--store', type=Path, metavar='DIR')
     p.add_argument('--out', type=Path, metavar='FILE')
     p.add_argument('--only', default='', metavar='NAMES', help='only the frames whose name has one of these texts (joined by commas)')
     p.add_argument('--part', default='0/1', metavar='I/N')
     p.add_argument('--rounds', type=int, default=3)
+    p.add_argument('--most', type=int, default=MOST, help='with --answers: the most answers in a row for one frame (a board can ask for 30 cells, one after the other)')
+    p.add_argument('--seconds', type=float, default=float('inf'), help='take no new frame after this time; the same command again goes on there')
     a = p.parse_args(argv)
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     if a.tables:
@@ -662,7 +684,10 @@ def main(argv=None):
     todo = [case for case in rows_of(a.frames or a.answers or a.saved or a.time) if any(text in case['name'] for text in a.only.split(','))]
     if a.answers:
         todo = [case for case in todo if asked(case)]
-    done = {row.get('name') for row in rows_of(a.out)}
+    if a.saved:
+        todo = [dict(name=SHEET), *todo]
+    done, clock = {(row.get('name'), row.get('chain')) for row in rows_of(a.out)}, clocks.Steady()
+    end = clock.monotonic() + a.seconds
 
     def keep(row, line=''):
         with a.out.open('a', encoding='utf-8') as out:
@@ -670,22 +695,28 @@ def main(argv=None):
         if line:
             print(line, flush=True)
     with tempfile.TemporaryDirectory(prefix='editor-') as tmp, answers_from(a.store) as review:
-        if a.saved:
-            for row in [*(saved(review) if part == 0 else ()), *(row for case in todo[part::parts] for row in in_force(shots, review, case))]:
-                keep(row)
-            return 0
         runs, pictures = Path(tmp) / 'runs', Path(tmp) / 'pictures'
         runs.mkdir(), pictures.mkdir()
         with Desk(shots, review, runs, clock=clocks.Steady() if a.time else None) as desk:
-            answers = None if a.frames else Answers(review, pictures)
-            for case in [case for case in todo[part::parts] if case['name'] not in done]:
+            answers = Answers(review, pictures) if a.answers or a.time else None
+            chains = lambda case: [name for name in (CHAINS if a.answers else (None,)) if (case['name'], name) not in done]   # noqa: E731
+            left = [case for case in todo[part::parts] if chains(case)]
+            for n, case in enumerate(left):
+                if clock.monotonic() > end:
+                    print(f'STOPPED by --seconds: {len(left) - n} frames of this part are left')
+                    break
                 try:
                     if a.frames:
                         row = first(desk, case)
                         keep(row, f'{row["name"]} {row["code"]} {row["check"] or ""} {row["cells"] or ""} {(row.get("behind") or {}).get("code", "")}')
                     elif a.answers:
-                        row = tried(desk, answers, case)
-                        keep(row, f'{row["name"]} {row["start"]["check"]} {row["start"]["cells"]} ' + ' | '.join(f'{state}: {[r["came"] for r in row.get(state, ())]}' for state in ('normal', 'enhanced', 'wrong normal', 'wrong enhanced')))
+                        for row in tried(desk, answers, case, chains(case), a.most):
+                            keep(row, f'{row["name"]} {row["start"]["check"]} {row["start"]["cells"]} {row["chain"]}: {[r["came"] for r in row.get("rounds", ())]}')
+                            if clock.monotonic() > end:
+                                break
+                    elif a.saved:
+                        found = list(saved(review)) if case['name'] == SHEET else in_force(shots, review, case)
+                        keep(dict(name=case['name'], saved=found), f'{case["name"]} {counted(row["says"] for row in found)}' if found else '')
                     else:
                         for row in timed(desk, answers, case, a.rounds):
                             keep(row, f'{row["frame"]} round {row["round"]}: {row["what"]}: {row["code"]} {row["wall_ms"]} ms, load {row["busy"]} % {row.get("text", "")}')

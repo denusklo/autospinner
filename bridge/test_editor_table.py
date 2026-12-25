@@ -31,9 +31,11 @@ import enhanced  # noqa: E402
 import judge_store  # noqa: E402
 import known_states  # noqa: E402
 import labelled  # noqa: E402
+import numpy as np  # noqa: E402
 import replay_session  # noqa: E402
 import review_queue  # noqa: E402
 import special_cells  # noqa: E402
+import state_kinds  # noqa: E402
 import turn  # noqa: E402
 
 NORMAL = review_queue.ORDINARY
@@ -128,6 +130,7 @@ class Words(unittest.TestCase):
         for then, wanted in ((dict(code='path'), 'path'), (dict(stop, cells=[('2,1', 'Fire')]), 'next cell'), (dict(stop), 'same cell'), (dict(stop, code='answer_missing', check='gate'), 'same cell, now by the gate'),
                              (dict(code='no_plan', planned=False), 'no_plan (before a plan)'), (dict(code='gate_refused', planned=True), 'gate_refused (after a plan)')):
             self.assertEqual(et.outcome(stop, then), wanted)
+        self.assertEqual(et.outcome(stop, dict(stop, code='answer_missing', check='gate', cells=[('0,0', 'Water^')]), {'0,0', '1,1'}), 'same cell, now by the gate')   # a cell that was answered in an earlier round
 
 
 class Recorded(unittest.TestCase):
@@ -143,18 +146,18 @@ class Recorded(unittest.TestCase):
                     (folder / file.replace('__', '.').replace('_', '-')).write_bytes(data)
             typed = 'drag-gate-7.raw | {}.ref.raw | {}.log | animated=none | guard one drag from (0, 0), 3 moves'
             native = cv2.imencode('.png', cv2.resize(drag.raw_frame(tb.frame()), (1080, 2340)))[1].tobytes()
-            run('run-a', ['w1 | guarded spin --first-combos=5+ | w1.log', 'w1 | guarded spin exit 1 | do not retry automatically', typed.format('w1', 'hand'), 'w2 | guarded spin --dry | w2.log', 'w3 | guarded spin | w3.log',
-                          'gone | guarded spin | gone.log', 'drag-gate-8.raw | big.png | big.log | animated=none | guard one drag from (0, 0), 3 moves'],
+            run('run-a', ['w1 | guarded spin --first-combos=5+ | w1.log', 'w1 | guarded spin exit 1 | do not retry automatically', typed.format('w1', 'hand'), 'w2 | guarded spin --dry | w2.log', 'w3 | guarded spin --dry | w3.log',
+                          'gone | guarded spin --dry | gone.log', 'drag-gate-8.raw | big.png | big.log | animated=none | guard one drag from (0, 0), 3 moves'],
                 w1__ref__raw=tb.frame(), drag_gate_7__raw=tb.frame(), w2__ref__raw=tb.frame(), w3__ref__raw=tb.frame(tb.other_board()), big__png=native)
             run('run-b', [typed.format('x', 'early'), 'x | guarded spin --total-combos=7+ | x.log'], x__ref__raw=tb.frame())   # the person planned first, then the tool
-            run('fake-c', ['w1 | guarded spin | w1.log'], w1__ref__raw=tb.frame())
+            run('fake-c', ['w1 | guarded spin --dry | w1.log'], w1__ref__raw=tb.frame())
             loop = shots / 'run-a' / 'turn-loop-1'
             picture(loop, 'turn-001', tb.PLAIN)
             (loop / 'turns.jsonl').write_text(json.dumps(dict(turn=1, image='turn-001.png', flags=['--beam=800'], reason='max_turns')) + '\n', encoding='utf-8')
             rows = {row['name']: row for row in et.listed(shots)}
         self.assertEqual(set(rows), {'run-a/w1', 'run-a/w2', 'run-a/w3', 'run-b/x', 'run-a/turn-loop-1/turn-001'})   # no fake phone, no native picture, no frame that was not kept
         self.assertEqual({name: row['board'] for name, row in rows.items()},
-                         {'run-a/w1': 'run-a/w1', 'run-a/w2': 'run-a/w1', 'run-a/w3': 'run-a/w3', 'run-b/x': 'run-b/early', 'run-a/turn-loop-1/turn-001': 'run-a/turn-loop-1/turn-001'})
+                         {'run-a/w1': 'run-a/w1', 'run-a/w2': 'run-a/w1', 'run-a/w3': 'run-a/w3', 'run-b/x': 'run-a/w1', 'run-a/turn-loop-1/turn-001': 'run-a/w1'})   # one board in three folders
         w1, x = rows['run-a/w1'], rows['run-b/x']
         self.assertEqual((w1['kind'], w1['options'], w1['live'], w1['also']), ('spin.sh', ['--first-combos=5+'], 'run-a/drag-gate-7.raw', ['run-a/hand']))
         self.assertEqual((x['kind'], x['options'], x['also']), ('spin.sh', ['--total-combos=7+'], ['run-b/early']))
@@ -190,6 +193,20 @@ class Copy(unittest.TestCase):
             self.assertNotIn(review_queue.SANDBOX_ENV, os.environ)
         self.assertEqual(known_states.REVIEW, before)
 
+    def test_a_copy_that_a_stopped_run_left_open_is_refused(self):
+        review = store(self.tmp)
+        before = content(self.tmp)
+        path = picture(self.tmp / 'run', 'asked', tb.PLAIN)
+        answers = et.Answers(review, path.parent)
+        self.assertEqual(answers.give(path, '2,2', 'water', 'normal'), dict(refused='', today=''))
+        with self.assertRaisesRegex(ValueError, 'was stopped'), et.answers_from(self.tmp):
+            self.fail('a copy with the answers of another run was taken')
+        answers.clear()
+        path.unlink()
+        self.assertEqual(content(self.tmp), before)
+        with et.answers_from(self.tmp):
+            pass
+
     def test_a_copy_with_and_without_one_answer(self):
         main = self.tmp / 'main'
         review, portable = store(main / 'phone' / 'datasets'), main / 'phone' / 'datasets' / 'labelled'
@@ -203,6 +220,7 @@ class Copy(unittest.TestCase):
         with patch.object(replay_session, 'main_folder', lambda: main):
             et.copy_store(self.tmp / 'whole')
             et.copy_store(self.tmp / 'less', keys['fire'][:12])
+            et.copy_store(self.tmp / 'none', f'{keys["fire"][:12]},{keys["water"]}')
             with self.assertRaises(FileExistsError):
                 et.copy_store(self.tmp / 'whole')
         for folder in (main / 'phone' / 'datasets', self.tmp / 'whole'):   # the originals were only read
@@ -210,6 +228,7 @@ class Copy(unittest.TestCase):
         self.assertIn('different handling', known_states.KnownStates(self.tmp / 'whole' / 'review').kind_handling('enhanced')[1])
         less = known_states.KnownStates(self.tmp / 'less' / 'review')
         self.assertEqual((less.kind_handling('enhanced'), less.skipped), ((NORMAL, ''), []))
+        self.assertEqual(known_states.KnownStates(self.tmp / 'none' / 'review').kind_handling('enhanced')[1], 'no user answer for the state enhanced')
 
 
 class Opened(unittest.TestCase):
@@ -234,22 +253,23 @@ class Opened(unittest.TestCase):
     def case(self, name, live=None):
         return dict(name=f'run/{name}', file=f'run/{name}.ref.raw', kind='spin.sh', options=['--first-combos=3+'], then='refused', live=live, board=f'run/{name}')
 
-    def chain(self, name, state, answers=None, colour=lambda label: (et.colours_of(label) or et.COLOURS)[0]):
-        """[what came of each round of answers] and the last row."""
+    def start(self, name):
         start = self.desk.ask(self.case(name))
         self.assertIn(start['code'], et.ASKED, start)
-        answers = answers or self.answers
-        with answers.count():
-            rounds = et.chain(self.desk, answers, answers.picture(et.pixels(self.shots / 'run' / f'{name}.ref.raw')), start, colour, state)
-            answers.clear()
-        return start, rounds
+        return start
+
+    def chain(self, name, start, state, answers=None, colour=lambda label: (et.colours_of(label) or et.COLOURS)[0]):
+        """The rounds of answers after START, the stop of the frame NAME (the last frame that was asked)."""
+        return et.chain(self.desk, answers or self.answers, et.pixels(self.shots / 'run' / f'{name}.ref.raw'), start, colour, state)
 
     def test_a_rune_that_the_cell_check_does_not_know(self):
         """The whole row of the table: either answer opens the stop, with the colour of the reader only; the check before the touch passes on another capture; and the copy is as it was."""
         before = content(self.review)
         case = et.first(self.desk, self.case('spot', live='run/live.raw'))
         self.assertEqual((case['code'], case['check'], case['cells'], case['planned'], case['flagged']), ('unknown_rune', 'cell check', [('2,2', 'Water')], True, []), case)
-        row = et.tried(self.desk, self.answers, case)
+        rows = list(et.tried(self.desk, self.answers, case, et.CHAINS))
+        self.assertEqual([one['chain'] for one in rows], list(et.CHAINS))
+        row = {one['chain']: one['rounds'] for one in rows}
         for state in ('normal', 'enhanced'):
             self.assertEqual([r['came'] for r in row[state]], ['path'], row[state])
             self.assertEqual([(one['cell'], one['colour'], one['refused']) for one in row[state][0]['answers']], [('2,2', 'water', '')])
@@ -261,18 +281,19 @@ class Opened(unittest.TestCase):
         self.assertEqual(content(self.review), before)
 
     def test_the_next_cell(self):
-        start, rounds = self.chain('two', 'normal')
+        start = self.start('two')
+        rounds = self.chain('two', start, 'normal')
         self.assertEqual(start['cells'], [('2,2', 'Water')])
         self.assertEqual([(r['came'], [one['cell'] for one in r['answers']]) for r in rounds], [('next cell', ['2,2']), ('path', ['4,3'])])
 
     def test_a_glow_needs_the_answer_enhanced_and_the_gate_reads_the_record_too(self):
-        start, rounds = self.chain('glow', 'normal')
+        start = self.start('glow')
         self.assertEqual((start['check'], start['cells'], start['planned']), ('reader', [('3,0', 'Water^')], False))
-        self.assertEqual([r['came'] for r in rounds], ['same cell'])
-        _, rounds = self.chain('glow', 'enhanced')
+        self.assertEqual([r['came'] for r in self.chain('glow', start, 'normal')], ['same cell'])
+        rounds = self.chain('glow', start, 'enhanced')
         self.assertEqual([r['came'] for r in rounds], ['path'], rounds)
         self.assertEqual(rounds[0]['doors'], ['it covers an unknown or special cell', 'it names Water/enhanced for cell 3,0'])   # two rules: rule b, and KnownStates.covered in the gate
-        _, rounds = self.chain('glow', 'enhanced', colour=lambda _label: 'heart')   # the reader said Water: rule b takes any colour for a glow, and the solver plays it
+        rounds = self.chain('glow', start, 'enhanced', colour=lambda _label: 'heart')   # the reader said Water: rule b takes any colour for a glow, and the solver plays it
         self.assertEqual([r['came'] for r in rounds], ['path'], rounds)
         self.assertEqual(rounds[0]['then']['letters'][0][3], 'h')
 
@@ -281,16 +302,26 @@ class Opened(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             told_by_user(store(tmp), picture(tmp, 'old', tb.PLAIN), '5,0', 'fire', 'enhanced', 'unknown')
             with et.answers_from(tmp) as review:
-                _, rounds = self.chain('glow', 'enhanced', et.Answers(review, Path(tmp)))
+                rounds = self.chain('glow', self.start('glow'), 'enhanced', et.Answers(review, Path(tmp)))
         self.assertEqual([r['came'] for r in rounds], ['same cell, now by the gate'], rounds)
         self.assertEqual((rounds[0]['then']['code'], rounds[0]['then']['planned']), ('answer_missing', True))
 
+    def test_a_record_that_the_store_does_not_take(self):
+        """The answer of the user wins for its own rune. But an old answer on a board of 30 iced runes closes its place on EVERY board: no cell of that frame can be compared (judge_store.same_rune)."""
+        ice = np.tile(state_kinds.small(cv2.imread(str(state_kinds.FIXTURES / 'iced-heart.png'))), (5, 6, 1))
+        for board, base, state, handling, why in ((spotted((2, 2)), 'water', 'locked', NORMAL, 'the user has answered this rune'), (ice, 'heart', 'iced', 'must clear', et.CLOSED)):
+            with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
+                told_by_user(store(tmp), picture(tmp, 'old', board), '2,2', base, state, handling)
+                with et.answers_from(tmp) as review:
+                    rounds = self.chain('spot', self.start('spot'), 'normal', et.Answers(review, Path(tmp)))
+                self.assertEqual([r['came'] for r in rounds], [f'no record: {why}'], rounds)
+
     def test_another_mark_stays_closed(self):
-        start, _ = self.chain('thorn', 'normal')
+        start = self.start('thorn')
         self.assertEqual((start['check'], start['cells'][0][0]), ('reader', '0,0'))
         self.assertRegex(start['cells'][0][1], r'\*$')
         for state in ('normal', 'enhanced'):
-            self.assertEqual([r['came'] for r in self.chain('thorn', state)[1]], ['same cell'])
+            self.assertEqual([r['came'] for r in self.chain('thorn', start, state)], ['same cell'])
 
 
 class Learned(unittest.TestCase):
@@ -361,8 +392,8 @@ class Tables(unittest.TestCase):
         start = dict(code='unknown_rune', text='', check='reader', cells=[['1,1', 'Water^']])
         one = lambda came, **then: [dict(came=came, answers=[dict(cell='1,1', refused='', today='')], doors=['it names Water/enhanced for cell 1,1'], then=then)]   # noqa: E731
         go = dict(confirm=dict(code='go', live='the recorded live capture'))
-        row = {'name': 'a', 'board': 'a', 'start': start, 'normal': one('same cell'), 'enhanced': one('path', **go), 'wrong normal': one('same cell'), 'wrong enhanced': one('path')}
-        text = self.printed([row, dict(name='b', start=start, other=True)])
+        rounds = {'normal': one('same cell'), 'enhanced': one('path', **go), 'wrong normal': one('same cell'), 'wrong enhanced': one('path')}
+        text = self.printed([*(dict(name='a', board='a', start=start, chain=name, rounds=r) for name, r in rounds.items()), dict(name='b', start=start, chain=None)])
         self.assertIn('| reader | X^ | 1 (1) | normal | same cell 1 | same cell 1 | - | - | same cell 1 |', text)
         self.assertIn('| reader | X^ | 1 (1) | enhanced | path 1 | path 1 | 1 1 | go on the recorded live capture 1 | path 1 |', text)
         self.assertIn('| enhanced | it names ../enhanced .. | 1 |', text)
@@ -372,7 +403,9 @@ class Tables(unittest.TestCase):
         self.assertEqual(et.beside('heart', 'Water^', False), dict(reader='Water^', sure=False, says='other colour'))
         self.assertEqual(et.beside('heart', 'Hurricane', False)['says'], 'no colour')
         self.assertEqual(et.beside('heart', 'Heart', True)['says'], 'same')
-        text = self.printed([dict(frame='x/y.png', cell='1,1', user='heart:normal', handling='', **et.beside('heart', 'Fire', True)), dict(frame='x/z', board='x/z', cell='2,1', user='fire:normal', **et.beside('fire', 'Fire', True))])
+        text = self.printed([dict(name=et.SHEET, saved=[dict(frame='x/y.png', cell='1,1', user='heart:normal', handling='', **et.beside('heart', 'Fire', True))]), dict(name='x/a', saved=[]),
+                             dict(name='x/z', saved=[dict(frame='x/z', board='x/z', cell='2,1', user='fire:normal', **et.beside('fire', 'Fire', True))])])
+        self.assertIn('(1 rune answers on 1 frames) and 2 planning frames', text)
         self.assertIn('| the rune answers of the sheet, on the frame of the question | sure: other colour | 1 | 1 |', text)
         self.assertIn('| x/y.png | 1,1 | heart:normal | Fire |', text)
 

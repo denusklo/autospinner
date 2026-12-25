@@ -383,8 +383,8 @@ test('the caller: HEAD and the number of uncommitted files are those of the work
   makeWorld();
   for (const [from, folder] of [[SIDE, SIDE], [path.join(SIDE, 'android'), SIDE], [HERE, HERE], [os.homedir(), HERE], [ROOT, HERE]]) assert.strictEqual(path.resolve(here().callersFolder(from)), folder, from);
   const [t1, t2] = [HERE, SIDE].map(folder => git(folder, 'rev-parse', 'HEAD'));
-  const trial = git(HERE, 'commit-tree', `${t2}^{tree}`, '-p', t2, '-m', 'a trial merge without a branch');
-  for (const [name, commit, folder, number] of [['wo/t2', t2, HERE, 2], ['refs/heads/wo/t2', t2, HERE, 2], ['wo/t1', t1, SIDE, 1], ['', t1, HERE, 1], [t2, t2, SIDE, 2], [trial, trial, SIDE, 2], [t1, t1, SIDE, 0]])
+  const trial = git(HERE, 'commit-tree', `${t2}^{tree}`, '-p', t2, '-m', 'a trial commit: it can hold the uncommitted files');
+  for (const [name, commit, folder, number] of [['wo/t2', t2, HERE, 2], ['refs/heads/wo/t2', t2, HERE, 2], ['wo/t1', t1, SIDE, 1], ['', t1, HERE, 1], [t2, t2, SIDE, 2], [trial, trial, SIDE, 0], [t1, t1, SIDE, 0]])
     assert.strictEqual(here().uncommittedFiles(name, commit, folder), number, `${name || 'HEAD'} from ${path.basename(folder)}`);
   git(HERE, 'worktree', 'add', '-q', '-b', 'wo/t3', path.join(SCRATCH, 'gone'));
   fs.rmSync(path.join(SCRATCH, 'gone'), { recursive: true, force: true });

@@ -17,7 +17,7 @@ node docs/shared-harness/remote-android.js [COMMIT] [--build]
 ```
 
 - Without COMMIT it takes the `HEAD` of the worktree in which you start it. `--build` also makes the debug APK and prints its size and SHA-256.
-- Only committed files run. If the worktree of the commit has uncommitted files, the first and the last line say `(N uncommitted file(s) NOT in it)`.
+- Only committed files run. If the worktree of the commit has uncommitted files, the first and the last line say `(N uncommitted file(s) NOT in it)`. For a trial merge they say nothing.
 - It is a watched job (`remote-android-ORDER`). The result of every test is in a JSON file. The line `REPORT:` names it.
 - Exit 0 PASS, 1 FAIL (a test failed, or the commit does not build), 2 refused here, 3 INCOMPLETE. The header of the file has the full rules.
 - One call at a time runs there. A second call waits (`--wait`). A test tier of `run-tests.js` can run beside it. The output names the load.

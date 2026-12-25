@@ -4,7 +4,8 @@ Purpose: Run the Android tests of ONE commit on the second machine (the Mac mini
          The result is an EARLY check for work in android/. The merge check stays `harness-check.js --android` on the PC (docs/shared-harness/SECOND-MACHINE-ANDROID.md, section 1).
 Usage: node docs/shared-harness/remote-android.js [COMMIT] [--build] [--wait MIN] [--limit MIN] [--config FILE]
   COMMIT    default HEAD of the worktree that you call it from (from outside of the repository: of the worktree of this file). Only what is committed runs: the first and the last line
-            count the uncommitted files of the worktree of the named branch, else those of your worktree when its HEAD is in the commit.
+            count the uncommitted files of the worktree of the named branch, else those of your worktree when its HEAD is the commit. For another commit (a trial merge) they say nothing:
+            it can hold these files.
   --build   also the debug APK, as `harness-check.js --android` does. The APK is not sent back: another debug key signs it there, so it is never for the phone.
   --wait    minutes to wait while another call runs there (default 10). --limit: minutes for the whole call (default 20; a run takes about 1).
 It starts itself as a watched job (watch-job.js), so the watchdog tells the commander when it ended. The job is `remote-android-NAME`: NAME comes from COMMIT, or from the branch of your
@@ -359,11 +360,12 @@ function callersFolder(from = process.cwd()) {
   return common && common === at(ROOT)[1] ? top : ROOT;
 }
 
-/** How many uncommitted files are not in the run: those of the worktree of the named branch, else those of the caller when its HEAD is in the commit (also below a trial merge). */
+/** How many uncommitted files are not in the run: those of the worktree of the named branch, else those of the caller when its HEAD is the commit. A trial commit on top of HEAD can hold the
+ *  uncommitted files, so nothing is said about it. */
 function uncommittedFiles(name, commit, folder) {
   const branch = `branch refs/heads/${name.replace(/^refs\/heads\//, '')}`;
   const named = git(['worktree', 'list', '--porcelain']).stdout.split('\n\n').map(text => text.split('\n')).find(lines => lines.includes(branch));
-  const tree = named ? named[0].replace(/^worktree /, '') : git(['-C', folder, 'merge-base', '--is-ancestor', 'HEAD', commit]).status === 0 ? folder : '';
+  const tree = named ? named[0].replace(/^worktree /, '') : git(['-C', folder, 'rev-parse', 'HEAD']).stdout.trim() === commit ? folder : '';
   if (!tree) return 0;
   const status = git(['-C', tree, '--no-optional-locks', 'status', '--porcelain']);   // no lock: it can be the folder of another agent
   return status.status === 0 ? status.stdout.split('\n').filter(Boolean).length : 'an unknown number of';

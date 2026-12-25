@@ -22,6 +22,7 @@ import replay_client  # noqa: E402
 import seam  # noqa: E402
 import special_cells  # noqa: E402
 import test_gate_area as area  # noqa: E402
+import wire_table  # noqa: E402
 
 RULES = {'--first-combos': '3+'}
 frame, taken = base.frame, replay_client.taken   # taken(data, stamp): a capture with its own time stamp
@@ -429,6 +430,265 @@ class Beside(Stamped):
         board = area.picture('sticky')
         said = [any(seen.state == 'sticky' and seen.confident for kinds in read(board, Examples(d)).cells.values() for seen in kinds) for d in (0.1, 9.0, 0.1)]
         self.assertEqual(said, [True, False, True])
+
+
+class Rule(unittest.TestCase):
+    """Work order 147 round 2: the Python copy of the rule of the app (wire_table.Phone) plays the steps of golden/base-rule.json. PackingTest.kt plays the same file with the Kotlin code."""
+
+    def test_the_python_copy_of_the_rule_names_the_bases_of_the_shared_file(self):
+        cases = json.loads((HERE / 'golden' / 'base-rule.json').read_text(encoding='utf-8'))['cases']
+        self.assertGreaterEqual(len(cases), 11)
+        marks = iter(range(1, 250))
+        shots = lambda count: [bytes([next(marks)]) * wire_table.Phone.WHOLE for _ in range(count)]   # noqa: E731
+        for case in cases:
+            app = wire_table.Phone(1, 'no request')
+            self.addCleanup(app.http.close)
+            for n, (step, *args) in enumerate(case['steps']):
+                if step == 'base':
+                    self.assertEqual(app._entry(shots(1)[0])[0].get('base'), args[0], f'{case["name"]}: step {n}')
+                elif step == 'lost':
+                    app.lost(shots(args[0]))
+                elif step == 'answered':
+                    app.answered(shots(args[0]), args[1], args[2])
+                else:
+                    dict(start=app.started, forget=app.forget)[step]()
+
+
+class Wire(Stamped):
+    """Work order 147: the app sends fewer bytes (wire_table.Phone is the rule of android/.../net/Packing.kt in Python), the service says where the time went, and no age rule moved."""
+
+    def phone(self, **fields):
+        app = wire_table.Phone(self.service.server.server_port, self.service.token, clock=self.clock)
+        self.addCleanup(app.http.close)
+        app.start(**dict(dict(flags=RULES), **fields))
+        return app
+
+    def turn(self, app, shots):
+        """Plan, confirm and two result frames; what each answer says without its IDs and times."""
+        answer = app.plan(shots[0])
+        said = [answer, app.confirm(answer['plan'], lambda: shots[1]), app.result(answer['plan'], shots[2])]
+        self.clock.forward(1.5)
+        return [wire_table.kept(a) for a in (*said, app.result(answer['plan'], shots[3]))]
+
+    def shots(self):
+        after = base.raw(base.filled(60), base.other_board())
+        return base.raw(base.filled(80)), base.raw(base.filled(80)), after, base.again(after)
+
+    def test_a_turn_with_fewer_bytes_has_the_answers_of_a_turn_with_whole_frames(self):
+        app = self.phone()
+        new = self.turn(app, self.shots())
+        self.assertEqual([(call, ways) for call, _, ways in app.calls[1:]], [('plan', ['alone']), ('ticket', []), ('confirm', ['f1']), ('result', ['f2']), ('result', ['f3'])])
+        sizes = [size for _, size, ways in app.calls[1:] if ways]
+        self.assertLess(sizes[0], 1895400 // 2, sizes)   # the frames of the fixture are flat: the numbers of real frames are in the report
+        self.assertLess(sizes[1], 20_000, sizes)
+        self.assertEqual((new[1]['go'], new[3]['settled'], new[3]['board_changed']), (True, True, True), new)
+        self.app.start(flags=RULES)   # the app of today: whole frames
+        self.assertEqual(self.turn(self.app, self.shots()), new)
+        self.assertGreater(self.app.wire, 1895400)
+
+    def test_the_app_names_a_base_only_while_the_service_has_it(self):
+        """What the service keeps (the last 4 frames that it read) against what the rule of the app assumes: with every frame of a refused request, and after 5 live frames of one plan."""
+        app = self.phone()
+        plan = app.plan(frame())['plan']
+
+        def late():
+            self.clock.forward(3.01)
+            return frame()
+        for n in range(core.TRIES):
+            self.assertEqual(self.code(app.confirm(plan, late)), 'capture_too_old')
+            self.assertIn(f'f{app.newest}', self.session.bases)   # the service has read the refused frame, and the app does not use it
+            self.assertEqual(app.calls[-1][2], ['f1'] if n < core.BASES else ['alone'], n)   # f1 is one of the last four until four newer frames came
+        self.assertEqual(list(self.session.bases), ['f3', 'f4', 'f5', 'f6'])
+        self.assertEqual((app.held, app.newest), ({}, 6))
+        answer = app.plan(frame())
+        self.assertEqual((self.code(answer), app.calls[-1][2], list(app.held)), ('plan', ['alone'], [7]))
+
+    def test_no_base_from_a_refused_request_or_after_an_answer_that_is_not_usable(self):
+        app = self.phone()
+        self.assertEqual(self.code(app.plan(frame())), 'plan')
+        refused = app.plan(frame(arena=True))   # read by the service, then refused: the read of the defender is missing
+        self.assertEqual((self.code(refused), refused['frame_ids'], list(self.session.bases), list(app.held), app.newest), ('read_defender', ['f2'], ['f1', 'f2'], [1], 2))
+        with self.assertRaises(ValueError):   # 400: an answer came, and it does not say what the service did with the frame
+            app.post('plan', dict(device=replay_client.DEVICE, frame='f1'), [frame()])
+        self.assertEqual((app.held, app.maybe, app.exact, app.calls[-1][2]), ({}, {}, False, ['f1']))
+        self.assertEqual((self.code(app.plan(frame())), app.calls[-1][2]), ('plan', ['alone']))
+        self.assertEqual((self.code(app.plan(frame())), app.calls[-1][2][0][0]), ('plan', 'f'))
+
+    def test_the_service_refuses_what_the_rule_of_the_app_must_never_send(self):
+        """The negative side: when the app is wrong about a base, the service refuses the frame and the app starts again from a whole frame. Nothing is read from a frame that was not rebuilt."""
+        app = self.phone()
+        self.assertEqual(self.code(app.plan(frame())), 'plan')
+        app.held = {1: frame()}   # the app holds other bytes for f1 than the service
+        answer = app.plan(frame())
+        self.assertEqual((self.code(answer), answer['refused']['again'], app.held), ('bad_frame', 'fresh_frame', {}))
+        self.assertEqual((self.code(app.plan(frame())), app.calls[-1][2]), ('plan', ['alone']))
+        app.held, app.newest = {40: frame()}, 40   # a base that the service never had
+        self.assertEqual((self.code(app.plan(frame())), app.held), ('base_gone', {}))
+        self.assertEqual(self.code(app.plan(frame())), 'plan')
+
+    # ---- round 2: a request that left the phone and got no answer (wire_table.Phone.fate: it never comes to the service, it comes and the answer is lost, it comes behind later requests) ----
+
+    def lose(self, app, plan, fate, wait=0.0):
+        """A Go of APP that gets no answer, then the `not_sent` of the app (Turns.notSent). WAIT: the seconds until the confirm comes. Returns what the service said to the confirm (None: it never came)
+        and to `not_sent`."""
+        app.fate = dict(confirm=fate)
+
+        def live():
+            self.clock.forward(wait if fate == 'late' else 0.0)
+            return frame()
+        gone = app.confirm(plan, live)
+        told = app.result(plan, None, touch='not_sent')
+        self.clock.forward(wait if fate == 'held' else 0.0)
+        behind = app.deliver()
+        return self.code(gone['service'] or (behind[0] if behind else {})), self.code(told)
+
+    def test_a_go_without_an_answer_does_not_cost_the_planning_frame(self):
+        """The case of the owner (2026-12-25, 18:26; review 147, M1): the confirm gets no answer, and with the rule of round 1 the next plan went packed alone (1.1 MB). The planning frame is still one of
+        the last 4 of the service, whatever became of the confirm: it never came; it came in time and got a GO; it came too late; it came behind the `not_sent` of the app."""
+        for fate, wait, said, read in (('never', 0.0, (None, 'plan_gone'), 1), ('late', 0.0, ('go', None), 2), ('late', 3.6, ('capture_too_old', 'plan_gone'), 2), ('held', 3.6, ('capture_too_old', 'plan_gone'), 2)):
+            with self.subTest((fate, wait)):
+                app = self.phone()
+                plan = app.plan(frame())['plan']
+                self.assertEqual(self.lose(app, plan, fate, wait), said)
+                self.assertEqual((sorted(app.held), sorted(app.maybe), app.newest, app.exact, self.session.frames), ([1], [2], 2, False, read))   # the app counts one ID for the frame; the service gave one, or none
+                self.assertEqual(app.calls[-2][2], ['f1'])   # the confirm itself was a difference to the planning frame
+                answer = app.plan(frame())
+                self.assertEqual((self.code(answer), app.calls[-1][2], answer['frame_ids'], app.maybe), ('plan', ['f1'], [f'f{read + 1}'], {}), answer.get('refused'))
+                self.assertLess(app.calls[-1][1], 20_000)
+        before = wire_table.Round1(self.service.server.server_port, self.service.token, clock=self.clock)   # the rule of round 1, for the table "before" of wire_table.py --lost
+        self.addCleanup(before.http.close)
+        before.start(flags=RULES)
+        self.lose(before, before.plan(frame())['plan'], 'late', 3.6)
+        self.assertEqual((self.code(before.plan(frame())), before.calls[-1][2]), ('plan', ['alone']))
+        self.assertGreater(before.calls[-1][1], 100_000)
+
+    def test_a_frame_of_a_request_without_an_answer_is_named_only_when_no_sure_frame_is_left(self):
+        """The first plan of a session gets no answer: the next frame names it with the ID that the service gives it. When the service has it, that is a small frame and a plan. When it never came, the
+        service refuses the frame (no reading), nothing is a base, and ONE new capture goes packed alone. The same capture again is refused whatever its way is."""
+        for fate in ('late', 'never'):
+            with self.subTest(fate):
+                app = self.phone()
+                app.fate = dict(plan=fate)
+                self.assertEqual(self.code(app.plan(frame())['service'] or {}), 'plan' if fate == 'late' else None)
+                self.assertEqual((app.held, sorted(app.maybe), app.newest, app.exact), ({}, [1], 1, False))
+                shot = taken(frame(), self.clock.stamp())
+                answer = app.plan(shot)
+                self.assertEqual(app.calls[-1][2], ['f1?'])
+                if fate == 'late':
+                    self.assertEqual((self.code(answer), answer['frame_ids'], sorted(app.held), app.maybe), ('plan', ['f2'], [2], {}))
+                    self.assertLess(app.calls[-1][1], 20_000)
+                    continue
+                self.assertEqual(self.code(answer), 'base_gone', 'the service must refuse a base that it does not have')
+                self.assertEqual((answer['refused']['again'], answer['frame_ids'], app.held, app.maybe, app.newest), ('fresh_frame', ['f1'], {}, {}, 1))
+                self.assertEqual((list(self.session.bases), self.session.plan), ([], None))   # nothing was read from it
+                again = app.plan(shot)
+                self.assertEqual((self.code(again), app.calls[-1][2]), ('old_frame', ['alone']))   # its time stamp counts as used
+                answer = app.plan(frame())
+                self.assertEqual((self.code(answer), app.calls[-1][2], sorted(app.held)), ('plan', ['alone'], [3]))
+
+    def test_a_guess_with_the_id_of_another_frame_fails_at_the_hash(self):
+        """The app counts f2 for a live frame that never came. The service gives f2 to the next frame, and the answer to that one is lost too. When f1 has left the last 4, the app names f2 for the live
+        frame: the service builds another frame and refuses it by the SHA-256 of the whole frame."""
+        app = self.phone()
+        self.lose(app, app.plan(frame())['plan'], 'never')
+        app.fate = dict(plan='late')
+        self.assertEqual((self.code(app.plan(frame())['service']), app.calls[-1][2]), ('plan', ['f1']))
+        self.assertEqual((sorted(app.held), sorted(app.maybe), app.newest, app.exact, list(self.session.bases)), ([1], [2], 3, False, ['f1', 'f2']))   # no second guess: the app does not know the ID of that frame
+        for n in (3, 4, 5):   # three frames that the service reads and refuses
+            refused = app.plan(frame(arena=True))
+            self.assertEqual((self.code(refused), refused['frame_ids'], app.calls[-1][2]), ('read_defender', [f'f{n}'], ['f1']))
+        self.assertEqual((app.held, sorted(app.maybe), list(self.session.bases)), ({}, [2], ['f2', 'f3', 'f4', 'f5']))
+        answer = app.plan(frame())
+        self.assertEqual((app.calls[-1][2], self.code(answer)), (['f2?'], 'bad_frame'), 'the service must not read a frame that it built from another base')
+        self.assertEqual((answer['refused']['again'], app.maybe, self.session.plan), ('fresh_frame', {}, None))
+        self.assertIn('sha256', answer['refused']['text'])
+        self.assertEqual((self.code(app.plan(frame())), app.calls[-1][2]), ('plan', ['alone']))
+
+    def test_no_guess_where_the_service_says_that_it_refused(self):
+        """A refused plan gives no base, sure or not, although the service keeps most refused frames: the protocol does not say so, and a refusal can come before the service read the frame."""
+        app = self.phone()
+        refused = app.plan(frame(arena=True))   # the FIRST plan of a session: read, then refused
+        self.assertEqual((self.code(refused), refused['frame_ids'], list(self.session.bases), app.held, app.maybe, app.exact), ('read_defender', ['f1'], ['f1'], {}, {}, True))
+        self.assertEqual((self.code(app.plan(frame())), app.calls[-1][2]), ('plan', ['alone']))
+        plan = app.plan(frame())['plan']
+        ticket = app.post('ticket', dict(plan=plan))['ticket']
+        early = app.post('confirm', dict(plan=plan, ticket='0' * 16, device=replay_client.DEVICE, captured_ms_ago=0), [frame()])   # refused BEFORE the service read the frame: no ID
+        self.assertEqual((self.code(early), early.get('frame_ids'), app.maybe, app.exact, app.newest, self.session.frames, bool(ticket)), ('ticket', None, {}, False, 4, 3, True))
+
+    def test_a_guess_is_named_in_at_most_four_requests(self):
+        """The bound when no answer comes at all: the frame of the first lost request leaves the window of 4 counted IDs, and no later frame is a guess (the app does not know its ID)."""
+        app = self.phone()
+        ways = []
+        for _ in range(7):
+            app.fate = dict(plan='never')
+            app.plan(frame())
+            ways.append(app.calls[-1][2][0])
+        self.assertEqual((ways, self.session.frames, app.maybe), (['alone'] + ['f1?'] * core.BASES + ['alone'] * 2, 0, {}))
+
+    def test_the_answer_says_how_many_bytes_came_and_how_long_the_body_took(self):
+        app = self.phone()
+        answer = app.plan(frame())
+        self.assertEqual((answer['line']['upload_ms'], 0 < app.calls[-1][1] - answer['line']['bytes'] < 500), (0, True), answer['line'])   # the request is the JSON line and these bytes
+        self.assertNotIn('line', app.post('ticket', dict(plan=answer['plan'])))
+        # the body of a request that takes 1.5 s to come: server.py reads the clock before and after it
+        sent = frame_heads.Sent(frame(), self.clock.stamp(), 'recorder')
+        now = self.clock.monotonic()
+        slow = self.bridge.call('plan', dict(session=self.session.id, device=replay_client.DEVICE), [sent], now, now + 1.5)
+        self.assertEqual((slow['line'], self.code(slow)), (dict(bytes=1895400, upload_ms=1500), 'plan'))
+        self.assertNotIn('upload_ms', self.bridge.call('plan', dict(session=self.session.id, device=replay_client.DEVICE), [frame_heads.Sent(frame(), self.clock.stamp(), 'recorder')])['line'])
+
+    def test_the_log_says_where_the_time_since_the_ticket_went(self):
+        app = self.phone()
+        plan = app.plan(frame())['plan']
+
+        def live():
+            self.clock.forward(1.2)   # the ticket answer on its way, the capture, the request on its way
+            return frame()
+        answer = app.confirm(plan, live)
+        self.assertEqual((answer['go'], answer['age_ms'], answer['line']['to_request_ms']), (True, 1200, 1200), answer)
+        log = (self.session.folder / 'actions.log').read_text(encoding='utf-8')
+        self.assertRegex(log, r'GO given to the app, 1\.200 s after the ticket; the app touches within 1(800|799) ms or not at all \(the request came 1\.200 s after the ticket, its body took 0\.000 s, the checks 0\.000 s\)')
+
+    def test_the_limit_is_3_seconds_whatever_the_line_is(self):
+        """The limit guards the time without a picture before the touch. Nothing that a request says or that the service measured about the line moves it: a slow body, a long way of the request."""
+        for before, body, go in ((2.9, 0.0, True), (0.4, 2.5, True), (0.4, 2.7, False), (3.01, 0.0, False), (1.0, 2.01, False)):
+            with self.subTest((before, body)):
+                self.app.start(flags=RULES)
+                plan = self.app.plan(frame())['plan']
+                ticket = self.app.post('ticket', dict(plan=plan))['ticket']
+                self.clock.forward(before)
+                sent, came = frame_heads.Sent(frame(), self.clock.stamp(), 'recorder'), self.clock.monotonic()
+                self.clock.forward(body)   # the body is on its way
+                answer = self.bridge.call('confirm', dict(session=self.session.id, plan=plan, ticket=ticket, device=replay_client.DEVICE, captured_ms_ago=0), [sent], came, self.clock.monotonic())
+                self.assertEqual((answer['go'], self.code(answer)), (go, 'go' if go else 'capture_too_old'), answer)
+                self.assertEqual(answer['line'], dict(bytes=1895400, upload_ms=round(body * 1000), to_request_ms=round(before * 1000)))
+                if go:
+                    self.assertIn(answer['touch_within_ms'] + answer['age_ms'], (2999, 3000))   # rounded down: never more than the limit
+        self.assertEqual((drag.MAX_CAPTURE_AGE, self.app.post('session/start', dict(mode='preview'))['limits']), (3.0, dict(capture_age_ms=3000, settle_ms=800)))
+
+    def test_a_too_old_confirm_in_preview_asks_for_another_capture(self):
+        """Work order 147, point 4: the wish `again` beside the refusal, as in auto-wave. Each live frame has its own ticket and is judged from zero; a capture from before its ticket gets no wish."""
+        plan = self.app.plan(frame())['plan']
+
+        def late():
+            self.clock.forward(3.01)
+            return frame()
+        answer = self.app.confirm(plan, late)
+        self.assertEqual((answer['go'], self.code(answer), answer['refused']['again'], answer['auto']), (False, 'capture_too_old', 'fresh_frame', None), answer)
+        self.assertEqual({k: answer['again'][k] for k in ('code', 'after_ms', 'try', 'of')}, dict(code='too_old', after_ms=400, of=core.TRIES, **{'try': 1}))
+        self.assertIn('too old: the request came 3.010 s after the ticket', (self.session.folder / 'actions.log').read_text(encoding='utf-8'))
+        other = self.app.confirm(plan, lambda: frame(base.other_board()))   # the next live frame is judged from zero: another board is refused, and that ends the plan
+        self.assertEqual((self.code(other), other.get('again')), ('board_changed', None), other)
+        for wrong in (dict(captured_ms_ago=5000), {}):   # older than its ticket by the phone, or by its time stamp: the capture is at fault
+            plan, old = self.app.plan(frame())['plan'], taken(frame(), self.clock.stamp())
+            self.clock.forward(0.9)
+            answer = self.app.confirm(plan, lambda: frame() if wrong else old, **wrong)   # noqa: B023
+            self.assertEqual((self.code(answer), answer.get('again')), ('capture_too_old', None), answer)
+        plan = self.app.plan(frame())['plan']
+        for n in range(1, core.TRIES + 1):   # at most 5 live frames for one plan: the last refusal has no wish, and the plan is gone
+            answer = self.app.confirm(plan, late)
+            self.assertEqual((answer['refused']['again'], (answer.get('again') or {}).get('try')), ('fresh_frame', n) if n < core.TRIES else ('new_plan', None), answer)
+        self.assertEqual(self.code(self.app.confirm(plan, lambda: frame())), 'plan_gone')
 
 
 if __name__ == '__main__':

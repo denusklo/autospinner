@@ -55,17 +55,30 @@ sealed class Act {
  * [dieBeforeBody]: the number of the request whose connection closes when only its head was read.
  */
 class FakeService(private val dieBeforeBody: Int = -1, private val act: (Int, Request) -> Act) : Closeable {
-    private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    @Volatile private var server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    private val at = server.localPort
     private val sockets = Collections.synchronizedList(ArrayList<Socket>())
     private val heads = java.util.concurrent.atomic.AtomicInteger()
     val seen: MutableList<Request> = Collections.synchronizedList(ArrayList())
-    val port get() = server.localPort
+    val port get() = at
     val calls get() = synchronized(seen) { seen.map { it.call } }
 
     /** Set by a [Act.Late] answer after its last byte was written, or refused by the closed connection. */
     val lateDone = CountDownLatch(1)
 
     init {
+        listen(server)
+    }
+
+    /** Nobody listens on the port any more, and every connection is closed: a call gets no connection. [up] opens the same port again. */
+    fun down() = close()
+
+    fun up() {
+        server = ServerSocket(at, 50, InetAddress.getByName("127.0.0.1"))
+        listen(server)
+    }
+
+    private fun listen(server: ServerSocket) {
         thread(isDaemon = true) {
             try {
                 while (true) {

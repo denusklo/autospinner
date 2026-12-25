@@ -76,10 +76,10 @@ function takeLock(file, note) {
   return { busy: 'the lock file cannot be read' };
 }
 
-/** A run-tests.js that somebody started without this tool: it knows no lock. '' when there is none. */
+/** A run-tests.js (or a py-report-ab.js: the same load, every Python test file twice) that somebody started without this tool: it knows no lock. '' when there is none. */
 function runByHand(table) {
-  const other = table.find(p => /(^|[\\/\s])node(\.exe)?\s(.*[\\/\s])?run-tests\.js(\s|$)/.test(p.command));
-  return other ? `run-tests.js runs already (process ${other.pid}, since ${other.start})` : '';
+  const other = table.find(p => /(^|[\\/\s])node(\.exe)?\s(.*[\\/\s])?(run-tests|py-report-ab)\.js(\s|$)/.test(p.command));
+  return other ? `${/py-report-ab/.test(other.command) ? 'py-report-ab.js' : 'run-tests.js'} runs already (process ${other.pid}, since ${other.start})` : '';
 }
 
 async function agent(a, table) {

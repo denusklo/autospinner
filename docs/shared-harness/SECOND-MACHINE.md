@@ -22,7 +22,7 @@ What a comparison cannot see: a wrong test that is wrong in the same way on both
 | `node docs/shared-harness/compare-results.js --proof FOLDER` | The proof of section 1 over all reports in FOLDER. |
 | `node docs/shared-harness/remote-data.js check`, `send` or `verify` | The copy of the recordings there: what is missing, send it, compare SHA-256 of a sample. |
 | `node docs/shared-harness/run-tests.js --full --skipped-on darwin` | Here: only the files that hold a test which the second machine leaves out. Its last line says that it is a PART of the tier. |
-| `node docs/shared-harness/py-report-ab.js` | On the machine where it runs: every Python test file twice, directly and through `py_report.py`; a file whose result the layer changes is named. Its header: slices, summary. |
+| `node docs/shared-harness/py-report-ab.js` | On the machine where it runs: every Python test file twice, directly and through `py_report.py`; a file whose result the layer changes is named. Its header: slices, summary. On the second machine it is a load like a full tier: `remote-run.js` waits for it as for a `run-tests.js` that runs by hand. |
 
 The last line of `run-tests.js`, `harness-check.js` and `remote-run.js` carries the platform skips on every machine: `... PASS (full; N platform skips: F files, T tests, S steps)`. On the PC all four numbers are 0. `remote-run.js` counts them, and the jobs of the tier, on the PC from git (the list and the tier file of the commit), not from the report of the other machine.
 

@@ -463,8 +463,8 @@ test('the list of recording types is the same in remote-run.js and py_report.py'
 
 test('a run that somebody started by hand is seen by its command line; a shell that only names it is not', () => {
   const p = command => [{ pid: 7, ppid: 1, start: 'Fri', command }];
-  for (const command of ['node docs/shared-harness/run-tests.js --full', '/opt/x/bin/node run-tests.js', 'C:\\n\\node.exe C:\\r\\run-tests.js --fast']) assert.match(remote.runByHand(p(command)), /process 7, since Fri/, command);
-  for (const command of ['zsh -c grep run-tests', 'node docs/shared-harness/test-run-tests.js', 'vim run-tests.js', 'node run-tests.json']) assert.strictEqual(remote.runByHand(p(command)), '', command);
+  for (const command of ['node docs/shared-harness/run-tests.js --full', '/opt/x/bin/node run-tests.js', 'C:\\n\\node.exe C:\\r\\run-tests.js --fast', 'node docs/shared-harness/py-report-ab.js --jobs 10 --out x']) assert.match(remote.runByHand(p(command)), /process 7, since Fri/, command);
+  for (const command of ['zsh -c grep run-tests', 'node docs/shared-harness/test-run-tests.js', 'vim run-tests.js', 'node run-tests.json', 'node docs/shared-harness/test-py-report-ab.js']) assert.strictEqual(remote.runByHand(p(command)), '', command);
 });
 
 test('the settings: an address, a name or a folder only from the local file, and nothing in them can become a command there', () => {

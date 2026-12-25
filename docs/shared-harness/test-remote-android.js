@@ -324,7 +324,7 @@ test('no connection, a damaged result and a call over its limit are INCOMPLETE',
 
 test('a connection that breaks in the middle of the tests, and one that is silent: INCOMPLETE, and the run there ends with all its processes', async () => {
   makeWorld();
-  for (const [args, mode] of [[['--silence', '600'], 'cut'], [['--silence', '1', '--limit', '1'], 'deaf']]) {
+  for (const [args, mode] of [[['--silence', '600'], 'cut'], [['--silence', '1', '--limit', '3'], 'deaf']]) {
     fs.rmSync(PIDS, { force: true });
     await incomplete(args, { STUB: 'wait', SSH_MODE: mode }, /the connection ended before the result came \(ssh: exit (255|1)\)/);
     if (fs.existsSync(PIDS)) for (const pid of JSON.parse(fs.readFileSync(PIDS, 'utf8'))) assert.ok(await until(() => !alive(pid)), `process ${pid} there has ended`);

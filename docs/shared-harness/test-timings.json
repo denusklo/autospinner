@@ -167,6 +167,7 @@
  "docs/shared-harness/test-compare-results.js": 1.7,
  "docs/shared-harness/test-per-test.js": 3.6,
  "docs/shared-harness/test-platform.js": 0.7,
+ "docs/shared-harness/test-py-report-ab.js": 10.7,
  "docs/shared-harness/test-remote-data.js": 7.7,
  "docs/shared-harness/test-remote-run.js": 30.6,
  "docs/shared-harness/test-review-round.js": 18.5,

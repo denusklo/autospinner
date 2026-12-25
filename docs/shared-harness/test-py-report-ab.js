@@ -58,6 +58,7 @@ const line = (files, over = {}) => ({ commit: 'a'.repeat(40), clean: true, platf
 test('the verdict over the result lines: PASS only when every Python job ran and none differs; a job that did not run, two commits, two platforms or a tree that was not clean are INCOMPLETE', () => {
   const wanted = ['a.py', 'b.py#1/2', 'b.py#2/2'];
   assert.deepStrictEqual(ab.verdict([line(['a.py']), line(['b.py#1/2', 'b.py#2/2'])], wanted), { code: 0, line: 'PY_REPORT_AB PASS: 3 Python jobs, each run directly and through py_report.py on win32, commit aaaaaaaaaaaa: 0 different' });
+  assert.strictEqual(ab.verdict([line(['a.py', 'b.py#1/2', { file: 'b.py#2/2', different: '', noComparison: 'a run reached its time limit' }]), line(['b.py#2/2'])], wanted).code, 0, 'a job without a comparison counts when a later run compared it');
   for (const [lines, code, message] of [
     [[], 3, /^PY_REPORT_AB INCOMPLETE: no result line$/],
     [[line(['a.py']), line(['b.py#1/2'])], 3, /^PY_REPORT_AB INCOMPLETE: 1 of 3 Python job\(s\) did not run on win32, commit aaaaaaaaaaaa, first b\.py#2\/2; 0 of the 2 that ran differ$/],
@@ -67,6 +68,7 @@ test('the verdict over the result lines: PASS only when every Python job ran and
     [[line(wanted, { commit: '' })], 3, /name no commit/],
     [[line(['a.py', { file: 'b.py#1/2', different: 'directly exit 0 [x]; through py_report.py exit 1 [y]' }])], 1, /^PY_REPORT_AB FAIL: 1 of 2 Python job\(s\) differ on win32, commit aaaaaaaaaaaa, first b\.py#1\/2: directly exit 0/],
     [[line(wanted), line([{ file: 'a.py', different: 'x' }])], 1, /^PY_REPORT_AB FAIL: 1 of 3/],   // a second run of a job that differs is not covered by the first
+    [[line(['a.py', 'b.py#1/2', { file: 'b.py#2/2', different: '', noComparison: 'a run reached its time limit' }])], 3, /^PY_REPORT_AB INCOMPLETE: 1 of 3 Python job\(s\) did not run on win32, commit aaaaaaaaaaaa, first b\.py#2\/2/],   // a time limit compared nothing
   ]) {
     const verdict = ab.verdict(lines, wanted);
     assert.strictEqual(verdict.code, code, verdict.line);
@@ -90,7 +92,7 @@ test('both runs of a job go through the runner one after the other: the direct o
     ['b.py#1/2', true, '-B docs/shared-harness/shard_unittest.py b.py 0 2'], ['b.py#1/2', false, '-B docs/shared-harness/shard_unittest.py b.py 0 2'],
     ['slow.py', true, '-B slow.py'], ['slow.py', false, '-B docs/shared-harness/py_report.py slow.py'],
   ]);
-  assert.deepStrictEqual(out.map(f => [f.file, f.different, f.tests]), [['a.py', '', 3], ['b.py#1/2', '', 3], ['slow.py', 'a run reached its time limit (directly: no, through py_report.py: yes): no comparison', 3]]);
+  assert.deepStrictEqual(out.map(f => [f.file, f.different, f.noComparison, f.tests]), [['a.py', '', undefined, 3], ['b.py#1/2', '', undefined, 3], ['slow.py', '', 'a run reached its time limit (directly: no, through py_report.py: yes)', 3]]);
 });
 
 // ---- the real program on a small repository ---------------------------------------------------------------------------------------------

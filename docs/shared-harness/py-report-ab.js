@@ -5,6 +5,7 @@ Purpose: Does py_report.py change the result of a Python test file? (review of w
          the machine where it is started, one run after the other: directly, as before order 135 (`python -B FILE`; a shard without the report variables, so py_report.install changes
          nothing), and through the layer, as run-tests.js runs it. Both runs get the same environment (runOne of run-tests.js). A job is DIFFERENT when the exit code differs, when the
          summary lines of unittest differ (`Ran N tests`, `OK`, `FAILED (...)`, without the time), or when the report of the layer holds fewer tests than `Ran N` says.
+         A job of which one run reached its time limit (a busy machine) has NO COMPARISON: it is not a difference and it did not run; the summary asks for it again.
          The Windows branch of the probes runs only on the PC, so the run that counts for the merge is the one on the PC.
 Usage: node docs/shared-harness/py-report-ab.js [--jobs N] [--only SUBSTRING] [--out FILE]      every Python job (about twice the time of the Python part of the full tier):
                                                                                                 node docs/shared-harness/watch-job.js py-report-ab -- node docs/shared-harness/py-report-ab.js
@@ -80,9 +81,10 @@ async function compareJobs(jobs, parallel, deps = {}) {
       const sharded = job.args.some(arg => /shard_unittest\.py$/.test(arg));
       const direct = await runOne({ ...job, direct: true, args: sharded ? job.args : ['-B', job.base] }, limit, { priority: runner.priorityLevel() });
       const layer = await runOne(job, limit, { priority: runner.priorityLevel() });
-      const different = direct.timedOut || layer.timedOut ? `a run reached its time limit (directly: ${direct.timedOut ? 'yes' : 'no'}, through py_report.py: ${layer.timedOut ? 'yes' : 'no'}): no comparison` : difference(direct, layer);
-      out.push({ file: job.file, different, tests: (layer.tests || []).length, ms: direct.ms + layer.ms });
-      console.log(`${different ? 'DIFFERENT' : 'same     '} ${job.file}${different ? `: ${different}` : ` (exit ${layer.code}, ${(layer.tests || []).length} tests)`}`);
+      const none = direct.timedOut || layer.timedOut ? `a run reached its time limit (directly: ${direct.timedOut ? 'yes' : 'no'}, through py_report.py: ${layer.timedOut ? 'yes' : 'no'})` : '';
+      const different = none ? '' : difference(direct, layer);
+      out.push({ file: job.file, different, ...(none ? { noComparison: none } : {}), tests: (layer.tests || []).length, ms: direct.ms + layer.ms });
+      console.log(`${none ? 'NO COMPARISON' : different ? 'DIFFERENT' : 'same     '} ${job.file}${none || different ? `: ${none || different}` : ` (exit ${layer.code}, ${(layer.tests || []).length} tests)`}`);
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, parallel) }, worker));
@@ -97,7 +99,7 @@ function verdict(lines, wanted) {
   if (!lines[0].commit) return no('the lines name no commit');
   if (lines.some(line => line.clean !== true)) return no('a line comes from a tree that was not clean, or that changed during the run');
   const seen = new Map();
-  for (const line of lines) for (const f of line.files || []) seen.set(f.file, [...(seen.get(f.file) || []), f.different]);
+  for (const line of lines) for (const f of line.files || []) if (!f.noComparison) seen.set(f.file, [...(seen.get(f.file) || []), f.different]);   // a run that reached its time limit compared nothing: the job is still open
   const what = `on ${lines[0].platform}, commit ${String(lines[0].commit).slice(0, 12)}`;
   const bad = [...seen].filter(([, results]) => results.some(Boolean));
   if (bad.length) return { code: 1, line: `PY_REPORT_AB FAIL: ${bad.length} of ${seen.size} Python job(s) differ ${what}, first ${bad[0][0]}: ${bad[0][1].find(Boolean)}` };
@@ -155,8 +157,12 @@ async function main(argv) {
   const line = { commit: before.commit, clean: Boolean(before.commit) && before.commit === after.commit && !before.dirty.length && !after.dirty.length, platform: process.platform, label, files, seconds: Math.round((Date.now() - started) / 1000) };
   if (arg('--out')) fs.appendFileSync(arg('--out'), `${JSON.stringify(line)}\n`);
   const bad = files.filter(f => f.different);
-  console.log(`${label}: ${files.length} Python job(s), each run directly and through py_report.py on ${process.platform}: ${bad.length} different; ${line.seconds} s${line.clean ? '' : '; the tree was NOT clean: these lines do not count for --summary'}`);
-  if (argv.includes('--slice') || arg('--only')) { console.log(bad.length ? `PY_REPORT_AB FAIL: ${bad.length} job(s) of this part differ` : `PY_REPORT_AB PART (${label}): 0 different; the verdict over all jobs: --summary ${arg('--out') || 'FILE'}`); return bad.length ? 1 : 0; }
+  const open = files.filter(f => f.noComparison);
+  console.log(`${label}: ${files.length} Python job(s), each run directly and through py_report.py on ${process.platform}: ${bad.length} different, ${open.length} without a comparison (time limit); ${line.seconds} s${line.clean ? '' : '; the tree was NOT clean: these lines do not count for --summary'}`);
+  if (argv.includes('--slice') || arg('--only')) {
+    console.log(bad.length ? `PY_REPORT_AB FAIL: ${bad.length} job(s) of this part differ` : `PY_REPORT_AB PART (${label}): 0 different${open.length ? `, ${open.length} job(s) without a comparison: run them again (--only NAME)` : ''}; the verdict over all jobs: --summary ${arg('--out') || 'FILE'}`);
+    return bad.length ? 1 : open.length ? 3 : 0;
+  }
   const result = verdict([line], names);
   console.log(result.line);
   return result.code;

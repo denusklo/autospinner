@@ -31,7 +31,7 @@ class Presenter(private val clock: Clock) {
      */
     fun bar(view: View, form: Form, doubt: String? = null): Bar {
         when (view.phase) {
-            Phase.PLANNING -> began = clock.now()
+            Phase.PLANNING -> began = began ?: clock.now() // a second view of the same plan (the service looks at more pictures) does not start the time again
             Phase.READY, Phase.CHECKING -> began?.let { planMs = clock.now() - it }.also { began = null }
             else -> began = null
         }
@@ -46,11 +46,13 @@ class Presenter(private val clock: Clock) {
 
     private fun status(v: View, doubt: String?): String {
         if (v.phase == Phase.MOVING) return "MOVING: hands off"
-        val short = Words.of(v.code)
+        // The short text that the answer of the service had (`refused.phone`, `auto.phone`, `again.phone`). The table of the app is only for a code that came without one (an older service).
+        val short = v.said ?: Words.of(v.code)
         var text = when {
             v.phase == Phase.STARTING -> "Starting. Allow root when the phone asks"
-            short != null && v.phase == Phase.READY -> "$short ${v.plan!!.combos} combos, first ${v.plan.firstCombos}"
-            // The short text of `enemy_rule` says "has a rule" also when the PC only cannot name the icon. Then the answer of the app is "No rule", and the bar must not say the opposite.
+            short != null && v.phase == Phase.READY -> listOfNotNull(v.plan!!.caution?.plus("."), short, v.plan.brief).joinToString(" ")
+            // The ONE code with a text of the app in the place of the text of the answer. The short text of `enemy_rule` says "has a rule" also when the PC only cannot name the icon. Then the answer
+            // of the app is "No rule", and the bar must not say the opposite.
             v.code == "enemy_rule" && v.read?.iconRead != null -> "$UNNAMED $THEN_TAP"
             v.code in ENEMY -> "$short ${if (v.read == null) BY_HAND else THEN_TAP}"
             short != null -> short

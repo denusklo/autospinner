@@ -37,9 +37,13 @@ What takes "no rule" away, and the one result that does not:
 | the step to the next wave is done | gone | `Next wave from rest - ...`, `auto - turn after turn ...` |
 | a new session | gone (nothing is said: `dropped` is not set) | `a new session has no word about the enemy - ...` |
 | a result of a move: the touch is `sent`, `settled`, `wave: same`, `sub_wave: same`, no `battle_over`, no `read_defender`, and in auto `may_continue: true` | **stays: the one result that keeps it** | `each result of a move in auto - ...`, `preview - after a move that ends the HP bar ...` |
+| the same result in auto, but the service stops with a code of the list `AFTER` (`auto.code`: `team_hp_low`) | **stays** (work order 137: the code decides, never the text) | `each result of a move in auto - ...` |
 | a result with `wave: same` and `sub_wave: ended` or `unknown`: the next HP bar, or a bar that was full before and after (review 132, case a) | gone | `the next HP bar of the same enemy - ...` (answers of the real service), `each result of a move in auto - ...` |
 | a result with `wave: changed` or `unknown`, not settled, `battle_over`, `read_defender` | gone | `each result of a move in auto - ...` |
-| auto: the service does not say `may_continue: true` after the move. Its reason is a free text, and it can be the banner of a wave or a dialog | gone | `each result of a move in auto - ...`, `auto stops - an HP bar that ended, ...` |
+| auto: the service does not say `may_continue: true` after the move, and its stop has no code, a code that is not in `AFTER`, or a code that the app does not know. The reason (`auto.reason`) is a free text: the app does not read it, also when it has the words of a kept stop | gone | `each result of a move in auto - ...`, `auto stops - an HP bar that ended, ...` |
+| a Stop of the user, in each phase that takes it (work order 137, decision 7): he can play by hand after it, and the app does not see that | gone | `Stop takes the word about the enemy away - ...`, `Stop in each busy phase`, `the reasons of the app itself - ...` |
+| auto: the service refused a live picture with a code that is not kept (`wave_not_same`), asked for another one, and gave the GO for a later picture of the same plan | **stays**: the service judged that picture from zero against the planning frame | `auto - the service refuses a live picture and asks for another one - ...`, `the second live frame with the real service - a hidden HP bar ...` |
+| the same, and no GO came (the tries ended, a refusal without a wish, a lost answer, too slow) | gone, also when the last reason alone is a kept one | `auto - the enemy stays hidden - ...`, `auto - while the app waits for another live picture, ...` |
 | a touch that is not sure; a result that did not come | gone | `each result of a move in auto - ...`, `an unknown result - the step after Yes ...` |
 | UNSURE and CHANGED, by each way | gone | the same tests |
 | a plan that asks about the icon while the word counts: the PC reads another icon now. In auto such a plan is not played (`icon_rule`) | gone | `the PC names the icon now - ...` |
@@ -67,14 +71,31 @@ The codes. The first part is the table `PHONE` of `bridge/core.py` (all 40 codes
 | `selection_prompt`, `selection_prompt_maybe` | gone | a skill of the team is open: it can end the enemy or its HP bar |
 | `no_plan` | gone | no path meets the rules: the turn is for the hand, and the app does not see a move of the hand. A mark of an enemy skill can be the reason (frozen runes, a shield rule) |
 | `unknown_rune`, `answer_missing`, `shield_decision`, `shape_outline`, `sticky_look_unnamed`, `sticky_colour_unreadable`, `sticky_looks_shocked`, `sticky_too_many`, `locked_runes_cleared` | gone | a mark on the board that an enemy skill makes: "no rule" is in doubt, and the turn is for the hand |
-| `auto_stopped` | gone | its reason is a free text (also "after the last move: the banner of a wave is on the screen") |
+| `auto_stopped` | gone | its reason is a free text (also "after the last move: the banner of a wave is on the screen"). The refusal of the next plan after the text reading has this code whatever the reason is (also "the team HP is below 35 percent"): the service sends the short text of the reason (`refused.phone`), but not its code |
 | `gate_refused` | gone | the code of each text of the tools that has no code of its own |
 | `auto_flags`, `preview_only` | gone | requests that this app does not make: the app and the service do not agree |
 | each other code (the service makes codes from the texts of the tools: `named`) | gone | not known |
-| of the app: `stopped`, `too_late`, `not_sent`, `no_capture`, `old_picture`, `no_format`, `no_alternative` | stays | Stop of the user, too slow, no event was injected (also NO TOUCH), no picture: nothing was played, and nothing is said about the game |
-| of the app: `phone_state`, `icon_rule`, `auto_stopped`, `broken_answer`, `other_session`, `not_judged`, `timeout`, `no_connection`, `status_NNN`, `token`, `too_long`, a fault in the app | gone | the app did not see the game, or nobody knows what the service did |
+| of the app: `too_late`, `not_sent`, `no_capture`, `old_picture`, `no_format`, `no_alternative` | stays | too slow, no event was injected (also NO TOUCH), no picture: nothing was played, and nothing is said about the game |
+| of the app: `stopped` | gone | the Stop of the user (work order 137, decision 7): after it he can play by hand |
+| of the app: `phone_state`, `icon_rule`, `auto_stopped`, `first_live_kind`, `broken_answer`, `other_session`, `not_judged`, `timeout`, `no_connection`, `status_NNN`, `token`, `too_long`, a fault in the app | gone | the app did not see the game, or nobody knows what the service did. `first_live_kind`: a mark of an enemy skill is on the board |
+| a plan or a wave step in auto without `may_continue: true`: the code of its stop (`auto.code`), or `auto_stopped` when it has none | by the list `KEPT`: today each such code is gone (`first_live_kind`) | `a kind of board that no live wave has proven - ...` |
 
-The app does not see a move of the hand, and it does not see time. After Stop, and at rest, the word stays: the tap on Auto is then the word of the user that it is still this wave (README: "You played with your own hand").
+The stops of auto AFTER a move (`auto.code` of a result; the table `STOPS` of `bridge/phone_texts.py`). The list `AFTER` in `Turns.kt` counts only when the service judged the move whole: the touch is `sent`, `settled`, `wave: same`, `sub_wave: same`, no `battle_over`, no `read_defender`. Test: `each result of a move in auto - ...`.
+
+| Code | The word | Why |
+|---|---|---|
+| `team_hp_low` | stays | the HP of the team is below the floor: read on the battle screen, and it says nothing about the enemy. The service of today sends this code in a result in the arena only (where the app has no "no rule"); on a stage the text reading runs beside the next plan, and that plan is refused with `auto_stopped` (gone) |
+| `hard_hit` | gone | the enemy hit hard: it can have used a skill |
+| `team_hp_unread` | gone | something is in front of the HUD: the screen is not what the PC thinks |
+| `board_same` | gone | the touch was sent and the board did not change: nobody knows what the game showed |
+| `time_wrong`, `time_unknown` | gone | the move was too short or too long: the game can have ended it before the UP |
+| `wave_banner`, `battle_over`, `no_battle_screen`, `wave_changed`, `wave_unknown` | gone | the wave or the screen |
+| `bar_ended`, `bar_unreadable`, `bar_unclear`, `no_damage`, `picture_moved`, `count_stepped`, `count_scene` | gone | the enemy or its HP bar (the result is not "the same HP bars" then, or the picture is in doubt) |
+| `touch_unsure`, `board_unsettled`, `not_played`, `fault`, `first_live_kind`, each refusal code, each other code, no code | gone | not judged whole, or not known |
+
+The app does not see a move of the hand, and it does not see time. A Stop takes the word away (work order 137, decision 7): the user taps Stop before he plays by hand. At rest the key Stop is dead, and a word that a kept reason left stays: the tap on Auto is then the word of the user that it is still this wave. To take the word away at rest: Plan, then Stop (README: "You played with your own hand").
+
+**The texts of the bar (work order 137).** `View.said` is the short text that the answer of the service had: `refused.phone` of a refusal, `auto.phone` of a stop of auto (after a move, in a plan, in a wave step), `again.phone` while the service waits for another capture (CHECKING, WATCHING) and `need.phone` while it wants more pictures for a plan (PLANNING). The bar shows it (`Presenter`); the table of the app (`Words.kt`) is only for an answer without it. `View.code` is the code of the refusal or of the stop (`auto.code`), for the log. `View.text` of a refusal is the text of the tools: for the log of a test, not for the bar. Two answers keep the text of the app although the service sent one, because the bar must name the key of the app: `enemy_rule` for an icon that the PC cannot name ("The PC cannot name the enemy icon ... Then tap Enemy read."), and a result with `read_defender` ("Read the text of the enemy, then tap Enemy read."). Tests: T `the bar gets the short text of each answer - ...`, `each refusal code of the service - ...`; `PresenterTest`, `the bar shows the short text that the answer had - ...` (it names each code that the bar shows with the older text of the app).
 
 The question "Still wave N?" comes only in UNSURE and when the mode of the service is not known after a lost step. It has `look` set, so it does not look like the usual question. The test rig checks in each test of T that each wave step has its own tap.
 
@@ -89,7 +110,7 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | CHANGED | Start, Wave (next only), End | the service said that the wave has changed |
 | PLANNING | Stop, End | capture, `plan` |
 | READY | Go, Re-plan, Auto, Wave, Stop, End; Enemy read when `read` has an answer | preview only: the path is on the screen |
-| CHECKING | Stop, End | the path is hidden; `ticket`, capture, `confirm` |
+| CHECKING | Stop, End | the path is hidden; `ticket`, capture, `confirm`. Auto: again with a new ticket and a new picture while the service asks for another live frame (`said` says why) |
 | MOVING | Stop, End | the finger; a Stop waits for the UP |
 | WATCHING | Stop, End | capture and `result` until the service has judged |
 | ASKING | Yes, No, Stop, End | the question "Wave N+1?" before each step to the next wave, "Still wave N?" when nobody knows it, and the question about the enemy (`read` is what Yes sends) |
@@ -113,7 +134,10 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | PLANNING | the service asks for 5 pictures | PLANNING, one time | `GO and END marks need five new pictures`, `five pictures are asked for one time only, ...` |
 | PLANNING | `frame_gone` in preview after a move | PLANNING with a new picture, one time | `preview takes one new picture when the service did not keep the frame` |
 | PLANNING | a plan of another wave or mode | OFF | `a plan of another wave or another mode is no plan` |
-| PLANNING | auto: a plan without `may_continue: true` | IDLE, auto off | `auto needs the word of the service in every answer` |
+| PLANNING | auto: a plan without `may_continue: true` | IDLE, auto off; the code and the short text of the stop (`auto.code`, `auto.phone`) | `auto needs the word of the service in every answer` |
+| PLANNING | auto: a plan with `first_live_kind` (the service of today sends it without `may_continue: true`; the app also stops when it would go on) | IDLE `first_live_kind`, auto off, no ticket, and no other plan by itself | `a kind of board that no live wave has proven - ...`, `a kind without a live proof with the real service - ...` |
+| PLANNING | preview: a plan with `first_live_kind` | READY; "First live use (NAME): look at the path before Go" is the first thing of the text. Go stays free | the same two tests; `PresenterTest`, `a plan of a kind that no live wave has proven - ...` |
+| PLANNING | the service wants more pictures because something hides an enemy HP bar (`need` with `phone`) | PLANNING, one time; `said` says why | `the bar gets the short text of each answer - ...` |
 | PLANNING | a refusal | IDLE; `wave_step`: CHANGED. "No rule" stays or is gone by the code (the table above) | `auto stops - the service refuses the first plan`, `a plan that the service refuses because the wave changed ...`, `each refusal code of the service - ...` |
 | PLANNING | the refusal `enemy_rule` or `read_defender`, and the app has an answer | IDLE with `look` and `read` | `the PC cannot name the enemy icon - ...`, `the arena - the read goes with a new picture, ...` |
 | PLANNING | the refusal `enemy_rule`, and no answer fits | IDLE without `read`: a tap on Enemy read is dropped | `an icon for which the PC always stops - ...`, `a rule of the icon is added ...` |
@@ -125,10 +149,12 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | READY | Re-plan | PLANNING, READY with the new plan | `preview - ...` |
 | READY | Re-plan: `no_alternative`, or 20 refused plans | READY with the earlier plan | `no other plan - the earlier one stays, with its Go`, `after 20 refused plans the last one stays` |
 | READY | Re-plan: any other fault | IDLE, no plan | `a Re-plan that fails leaves no plan` |
-| READY | Stop | IDLE | `No goes back, and nothing is sent` |
+| READY | Stop | IDLE. "No rule" is gone (`dropped`), as after each Stop | `No goes back, and nothing is sent`, `Stop takes the word about the enemy away - ...` |
 | CHECKING | `go: true` for this plan, path and list, in time | MOVING | `preview - ...`, `the clock runs from the request of the ticket` |
 | CHECKING | refused with `fresh_frame`, preview | READY with the same plan; it needs another Go | `a refused confirm - another picture can help, ...` |
-| CHECKING | the same in auto, or any other refusal | IDLE. "No rule" by the code | `auto does not try a second picture`, `a refused confirm - the board changed`, `the enemy may be another one - ...`, `each refusal code of the service - ...` |
+| CHECKING | auto: refused with `fresh_frame`, and `again` beside `refused` inside its bounds: a reason of `LOOKS` (`bar_hidden`, `picture_moves`, `too_old`), `try` is the number of live pictures that the app has sent for this plan, `try` is less than `of`, and `of` is 5 or less | CHECKING again: wait `after_ms`, a NEW ticket, a NEW picture, `confirm`. The 3.0 s run from the request of the new ticket. No touch before the GO for the newest picture | `auto - the service refuses a live picture and asks for another one - ...`, `the second live frame with the real service - ...` (3 tests) |
+| CHECKING | auto: refused with `again` outside these bounds, or without `again`; any other refusal in each mode | IDLE. "No rule" by the code, and gone when an earlier picture of this plan was refused with a code that is not kept | `auto - a wish for another live picture is followed only inside the bounds of the service - ...`, `auto - the enemy stays hidden - ...`, `auto does not try a second picture when the service does not ask for one`, `a refused confirm - the board changed`, `the enemy may be another one - ...`, `each refusal code of the service - ...` |
+| CHECKING | auto, in the wait for another live picture: Stop, a lost answer, more than 3.0 s since the new ticket | IDLE; a lost answer: `not_sent` first. No touch | `auto - while the app waits for another live picture, ...` |
 | CHECKING | a GO for another plan, path or list | `not_sent`, IDLE | `a GO that is not for this plan, this path and this list is no GO` |
 | CHECKING | no answer, a broken answer, Stop | `not_sent`, IDLE | `whatever breaks ...`, `a time-out at each call`, `Stop cuts ...` |
 | CHECKING | the GO comes after the time-out | nothing: it has no reader | `a GO that comes after the time-out is not played, ...`, B `a late GO has no reader, ...` |
@@ -143,12 +169,14 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | MOVING | not sure, a fault of the player, a DOWN after the limit | WATCHING with `uncertain`; judged `same`: IDLE, no next turn | `uncertain - also after a fault of the player, ...`, `the finger is told the limit, ...` |
 | WATCHING | preview: judged, the same wave | PLANNING, READY (waits for Go) | `preview - ...`, `a bar that was full before and after - ...` |
 | WATCHING | auto: `may_continue: true`, the same wave and HP bars | PLANNING | `auto - turn after turn ...`, `auto needs the word ...` |
-| WATCHING | auto: the same wave, but anything else is not right | IDLE, auto off, `dropped` | `auto stops - an HP bar that ended, ...`, `the next HP bar of the same enemy - ...`, `each result of a move in auto - ...` |
+| WATCHING | the service is not ready and says why (`again` beside `again_ms`: the board still moves, something hides an HP bar) | WATCHING; `said` says why | `the bar gets the short text of each answer - ...` |
+| WATCHING | auto: the service judged the move whole and stops with a code of `AFTER` (`team_hp_low`) | IDLE, auto off, with the code and the short text of the stop. "No rule" stays | `each result of a move in auto - ...` |
+| WATCHING | auto: the same wave, but anything else is not right | IDLE, auto off, `dropped`; the code and the short text of the stop when the service sent them | `auto stops - an HP bar that ended, ...`, `the next HP bar of the same enemy - ...`, `each result of a move in auto - ...` |
 | WATCHING | preview: the same wave, the HP bar is `ended` or `unknown`, and the user had said "no rule" | IDLE with `look` and `dropped`: no plan by itself. Without such a word: PLANNING, as before | `preview - after a move that ends the HP bar ...` |
 | WATCHING | the wave has changed | CHANGED | `auto - turn after turn ...` |
 | WATCHING | the wave is unknown, the board never settled, the battle is over | UNSURE | `an unknown result closes the wave - ...`, `auto stops - an HP bar that ended, ...` |
 | WATCHING | the same wave, but an enemy must be read | IDLE with `look` and `read` | `the end of a battle, an enemy that must be read ...`, `the question is for this wave - ...` |
-| WATCHING | Stop | after the judgement: IDLE, UNSURE or CHANGED | `Stop while the finger moves ...`, `Stop in each busy phase` |
+| WATCHING | Stop | after the judgement: IDLE, UNSURE or CHANGED. "No rule" is gone | `Stop while the finger moves ...`, `Stop in each busy phase`, `Stop takes the word about the enemy away - ...` |
 | WATCHING | any fault, or no judgement in 45 s | UNSURE; the result is still owed | `a lost result - ...`, `a board that is never judged ends the watch`, `a time-out at each call` |
 | WATCHING | `plan_gone`: the service has judged the move, and that answer was lost | UNSURE; nothing is owed any more, and only the user can say which wave it is | `an unknown result closes the wave - ...` |
 | IDLE, UNSURE, CHANGED, READY | Wave | ASKING. A Wave tap that names an icon is dropped in each phase | `auto - ...`, `the arena - ...`, `a tap at the wrong time is dropped and changes nothing` |
@@ -159,7 +187,7 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | ASKING | Yes after Plan or Auto | STEPPING (`same` with the mode), then PLANNING | `auto - ...`, `auto stops - the service refuses the next plan, ...` |
 | ASKING | the same from UNSURE | the same; the step has no flags and no icon | `an unknown result - the step after Yes does not carry the icon ...`, `each result of a move in auto - ...` |
 | ASKING | No | READY with the open plan, or IDLE, UNSURE, CHANGED as before | `No goes back, and nothing is sent`, `an unknown result closes the wave - ...` |
-| ASKING | Stop | no plan; IDLE, UNSURE or CHANGED as before | the same two tests |
+| ASKING | Stop | no plan; IDLE, UNSURE or CHANGED as before. "No rule" is gone | the same two tests, `Stop takes the word about the enemy away - ...` |
 | ASKING | Yes, a result is still owed | WATCHING first (a new picture, no new touch), then the step | `a lost result - the user looks ...`, `a lost result - no wave step before the judgement` |
 | ASKING | the same, and the late judgement does not say `same` | after Plan or Auto: no step, CHANGED, UNSURE or IDLE. After Wave: "still this wave" is refused when the wave has changed | `a lost result - what the late judgement closes stays closed`, `a lost result - no wave step before the judgement` |
 | ASKING | the same, and the late result gets `plan_gone` or no answer | UNSURE, no step: the user must answer again | `an unknown result closes the wave - ...`, `a lost result - no wave step before the judgement` |

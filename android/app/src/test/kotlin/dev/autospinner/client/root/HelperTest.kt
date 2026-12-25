@@ -4,6 +4,7 @@ import dev.autospinner.client.net.Device
 import dev.autospinner.client.net.Format
 import dev.autospinner.client.net.TouchEvent
 import dev.autospinner.client.session.Played
+import dev.autospinner.client.ui.HelperFactory
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -124,8 +125,22 @@ class HelperTest {
             val last = plan.events[plan.events.size - 2]
             assertEquals(plan.events.map { if (it.kind == 'u') TouchEvent(it.ms, 'u', last.x, last.y) else it }, finger.touches.map { TouchEvent(((it.atNs - begin) / 1_000_000).toInt(), it.kind, it.x, it.y) })
             assertEquals(begin / 1_000_000 to plan.ms.toLong(), played.downMs to played.upMs - played.downMs)
-            assertEquals(Timing(played.downMs, played.upMs, plan.ms.toLong(), plan.ms * 1_000L, 0, 0, 8_000), helper.lastTiming)
+            assertEquals(Timing(played.downMs, played.upMs, plan.ms.toLong(), plan.ms * 1_000L, 0, 0, 8_000, 8_000), helper.lastTiming)
         }
+    }
+
+    @Test
+    fun `the hand of the app has the times of the last touch of this helper, and none after a touch that was not played`() {
+        // work order 137: `ui/Moves` writes them to the log for each game move
+        val helper = start(real())
+        val hand = HelperFactory.hand(helper)
+        assertNull(hand.timing())
+        assertTrue(hand.player.play(list, Long.MAX_VALUE) is Played.Sent)
+        val times = hand.timing()!!
+        assertEquals(helper.lastTiming, times)
+        assertEquals(listOf(list.last().ms.toLong(), 8_000L), listOf(times.plannedMs, times.moveGapUs))
+        assertTrue(hand.player.play(list, 0) is Played.NotSent) // too late for the DOWN
+        assertNull("the numbers of an older touch are gone", hand.timing())
     }
 
     @Test

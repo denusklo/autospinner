@@ -193,7 +193,8 @@ class LiveServiceTest {
         }
         assertEquals(2, run.plays)
         assertEquals(Phase.CHANGED, run.last.phase)
-        assertTrue(run.views.none { it.code != null })
+        assertEquals("no refusal and no fault: the one code is the one of the stop at the wave change (`auto.code`)", listOf("wave_changed"), run.views.mapNotNull { it.code })
+        assertEquals("The wave changed. Read the enemy, then tap Next wave.", run.last.said)
         assertTrue("another wave: the word about the enemy is gone", run.last.dropped)
     }
 
@@ -209,7 +210,7 @@ class LiveServiceTest {
             }
         }
         assertEquals(2, run.plays)
-        assertEquals(listOf("enemy_rule", "enemy_rule"), run.views.mapNotNull { it.code })
+        assertEquals(listOf("enemy_rule", "wave_changed", "enemy_rule"), run.views.mapNotNull { it.code })
         assertEquals(1, run.views.count { it.text == "Wave 1. Enemy read: no rule" })
         assertEquals(listOf(Phase.IDLE, 2, "unknown"), listOf(run.last.phase, run.last.wave, run.last.read?.iconRead))
     }

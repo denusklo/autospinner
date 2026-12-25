@@ -13,6 +13,7 @@ import dev.autospinner.client.session.Rig
 import dev.autospinner.client.session.TouchPlayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -126,6 +127,21 @@ class HiddenFramesTest {
         repeat(2) { assertEquals("No root: denied", assertThrows(IOException::class.java) { helpers.renew() }.message) }
         assertEquals(2, tries)
         assertTrue(helpers.play(emptyList(), 0) is Played.NotSent)
+    }
+
+    @Test
+    fun `the times of the last touch come from the helper of the session, and a hand that does not measure has none`() {
+        val times = Timing(1, 2, 3, 4, 5, 6, 7, 8)
+        val a = Helper("a")
+        val helpers = Helpers { a.hand }
+        assertNull("no helper, no times", helpers.lastTiming)
+        helpers.renew()
+        assertNull(helpers.lastTiming)
+        a.hand.timing = { times }
+        assertEquals(times, helpers.lastTiming)
+        helpers.close()
+        assertNull("the helper has gone, and its numbers with it", helpers.lastTiming)
+        assertNull("a stand-in is not the root helper", HelperFactory.open("/apk", Stand::class.java.name).timing())
     }
 
     // ---- the root helper by its name

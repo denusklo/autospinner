@@ -1,6 +1,7 @@
 package dev.autospinner.client.ui
 
 import dev.autospinner.client.net.TouchEvent
+import dev.autospinner.client.root.Timing
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Played
 import dev.autospinner.client.session.TouchPlayer
@@ -19,6 +20,9 @@ import dev.autospinner.client.session.TouchPlayer
  *
  * What the app sees during a move comes from the small window outside the screen ([Fingers]). The log says for each move if that window saw the DOWN of the helper. When it did not, the app was
  * blind for that move: then "hands off" is a rule that only the user can keep. A finger that was on the game before the move and stays there is never seen.
+ *
+ * The log also has one line for each move with the times that the helper measured ([times]), when the finger is one that measures ([Timed]: the helper of a game move). The test screen writes this line
+ * itself, for its own finger.
  */
 class Moves(private val windows: Windows, private val fingers: Fingers, private val player: TouchPlayer, private val clock: Clock, private val noTouch: () -> Boolean, private val log: (String) -> Unit = {}) : TouchPlayer {
     private class Ready(val fromMs: Long, val why: String?, val mark: Long)
@@ -72,10 +76,17 @@ class Moves(private val windows: Windows, private val fingers: Fingers, private 
             val own = fingers.own()
             val touched = fingers.seen() != r.mark || own > 1
             log("move: the app saw ${if (touched) "a real finger" else "no real finger"} and $own DOWN of the helper" + if (own == 0 && played !is Played.NotSent) " (BLIND: it cannot see a finger during a move)" else "")
+            if (played !is Played.NotSent && player is Timed) log("move: helper: ${measured(player)?.let(::times) ?: "no times"}") // the helper was asked: its numbers are of this play
             return said(if (played is Played.Sent && touched) Played.Uncertain("$TOUCHED: the app saw a real finger on the screen during the move. The whole list was played") else played, r)
         } finally {
             windows.unhide()
         }
+    }
+
+    private fun measured(finger: Timed) = try {
+        finger.lastTiming
+    } catch (_: Throwable) {
+        null // the line of the log must never change what the move was
     }
 
     private fun said(played: Played, r: Ready?): Played {
@@ -103,5 +114,14 @@ class Moves(private val windows: Windows, private val fingers: Fingers, private 
         const val LATE = "late"
         const val FAULT = "fault"
         private const val TEXT = 200
+
+        /**
+         * The times of the helper for the log, in the words of the test screen (`Trial.numbers`): the planned total, the real total, the largest lateness of one event, the smallest gap before a MOVE,
+         * the shortest and the longest gap of all events (the shortest is the one before the UP), and DOWN to UP as the service gets it.
+         */
+        fun times(t: Timing) = "planned ${t.plannedMs} ms, real ${ms(t.realUs)} ms, largest lateness ${ms(t.latestUs)} ms, smallest gap before a MOVE ${ms(t.moveGapUs)} ms, " +
+            "gaps ${ms(t.shortestUs)} to ${ms(t.longestUs)} ms, DOWN to UP ${t.upMs - t.downMs} ms"
+
+        private fun ms(us: Long) = "${us / 1_000}.${(us % 1_000).toString().padStart(3, '0')}"
     }
 }

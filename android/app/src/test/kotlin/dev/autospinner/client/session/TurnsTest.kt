@@ -143,8 +143,9 @@ class TurnsTest {
     fun `auto stops - the service refuses the next plan, and Plan goes back to preview`() {
         val rig = play("auto_text", start(emptyMap()), plan, *auto, { v ->
             assertEquals("auto_stopped", v.code)
-            assertTrue("the reason is a free text of the service: the word about the enemy is gone", v.dropped)
+            assertTrue("the refusal has the code `auto_stopped` whatever its reason is: the word about the enemy is gone", v.dropped)
             assertTrue(v.text, v.text.contains("below 35 percent"))
+            assertEquals("the bar has the short text of the answer, which names the reason", "The HP of the team is low. Auto has stopped.", v.said)
             Tap.Plan // the way out of auto is a wave step too, and the wave is known: no question
         })
         assertEquals("the one question is the one about the enemy, before auto", 1, rig.phases.count { it == Phase.ASKING })
@@ -201,7 +202,7 @@ class TurnsTest {
     }
 
     @Test
-    fun `auto does not try a second picture`() {
+    fun `auto does not try a second picture when the service does not ask for one`() {
         val rig = hurt("auto", index("auto", "confirm"), { Act.Answer(200, REFUSED) }, start(emptyMap()), plan, *auto)
         rig.noTouch()
         assertEquals(listOf(Phase.IDLE, "capture_too_old"), listOf(rig.last.phase, rig.last.code))
@@ -474,6 +475,7 @@ class TurnsTest {
                 rig.run(start(emptyMap()), plan, *this.auto)
                 assertEquals("$phase", plays, rig.plays.size)
                 assertEquals("$phase", listOf(Phase.IDLE, "Stopped", false), listOf(rig.last.phase, rig.last.text, rig.last.auto))
+                assertTrue("$phase: Stop takes the word about the enemy away (work order 137, decision 7)", rig.last.dropped)
                 if (phase == Phase.MOVING) assertEquals("not_sent", rig.service.seen.single { it.call == "result" }.fields["touch"])
             }
         }
@@ -952,7 +954,7 @@ class TurnsTest {
     @Test
     fun `each refusal code of the service - the word about the enemy stays only after a code that says nothing about the enemy`() {
         assertEquals("each code of the table PHONE has its row", dev.autospinner.client.ui.Words.TABLE.keys, codes.keys)
-        fun refused(code: String) = """{"refused":{"code":"$code","text":"x","cells":[],"again":"look"},"auto":{"may_continue":false,"reason":"x"}}"""
+        fun refused(code: String) = """{"refused":{"code":"$code","phone":"The answer says $code.","text":"x","cells":[],"again":"look"},"auto":{"may_continue":false,"reason":"x"}}"""
         for ((code, kept) in codes + ("a_code_of_a_tool_that_the_app_does_not_know" to false)) for (call in listOf("plan", "confirm")) {
             val refusal = if (call == "plan") arrayOf("plan" to refused(code)) else arrayOf("plan" to PLANNED, "ticket" to TICKET, "confirm" to refused(code).replaceFirst("{", "{\"go\":false,"))
             val changed = code == "wave_step" // only the step to the next wave is open then
@@ -960,6 +962,7 @@ class TurnsTest {
             val rig = script(*word, "session/wave" to STEPPED, *refusal, *then, "session/stop" to "{}") {
                 run(start(), plan, *auto, { v ->
                     assertEquals("$code at $call", listOf(if (changed) Phase.CHANGED else Phase.IDLE, code, !kept), listOf(v.phase, v.code, v.dropped))
+                    assertEquals("$code at $call: the short text of the answer goes to the bar", "The answer says $code.", v.said)
                     if (changed) Tap.Wave(WaveStep(next = true)) else Tap.Auto
                 }, *(if (changed) arrayOf(yes) else emptyArray()))
             }
@@ -971,7 +974,8 @@ class TurnsTest {
     @Test
     fun `each result of a move in auto - the word about the enemy stays only when the touch is sure and the service judged the move whole and goes on`() {
         val goes = SAME.replace("\"auto\": null", GOES)
-        fun stops(why: String) = SAME.replace("\"auto\": null", "\"auto\": {\"may_continue\": false, \"reason\": \"$why\"}")
+        fun stops(why: String, code: String? = null) =
+            SAME.replace("\"auto\": null", "\"auto\": {\"may_continue\": false, \"reason\": \"$why\"" + (code?.let { ", \"code\": \"$it\", \"phone\": \"The stop says $it.\"" } ?: "") + "}")
         val turn = arrayOf(*word, "session/wave" to STEPPED, "plan" to PLANNED, "ticket" to TICKET, "confirm" to GO_ON)
         val again = arrayOf("session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}")
         // the one result after which the word still counts. Auto goes on, and here the next plan ends it with a reason that says nothing about the enemy
@@ -982,12 +986,32 @@ class TurnsTest {
             })
         }
         assertEquals(listOf("unknown", "unknown", "unknown"), kept.said())
+        // Work order 137: a stop after a move that the service judged whole, with a CODE of the short list `AFTER` (the HP of the team is low): it says nothing about the enemy, and the word still counts.
+        // The bar has the short text of the answer, and the view has the code.
+        val low = script(*turn, "result" to stops("the team HP is below 35 percent", "team_hp_low"), *again) {
+            run(start(), plan, *auto, { v ->
+                assertEquals(listOf(Phase.IDLE, "team_hp_low", "The stop says team_hp_low.", true, false, false), listOf(v.phase, v.code, v.said, v.look, v.dropped, v.auto))
+                Tap.Auto
+            })
+        }
+        assertEquals(listOf("unknown", "unknown", "unknown"), low.said())
+        assertEquals(1, low.plays.size)
         // each other result: the same wave by the pictures, but something is not whole
         val doubts = mapOf(
             "the next HP bar" to stops("the enemy HP bar is ended: x").replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"ended\""),
             "a bar that says nothing" to stops("the enemy HP bar is unknown: x").replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"unknown\""),
             "the service goes on, and the bar ended" to goes.replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"ended\""),
             "a stop with a free text: it can be the banner of a wave" to stops("the banner of a wave is on the screen"),
+            // the sentence does not decide: the same words as the kept stop, without its code, and with a code that is not in the list
+            "the words of the kept stop without a code" to stops("the team HP is below 35 percent"),
+            "the words of the kept stop with another code" to stops("the team HP is below 35 percent", "auto_stopped"),
+            "a code that this app does not know" to stops("x", "a_new_reason_of_the_service"),
+            "the banner of a wave" to stops("the banner of a wave is on the screen", "wave_banner"), "a hard hit" to stops("x", "hard_hit"), "the HP of the team cannot be read" to stops("x", "team_hp_unread"),
+            "the board did not change" to stops("x", "board_same"), "the move was too long" to stops("x", "time_wrong"), "the move has no time" to stops("x", "time_unknown"),
+            "no damage" to stops("x", "no_damage"), "the picture moved" to stops("x", "picture_moved"), "a count stepped" to stops("x", "count_stepped"), "a fault of the service" to stops("x", "fault"),
+            // the list counts only for a move that the service judged whole
+            "the kept code, and the bar ended" to stops("x", "team_hp_low").replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"ended\""),
+            "the kept code, and an enemy that must be read" to stops("x", "team_hp_low").replace("\"battle_over\": false", "\"battle_over\": false, \"read_defender\": true"),
             "no word of the service to go on" to SAME,
             "an enemy that must be read" to goes.replace("\"battle_over\": false", "\"battle_over\": false, \"read_defender\": true"),
         )
@@ -1001,15 +1025,17 @@ class TurnsTest {
             assertEquals(what, listOf("unknown", "unknown", null), rig.said())
             assertEquals(what, 1, rig.plays.size)
         }
-        // a touch that is not sure, although the service would go on
-        val touch = script(*turn, "result" to goes, *again) {
-            played = { Played.Uncertain("x") }
-            run(start(), plan, *auto, { v ->
-                assertEquals(listOf(Phase.IDLE, "Look at the game: the touch is not sure", true), listOf(v.phase, v.text, v.dropped))
-                Tap.Auto
-            })
+        // a touch that is not sure, although the service would go on, and although its stop has the kept code
+        for (result in listOf(goes, stops("x", "team_hp_low"))) {
+            val touch = script(*turn, "result" to result, *again) {
+                played = { Played.Uncertain("x") }
+                run(start(), plan, *auto, { v ->
+                    assertEquals(listOf(Phase.IDLE, "Look at the game: the touch is not sure", true), listOf(v.phase, v.text, v.dropped))
+                    Tap.Auto
+                })
+            }
+            assertEquals(listOf("unknown", "unknown", null), touch.said())
         }
-        assertEquals(listOf("unknown", "unknown", null), touch.said())
         // UNSURE (the wave is not known, the board never settled, the battle is over): the question "Still wave 1?" comes first, and the step after Yes says nothing about the enemy
         for (result in listOf(goes.replace("\"wave\": \"same\"", "\"wave\": \"unknown\""), goes.replace("\"settled\": true", "\"settled\": false"), goes.replace("\"battle_over\": false", "\"battle_over\": true"))) {
             val rig = script(*turn, "result" to result, *again) {
@@ -1081,7 +1107,7 @@ class TurnsTest {
     }
 
     @Test
-    fun `the reasons of the app itself - Stop, too slow, no event and no picture keep the word, and everything that the app did not see takes it away`() {
+    fun `the reasons of the app itself - too slow, no event and no picture keep the word, and a Stop and everything that the app did not see take it away`() {
         fun own(what: String, kept: Boolean, vararg answers: Pair<String, String>, set: Rig.() -> Unit = {}) {
             val rig = script(*word, "session/wave" to STEPPED, *answers, "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") {
                 set()
@@ -1102,7 +1128,7 @@ class TurnsTest {
             val good = picture
             picture = { i -> if (i == 2) throw java.io.IOException("the helper is gone") else good(i) }
         }
-        own("Stop while the plan waits", true, "plan" to "...")
+        own("Stop while the plan waits (decision 7: after a Stop the user can play by hand)", false, "plan" to "...")
         own("the phone does not show the game", false) {
             val good = phone
             var first = true
@@ -1134,12 +1160,298 @@ class TurnsTest {
         assertEquals(2, rig.last.wave)
     }
 
+    // ---- work order 137: the second live frame, the texts of the answers, a kind without a live proof, Stop
+
+    private fun ticket(n: Int) = """{"ticket":"t$n"}"""
+
+    /**
+     * The refusal of live picture number [n] in auto-wave with the wish for another one, in the form of `_refused` and `_again` in bridge/core.py: `refused` with [code] and the hint [hint], `auto`
+     * stopped, and `again` with the reason [look] and the count [n] of [of] ([count]: another count, or null for none).
+     */
+    private fun again(n: Int, of: Int = 5, code: String = "wave_not_same", look: String = "bar_hidden", hint: String = "fresh_frame", count: String? = "\"try\":$n,\"of\":$of"): String {
+        val wish = listOfNotNull("\"code\":\"$look\"", "\"phone\":\"The service looks again: $look.\"", "\"after_ms\":400", count).joinToString(",")
+        return """{"go":false,"refused":{"code":"$code","phone":"The answer says $code.","text":"x","cells":[],"again":"$hint"},"auto":{"may_continue":false,"reason":"confirm was refused: $code","code":"$code","phone":"The answer says $code."},"again":{$wish}}"""
+    }
+
+    /** The answers up to the first live picture of an auto turn. The taps: `start(), plan, *auto`. */
+    private val toLive get() = arrayOf(*word, "session/wave" to STEPPED, "plan" to PLANNED, "ticket" to ticket(1))
+
+    @Test
+    fun `auto - the service refuses a live picture and asks for another one - a new ticket, a new picture, and the touch only after the GO for the newest one`() {
+        val goes = SAME.replace("\"auto\": null", GOES)
+        val shown = ArrayList<Pair<String?, Int>>() // each view of CHECKING: the short text of the service, and the touches so far
+        val rig = script(
+            *toLive, "confirm" to again(1), "ticket" to ticket(2), "confirm" to again(2, look = "picture_moves"), "ticket" to ticket(3), "confirm" to GO_ON,
+            "result" to goes, "plan" to GONE, "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}",
+        ) {
+            onView = { if (it.phase == Phase.CHECKING) shown += it.said to plays.size }
+            run(start(), plan, *auto, { v ->
+                assertEquals("the GO for the newest picture says that the enemy is the one of the plan: the word still counts", listOf(Phase.IDLE, "plan_gone", false), listOf(v.phase, v.code, v.dropped))
+                Tap.Auto
+            })
+        }
+        assertEquals(1, rig.plays.size)
+        assertEquals("the bar says why the app looks again, and nothing is played before the GO", listOf(null to 0, "The service looks again: bar_hidden." to 0, "The service looks again: picture_moves." to 0), shown)
+        val confirms = rig.service.seen.filter { it.call == "confirm" }
+        assertEquals("each live picture has its own ticket", listOf("t1", "t2", "t3"), confirms.map { it.fields["ticket"] })
+        assertEquals("and each one is a new picture", 3, confirms.map { it.frames.single().toList() }.toSet().size)
+        val first = rig.service.calls.indexOf("confirm")
+        assertEquals(listOf("confirm", "ticket", "confirm", "ticket", "confirm", "result"), rig.service.calls.subList(first, first + 6))
+        assertEquals("the app waits the time that the service names, then it asks for the new ticket", listOf(400L, 400L), listOf(times[first + 1] - times[first], times[first + 3] - times[first + 2]))
+        assertEquals(listOf("unknown", "unknown", "unknown"), rig.said())
+        assertTrue("no view of the turn says that the word is gone", rig.views.none { it.dropped })
+    }
+
+    @Test
+    fun `auto - a wish for another live picture is followed only inside the bounds of the service - each other refusal ends auto, as before`() {
+        val cases = mapOf(
+            "the refusal does not say fresh_frame" to again(1, hint = "look"), "the refusal wants a new plan" to again(1, hint = "new_plan"),
+            "a reason that this app does not know" to again(1, look = "glow_moves"), "the reason of a result, not of a confirm" to again(1, look = "board_moves"),
+            "the count of the service is not the count of the app" to again(2), "the count of the service is far ahead" to again(5),
+            "this was the last try" to again(1, of = 1), "more tries than a plan can have" to again(1, of = 6), "no number of tries" to again(1, count = null),
+        )
+        for ((what, refusal) in cases) {
+            val rig = script(*toLive, "confirm" to refusal, "session/stop" to "{}") { run(start(), plan, *auto) }
+            rig.noTouch()
+            assertEquals(what, listOf(Phase.IDLE, "wave_not_same", true, "The answer says wave_not_same."), listOf(rig.last.phase, rig.last.code, rig.last.dropped, rig.last.said))
+            assertEquals(what, 1, rig.service.calls.count { it == "ticket" })
+        }
+        // the app counts its own live pictures: a service that says "1 of 5" again and again gets no second try for the same count
+        val same = script(*toLive, "confirm" to again(1), "ticket" to ticket(2), "confirm" to again(1), "session/stop" to "{}") { run(start(), plan, *auto) }
+        same.noTouch()
+        assertEquals(2, same.service.calls.count { it == "ticket" })
+        // preview is not changed: a refusal with `fresh_frame` waits for another Go of the user, whatever stands beside it
+        val preview = script("session/start" to START, "plan" to PLAN, "ticket" to ticket(1), "confirm" to again(1, code = "capture_too_old", look = "too_old").replace(Regex("\"auto\":\\{.*?}"), "\"auto\":null"), "session/stop" to "{}") {
+            run(start(), plan, go)
+        }
+        preview.noTouch()
+        assertEquals(listOf(Phase.READY, "capture_too_old", "The answer says capture_too_old."), listOf(preview.last.phase, preview.last.code, preview.last.said))
+        assertNotNull(preview.last.path)
+    }
+
+    @Test
+    fun `auto - the enemy stays hidden - four wishes, the fifth live picture ends the plan, and a doubt in the chain takes the word away`() {
+        val end = """{"go":false,"refused":{"code":"capture_too_old","phone":"The picture was too old.","text":"x","cells":[],"again":"new_plan"},"auto":{"may_continue":false,"reason":"x","code":"capture_too_old","phone":"The picture was too old."}}"""
+        fun late(n: Int) = again(n, code = "capture_too_old", look = "too_old")
+        // one picture of the chain said "the enemy may be another one", and no GO came after it. The last refusal alone (the time of the PC) would keep the word: the doubt of the chain counts
+        val rig = script(
+            *toLive, "confirm" to late(1), "ticket" to ticket(2), "confirm" to again(2), "ticket" to ticket(3), "confirm" to late(3), "ticket" to ticket(4), "confirm" to late(4), "ticket" to ticket(5), "confirm" to end,
+            "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}",
+        ) {
+            run(start(), plan, *auto, { v ->
+                assertEquals(listOf(Phase.IDLE, "capture_too_old", true, false), listOf(v.phase, v.code, v.dropped, v.auto))
+                Tap.Auto
+            })
+        }
+        rig.noTouch()
+        assertEquals("five live pictures, and no more", listOf(5, 5), listOf("ticket", "confirm").map { call -> rig.service.calls.count { it == call } })
+        assertEquals(listOf("unknown", "unknown", null), rig.said())
+        // only the time of the PC was wrong, each time: nothing was said about the enemy, and the word still counts
+        val kept = script(*toLive, "confirm" to late(1), "ticket" to ticket(2), "confirm" to end, "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") {
+            run(start(), plan, *auto, { v ->
+                assertEquals(listOf(Phase.IDLE, "capture_too_old", false), listOf(v.phase, v.code, v.dropped))
+                Tap.Auto
+            })
+        }
+        kept.noTouch()
+        assertEquals(listOf("unknown", "unknown", "unknown"), kept.said())
+    }
+
+    @Test
+    fun `auto - while the app waits for another live picture, a Stop, a lost answer and a slow phone end the turn as they end each turn`() {
+        // Stop in the wait: no second ticket
+        val stopped = script(*toLive, "confirm" to again(1, code = "capture_too_old", look = "too_old"), "session/stop" to "{}") {
+            onView = { if (it.phase == Phase.CHECKING && it.said != null) assertTrue(turns.tap(Tap.Stop)) }
+            run(start(), plan, *auto)
+        }
+        stopped.noTouch()
+        assertEquals(listOf("Stopped", 1), listOf(stopped.last.text, stopped.service.calls.count { it == "ticket" }))
+        // the answer to the second live picture does not come: nobody knows if it was a GO. The service hears `not_sent`, and nothing is played
+        val lost = script(*toLive, "confirm" to again(1), "ticket" to ticket(2), "confirm" to "!", "result" to NOT_SENT, "session/stop" to "{}") { run(start(), plan, *auto) }
+        lost.noTouch()
+        assertEquals(listOf(Phase.IDLE, "no_connection", true), listOf(lost.last.phase, lost.last.code, lost.last.dropped))
+        assertEquals(listOf("not_sent"), lost.touches())
+        // the second picture takes too long: the 3 s run from the request of ITS ticket. Too slow alone keeps the word; the refusal before it took it away
+        val slow = script(*toLive, "confirm" to again(1), "ticket" to ticket(2), "session/stop" to "{}") {
+            val good = picture
+            picture = { i -> if (views.count { it.phase == Phase.CHECKING } == 2) clock.pass(60_000); good(i) }
+            run(start(), plan, *auto)
+        }
+        slow.noTouch()
+        assertEquals(listOf(Phase.IDLE, "too_late", true), listOf(slow.last.phase, slow.last.code, slow.last.dropped))
+        // a GO for the second picture that comes back too late for the DOWN is no touch either
+        val late = script(*toLive, "confirm" to again(1, code = "capture_too_old", look = "too_old"), "ticket" to ticket(2), "confirm" to GO_ON, "result" to NOT_SENT, "session/stop" to "{}") {
+            onView = { if (it.phase == Phase.MOVING) clock.pass(60_000) }
+            run(start(), plan, *auto)
+        }
+        late.noTouch()
+        assertEquals(listOf(Phase.IDLE, "too_late", false), listOf(late.last.phase, late.last.code, late.last.dropped))
+    }
+
+    @Test
+    fun `the second live frame with the real service - a hidden HP bar on the first live picture, the GO for the second one, and the turns go on`() {
+        // record_answers.py, `auto_again`: the first live picture has no readable HP bar (`wave_not_same`, `again: bar_hidden`, try 1 of 5)
+        val rig = play("auto_again", start(emptyMap()), plan, *auto, { v ->
+            assertEquals(listOf(Phase.CHANGED, "wave_changed", "The wave changed. Read the enemy, then tap Next wave."), listOf(v.phase, v.code, v.said))
+            Tap.End
+        })
+        assertEquals(2, rig.plays.size)
+        assertEquals("the first turn has two live pictures", 3, rig.service.calls.count { it == "confirm" })
+        assertEquals(listOf("Something is in front of an enemy HP bar. Looking again."), rig.views.filter { it.phase == Phase.CHECKING }.mapNotNull { it.said })
+        assertEquals("the word counts for the whole wave", listOf("unknown", "unknown"), rig.said())
+        assertEquals("no view before the wave change says that the word is gone", listOf(Phase.CHANGED), rig.views.filter { it.dropped }.map { it.phase })
+    }
+
+    @Test
+    fun `the second live frame with the real service - the bar stays hidden, the fifth picture ends the plan, and the service asks about the enemy again`() {
+        // record_answers.py, `auto_again_end`
+        val rig = play("auto_again_end", start(emptyMap()), plan, *auto, { v ->
+            assertEquals(listOf(Phase.IDLE, "wave_not_same", "The enemy may be another one. Look at the game.", true), listOf(v.phase, v.code, v.said, v.dropped))
+            Tap.Auto
+        })
+        rig.noTouch()
+        assertEquals(5, rig.service.calls.count { it == "confirm" })
+        assertEquals(listOf("unknown", "unknown", null), rig.said())
+        assertEquals(listOf(Phase.IDLE, "enemy_rule", "unknown"), listOf(rig.last.phase, rig.last.code, rig.last.read?.iconRead))
+    }
+
+    @Test
+    fun `the second live frame with the real service - the checks of the PC took too long, and the next live picture gets the GO`() {
+        // record_answers.py, `auto_again_slow`: `capture_too_old` with `again: too_old`. It says nothing about the game
+        val rig = play("auto_again_slow", start(emptyMap()), plan, *auto, { v ->
+            assertEquals(Phase.CHANGED, v.phase)
+            Tap.End
+        })
+        assertEquals(listOf(1, 2), listOf(rig.plays.size, rig.service.calls.count { it == "confirm" }))
+        assertEquals(listOf("The checks of this picture took too long. Looking again."), rig.views.filter { it.phase == Phase.CHECKING }.mapNotNull { it.said })
+    }
+
+    @Test
+    fun `the bar gets the short text of each answer - a stop after a move, a wave change, a board that the service still watches, and more pictures for a plan`() {
+        val looks = "Something is in front of an enemy HP bar. Looking again."
+        fun stops(code: String, phone: String) = "\"auto\": {\"may_continue\": false, \"reason\": \"a text for the log\", \"code\": \"$code\", \"phone\": \"$phone\"}"
+        val turn = arrayOf(*word, "session/wave" to STEPPED, "plan" to PLANNED, "ticket" to TICKET, "confirm" to GO_ON)
+        // auto stops after a move: the code and the short text of `auto`
+        val full = "The enemy HP bar is still full. Did the move do damage? Look at the game."
+        val stop = script(*turn, "result" to SAME.replace("\"auto\": null", stops("no_damage", full)).replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"unknown\""), "session/stop" to "{}") { run(start(), plan, *auto) }
+        assertEquals(listOf(Phase.IDLE, "no_damage", full, true), listOf(stop.last.phase, stop.last.code, stop.last.said, stop.last.dropped))
+        // the wave changed
+        val next = "The wave changed. Read the enemy, then tap Next wave."
+        val changed = script(*turn, "result" to CHANGED.replace("\"auto\": null", stops("wave_changed", next)), "session/stop" to "{}") { run(start(), plan, *auto) }
+        assertEquals(listOf(Phase.CHANGED, "wave_changed", next), listOf(changed.last.phase, changed.last.code, changed.last.said))
+        // preview has no `auto`: the text of the app, as before
+        val preview = script(*opening, "result" to CHANGED, "session/stop" to "{}") { run(start(), plan, go) }
+        assertEquals(listOf(Phase.CHANGED, null, null), listOf(preview.last.phase, preview.last.code, preview.last.said))
+        assertTrue(preview.last.text, preview.last.text.startsWith("The wave has changed"))
+        // an enemy that must be read (the arena): the text of the app, because it names the key Enemy read. The short text of the stop does not know that key
+        val read = script(*opening, "result" to READ.replace("\"auto\": null", stops("bar_ended", "An enemy HP bar ended. Look at the enemy, then start Auto again.")), "session/stop" to "{}") { run(start(), plan, go) }
+        assertEquals(listOf(Phase.IDLE, null, null), listOf(read.last.phase, read.last.code, read.last.said))
+        assertTrue(read.last.text, read.last.text.startsWith("Read the text of the enemy, then tap Enemy read"))
+        // the service is not ready with the move and says why: the bar says it while the app watches
+        val waits = """{"wave":"unknown","sub_wave":"unknown","settled":false,"board_changed":null,"why":["the enemy is not clear"],"again_ms":400,"again":{"code":"bar_hidden","phone":"$looks","after_ms":400,"try":1,"of":3},"auto":null}"""
+        val moves = """{"wave":"unknown","sub_wave":"unknown","settled":false,"board_changed":null,"why":["the screen has not settled"],"again_ms":1050,"again":{"code":"board_moves","phone":"The board still moves.","after_ms":1050},"auto":null}"""
+        val quiet = moves.replace(Regex("\"again\":\\{.*?},"), "").also { check(it != moves) } // a service that does not say why
+        val watched = script(*opening, "result" to quiet, "result" to moves, "result" to waits, "result" to waits, "result" to SAME, "plan" to PLAN, "session/stop" to "{}") { run(start(), plan, go) }
+        assertEquals(listOf("Watching the board" to null, "The board still moves." to "The board still moves.", looks to looks), watched.views.filter { it.phase == Phase.WATCHING }.map { it.text to it.said })
+        // the service wants more pictures for a plan because something hides an enemy HP bar
+        val need = """{"need":{"frames":3,"gap_ms":400,"code":"bar_hidden","phone":"$looks","why":"x"},"auto":null}"""
+        val more = script("session/start" to START, "plan" to need, "plan" to PLAN, "session/stop" to "{}") { run(start(), plan) }
+        assertEquals(listOf("Planning" to null, looks to looks), more.views.filter { it.phase == Phase.PLANNING }.map { it.text to it.said }.distinct())
+        assertEquals(listOf(4, Phase.READY), listOf(more.captures, more.last.phase))
+    }
+
+    @Test
+    fun `a kind of board that no live wave has proven - its name stands in front of the plan before Go, and auto asks for no ticket`() {
+        val held = "\"first_live_kind\": \"sticky+lock_glow\", "
+        val named = PLAN.replace("\"auto\": null", held + "\"auto\": null").also { check(it != PLAN) }
+        // preview: the name is the first thing of the status text, and Go is free
+        val preview = script("session/start" to START, "plan" to named, "ticket" to TICKET, "confirm" to GO_ON, "result" to NOT_SENT, "session/stop" to "{}") {
+            played = { Played.NotSent("x") }
+            run(start(), plan, { v ->
+                assertEquals(Phase.READY, v.phase)
+                assertTrue(v.text, v.text.startsWith("First live use (sticky+lock_glow): look at the path before Go. ${v.plan!!.combos} combos, first ${v.plan!!.firstCombos}"))
+                Tap.Go(v.plan!!.id)
+            })
+        }
+        assertEquals("sticky+lock_glow", preview.views.first { it.phase == Phase.READY }.plan!!.firstLiveKind)
+        // auto, the service of today: it holds the turn itself (`may_continue: false`, the code `first_live_kind`). No ticket, and no second plan by itself
+        val phone = "A rare kind of board. Look at the path and tap Go yourself."
+        val stops = "\"auto\": {\"may_continue\": false, \"reason\": \"first_live_kind: sticky+lock_glow: this board has sticky runes\", \"code\": \"first_live_kind\", \"phone\": \"$phone\"}"
+        for ((what, auto) in mapOf("the service holds the turn" to stops, "a service that would go on" to GOES)) {
+            val rig = script(*word, "session/wave" to STEPPED, "plan" to CALM.replace("\"auto\": null", held + auto), "session/stop" to "{}") { run(start(), plan, *this@TurnsTest.auto) }
+            rig.noTouch()
+            assertEquals(what, listOf(Phase.IDLE, "first_live_kind", true, false, true), listOf(rig.last.phase, rig.last.code, rig.last.look, rig.last.auto, rig.last.dropped))
+            assertEquals(what, "plan", rig.service.calls[rig.service.calls.size - 2]) // no ticket, and the app does not ask again
+            if (auto == stops) assertEquals(phone, rig.last.said) else assertTrue(rig.last.text, rig.last.text.startsWith("First live use (sticky+lock_glow): auto does not play this board"))
+        }
+        // a name that is no name of a kind is no plan
+        val odd = script("session/start" to START, "plan" to PLAN.replace("\"auto\": null", "\"first_live_kind\": \"Sticky runes!\", \"auto\": null"), "session/stop" to "{}") { run(start(), plan) }
+        assertEquals(listOf(Phase.IDLE, "broken_answer"), listOf(odd.last.phase, odd.last.code))
+    }
+
+    @Test
+    fun `a kind without a live proof with the real service - auto holds the turn, the user goes to preview, sees the name and taps Go`() {
+        // record_answers.py, `first_live`: a board with the no-entry sign (bridge/test_first_live.py)
+        val rig = play("first_live", start(emptyMap()), plan, *auto, { v ->
+            assertEquals(listOf(Phase.IDLE, "first_live_kind", "A rare kind of board. Look at the path and tap Go yourself.", true), listOf(v.phase, v.code, v.said, v.dropped))
+            Tap.Plan // the way back to preview is a wave step
+        }, { v ->
+            assertEquals(Phase.READY, v.phase)
+            assertTrue(v.text, v.text.startsWith("First live use (no_entry_sign): look at the path before Go. "))
+            Tap.Go(v.plan!!.id)
+        }) {
+            played = { Played.NotSent("x") } // the recording ends at the GO
+        }
+        assertEquals("the GO of the user came, and the finger of this test injected nothing", listOf("not_sent"), rig.touches())
+        assertEquals("one ticket: the one of the user's Go", 1, rig.service.calls.count { it == "ticket" })
+        assertEquals("the stop took the word away, so the step back to preview does not say it", listOf("unknown", "unknown", null), rig.said())
+    }
+
+    @Test
+    fun `Stop takes the word about the enemy away - the user can play by hand after it, and the next Auto says nothing about the enemy`() {
+        // Work order 137, decision 7. Before it, the word stayed after Stop, and only Close overlay took it away when the same enemy had another HP bar after a move of the hand.
+        // Stop on a path that waits for Go
+        val ready = script(*word, "plan" to CALM, "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") {
+            run(start(), plan, enemy, yes, plan, stop, { v ->
+                assertEquals(listOf(Phase.IDLE, "Stopped", true, null), listOf(v.phase, v.text, v.dropped, v.read))
+                Tap.Auto
+            })
+        }
+        assertEquals(listOf("unknown", null), ready.said())
+        // Stop on a question
+        val asking = script(*word, "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") {
+            run(start(), plan, enemy, yes, next, stop, { v ->
+                assertEquals(listOf(Phase.IDLE, "Stopped", true), listOf(v.phase, v.text, v.dropped))
+                Tap.Auto
+            })
+        }
+        assertEquals(listOf("unknown", null), asking.said())
+        // Stop while auto plays: after the judgement of the move, also when the service would go on
+        val moving = script(*word, "session/wave" to STEPPED, "plan" to PLANNED, "ticket" to TICKET, "confirm" to GO_ON, "result" to SAME.replace("\"auto\": null", GOES), "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") {
+            val good = played
+            played = { turns.tap(Tap.Stop); good(it) }
+            run(start(), plan, *auto, { v ->
+                assertEquals(listOf(Phase.IDLE, "Stopped", true), listOf(v.phase, v.text, v.dropped))
+                Tap.Auto
+            })
+        }
+        assertEquals(listOf(1, listOf("unknown", "unknown", null)), listOf(moving.plays.size, moving.said()))
+        // a Stop without a word of the user says nothing about the enemy
+        val none = script("session/start" to START, "plan" to PLAN, "session/stop" to "{}") { run(start(), plan, stop) }
+        assertEquals(listOf("Stopped", false), listOf(none.last.text, none.views.any { it.dropped }))
+        // after the Stop the service can still have the word: the tap on Plan makes a wave step first, so that the service forgets it too, and its plan asks again
+        val plans = script(*word, "plan" to CALM, "session/wave" to WAVE, "plan" to PLAN, "session/stop" to "{}") { run(start(), plan, enemy, yes, plan, stop, plan) }
+        assertEquals(listOf(listOf("unknown", null), Phase.READY, "unknown"), listOf(plans.said(), plans.last.phase, plans.last.read?.iconRead))
+    }
+
     // ---- what the service must still hear (a result that did not arrive), and the wave steps
 
     /** A service that gives these answers in this order, and no other call may come. "!" = it dies. "..." = it never answers, and the user taps Stop when the call has come. */
     private fun script(vararg answers: Pair<String, String>, use: Rig.() -> Unit): Rig {
         lateinit var made: Rig
+        times.clear()
         made = Rig { i, r ->
+            times += made.clock.now()
             val (call, body) = answers.getOrElse(i) { "nothing" to "!" }
             if (call != r.call) errors += "call $i: ${r.call}, not $call"
             when {
@@ -1156,6 +1468,9 @@ class TurnsTest {
             rig
         }
     }
+
+    /** The time of the test clock at each call of the last [script]. */
+    private val times = java.util.Collections.synchronizedList(ArrayList<Long>())
 
     private val opening = arrayOf("session/start" to START, "plan" to PLAN, "ticket" to TICKET, "confirm" to GO_ON)
 

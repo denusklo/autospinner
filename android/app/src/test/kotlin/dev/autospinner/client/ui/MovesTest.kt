@@ -1,10 +1,12 @@
 package dev.autospinner.client.ui
 
 import dev.autospinner.client.net.TouchEvent
+import dev.autospinner.client.root.Timing
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Played
 import dev.autospinner.client.session.Tap
 import dev.autospinner.client.session.TouchPlayer
+import dev.autospinner.client.test.Trial
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -266,6 +268,46 @@ class MovesTest {
         fingers.outside(FINGER)
         fingers.moving(false)
         assertEquals("6 1", "${fingers.seen()} ${fingers.own()}")
+    }
+
+    // ---- the times of the helper (work order 137)
+
+    /** A finger that measures, as the helper of a game move ([Helpers]). */
+    private inner class Measured(var times: Timing?, val played: () -> Played) : TouchPlayer, Timed {
+        override val lastTiming get() = times
+        override fun play(events: List<TouchEvent>, downBeforeMs: Long) = played()
+    }
+
+    private fun helperLines(finger: TouchPlayer): List<String> {
+        val out = ArrayList<String>()
+        val game = Moves(windows, fingers, finger, clock, { false }) { out += it }
+        game.ready()
+        game.play(emptyList(), 77)
+        return out.filter { it.startsWith("move: helper") }
+    }
+
+    @Test
+    fun `a game move - one line of the log has the times that the helper measured, in the words of the test screen`() {
+        val times = Timing(START + 50, START + 850, 792, 800_400, 3_000, 700, 10_300, 5_700)
+        val line = "move: helper: planned 792 ms, real 800.400 ms, largest lateness 3.000 ms, smallest gap before a MOVE 5.700 ms, gaps 0.700 to 10.300 ms, DOWN to UP 800 ms"
+        assertEquals(listOf(line), helperLines(Measured(times) { Played.Sent(START + 50, START + 850) }))
+        for (part in Trial.numbers(times).split(", ")) assertTrue("the words of the test screen: $part", part in line)
+        assertTrue("the gap before the UP does not stand for the gap before a MOVE", "smallest gap before a MOVE 5.700 ms" in line && "gaps 0.700 to" in line)
+        assertEquals("a whole list that was late has its times too", listOf(line), helperLines(Measured(times) { Played.Uncertain("late: x") }))
+        assertEquals("a touch without times says so", listOf("move: helper: no times"), helperLines(Measured(null) { Played.Uncertain("x") }))
+        assertEquals("nothing was played: no line, and no number of an older touch", emptyList<String>(), helperLines(Measured(times) { Played.NotSent("x") }))
+        val throws = object : TouchPlayer, Timed {
+            override val lastTiming: Timing? get() = throw IllegalStateException()
+            override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played = Played.Sent(clock.now(), clock.now())
+        }
+        lines.clear()
+        val game = Moves(windows, fingers, throws, clock, { false }) { lines += it }
+        game.ready()
+        assertTrue("the line of the log never changes what the move was", game.play(emptyList(), 77) is Played.Sent)
+        assertTrue("move: helper: no times" in lines)
+        assertEquals("a finger that does not measure (the test screen writes this line itself)", emptyList<String>(), helperLines(object : TouchPlayer {
+            override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played = Played.Sent(clock.now(), clock.now())
+        }))
     }
 
     // ---- the keys

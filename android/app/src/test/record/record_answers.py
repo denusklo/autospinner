@@ -67,12 +67,13 @@ class Talk:
     def step(self, step, mode='preview', frames=(), **fields):
         return self.say('session/wave', frames, step=step, mode=mode, **fields)
 
-    def confirm(self, plan, live, late=0):
+    def confirm(self, plan, live, late=0, age=0):
+        """LATE: the checks of the service end so many seconds after the ticket. AGE: what the phone says about the age of the picture (ms); the tests of the app do not compare this field."""
         ticket = self.say('ticket', plan=plan['plan'])['ticket']
         if late:   # the clock of the service, as in test_bridge
             name, when = self.bridge.session.plan['ticket']
             self.bridge.session.plan['ticket'] = name, when - late
-        return self.say('confirm', [live], plan=plan['plan'], ticket=ticket, device=DEVICE, captured_ms_ago=0)
+        return self.say('confirm', [live], plan=plan['plan'], ticket=ticket, device=DEVICE, captured_ms_ago=age)
 
     def result(self, plan, *pictures, touch='sent'):
         """Two pictures: the first is never settled; the clock of the second one is moved."""
@@ -126,7 +127,10 @@ def auto(t):
 def auto_end(after):
     def scene(t):
         t.auto()
-        said = t.move(t.plan(raw(filled(80))), raw(filled(80)), after())
+        plan = t.plan(raw(filled(80)))
+        said = t.move(plan, raw(filled(80)), after())
+        while said.get('again_ms') is not None:   # work order 130: the board is still and the enemy is not clear. The service looks at up to three more captures, and each one is a new capture
+            said = t.say('result', [after()], plan=plan['plan'], touch='sent', down_to_up_ms=plan['touch']['ms'])
         assert not said['auto']['may_continue']
         t.say('session/stop')
     return scene
@@ -325,11 +329,80 @@ def enemy_not_same(t):
 
 
 def enemy_kept(t):
-    """Order 132 round 2: a refusal that says nothing about the enemy (the live picture was too old). The word still counts: the next step into auto-wave says it again, and the service plans."""
+    """Order 132 round 2: a refusal that says nothing about the enemy (the live picture was too old). The word still counts: the next step into auto-wave says it again, and the service plans.
+    Order 137: the picture is one from BEFORE its ticket (the phone says an age that is larger than the time since the ticket). For that the service asks for no other picture: something is wrong
+    with the capture. (A picture whose checks only took too long gets `again: too_old`: the scene `auto_again_slow`.)"""
     t.auto()
-    assert t.confirm(t.plan(raw(filled(80))), raw(filled(80)), late=3.0)['refused']['code'] == 'capture_too_old'
+    said = t.confirm(t.plan(raw(filled(80))), raw(filled(80)), age=60_000)
+    assert (said['refused']['code'], said['refused']['again'], said.get('again')) == ('capture_too_old', 'fresh_frame', None), said
     t.step('same', 'auto-wave', icon_read='unknown')
     assert t.move(t.plan(raw(filled(80))), raw(filled(80)), frame(other(), **NEW_WAVE))['wave'] == 'changed'
+    t.say('session/stop')
+
+
+def hidden():
+    """A live picture of the board of the plan on which something hides the enemy HP bar (bridge/test_bridge.py, class Looks). Each call is a new capture."""
+    return frame(bars=None)
+
+
+def auto_again(t):
+    """Order 137, the second live frame of order 130: something hides the enemy HP bar on the first live picture. The service refuses it (`wave_not_same`, `fresh_frame`) and asks for another
+    one (`again`: `bar_hidden`, try 1 of 5). The app takes a new ticket and a new picture: GO. The turns go on until the wave changes."""
+    t.auto()
+    plan = t.plan(raw(filled(80)))
+    said = t.confirm(plan, hidden())
+    assert (said['refused']['code'], said['refused']['again'], said['again']['code'], said['again']['try'], said['again']['of']) == ('wave_not_same', 'fresh_frame', 'bar_hidden', 1, 5), said
+    said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
+    assert said['auto']['may_continue'], said
+    plan = t.plan(frame=said['frame_ids'][-1])
+    said = t.move(plan, raw(filled(60), other()), frame(other(2), **NEW_WAVE))
+    assert (said['wave'], said['auto']['code']) == ('changed', 'wave_changed'), said
+    t.say('session/stop')
+
+
+def auto_again_end(t):
+    """Order 137: the bar stays hidden. Four wishes, then the fifth live picture ends the plan (`new_plan`, no `again`). Nothing is played. The enemy may be another one: the next step into
+    auto-wave says nothing about the icon, and the service asks again."""
+    t.auto()
+    plan = t.plan(raw(filled(80)))
+    for n in range(1, 5):
+        assert t.confirm(plan, hidden())['again']['try'] == n
+    said = t.confirm(plan, hidden())
+    assert (said['refused']['code'], said['refused']['again'], said.get('again')) == ('wave_not_same', 'new_plan', None), said
+    t.step('same', 'auto-wave')
+    assert t.plan(raw(filled(80)))['refused']['code'] == 'enemy_rule'
+    t.say('session/stop')
+
+
+def auto_again_slow(t):
+    """Order 137: the checks of the first live picture ended more than 3.0 s after its ticket (a busy PC). `capture_too_old` with `again: too_old`: it says nothing about the game, and the next live
+    picture gets the GO."""
+    t.auto()
+    plan = t.plan(raw(filled(80)))
+    said = t.confirm(plan, raw(filled(80)), late=3.0)
+    assert (said['refused']['code'], said['again']['code'], said['again']['try']) == ('capture_too_old', 'too_old', 1), said
+    assert t.move(plan, raw(filled(80)), frame(other(), **NEW_WAVE))['wave'] == 'changed'
+    t.say('session/stop')
+
+
+def first_live(t):
+    """Order 137 (order 127 round 2): a board of a kind that no live wave has proven (every rune of one colour has the no-entry sign; the board of bridge/test_first_live.py). In auto-wave the plan
+    comes with `first_live_kind` and without the word to go on (`auto.code`: `first_live_kind`): the app asks for no ticket. The user goes back to preview (Plan: a wave step that says nothing about
+    the icon, because the stop took that word away), sees the name beside the path and taps Go: GO. The recording ends there (`not_sent`)."""
+    import test_first_live
+    picture = test_first_live.board('no_entry_sign')
+    shot = lambda: frame(picture)   # noqa: E731
+    t.start(flags={})
+    icon = t.plan(shot())['enemy_icon']
+    t.step('same', icon_read=icon)
+    t.step('same', 'auto-wave', icon_read=icon)
+    held = t.plan(shot())
+    assert (held['first_live_kind'], held['auto']['may_continue'], held['auto']['code']) == ('no_entry_sign', False, 'first_live_kind'), held
+    t.step('same')
+    plan = t.plan(shot())
+    assert (plan['first_live_kind'], plan['auto']) == ('no_entry_sign', None), plan
+    assert t.confirm(plan, shot())['go']
+    t.say('result', plan=plan['plan'], touch='not_sent')
     t.say('session/stop')
 
 
@@ -350,7 +423,8 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               auto_board_same=auto_end(lambda: raw(filled(60))), auto_text=auto_text, auto_refused=auto_refused, board_changed=board_changed, too_old=too_old, not_sent=not_sent, uncertain=uncertain,
               full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
-              enemy_bar_ended=enemy_bar(80, 99, 'ended'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept)
+              enemy_bar_ended=enemy_bar(80, 99, 'ended'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
+              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live)
 
 
 def live(folder):

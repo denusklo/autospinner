@@ -40,8 +40,17 @@ data class Cell(val column: Int, val row: Int) {
 /** One event: [kind] is 'd', 'm' or 'u'; [ms] after the DOWN. An UP has no place ([x] and [y] are -1). */
 data class TouchEvent(val ms: Int, val kind: Char, val x: Int = -1, val y: Int = -1)
 
-/** auto-wave: what the service says about the next turn. `null` in preview. */
-data class Auto(val mayContinue: Boolean, val reason: String?)
+/**
+ * auto-wave: what the service says about the next turn. `null` in preview. After a stop: [code] names the reason (`phone_texts.STOPS` and the refusal codes of bridge/core.py), and [phone] is its short text
+ * for the bar. [reason] is a free text for the log: nothing in the app decides from it.
+ */
+data class Auto(val mayContinue: Boolean, val reason: String?, val code: String? = null, val phone: String? = null)
+
+/**
+ * The service wants another capture of the same screen (bridge/PROTOCOL.md, "Another capture"): [code] says what it saw, [phone] is the short text for the bar, [afterMs] the wait before the capture.
+ * [number] of [of]: which try this was and how many there are; both null for a board that still moves (`result` only: the service decides after 30 s).
+ */
+data class Again(val code: String, val phone: String?, val afterMs: Int, val number: Int?, val of: Int?)
 
 class Started(val session: String, val wave: Int, val captureAgeMs: Int)
 
@@ -54,25 +63,35 @@ class Stepped(val wave: Int, val mode: String, val flags: Map<String, String>, v
  */
 class Enemy(val label: String?, val rule: Map<String, String> = emptyMap())
 
-/** The service wants [frames] captures of the same board, [gapMs] apart (GO and END marks). */
-class Need(val frames: Int, val gapMs: Int)
+/** The service wants [frames] captures of the same board, [gapMs] apart (GO and END marks; in auto-wave also an enemy HP bar that something hides: then [phone] is the short text for the bar). */
+class Need(val frames: Int, val gapMs: Int, val phone: String? = null)
 
-/** A plan. [frame] is the ID of its planning frame. [events] was checked: it plays exactly [path] and does not leave the board. */
+/**
+ * A plan. [frame] is the ID of its planning frame. [events] was checked: it plays exactly [path] and does not leave the board.
+ * [firstLiveKind]: the plan rests on a kind of board that no live wave has proven (`first_live_kind`: the names of bridge/first_live.py, joined with `+`). The user must see it before Go, and auto
+ * never plays such a plan.
+ */
 class Plan(
     val id: String, val wave: Int, val frame: String, val path: List<Cell>, val events: List<TouchEvent>, val firstCombos: Int, val combos: Int,
-    val warnings: List<String>, val enemyHp: String?, val enemyIcon: String?, val auto: Auto?,
+    val warnings: List<String>, val enemyHp: String?, val enemyIcon: String?, val auto: Auto?, val firstLiveKind: String? = null,
 ) {
     /** Preview: the service made the path, and it says that the rules of this wave do not cover the icon of the enemy. */
     val enemy: Enemy? = warnings.firstNotNullOfOrNull(Answers::icon)
+
+    /** The plan in a few words for the status line. */
+    val brief: String get() = "$combos combos, first $firstCombos"
+
+    /** What stands beside the plan before Go when no live wave has proven its kind of board, in the words of the service ("first live use (NAME)"). It goes in front: the end of a long line can be cut. */
+    val caution: String? get() = firstLiveKind?.let { "First live use ($it): look at the path before Go" }
 }
 
 /** `go: true`. The caller compares it with its own plan. */
 class Go(val plan: String, val path: List<Cell>, val events: List<TouchEvent>, val touchWithinMs: Int)
 
-/** The judgement after a move. [againMs]: not judged yet, send another frame after this time. */
+/** The judgement after a move. [againMs]: not judged yet, send another frame after this time; [again] then says why the service waits. */
 class Judged(
     val settled: Boolean, val againMs: Int?, val wave: String, val subWave: String, val why: List<String>, val frame: String?, val auto: Auto?,
-    val battleOver: Boolean, val readDefender: Boolean,
+    val battleOver: Boolean, val readDefender: Boolean, val again: Again? = null,
 ) {
     val same get() = settled && wave == "same" && subWave == "same"
 }
@@ -84,6 +103,9 @@ internal object Answers {
     private val SUB_STATES = setOf("same", "ended", "unknown")
     private val ICON = Regex("the enemy icon reads `([^`]{1,80})`(?: \\(its rule: ([^()]*)\\))? and the flags of this wave do not cover it")
     private val OPTION = Regex("(--[a-z-]+)=([^=]+)")
+    private val CODE = Regex("[a-z][a-z0-9_]{0,59}")
+    private val KINDS = Regex("[a-z][a-z_]{0,39}(\\+[a-z][a-z_]{0,39}){0,7}")
+    private const val MAX_PHONE = 120 // the service promises 90 characters; the status line has two lines
 
     fun started(a: Fields): Started {
         if (a.text("mode") != "preview") throw Broken("the session is not in preview")
@@ -106,8 +128,24 @@ internal object Answers {
         return if (flags.size == options.size) Enemy(label, flags) else null
     }
 
+    /**
+     * The short text of the service for the bar (`refused.phone`, `auto.phone`, `again.phone`, `need.phone`): one line, at most [MAX_PHONE] characters. Null: the answer has none (an older service),
+     * and the app shows its own text for the code.
+     */
+    fun phone(a: Fields): String? = a.textOrNull("phone")?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.length <= MAX_PHONE) it else it.take(MAX_PHONE - 1) + "…" }
+
+    /** `again` of an answer: beside `refused` (a confirm in auto-wave) or beside `again_ms` (a result). Null: the service does not ask for another capture. */
+    fun again(a: Fields): Again? = a.fieldsOrNull("again")?.let {
+        val again = Again(code(it), phone(it), it.int("after_ms"), it.intOrNull("try"), it.intOrNull("of"))
+        if (again.afterMs !in 0..5_000) throw Broken("`again.after_ms` is out of range")
+        if ((again.number == null) != (again.of == null) || (again.number != null && (again.number < 1 || again.of!! < 1))) throw Broken("`again.try` and `again.of` are not a number of tries")
+        again
+    }
+
+    private fun code(a: Fields) = a.text("code").also { if (!CODE.matches(it)) throw Broken("`code` is no code") }
+
     fun need(a: Fields): Need? = a.fieldsOrNull("need")?.let {
-        val need = Need(it.int("frames"), it.int("gap_ms"))
+        val need = Need(it.int("frames"), it.int("gap_ms"), phone(it))
         if (need.frames !in 2..5 || need.gapMs !in 0..2_000) throw Broken("`need` is out of range")
         need
     }
@@ -118,6 +156,7 @@ internal object Answers {
         return Plan(
             id(a, "plan"), a.int("wave"), a.textsOrNull("frame_ids")?.firstOrNull() ?: named ?: throw Broken("the planning frame has no ID"), path, events(a, path),
             a.fields("first_batch").int("combos"), a.int("combos"), a.textsOrNull("warnings").orEmpty(), a.textOrNull("enemy_hp"), a.textOrNull("enemy_icon"), auto(a),
+            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") },
         )
     }
 
@@ -132,11 +171,11 @@ internal object Answers {
         val sub = a.text("sub_wave")
         if (wave !in STATES || sub !in SUB_STATES) throw Broken("`wave` or `sub_wave` has another value")
         val settled = a.flag("settled")
-        val again = if (settled) null else a.intOrNull("again_ms")
-        if (again != null && again !in 0..5_000) throw Broken("`again_ms` is out of range")
+        val wait = if (settled) null else a.intOrNull("again_ms")
+        if (wait != null && wait !in 0..5_000) throw Broken("`again_ms` is out of range")
         return Judged(
-            settled, again, wave, sub, a.textsOrNull("why").orEmpty(), a.textsOrNull("frame_ids")?.lastOrNull(), auto(a),
-            a.flagOrNull("battle_over") ?: false, a.flagOrNull("read_defender") ?: false,
+            settled, wait, wave, sub, a.textsOrNull("why").orEmpty(), a.textsOrNull("frame_ids")?.lastOrNull(), auto(a),
+            a.flagOrNull("battle_over") ?: false, a.flagOrNull("read_defender") ?: false, if (wait == null) null else again(a),
         )
     }
 
@@ -144,7 +183,7 @@ internal object Answers {
 
     private fun positive(a: Fields, name: String) = a.int(name).also { if (it <= 0) throw Broken("`$name` is not positive") }
 
-    private fun auto(a: Fields): Auto? = a.fieldsOrNull("auto")?.let { Auto(it.flag("may_continue"), it.textOrNull("reason")) }
+    private fun auto(a: Fields): Auto? = a.fieldsOrNull("auto")?.let { Auto(it.flag("may_continue"), it.textOrNull("reason"), it.textOrNull("code")?.takeIf(CODE::matches), phone(it)) }
 
     private fun path(a: Fields): List<Cell> {
         val path = a.texts("path").map(Cell::of)

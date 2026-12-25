@@ -67,7 +67,8 @@ class OverlayService : Service() {
     }
 
     companion object {
-        /** Main thread. */
+        /** Written on the main thread. The guard of the test screen reads it on its worker thread. */
+        @Volatile
         var running = false
             private set
     }

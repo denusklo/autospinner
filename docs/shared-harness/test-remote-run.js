@@ -42,7 +42,8 @@ const [host, ...command] = args;
 const mode = process.env.SSH_MODE || '';
 if (host !== 'second' || mode === 'down') { console.error('ssh: connect to host ' + host + ' port 22: Connection refused'); process.exit(255); }
 const agent = command.join(' ').includes('node -e');
-const child = spawn(${JSON.stringify(BASH)}, ['-c', command.join(' ')], { cwd: process.env.SSH_HOME, stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, REMOTE_RUN_TEST_NO_PS: '1' } });
+const child = spawn(${JSON.stringify(BASH)}, ['-c', command.join(' ')], { cwd: process.env.SSH_HOME, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, REMOTE_RUN_TEST_NO_PS: '1' } });
+child.stderr.on('data', chunk => process.stderr.write(chunk));   // not inherited: a program there never holds a pipe of this machine open
 if (!(agent && mode === 'deaf')) process.stdin.pipe(child.stdin);
 child.stdin.on('error', () => {});
 child.stdout.on('data', chunk => {
@@ -152,7 +153,7 @@ test('a failed test is exit 1, a slow file is INCOMPLETE; --changed sends the me
 
 test('the connection breaks in the middle of the run: INCOMPLETE, no report, and the run there ends by itself; the next call works', async () => {
   const w = makeWorld();
-  const { code, out } = await w.call([], { STUB: 'wait', SSH_MODE: 'cut' });
+  const { code, out } = await w.call(['--silence', '600'], { STUB: 'wait', SSH_MODE: 'cut' });   // 600 s: only the end of the connection can stop the run there, not the silence
   assert.strictEqual(code, 3, out);
   assert.match(lastLine(out), /^REMOTE_RUN INCOMPLETE: the connection ended before the result came \(ssh: exit 255\)\. Not a pass and not a failure: run again$/);
   assert.doesNotMatch(out, /REMOTE_RUN (PASS|FAIL)/);
@@ -294,7 +295,8 @@ test('the command line and the name: wrong use is refused before anything is sen
 (async () => {
   let failed = 0;
   for (const [name, fn] of tests) {
-    try { await fn(); console.log(`ok   ${name}`); } catch (error) { failed++; console.log(`FAIL ${name}\n${error.stack}`); }
+    const began = Date.now();
+    try { await fn(); console.log(`ok   ${name}${process.env.TEST_TIMES ? ` (${Date.now() - began} ms)` : ''}`); } catch (error) { failed++; console.log(`FAIL ${name}\n${error.stack}`); }
   }
   console.log(failed ? `${failed} of ${tests.length} failed` : `all ${tests.length} tests passed`);
   process.exit(failed ? 1 : 0);

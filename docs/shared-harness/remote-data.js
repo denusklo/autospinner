@@ -147,7 +147,8 @@ function sendFiles(settings, folder, todo) {
     child.on('error', () => resolve(null));
     child.on('close', code => { try { resolve(code === 0 ? JSON.parse(answer.trim().split('\n').pop()) : null); } catch (_) { resolve(null); } });
     child.stdin.on('error', () => { /* `close` tells */ });
-    const write = data => new Promise(done => { if (child.stdin.write(data)) done(); else { child.stdin.once('drain', done); child.once('close', done); } });
+    const closed = new Promise(done => child.once('close', done));
+    const write = data => (child.stdin.write(data) ? null : Promise.race([new Promise(done => child.stdin.once('drain', done)), closed]));
     (async () => {
       for (const [name] of todo) {
         if (child.exitCode !== null) return;

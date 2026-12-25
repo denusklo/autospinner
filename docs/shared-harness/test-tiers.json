@@ -47,7 +47,9 @@
     ".agents/skills/tos-phone-tour/scripts/test_wo131_replay.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo133.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo133_commands.py",
-    "bridge/test_first_live.py"
+    "bridge/test_first_live.py",
+    "docs/shared-harness/test-remote-run.js",
+    "docs/shared-harness/test-remote-data.js"
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"

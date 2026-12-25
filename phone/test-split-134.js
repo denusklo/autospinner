@@ -56,6 +56,23 @@ test('the default split is the constant 15 on every machine; the threads are cor
   await withCpus(16, () => assert.strictEqual(parallel.threadsFor(15), 15, 'a refused value changes nothing'));
 });
 
+test('shards: the results come back in shard order, whichever shard ends first, and at most `threads` shards run at once', async () => {
+  const payloads = Array.from({ length: 15 }, (_, i) => ({ i }));
+  for (const threads of [1, 2, 6, 10, 16]) {
+    let running = 0, most = 0;
+    const ended = [];
+    const run = p => new Promise(resolve => {
+      running += 1; most = Math.max(most, running);
+      setTimeout(() => { running -= 1; ended.push(p.i); resolve(`shard ${p.i}`); }, (15 - p.i) * 3);   // a later shard ends sooner
+    });
+    parallel.setThreads(threads);
+    try { assert.deepStrictEqual(await parallel.runShards(payloads, run), payloads.map(p => `shard ${p.i}`), `threads ${threads}`); }
+    finally { parallel.setThreads(null); }
+    assert.strictEqual(most, Math.min(threads, 15), `threads ${threads}: at most that many at once`);
+    if (threads > 1) assert.notDeepStrictEqual(ended, payloads.map(p => p.i), 'the shards did not end in shard order');
+  }
+});
+
 test('beam search: the same answer and the same work count with 2, 6, 10 and 16 threads (a faked CPU count), and with 2 CPUs (1 thread)', async () => {
   const opts = { beamWidth: 900, maxPath: 30 };
   for (const make of [W6A, B2W4A]) {

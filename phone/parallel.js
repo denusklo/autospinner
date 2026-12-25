@@ -202,15 +202,15 @@ function runWorker(payload) {
 /**
  * Work order 134: run one fresh worker per payload, at most threadsFor(payloads.length) at the same time, and give the results in
  * PAYLOAD order (not in the order in which the workers end). A shard never shares a worker with another shard, so its result does not
- * depend on the thread that ran it.
+ * depend on the thread that ran it. `run` (tests only) replaces the worker start.
  */
-async function runShards(payloads) {
+async function runShards(payloads, run = runWorker) {
   const results = new Array(payloads.length);
   let next = 0;
   const lane = async () => {
     while (next < payloads.length) {
       const i = next++;
-      results[i] = await runWorker(payloads[i]);
+      results[i] = await run(payloads[i]);
     }
   };
   await Promise.all(Array.from({ length: threadsFor(payloads.length) }, lane));
@@ -933,4 +933,4 @@ if (!isMainThread && workerData && workerData.mode === 'rearrange-convert-worker
   });
 }
 
-module.exports = { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads, threadsFor, DEFAULT_SPLIT, commitInOrder };
+module.exports = { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads, threadsFor, DEFAULT_SPLIT, commitInOrder, runShards };

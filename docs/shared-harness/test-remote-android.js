@@ -195,25 +195,27 @@ const WATCH = path.join(SCRATCH, 'watch');
 const SETTINGS = path.join(SCRATCH, 'settings.json');
 const PIDS = path.join(SCRATCH, 'pids');
 
-// `ssh [-o X]... HOST COMMAND`. SSH_MODE: `down` never connects, `cut` ends in the middle of the tests (its pipes close, as when a connection breaks), `deaf` passes no sign of life on,
-// `damage` changes the result.
+// `ssh [-o X]... HOST COMMAND`. SSH_MODE: `down` never connects. `cut` ends in the middle of the tests (its pipes close, as when a connection breaks). `deaf` passes no sign of life on.
+// `damaged` and `mute` start nothing there: one gives half a result, the other no answer until its input ends.
 const FAKE_SSH = `
 const { spawn } = require('child_process');
 const args = process.argv.slice(2);
 while (args[0] === '-o') args.splice(0, 2);
 const mode = process.env.SSH_MODE;
 if (args.shift() !== 'second' || mode === 'down') { console.error('ssh: Connection refused'); process.exit(255); }
-const agent = args.join(' ').includes('-e ');
-const child = spawn(${JSON.stringify(findBash())}, ['-c', args.join(' ')], { cwd: ${JSON.stringify(HOME)}, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, HOME: ${JSON.stringify(HOME)} } });
-if (!(agent && mode === 'deaf')) process.stdin.pipe(child.stdin);
-child.stdin.on('error', () => {});
-child.stderr.on('data', chunk => process.stderr.write(chunk));
-child.stdout.on('data', chunk => {
-  const text = chunk.toString('latin1');
-  process.stdout.write(Buffer.from(agent && mode === 'damage' ? text.replace(/"gz":"(.{60}).{9}/, '"gz":"$1AAAAAAAAA') : text, 'latin1'));
-  if (agent && mode === 'cut' && text.includes('IN THE MIDDLE')) process.exit(255);
-});
-child.on('close', code => process.exit(code === null ? 255 : code));
+const agent = /from\\("([^"]+)"/.exec(args.join(' '));   // the program of the call; the command of git has none
+if (agent && mode === 'damaged') {
+  const [, nonce] = /"nonce":"(\\w+)"/.exec(require('zlib').gunzipSync(Buffer.from(agent[1], 'base64')).toString());
+  console.log('@@REMOTE-ANDROID ' + nonce + ' result {"gz":"H4sIAAAA"}');
+} else if (agent && mode === 'mute') process.stdin.on('end', () => process.exit(0)).resume();
+else {
+  const child = spawn(${JSON.stringify(findBash())}, ['-c', args.join(' ')], { cwd: ${JSON.stringify(HOME)}, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, HOME: ${JSON.stringify(HOME)} } });
+  if (!(agent && mode === 'deaf')) process.stdin.pipe(child.stdin);
+  child.stdin.on('error', () => {});
+  child.stderr.on('data', chunk => process.stderr.write(chunk));
+  child.stdout.on('data', chunk => { process.stdout.write(chunk); if (agent && mode === 'cut' && chunk.includes('IN THE MIDDLE')) process.exit(255); });
+  child.on('close', code => process.exit(code === null ? 255 : code));
+}
 `;
 // The stand-in for Gradle in the commit. STUB: what goes wrong. `wait` has a child in a session of its own, as Gradle has.
 const STUB = `
@@ -235,8 +237,7 @@ if (mode === 'wait') {
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, 'TEST-a.xml'), '<testsuite name="p.ATest" tests="1" timestamp="' + new Date().toISOString() + '" hostname="secret-host"><testcase name="one" classname="p.ATest" time="0.1"/></testsuite>');
   if (process.argv.includes('assembleDebug')) { const out = path.join(root, 'android/app/build/outputs/apk/debug'); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, 'app-debug.apk'), 'apk'); }
-  if (mode === 'dirty') fs.writeFileSync(path.join(root, 'left.txt'), 'x');
-  if (mode === 'other') spawnSync('git', ['-C', root, 'checkout', '--quiet', '--detach', 'HEAD~1']);
+  if (mode === 'changed') { fs.writeFileSync(path.join(root, 'left.txt'), 'x'); spawnSync('git', ['-C', root, 'checkout', '--quiet', '--detach', 'HEAD~1']); }
   console.log('BUILD SUCCESSFUL');
 }
 `;
@@ -291,32 +292,36 @@ test('a whole call: a watched job, the commit without GitHub and without a branc
   assert.ok(!(text + out).includes('secret-host'), 'the host name in the result files of Gradle stays there');
 });
 
-test('a tree that changed there, another commit there, a damaged result and no connection: INCOMPLETE, exit 3, also after "BUILD SUCCESSFUL"', async () => {
+/** A call without a result that counts: exit 3 and its reason in the last line. Returns the report. */
+async function incomplete(args, env, words) {
+  const { code, out } = await call(['--direct', ...args], env);
+  assert.strictEqual(code, 3, out);
+  assert.match(lastLine(out), /^REMOTE_ANDROID INCOMPLETE \(tests, second machine\) of [0-9a-f]{12}: .*Planned: 1 tests\. Not a pass and not a failure$/);
+  assert.match(lastLine(out), words);
+  assert.doesNotMatch(out, /REMOTE_ANDROID (PASS|FAIL)/);
+  return JSON.parse(fs.readFileSync(/^REPORT: (.*)$/m.exec(out)[1].trim(), 'utf8'));
+}
+
+test('a tree that changed there and another commit there: INCOMPLETE after "BUILD SUCCESSFUL", and the changed tree stays for a look', async () => {
   makeWorld();
-  const cases = [[{ STUB: 'dirty' }, /the tree there has changes, so it is not the commit \(\?\? left\.txt\)/], [{ STUB: 'other' }, /the tree there was at another commit/], [{ SSH_MODE: 'damage' }, /the result is damaged/], [{ SSH_MODE: 'down' }, /the commit could not be sent \(git push, exit 128/]];
-  for (const [env, words] of cases) {
-    const { code, out } = await call(['--direct'], env);
-    assert.strictEqual(code, 3, out);
-    assert.match(lastLine(out), /^REMOTE_ANDROID INCOMPLETE \(tests, second machine\) of [0-9a-f]{12}: .*Planned: 1 tests\. Not a pass and not a failure$/);
-    assert.match(lastLine(out), words);
-    if (env.STUB === 'dirty') {
-      const [run, ...more] = left();
-      assert.deepStrictEqual([more, fs.existsSync(path.join(THERE, 'runs', run, 'left.txt'))], [[], true], 'the changed tree stays for a look');
-      git(path.join(THERE, 'repo.git'), 'worktree', 'remove', '--force', path.join(THERE, 'runs', run));
-    }
-    assert.deepStrictEqual(left(), []);
-  }
+  const report = await incomplete([], { STUB: 'changed' }, /the tree there was at another commit/);
+  assert.deepStrictEqual([report.exit, report.commit, report.dirty], [0, git(HERE, 'rev-parse', 'HEAD~1'), ['?? left.txt']]);
+  assert.deepStrictEqual(left(), [path.basename(report.folder)]);
+  git(path.join(THERE, 'repo.git'), 'worktree', 'remove', '--force', path.join(THERE, report.folder));
 });
 
-test('a connection that breaks in the middle, one that is silent, and a call over its limit: INCOMPLETE, and the run there ends', async () => {
+test('no connection, a damaged result and a call over its limit are INCOMPLETE', async () => {
   makeWorld();
-  const cases = [[['--silence', '600'], { SSH_MODE: 'cut' }, /the connection ended before the result came \(ssh: exit 255\)/], [['--silence', '1', '--limit', '1'], { SSH_MODE: 'deaf' }, /the connection ended before the result came/], [['--silence', '600', '--limit', '0.05'], {}, /no result within 0\.05 minutes/]];
-  for (const [args, env, words] of cases) {
+  await incomplete([], { SSH_MODE: 'down' }, /the commit could not be sent \(git push, exit 128/);
+  await incomplete([], { SSH_MODE: 'damaged' }, /the result is damaged/);
+  await incomplete(['--limit', '0.02'], { SSH_MODE: 'mute' }, /no result within 0\.02 minutes/);
+});
+
+test('a connection that breaks in the middle of the tests, and one that is silent: INCOMPLETE, and the run there ends with all its processes', async () => {
+  makeWorld();
+  for (const [args, mode] of [[['--silence', '600'], 'cut'], [['--silence', '1', '--limit', '1'], 'deaf']]) {
     fs.rmSync(PIDS, { force: true });
-    const { code, out } = await call(['--direct', ...args], { STUB: 'wait', ...env });
-    assert.strictEqual(code, 3, out);
-    assert.match(lastLine(out), words);
-    assert.doesNotMatch(out, /REMOTE_ANDROID (PASS|FAIL)/);
+    await incomplete(args, { STUB: 'wait', SSH_MODE: mode }, /the connection ended before the result came \(ssh: exit (255|1)\)/);
     if (fs.existsSync(PIDS)) for (const pid of JSON.parse(fs.readFileSync(PIDS, 'utf8'))) assert.ok(await until(() => !alive(pid)), `process ${pid} there has ended`);
     assert.ok(await until(() => !left().length), `lock and worktree are gone: ${left()}`);
   }
@@ -326,11 +331,8 @@ test('while another call holds the lock there: INCOMPLETE with its process, and 
   makeWorld();
   const lock = path.join(THERE, 'lock');
   fs.writeFileSync(lock, String(process.pid));
-  const { code, out } = await call(['--direct', '--wait', '0']);
-  assert.strictEqual(code, 3, out);
-  assert.match(lastLine(out), new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock`));
-  assert.doesNotMatch(out, /STUB ARGS/);
-  assert.deepStrictEqual(left(), ['lock'], 'the lock of the other call stays');
+  await incomplete(['--wait', '0'], {}, new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock`));
+  assert.deepStrictEqual(left(), ['lock'], 'no worktree was made, and the lock of the other call stays');
   fs.unlinkSync(lock);
 });
 

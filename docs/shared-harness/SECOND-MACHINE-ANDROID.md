@@ -1,6 +1,8 @@
-# The Android tests on the second machine (work order 146, issue #124)
+# The Android tests on the second machine (work orders 146 and 151, issues #124 and #128)
 
 Status: COMPLETE. The Mac mini of the user runs the Gradle tests of `android/` for one commit in about 1 minute, so that Gradle does not load the PC. This page says what a result counts for, how to get one, what is installed there and how to remove it. No address, host name or user name is in a tracked file.
+
+**The owner can play through that machine. Before he plays and after it, do section 9.**
 
 ## 1. What the result counts for
 
@@ -21,6 +23,12 @@ node docs/shared-harness/remote-android.js [COMMIT] [--build]
 - It is a watched job (`remote-android-ORDER`). The result of every test is in a JSON file. The line `REPORT:` names it.
 - Exit 0 PASS, 1 FAIL (a test failed, or the commit does not build), 2 refused here, 3 INCOMPLETE. The header of the file has the full rules.
 - One call at a time runs there. A second call waits (`--wait`). A test tier of `run-tests.js` can run beside it. The output names the load.
+- A run has 5 minutes from its start there (`--limit`). A usual run takes 45 to 50 s. The longest one took 99 s, beside a full test tier. The first one after an empty Gradle cache took 71 s.
+- A run ends itself when that machine has more than 2,000 TCP connections. A usual run comes to 1,327 at most (673 below it). Section 9 tells why.
+- The number is of the whole machine. Beside a test tier of `remote-run.js` (878 connections at most) a run can come above the bound: then it ends `INCOMPLETE`. Run it again alone.
+- When a run ends itself, the last line is `INCOMPLETE` with the reason. For the time and for the connections it also names the test that ran, and the lines `STACK` show where this test was.
+- The line has the number of connections at the start of the run too. The named test ran at that time. It is the cause only when the number went up during the run: another program can hold the connections.
+- The line `THE END there` has each step of the end with its time and the number of connections.
 - The PC counts the tests of the commit by itself, by name. These are never a PASS: a test without a result, a result of another test, a skipped test that is not on the list (below), another commit, a changed tree, settings of its own in the Gradle folder there (`gradle.properties`, `init.d`) and a lost connection.
 - The last line has the first three names of each gap. The output has one line for each name: `FAILED`, `SKIPPED`, `NO RESULT`, `NOT PLANNED`. If no result came at all, only the JSON file has the names.
 
@@ -61,8 +69,8 @@ All of it is in ONE folder, `~/.autospinner-android` (1.7 GB on 2026-12-25). Not
 | Licence | `sdk/licenses/` | `android-sdk-license` only: the licence of these packages, the same text as on the PC | accepted in `sdkmanager` for these two packages |
 | Gradle 8.13, the plugins, the Kotlin compiler, JUnit | `gradle/` | the versions in the build files | one first build with the network. The wrapper checks the SHA-256 of Gradle |
 | State of the Android tools, debug key | `android-home/` | | the first build made it |
-| Commits, worktrees of the calls, lock | `repo.git/`, `runs/`, `lock` | | `remote-android.js` |
-| Variables | `env.sh` | | written by hand (section 5). Only the calls of the PC read it |
+| Commits, worktrees of the calls, lock, the sign of section 9 | `repo.git/`, `runs/`, `lock`, `owner-plays` | | `remote-android.js` |
+| Variables | `env.sh` | | written by hand (section 5). Only the calls of the PC read it. It stops each start while the owner plays |
 
 Not installed: Android Studio, an emulator, a system image, `platform-tools` (adb). So each build prints `WARNING: platform-tools package is not installed`. The tests and the APK do not need it.
 
@@ -92,6 +100,8 @@ export JAVA_HOME="\$A/jdk/Contents/Home" ANDROID_HOME="\$A/sdk" GRADLE_USER_HOME
 export ANDROID_PREFS_ROOT="\$A/android-home" ANDROID_USER_HOME="\$A/android-home/.android"
 unset ANDROID_SDK_HOME ANDROID_SDK_ROOT GRADLE_OPTS JAVA_OPTS JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS
 NODE=$(command -v node)
+# While the owner plays through this machine no run starts (section 9). The sign has ONE place, also for another folder of tools. A program that looks at it by itself says so with OWNER_PLAYS.
+if [ -e "\$HOME/.autospinner-android/owner-plays" ] && [ -z "\$OWNER_PLAYS" ]; then echo "the owner plays through this machine since \$(cat "\$HOME/.autospinner-android/owner-plays")" >&2; return 3; fi
 END
 . ./env.sh && sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;34.0.0"
 git init --bare repo.git
@@ -120,6 +130,8 @@ cd ~/.autospinner-android && git -C repo.git worktree remove ../runs/first
 ## 7. What can stay there
 
 - `runs/ID` stays when a run changed the tree (the last line names it). Look at it, then `git -C ~/.autospinner-android/repo.git worktree remove --force ~/.autospinner-android/runs/ID`.
+- `owner-plays` stays until the commander removes it (section 9).
+- If somebody ends the program of a run from outside in the second in which it ends its own run, Gradle processes can stay there that stand still (state `T` in `ps`). `--owner-plays on` then says `NOT FREE` with their process IDs. End each one by its process ID, after you read its command line.
 - `lock` holds the process ID of the call that runs. The next call takes it when this process has ended. If another program has this number now, delete the file.
 - `repo.git` keeps one ref for each different COMMIT text, `refs/remote-android/NAME`. A ref does no harm. To delete one: `git -C ~/.autospinner-android/repo.git update-ref -d refs/remote-android/NAME`.
 
@@ -128,3 +140,51 @@ cd ~/.autospinner-android && git -C repo.git worktree remove ../runs/first
 - The packages for macOS on Apple chips, from the list of Google on 2026-12-25: `emulator` (420 MB), `platform-tools` (17 MB) and `system-images;android-29;default;arm64-v8a` (498 MB), each with the licence `android-sdk-license`. The x86 images of the PC do not run on an Apple chip.
 - To find out: does it start from an ssh session with `-no-window`, does `screenrecord` of this image give the raw frames that `e3.py` needs, and are the times of the touches stable. Homebrew on that machine has its own `adb`: two versions of one adb server disturb each other.
 - It needs the go of the user, and a rule which order can start it.
+
+## 9. The owner plays through that machine
+
+The owner can play from outside his home: the app calls the second machine, and that machine sends each connection to the service on the PC (`bridge/PASSTHROUGH.md`). A test run can take this from him. On 2026-12-25 one test with the app in a loop used all 16,384 ports of the machine for minutes, so no program there could open a connection. A run also uses the home network and the processors.
+
+**Before he plays**, on the PC:
+
+```
+node docs/shared-harness/remote-android.js --owner-plays on
+```
+
+The command takes 20 s or more: it looks at that machine until no test run was there for 20 s in a row (45 s at most).
+
+| Last line | Exit | What to do |
+|---|---|---|
+| `OWNER_PLAYS ON since ...: no test run was there for 20 s in a row` | 0 | He can play |
+| `OWNER_PLAYS ON since ..., but NOT FREE` | 3 | A test run was there in the last 20 s. The line names what was seen. The command ends nothing. Wait, then look again with `--owner-plays status` (20 s or more) |
+| `OWNER_PLAYS NOT KNOWN` | 3 | No answer, or two ways to read the sign do not agree. Do not tell him that the machine is free. Find out why |
+
+**After he has played:** the same command with `off`. `status` only looks.
+
+**Only the commander switches the sign** (or the operator of the phone session, when the commander tells him to). A builder never does `on` or `off`. A builder who gets `the owner plays through this machine` waits, and does not try again in a loop.
+
+The two lines in front of the last line say what the look could see and what not:
+
+- `LOOKED AT there`: the sign (read in two ways: the file, and a shell); the process list of the whole machine (each Gradle process, each test tier of `run-tests.js`, each call of `remote-android.js` or `remote-run.js`, also one that waits for its lock or checks its commit out, each checkout of git); the lock of the Android runs; the lock of `remote-run.js` in its clone (`repo` of the settings file).
+- `NOT SEEN`: a test run that starts AFTER the look with a program that does not look at the sign. Today this is `remote-run.js` (until it has its patch, see below) and each test that somebody starts by hand there. So while the sign is there: no call of `remote-run.js`. Tell this to each pane.
+
+What the sign does:
+
+- It is ONE file on that machine, `~/.autospinner-android/owner-plays`. No setting of a caller moves it: a call whose settings name another folder of tools (`android`) looks at the same file. It has the time when it was made. It stays after a restart, until the commander removes it.
+- An Android call ends `INCOMPLETE` (exit 3) with `the owner plays through this machine since ...`. Nothing of the commit is sent, and nothing starts.
+- An Android run that is under way ends itself with the same words. On the real machine this took 2 s.
+- An older copy of `remote-android.js` cannot start a run: `env.sh` stops it (section 5). If a run of an older copy is under way, it does not end itself. Then the command says `NOT FREE`.
+- A call whose settings name another folder of tools also makes a copy of the sign in that folder with `on`, and removes it with `off`. A copy alone is a sign for the calls with these settings (`status` with them names it).
+- `remote-run.js` (the Python and Node tests) does NOT look at this file before it has its patch (the commander has it: `remote-run-owner-r2.patch` of work order 151). Until then a tier there starts and goes on with the sign. The command sees such a run only while it looks.
+- It does not touch the program that sends the calls of the owner to the PC, and not its port. That program can stay on all the time.
+
+Two guards work without the sign, for the day when nobody made it:
+
+- **The ports.** The program there reads the number of all TCP connections of the machine 100 times a second (`sysctl net.inet.tcp.pcbcount`, no administrator). The number has also the closed connections that still hold a port. A loop opens 15,000 to 25,000 connections a second there, and the machine has 16,384 ports. Above 2,000 all processes of the run stand still at once (the program knows them from a process list that it reads beside the run). Then the test process goes on only to say which test ran: 3 ms at a time, and not above 2,800. Then the run ends.
+  - Computed: the number counts both ends of each connection, and in the real proof it went up by 54 in a ms (59 at most). With that: 2,760 at the stop (one look and its delay, 14 ms), 2,960 at most with the question. A quarter of the ports is 4,096. A usual run (1,327 at most) is 673 below the bound.
+  - Shown on the real machine with a test in a loop (2026-12-26, 03:09): the run ended itself after 29 s, `INCOMPLETE`. The loop went from 1,719 to 2,219 connections in 10 ms, and there the run stood still. The most was 2,831 connections and 1,442 ports in use, so 14,942 of 16,384 ports stayed free. 35 s later the machine was at rest again.
+  - In that proof the test was NOT named (`the test that ran is not known`): the test process did not answer the question before 2,800 connections. It is named when the connections come slowly (a lowered bound, 4 of 4 real runs). So after a fast loop the line names no test: the new or changed tests of the commit are the first to look at. A change for this is tried but not proven (the report of work order 151 round 2, "New issues").
+  - Not covered: a process of the run that is younger than the last process list (0.3 s), and a slow loop (below 3,300 connections a second) in a process of the run that is no test process.
+- **The limit** of 5 minutes for a run.
+
+In the tests of the app, `FakeService` has a bound of its own: 60 connections for one test. A test that needs more says so with `@Connections(N)`. A test in a loop then fails at once with `A loop: more than 60 connections to the fake service in one test`. This is also so on the PC.

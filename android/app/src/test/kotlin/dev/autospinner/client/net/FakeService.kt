@@ -2,11 +2,14 @@ package dev.autospinner.client.net
 
 import java.io.Closeable
 import java.io.InputStream
+import java.lang.reflect.Method
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 const val TOKEN = "test-token-xxxxxxxxxxxxxxxxxxxxx"
@@ -51,20 +54,51 @@ sealed class Act {
 }
 
 /**
+ * How many connections the test can open to its services. For a test that needs more than [FakeService.MOST]. It is read from the function with @Test that MAKES the service (the function is on the
+ * stack of the thread at that moment). A service that is made in another place (a function with @Before, a field of the test class, another thread) does not see it: see [FakeService].
+ */
+annotation class Connections(val most: Int)
+
+/** The connections of each test so far, to all its services. */
+private val opened = ConcurrentHashMap<Method, AtomicInteger>()
+
+/** The test on a stack: its function with @Test, or null. */
+private fun testOn(stack: Array<StackTraceElement>) = stack.reversed().filter { it.className.startsWith("dev.autospinner.") }.firstNotNullOfOrNull { frame ->
+    Class.forName(frame.className).declaredMethods.firstOrNull { it.name == frame.methodName && it.isAnnotationPresent(org.junit.Test::class.java) }
+}
+
+/**
  * A small HTTP service on 127.0.0.1. [act] says what happens to request number i (from 0). It keeps every request.
  * [dieBeforeBody]: the number of the request whose connection closes when only its head was read.
+ *
+ * One test can open [MOST] connections here, to all its services together, or the number of its [Connections] (work order 151). A closed connection keeps a port of the machine for 30 s, and a machine
+ * has 16,384 of them for all programs. On 2026-12-25 one test with the app in a loop used them all: for minutes no program on that machine could open a connection. With one connection more the test
+ * fails at once ([tooMany]).
+ *
+ * "One test" is the function with @Test on the stack of the thread that MAKES the service (review 151, L2). So make each service inside its test function, as all tests do today. Two edges:
+ * - A service that is made outside of such a function (@Before, a field of the test class, another thread) has a bound of its own, [MOST] for each service. [Connections] of the test is not read, and
+ *   the thread of the test gets no interrupt. The ports are safe also then: the service closes.
+ * - The count of a function is never set back. A test function that runs two times in one process (parameters, a test that a class inherits) adds to the same count.
  */
 class FakeService(private val dieBeforeBody: Int = -1, private val act: (Int, Request) -> Act) : Closeable {
     @Volatile private var server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     private val at = server.localPort
     private val sockets = Collections.synchronizedList(ArrayList<Socket>())
-    private val heads = java.util.concurrent.atomic.AtomicInteger()
+    private val heads = AtomicInteger()
     val seen: MutableList<Request> = Collections.synchronizedList(ArrayList())
     val port get() = at
     val calls get() = synchronized(seen) { seen.map { it.call } }
 
     /** Set by a [Act.Late] answer after its last byte was written, or refused by the closed connection. */
     val lateDone = CountDownLatch(1)
+
+    private val tester = Thread.currentThread()
+    private val test = testOn(tester.stackTrace)
+    private val connections = test?.let { opened.getOrPut(it, ::AtomicInteger) } ?: AtomicInteger()
+    private val most = test?.getAnnotation(Connections::class.java)?.most ?: MOST
+    private var loop: AssertionError? = null // only with the lock of this service
+    @Volatile private var told = false // the test knows of the loop
+    private val quiet = CountDownLatch(1) // no interrupt comes any more
 
     init {
         listen(server)
@@ -83,6 +117,7 @@ class FakeService(private val dieBeforeBody: Int = -1, private val act: (Int, Re
             try {
                 while (true) {
                     val socket = server.accept()
+                    if (connections.incrementAndGet() > most) return@thread tooMany(socket)
                     sockets += socket
                     val number = sockets.size
                     thread(isDaemon = true) {
@@ -152,12 +187,74 @@ class FakeService(private val dieBeforeBody: Int = -1, private val act: (Int, Re
         return out.trim().split("\r\n")
     }
 
-    override fun close() {
+    private fun shut() {
         server.close()
         synchronized(sockets) { sockets.forEach(Socket::close) }
     }
 
+    /**
+     * The app or the test calls in a loop. Nobody gets a connection any more, so no more ports are used. And the test ends: its thread, and each thread that waits in a call of [Bridge], gets an
+     * interrupt again and again. A call ends with it, and the state machine closes.
+     */
+    private fun tooMany(socket: Socket) {
+        socket.close()
+        synchronized(this) {
+            if (server.isClosed) return // the test has ended
+            loop = AssertionError("A loop: more than $most connections to the fake service in one test. A test that needs more says so: @Connections(N)")
+            shut()
+        }
+        fun callers() = Thread.getAllStackTraces().filterValues { stack -> stack.any { it.className == Bridge::class.java.name && it.methodName == "post" } }.keys
+        val until = System.nanoTime() + 10_000_000_000
+        while (!told && testOn(tester.stackTrace) == test && System.nanoTime() < until) {
+            (callers() + tester).forEach(Thread::interrupt)
+            Thread.sleep(20)
+        }
+        repeat(20) { // the test waits in [close], so that no thread of it goes on in the loop beside the next test
+            callers().forEach(Thread::interrupt)
+            Thread.sleep(20)
+        }
+        quiet.countDown()
+    }
+
+    /** Throws when there was a loop ([tooMany]). */
+    override fun close() {
+        val loop = synchronized(this) { loop.also { shut() } } ?: return
+        told = true
+        while (quiet.count > 0) {
+            try {
+                quiet.await()
+            } catch (_: InterruptedException) {
+                // the last one of [tooMany]
+            }
+        }
+        Thread.interrupted()
+        throw loop
+    }
+
+    /** As `use` of each Closeable. But a loop is the failure of the test, and not what the test saw because of it. */
+    inline fun <T> use(block: (FakeService) -> T): T {
+        var seen: Throwable? = null
+        try {
+            return block(this)
+        } catch (e: Throwable) {
+            seen = e
+            throw e
+        } finally {
+            closeAfter(seen)
+        }
+    }
+
+    fun closeAfter(seen: Throwable?) = try {
+        close()
+    } catch (loop: AssertionError) {
+        seen?.let(loop::addSuppressed)
+        throw loop
+    }
+
     companion object {
+        /** Work order 151: three tests need 82 to 101 connections and say so, each other test needs 32 or less. */
+        const val MOST = 60
+
         /** Limits that a busy machine does not reach: the tests that need a time-out set a short one for ONE call. */
         val SLOW = Limits(20_000, 20_000, 20_000, 20_000, 20_000, 20_000)
     }

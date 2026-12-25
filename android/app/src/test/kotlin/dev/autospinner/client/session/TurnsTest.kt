@@ -1,6 +1,7 @@
 package dev.autospinner.client.session
 
 import dev.autospinner.client.net.Act
+import dev.autospinner.client.net.Connections
 import dev.autospinner.client.net.Device
 import dev.autospinner.client.net.FakeService
 import dev.autospinner.client.net.Frame
@@ -250,10 +251,12 @@ class TurnsTest {
     // ---- every fault at every call
 
     @Test
+    @Connections(200)
     fun `whatever breaks at whatever call of a preview turn, there is no touch without the whole GO`() = breakAll("preview", listOf(start(), plan, replan, go), 0..7)
 
     /** The calls that are not the same as in preview: the word about the enemy, into auto, both turns, the step to the next wave. */
     @Test
+    @Connections(200)
     fun `whatever breaks at whatever call of an auto wave, there is no touch without the whole GO`() = breakAll("auto", listOf(start(emptyMap()), plan, *auto, next, yes, plan), listOf(2, 3, 4, 6, 8, 9, 11, 14))
 
     private fun breakAll(scene: String, user: List<(View) -> Tap>, calls: Iterable<Int>) {
@@ -965,6 +968,7 @@ class TurnsTest {
     )
 
     @Test
+    @Connections(200)
     fun `each refusal code of the service - the word about the enemy stays only after a code that says nothing about the enemy`() {
         assertEquals("each code of the table PHONE has its row", dev.autospinner.client.ui.Words.TABLE.keys, codes.keys)
         fun refused(code: String) = """{"refused":{"code":"$code","phone":"The answer says $code.","text":"x","cells":[],"again":"look"},"auto":{"may_continue":false,"reason":"x"}}"""

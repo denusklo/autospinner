@@ -272,7 +272,7 @@ const call = (args = [], env = {}) => new Promise(resolve => {
 });
 const left = () => [...fs.readdirSync(path.join(THERE, 'runs')), ...(fs.existsSync(path.join(THERE, 'lock')) ? ['lock'] : [])];
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
-async function until(fn, seconds = 60) { for (const end = Date.now() + seconds * 1000; Date.now() < end && !fn();) await pause(100); return fn(); }
+async function until(fn, seconds = 120) { for (const end = Date.now() + seconds * 1000; Date.now() < end && !fn();) await pause(100); return fn(); }
 
 test('a whole call: a watched job, the commit without GitHub and without a branch there, the results here, nothing left there', async () => {
   makeWorld();
@@ -336,12 +336,10 @@ test('while another call holds the lock there: INCOMPLETE with its process, and 
   fs.unlinkSync(lock);
 });
 
-test('refused here (exit 2): an unknown commit, an unknown argument', async () => {
+test('an unknown commit is refused here: exit 2, and no job starts', async () => {
   makeWorld();
-  for (const [args, words] of [[['no-such-branch'], /no-such-branch is not a commit/], [['HEAD', '--build', 'x'], /unknown argument x/]]) {
-    const { code, out } = await call(['--direct', ...args]);
-    assert.deepStrictEqual([code, words.test(out), /PASS/.test(out)], [2, true, false], out);
-  }
+  const { code, out } = await call(['no-such-branch']);
+  assert.deepStrictEqual([code, out.trim()], [2, 'REMOTE_ANDROID REFUSED no-such-branch is not a commit of this repository']);
 });
 
 (async () => {

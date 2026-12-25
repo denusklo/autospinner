@@ -14,7 +14,7 @@ What happens:
   1. This side reads the names of the planned tests from git: each @Test in the test sources (src/test...) of the modules in android/.
   2. `git push` of the commit over ssh into the bare repository there, to refs/remote-android/NAME. Nothing goes to GitHub.
   3. The agent (the text between <agent> and </agent> below) goes with the call and runs there. It makes a NEW worktree for this run, so no result of another run can be in it. It starts
-     the Gradle wrapper of the commit with the options and tasks of `harness-check.js --android`, sends the result files of Gradle back and removes the worktree (never by force).
+     the Gradle wrapper of the commit with the options and tasks of `harness-check.js --android`, sends the result files of Gradle back and removes the worktree. A tree with a change stays.
   4. This side judges. PASS needs ALL of these: exit 0 of Gradle; the tree there at the asked commit and without a change after the run; one result of this run for each planned
      test, and no other result; no failed test; no skipped test outside of SKIPPED_ON_THE_PC_TOO; the JDK version of android/README.md; with --build also the APK.
 A lost connection is INCOMPLETE, never a pass. A sign of life goes to the agent every 10 s. When its input ends or stays silent for 60 s, the agent ends its own Gradle processes (by
@@ -89,7 +89,8 @@ async function agent(a) {
     const tiers = table ? table.filter(p => /(^|[\\/\s])node(\.exe)?\s(.*[\\/\s])?(run-tests|py-report-ab)\.js(\s|$)/.test(p.command)).length : 'an unknown number of';
     return `load ${os.loadavg()[0].toFixed(1)} on ${os.cpus().length} CPUs, ${tiers} test tier(s) beside it`;
   };
-  let [heard, lost, child, locked, made, keep] = [Date.now(), false, null, false, false, false];
+  const changes = () => { const status = git(run, 'status', '--porcelain', '--untracked-files=all'); return status.status === 0 ? status.stdout.split('\n').filter(Boolean) : ['git gave no answer']; };
+  let [heard, lost, child, locked, made] = [Date.now(), false, null, false, false];
   let done;
   const ended = new Promise(resolve => { done = resolve; });
   const lose = () => {   // nobody listens any more: end the run
@@ -137,15 +138,15 @@ async function agent(a) {
     }
     let apk = null;
     if (a.build) try { const bytes = fs.readFileSync(path.join(run, 'android/app/build/outputs/apk/debug/app-debug.apk')); apk = { bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }; } catch (_) { /* null: no APK */ }
-    const status = git(run, 'status', '--porcelain', '--untracked-files=all');
-    const dirty = status.status === 0 ? status.stdout.split('\n').filter(Boolean) : ['git gave no answer'];
-    keep = dirty.length > 0;   // for a look
-    const result = { exit, folder: `runs/${a.nonce}`, commit: git(run, 'rev-parse', 'HEAD').stdout.trim(), dirty, jdk, started, seconds, load: [before, load()], xml, apk };
+    const result = { exit, folder: `runs/${a.nonce}`, commit: git(run, 'rev-parse', 'HEAD').stdout.trim(), dirty: changes(), jdk, started, seconds, load: [before, load()], xml, apk };
     await say('result', { gz: zlib.gzipSync(JSON.stringify(result)).toString('base64') });
     return 0;
   } finally {
     clearInterval(watch);
-    if (made && !keep) for (let n = 0; n < 30 && git(repo, 'worktree', 'remove', run).status !== 0; n++) await pause(500);   // never --force: git refuses a changed tree. Again, while a process that ends still has a file open
+    if (made && !changes().length) {   // a changed tree stays there for a look. Not `git worktree remove`: when a process still has a file open, it stops half way and cannot go on
+      for (let n = 0; n < 120; n++) try { fs.rmSync(run, { recursive: true, force: true }); break; } catch (_) { await pause(500); }
+      git(repo, 'worktree', 'prune');
+    }
     if (locked) try { fs.unlinkSync(lock); } catch (_) { /* gone */ }
   }
 }

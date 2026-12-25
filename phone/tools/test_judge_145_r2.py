@@ -3,8 +3,11 @@
 M1, the decision of the commander (the strict way): a provisional record of the JUDGE does not count, at rule b and in the store-wide cover (wherever
 judge_store.usable decides, and in the verdict of the ask flow), while a record of the source `app` exists for THE SAME RUNE that the user did not withdraw
 in the app and that names another type, other states or another handling. Whether the policy entry of the app is open or closed: the word of the user in
-the app can open nothing while the entry is closed, but it can always STOP a judge answer that says something else. A record of the app that agrees changes
+the app can open nothing while the entry is closed, but it can always STOP a judge answer that says something else. A record of the app that agrees stops
 nothing. A judge record with no record of the app is as before (the three judge test files are not changed).
+Round 3 (review 145 round 2, N1): a stopped judge record stays a WITNESS against the other records (test_judge_145_r3.py, test_judge_145_subset.py). One
+expectation of this file changed for it: with the open entry, an answer of the app does not count while a judge answer that it stopped says something else
+for its cell (`test_each_difference_...`).
 The Low rows: a key that is two times in the policy file (L1), an open entry that still has the line `closed` (L2), "no device known" is not the phone for
 the app (L3), no file of the bridge confirms (L4), two answers of one item never share a time stamp (L5), the text of a second withdraw (L6).
 Temp review folders only: no phone, no model call (a fake judge), no service. The first two files: test_judge_145_app.py, test_judge_145_order.py.
@@ -99,10 +102,13 @@ class Stops(SecondCapture, App):
         self.assertEqual(self.gate()[:2], ([], []))
         for cell in ((0, 0), (1, 0), (2, 0)):
             self.assertFalse(self.gate(cell=cell)[2], cell)
-        # with the OPEN entry on a phone the answers of the app that the entry lets count take the place of the judge answers, for their cell and board only
+        # With the OPEN entry on a phone. Round 2 said here: the answers of the app take the place of the judge answers. Review 145 round 2 (N1, N2) and
+        # the decision of round 3: a stop never removes a witness. The judge answers that the app stopped still speak against the answers of the app for
+        # their cells, as before review 145 (two answers for one cell: no answer). The cell is asked again.
+        self.assertEqual(self.gate(self.opened)[:3], ([], [], False))
+        silent(judge_store.mark_wrong, self.review, type_)                                            # the user on the PC: the judge answer for cell 0,0 is wrong
         keys, cells_, covered, _ = self.gate(self.opened)
-        self.assertEqual(keys, sorted([b_type, b_states]))                                            # (the handling `do not touch` is outside the entry)
-        self.assertEqual(cells_, [(0, 0, 'Water', 'normal'), (1, 0, 'Light', 'enhanced')])
+        self.assertEqual((keys, cells_), ([b_type], [(0, 0, 'Water', 'normal')]))                     # now the answer of the app is the one answer for its cell
         self.assertFalse(covered)                                                                     # the store-wide cover: neither the judge nor the app
         for environment in (EMULATOR, FAKE):                                                          # the app counts on the phone only, and still stops the judge there
             self.assertEqual(self.gate(self.opened, environment)[:3], ([], [], False), environment)

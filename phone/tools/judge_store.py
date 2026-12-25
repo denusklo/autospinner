@@ -34,10 +34,32 @@ Review 145 round 2, M1 (decision of the commander, the strict way): THE WORD OF 
   record of the app exists for THE SAME RUNE (same_rune: the same cell on the unchanged board, also on another capture = another item) that was not
   withdrawn in the app and that names another type, other states or another handling (app_against). This does not read the policy entry: an answer of the
   app can OPEN nothing while the entry is closed, but it can always STOP the judge. The cell is then asked again. A record of the app that says what the
-  judge says changes nothing; a judge record with no record of the app is decided exactly as before. Stricter than the decision asked, on the refusing
+  judge says does not stop THAT record (round 3: it can stop another judge record for the rune, and that one then speaks against this one, see
+  below); with no record of the app in the store each judge record is decided exactly as before. Stricter than the decision asked, on the refusing
   side only: the same holds for an item with the same crop pixels (same_input), because the store-wide cover reads pixels; a frame that cannot be
   compared stops the judge; and only a withdraw IN THE APP lifts the stop (a `wrong` verdict on the PC for the answer of the app does not make the judge
   right: the stop stays until the user answers or confirms on the PC).
+
+Review 145 round 3, N1 (decision of the commander, the strict way): A STOP NEVER REMOVES A WITNESS.
+  The two readers use the list of usable() for two things: to find an ANSWER, and to find answers that DISAGREE (board_answers.recent: two answers for
+  one cell with another colour or state give no answer; known_states.KnownStates: of two provisional answers that disagree the older one stays, and a
+  state with two handlings has no rule). A record that a rule of review 145 takes out of the list (a judge record that the app stops; a record of the
+  app while no device is known) is no answer, but before review 145 (head e2561de) it was IN the list, so it also spoke against the other records.
+  The readers cannot be told "this one is a witness only" (they are not changed by this order), so the store does the work of the witness itself:
+    listed()   the list as it was at e2561de: each provisional record that may count when it is looked at alone (base_decide: policy, reader colour);
+    stopped()  {item: reason} of the listed records that are NO ANSWER: the stopped ones, and EVERY listed record that a stopped one can speak against
+               in a reader (_meets), and every record that such a record can speak against, and so on (the whole group goes: a record that leaves the
+               list must not let a third one count that it kept out before);
+    usable()   listed() without stopped(). decide() says the same for one record (the verdict of the ask flow).
+  _meets is wider than each reader, never narrower: the same cell POSITION with another answer (on any board: the board test of rule b is a function of
+  the caller, and its 10-minute window has no board test), the same crop pixels with another answer, the same states with another handling (the kind
+  of a state is store-wide), the same capture and cell. So for every store: the cells that open are a SUBSET of the cells that opened at e2561de, and
+  a store with no record of the app is decided exactly as at e2561de (stopped() is empty). The price is on the refusing side: while a stopped judge
+  answer waits for the user, the judge answers that it can speak against count for nothing, also on another board. The user ends it on the PC: a
+  verdict for the stopped answer (it is no longer in the list then, as at e2561de), or an answer.
+  One reading is not kept, and no caller asks it: KnownStates.kind_handling('normal'). The reader has no disagreement check for the state `normal`, so a
+  judge answer `<type> normal` with another handling made the kind that a USER answer gave ambiguous; when it is stopped, the kind is the handling of
+  the user answer again. The store has no say about a user answer.
 """
 import re
 import json
@@ -689,8 +711,9 @@ def withdraw_app(review, key, session):
     `wrong` with the note 'by the user in the app'. It stops counting at once and every use of it is flagged, as for each `wrong`. SESSION: the session folder
     of the service that asks; only an answer of THAT session can be taken back there. Returns the list of flagged uses ([] also for a record that this call
     already withdrew). Raises StoreError when the item has no record of the app, when it is of another session, or when the user settled it on the PC
-    (confirmed: it is the user's answer now; wrong: nothing is left to take back). A judge record is never touched by this call. Like every `wrong` it is
-    final: the item takes no new provisional answer afterwards (put), from the app or from the judge.
+    (confirmed: it is the user's answer now; wrong: nothing is left to take back). A call for the item of a JUDGE record is refused. A judge record with
+    the same type and states for the same rune on another capture stops too (the sibling pass of mark_wrong: `wrong` is about the rune), and this is
+    final (review 145 N6). Like every `wrong` it is final: the item takes no new provisional answer afterwards (put), from the app or from the judge.
     Review 145 M1: a withdraw lifts the stop that this answer put on a judge answer for the same rune (app_against). The judge answer then counts as it
     did before the user answered in the app, unless it names the type and states that were taken back (the `wrong` cover of usable)."""
     record = load(review).get(key)
@@ -762,27 +785,23 @@ def app_against(review, key, record, everything=None):
     return None
 
 
-def decide(review, record, policy, klass, everything=None):
-    """(True, '') when the provisional RECORD may count like a user answer on a device of class KLASS: judge_policy.decide (device class, model, threshold,
-    states) and, when the class says `reader_colour` (the real phone), the colour that the judge names must be the colour that the reader sees in the
-    crop of the item (cell_colour.py). A cell without a readable colour, or another colour, does not count: the form stays with the user.
-    Work order 145: a record of the app is decided by its source entry (judge_policy.decide_source) and has NO colour test here: its one reader, rule b, compares
+LIFT = 'to lift it, confirm the judge answer on the PC or answer the question'   # review 145 N4: the line of a stopped judge answer says the way out
+WITNESS_STOPS = 'an answer that was stopped still speaks against this one'       # the start of the reason of a record that stopped() takes out as part of a group
+NO_DEVICE = 'no device is known'                                                 # the start of the reason of a record of the app while the device class is a fallback
+
+
+def base_decide(review, record, policy, klass):
+    """(True, '') when the provisional RECORD, LOOKED AT ALONE, may count like a user answer on a device of class KLASS: judge_policy.decide (device class,
+    model, threshold, states; for a record of the app its source entry, judge_policy.decide_source) and, when the class says `reader_colour` (the real
+    phone), the colour that the judge names must be the colour that the reader sees in the crop of the item (cell_colour.py). A cell without a readable
+    colour, or another colour, does not count: the form stays with the user. A record of the app has NO colour test here: its one reader, rule b, compares
     the colour of the answer with the colour that the reader of the board gave (turn.ordinary). One case has no such comparison and is the design as approved
     (DESIGN-EDITOR 4.2, point 4): a cell that the reader flags as a glow (`X^`) with the answer `enhanced` (turn.enhanced_marks).
-    Review 145 round 2, M1: a JUDGE record does not count while a record of the app says something else about the same rune (app_against; the reason starts
-    with APP_STOPS). On every device class, and whatever the policy entry of the app says. It is decided HERE, so that usable (rule b, KnownStates) and the
-    verdict of the ask flow (judge.verdict) say the same: the form is not taken away for an answer that the gate refuses. EVERYTHING: load(review), when the
-    caller has it."""
+    This is decide() as it was before review 145 (head e2561de). It does not look at any other record: decide() and usable() do."""
     import judge_policy
     ok, why = judge_policy.decide(record, policy, klass)
     if not ok:
         return ok, why
-    against = app_against(review, record['key'], record, everything)
-    if against:
-        other, old = against
-        state = dict(provisional='not confirmed on the PC yet', confirmed='confirmed on the PC', wrong='called wrong on the PC').get(old['status'], old['status'])
-        return False, (f'{APP_STOPS} (item {other[:12]}: {label_of(old)} / {old["handling"]}, {origin_text(old)}; {state}): the judge answer '
-                       f'{label_of(record)} / {record["handling"]} does not count against the word of the user, the cell is asked again')
     if not is_app(record) and policy['classes'][klass].get('reader_colour'):
         import cell_colour
         import cv2
@@ -795,19 +814,26 @@ def decide(review, record, policy, klass, everything=None):
     return True, ''
 
 
-def usable(review, policy, klass):
-    """[(record, row)]: provisional answers that the POLICY lets count like a user answer on a device of class KLASS. ROW is shaped
-    like a labels.csv row (so the pre-touch readers can validate it like one) and carries _provisional = the record, who judge:<model>,
-    source 'judge'. An item with a user answer, a wrong / confirmed answer, or a record that does not pass the policy is left out.
+def _app_reason(record, other, old):
+    """The reason of decide() for the JUDGE record RECORD that the record OLD of the app (item OTHER) stops (app_against)."""
+    state = dict(provisional='not confirmed on the PC yet', confirmed='confirmed on the PC', wrong='called wrong on the PC').get(old['status'], old['status'])
+    against = ('does not count: a `wrong` for the answer of the app does not make the judge right' if old['status'] == 'wrong'
+               else 'does not count against the word of the user')
+    return (f'{APP_STOPS} (item {other[:12]}: {label_of(old)} / {old["handling"]}, {origin_text(old)}; {state}): the judge answer '
+            f'{label_of(record)} / {record["handling"]} {against}, the cell is asked again; {LIFT}')
+
+
+def listed(review, policy, klass, everything=None):
+    """[(record, row, item)]: THE LIST AS IT WAS BEFORE REVIEW 145 (head e2561de), and so the list of the WITNESSES: each provisional record that may count
+    when it is looked at alone (base_decide), for a plain rune question that the user has not answered, and that no `wrong` verdict covers. ROW is shaped
+    like a labels.csv row (so the pre-touch readers can validate it like one) and carries _provisional = the record, who judge:<model>, source 'judge'.
     Work order 145: a record of the app that its source entry lets count is in the list too: who and source 'app', `_scope` 'board' (a judge row: 'store').
-    provisional_entries gives a 'board' row to the reader of one board only (rule b), never to KnownStates. The RECORD of such a pair is a view of the stored
-    record with two more keys, `model` (a text that names the app) and `confidence` (not-a-number), because board_answers.match formats both.
-    Review 145 M1: a judge record that a record of the app stops (decide, app_against) is left out with one line, also when the record of the app itself
-    counts nothing (a closed entry, another device class, a state outside the entry)."""
-    import judge_policy
+    The RECORD of such an entry is a view of the stored record with two more keys, `model` (a text that names the app) and `confidence` (not-a-number),
+    because board_answers.match formats both. ITEM is the item of the record (review_queue.item).
+    usable() gives this list without the records of stopped(). EVERYTHING: load(review), when the caller has it."""
     out = []
     rows = index = None
-    everything = load(review)
+    everything = load(review) if everything is None else everything
     wrong = [(k, r) for k, r in everything.items() if r['status'] == 'wrong']
     for key, record in everything.items():
         if record['status'] != 'provisional':
@@ -815,10 +841,7 @@ def usable(review, policy, klass):
         # a `wrong` verdict covers every judge answer for THE SAME RUNE with the same type and states (belt and braces for a record written without the sibling pass)
         if any((r['base'], r['states']) == (record['base'], record['states']) and (same_rune(review, k, key, unreadable=True) or same_input(review, k, key)) for k, r in wrong):
             continue
-        ok, why = decide(review, record, policy, klass, everything)
-        if not ok:
-            if why.startswith(APP_STOPS):   # review 145 M1: one line, as for an answer of the user on the PC (provisional_entries)
-                print(f'PROVISIONAL judge answer {key[:12]} ({label_of(record)}) dropped: {why}', file=sys.stderr)
+        if not base_decide(review, record, policy, klass)[0]:
             continue
         if rows is None:   # read the sheet and the questions once, and only when a record passes the policy
             rows, index = q.sheet(review), q.QuestionIndex(review)
@@ -834,6 +857,111 @@ def usable(review, policy, klass):
                        state=';'.join(record['states']), handling=record['handling'], answer='', remarks='', extra='',
                        evidence=meta['files']['pre'], _provisional=shown, _scope='board' if app else 'store')
         except (OSError, ValueError, KeyError, TypeError):
+            continue
+        out.append((shown, row, meta))
+    return out
+
+
+def _meets(a, b):
+    """How a reader can put the two LISTED answers A and B (dicts of stopped(): answer, states, handling, cell, frame, pixels) against each other, as a
+    text, or '' when no reader can. WIDER than each reader, never narrower (a pair that is named here and never meets in a reader costs an answer; a pair
+    that meets in a reader and is not named here would let a stop open a cell):
+      - the same cell position (column, row) with another answer. Rule b (board_answers.recent) takes the answers of one cell together and gives none when
+        they name two colours or states. Which captures it takes together is decided by the board test of its CALLER (and by no board test at all in its
+        10-minute window), so the store cannot name the board here: every board counts;
+      - the same crop pixels with another answer (KnownStates: one pixel hash with two types or state sets is no answer, the older one stays);
+      - the same states with another handling (KnownStates: one type and state set with two handlings, and the kind of ONE state over all types);
+      - the same capture and cell (two items of one frame: the readers keep one answer for such a sample, and an answer with broken evidence blocks it)."""
+    if a['answer'] != b['answer']:
+        if a['cell'] == b['cell']:
+            return 'the same cell position'
+        if a['pixels'] and a['pixels'] == b['pixels']:
+            return 'the same pixels'
+        if a['states'] == b['states'] and a['handling'] != b['handling']:
+            return 'the same states with another handling'
+    elif a['cell'] == b['cell'] and a['frame'] and a['frame'] == b['frame']:
+        return 'the same capture and cell'
+    return ''
+
+
+def stopped(review, policy, klass, everything=None, app_known=True, entries=None):
+    """{item key: reason}: the LISTED records (listed()) that are NO ANSWER on a device of class KLASS. Review 145 round 3 (N1): a stop never removes a witness.
+    First the records that a rule of review 145 stops:
+      - a judge record while a record of the app says something else about the same rune (app_against; the reason starts with APP_STOPS);
+      - a record of the app when APP_KNOWN is false: the device class is the fallback for "no device known" (judge_policy.class_known, review 145 L3; the
+        reason starts with NO_DEVICE).
+    Before review 145 such a record was in the list, so it also spoke AGAINST the other records in the readers. It must not stop doing that because it was
+    stopped: then EVERY listed record that a record of this result can meet in a reader (_meets) is in the result too (the reason starts with
+    WITNESS_STOPS), and every record that THAT record can meet, until no more is found. The whole group goes, not only the first neighbours: a record that
+    leaves the list must not let a third record count that it kept out before.
+    With no record of the app in the store the result is empty. ENTRIES: listed(...), when the caller has it."""
+    everything = load(review) if everything is None else everything
+    if not any(is_app(record) for record in everything.values()):
+        return {}   # each stop of review 145 starts at a record of the app
+    entries = listed(review, policy, klass, everything) if entries is None else entries
+    facts, out = {}, {}
+    for shown, row, meta in entries:
+        key, record = row['id'], everything[row['id']]
+        facts[key] = dict(record=record, answer=(record['base'], tuple(record['states']), record['handling']), handling=record['handling'],
+                          states=tuple(sorted(q.canonical_states(record['states']))), cell=(meta.get('col'), meta.get('row')), frame=meta.get('frame'),
+                          pixels=meta.get('crop_hash'))
+        if is_app(record):
+            if not app_known:
+                out[key] = (f'{NO_DEVICE} (no serial, or two serials that differ), and an answer of the app counts only on a named phone: the app answer '
+                            f'{label_of(record)} / {record["handling"]} is no answer here')
+            continue
+        against = app_against(review, key, record, everything)
+        if against:
+            out[key] = _app_reason(record, *against)
+    todo = list(out)
+    while todo:
+        witness = todo.pop()
+        for key, mine in facts.items():
+            how = '' if key in out else _meets(facts[witness], mine)
+            if how:
+                said = facts[witness]['record']
+                out[key] = (f'{WITNESS_STOPS} (item {witness[:12]}: {label_of(said)} / {said["handling"]}; {how}): the {kind_text(mine["record"])} '
+                            f'{label_of(mine["record"])} / {mine["handling"]} does not count while that answer waits for the user, the cell is asked again; '
+                            f'to lift it, settle the answers that wait on the PC (pane_answer.py pending) or answer the question')
+                todo.append(key)
+    return out
+
+
+def decide(review, record, policy, klass, everything=None, app_known=True):
+    """(True, '') when the provisional RECORD may count like a user answer on a device of class KLASS: base_decide (the record alone: policy, reader colour)
+    and no stop.
+    Review 145 round 2, M1: a JUDGE record does not count while a record of the app says something else about the same rune (app_against; the reason starts
+    with APP_STOPS). On every device class, and whatever the policy entry of the app says.
+    Review 145 round 3, N1: a record does not count either while it is in stopped(): a stopped record can meet it in a reader (the reason starts with
+    WITNESS_STOPS). APP_KNOWN: false when the device class is the fallback for "no device known" (judge_store.current knows; a caller that names KLASS
+    itself says true).
+    It is decided HERE, so that usable (rule b, KnownStates) and the verdict of the ask flow (judge.verdict) say the same: the form is not taken away for
+    an answer that the gate refuses. EVERYTHING: load(review), when the caller has it."""
+    ok, why = base_decide(review, record, policy, klass)
+    if not ok:
+        return ok, why
+    against = app_against(review, record['key'], record, everything)
+    if against:   # also for a record that is not in the list (a free-text question, an item that the user answered)
+        return False, _app_reason(record, *against)
+    why = stopped(review, policy, klass, everything, app_known).get(record['key'])
+    return (False, why) if why else (True, '')
+
+
+def usable(review, policy, klass, app_known=True):
+    """[(record, row)]: provisional answers that the POLICY lets count like a user answer on a device of class KLASS: listed() (each record alone: the
+    policy, the reader colour, no user answer, no `wrong` verdict) without stopped().
+    Review 145 M1: a judge record that a record of the app stops (app_against) is left out with one line, also when the record of the app itself counts
+    nothing (a closed entry, another device class, a state outside the entry).
+    Review 145 round 3, N1: so is each listed record that a stopped record can meet in a reader (stopped(): a stop never removes a witness), with one line.
+    APP_KNOWN false (judge_store.current, when no device is known): a record of the app is no answer, and is a witness in the same way."""
+    everything = load(review)
+    entries = listed(review, policy, klass, everything)
+    out_of = stopped(review, policy, klass, everything, app_known, entries) if entries else {}
+    out = []
+    for shown, row, _ in entries:
+        why = out_of.get(row['id'])
+        if why:   # one line, as for an answer of the user on the PC (provisional_entries)
+            print(f'PROVISIONAL {kind_text(shown)} {row["id"][:12]} ({label_of(shown)}) dropped: {why}', file=sys.stderr)
             continue
         out.append((shown, row))
     return out
@@ -901,7 +1029,10 @@ def current(review, env=None, path=None, serial=None):
     A broken policy counts nothing.
     Review 145 L3: an answer of the app (a board-scoped pair) is given only when the device class comes from ONE NAMED device (judge_policy.class_known).
     With no serial at all, or with two different serials, the class `phone` is only the strict fallback of the judge; the app counts on the phone ONLY, so
-    there it would be the open side. The judge pairs are as before."""
+    there it would be the open side.
+    Review 145 round 3: such a record of the app is no answer, but it stays a WITNESS (stopped(): before review 145 it was in the list and spoke against a
+    judge answer for its cell at rule b). So usable() gets APP_KNOWN false and leaves out the records that it can meet in a reader. With a closed entry,
+    and on a named device, the judge pairs are as before."""
     import judge_policy
     if not paths(review)[0].is_file():
         return [], judge_policy.device_class(env, serial)
@@ -909,7 +1040,8 @@ def current(review, env=None, path=None, serial=None):
     if policy is None:
         print(f'warning: provisional judge answers are not used: {error}', file=sys.stderr)
         return [], klass
-    pairs = usable(review, policy, klass)
-    if not judge_policy.class_known(env, serial):
+    known = judge_policy.class_known(env, serial)
+    pairs = usable(review, policy, klass, app_known=known)
+    if not known:   # usable() left them out already (stopped()); this line stays as the second lock
         pairs = [(record, row) for record, row in pairs if not board_scoped(record, row)]
     return pairs, klass

@@ -183,6 +183,7 @@ class KnownStates:
         self._prov_crops, self._prov_keys, self._user_crops, self._user_keys = {}, defaultdict(list), set(), set()
         self._crop_handlings = defaultdict(set)   # work order 148: pixel hash -> the handlings of the user's own answers for these pixels (clean_exemplars)
         self.guard_refused = {}                   # work order 148: pixel hash -> why the mark guard refused the provisional answer for these pixels
+        self._refused_state = defaultdict(set)    # round 2: (type, states) -> the handlings of the provisional answers that master took and the mark guard refused (witnesses)
         if provisional == 'auto':
             try:
                 import judge_store
@@ -227,9 +228,10 @@ class KnownStates:
         for keys in self.by_crop.values():
             if len(keys) > 1:
                 self.conflicts.update(keys)
-        for stamp, pixels, key, handling, record in sorted(extra, key=lambda e: (e[0], e[4]['key'])):
-            # Work order 148 (issue #125): the mark guard, before anything else. It does not ask who wrote the record. It reads the user's clean runes of THIS object
-            # (the loops above are done: every user answer is in by_crop; no provisional answer is in _crops). No answer of the guard is a refusal.
+        extra.sort(key=lambda e: (e[0], e[4]['key']))
+        # Work order 148 (issue #125): the mark guard, before anything else. It does not ask who wrote the record. It reads the user's clean runes of THIS object
+        # (the loops above are done: every user answer is in by_crop; no provisional answer is in _crops). No answer of the guard is a refusal.
+        for stamp, pixels, key, handling, record in extra:
             try:
                 import mark_guard
                 fine, why = mark_guard.verdict(review, record, self.clean_exemplars)
@@ -241,17 +243,23 @@ class KnownStates:
                 self.provisional_notes.append(line)
                 if self._notify:
                     self._notify(line)
-                self.guard_refused[pixels] = why
-                continue
+                self.guard_refused.setdefault(pixels, why)
+        # Round 2 (review 148, M2): a refused record is never an ANSWER, but it stays a WITNESS. The clash rule below reads the tables as master had them (`seen_crop`,
+        # `seen_state`: the user's answers and EVERY provisional answer that master took, refused or not), so each provisional record is kept or dropped exactly as on master.
+        # Only a record that the guard did not refuse, for pixels that have no refused record at all (the stricter option, as in board_answers.recent), goes into the tables
+        # that answer (by_crop, by_state). What master took from a refused record and these tables do not have is in `_refused_state`: kind_handling reads it as a vote against.
+        seen_crop = {pixels: set(keys) for pixels, keys in self.by_crop.items()} if extra else {}
+        seen_state = {key: set(handlings) for key, handlings in self.by_state.items()} if extra else {}
+        for stamp, pixels, key, handling, record in extra:
             # Work order 76 round 2: the user's answers decide first. A provisional answer that disagrees with them (the same pixels with another
             # type or states, or the same type and states with another handling), or with an earlier provisional one, is dropped with one line.
-            clash = (pixels in self.by_crop and self.by_crop[pixels] != {key}) or (key in self.by_state and self.by_state[key] != {handling}) or key in self.conflicts
+            clash = (pixels in seen_crop and seen_crop[pixels] != {key}) or (key in seen_state and seen_state[key] != {handling}) or key in self.conflicts
             if not clash and len(key[1]) == 1 and key[1] != ('normal',):
                 # Work order 79 (review 76 round 2, M2 a): kind_handling joins the handlings of ALL types with this state. A provisional answer for
                 # another type with another handling would remove the user's kind and blame the user's answers. The user's handling for the
                 # single state decides: such an answer is dropped, with the same line. The same holds against a provisional answer that was
                 # accepted earlier in this loop (the older one stays).
-                known = set().union(*(handlings for k, handlings in self.by_state.items() if k[1] == key[1]), set())
+                known = set().union(*(handlings for k, handlings in seen_state.items() if k[1] == key[1]), set())
                 clash = bool(known) and known != {handling}
             if clash:
                 line = (f'PROVISIONAL judge answer {record["key"][:12]} ({label_of(record)} / {record["handling"]}) dropped: it disagrees with a saved answer '
@@ -260,6 +268,11 @@ class KnownStates:
                 self.provisional_notes.append(line)
                 if self._notify:
                     self._notify(line)
+                continue
+            seen_state.setdefault(key, {handling})
+            seen_crop.setdefault(pixels, set()).add(key)
+            if pixels in self.guard_refused:
+                self._refused_state[key].add(handling)   # the witness: it opens nothing
                 continue
             self._prov_crops[pixels] = record
             self._prov_keys[key].append(record)
@@ -296,6 +309,8 @@ class KnownStates:
         if any(k in self.conflicts for k in keys):
             return None, f'conflicting user answers for the state {state}'
         handlings = set().union(*(self.by_state[k] for k in keys))
+        # Work order 148 round 2: a provisional answer that the mark guard refused names nothing, but its handling still speaks against the others, as it did on master.
+        handlings |= set().union(*(given for k, given in self._refused_state.items() if k[1] == (state,)), set())
         if len(handlings) != 1:
             return None, f'the user answers for the state {state} give different handling: {sorted(handlings)}'
         handling, = handlings

@@ -4,34 +4,51 @@ Why: a provisional answer `normal` says "nothing special is on this rune". Rule 
 then accept the cell, and no reader looks at it again. A mark that no reader knows (a weathered rune: a white burst across the centre; a no-entry sign on Light; a burning glow)
 was opened that way: the policy tests the COLOUR of the crop, not a mark. This module is the second witness. It reads pixels only. It never reads who wrote the record.
 
-The rule (verdict): the picture of the cell saved with the question (the 180x180 crop of the item) must look like a CLEAN rune of the answered colour and state that the USER
-has confirmed (known_states.KnownStates.clean_exemplars: the user's own answers with that colour, exactly that state and the normal handling). "Looks like" has two limits, both
-after the best shift of up to 2 pixels (turn.cell_difference):
-  - the strong-pixel limits of rule a of turn.ordinary, unchanged (turn.within_limits: at most 45 pixels that differ by more than 80, no patch over 40, no line over 14; the bottom
-    row of the board has the band rule of turn.within_band);
-  - at most MAX_FAINT pixels that differ by more than FAINT. This sees a wide mark that is too faint for the strong limits (recorded: a grid overlay has 40 strong pixels and 1,874
-    faint ones against the user's clean runes).
-One clean rune inside both limits is enough. The marks that a reader of the tools knows AND that have a pixel mask in rule a are taken out before the comparison (explained):
+The decision behind round 2 (review 148, M1): a provisional answer never opens a cell that the cell check stops for a MARK when there is no answer. So the guard holds EVERY
+mark test of rule a of turn.ordinary against the clean runes of the USER, and one test of its own. The tests of rule a, from the code (turn.tolerant_cell_match,
+turn.edge_line_ok, turn.reader_flags), and where the guard has them:
+  test of rule a                                                        round 1   now   in the guard
+  strong pixels: at most 45 that differ by more than 80                 yes       yes   numbers (turn.within_limits)
+  largest patch of strong pixels: at most 40                            yes       yes   numbers (turn.within_limits)
+  longest line of strong pixels: at most 14                             yes       yes   numbers (turn.within_limits)
+  bottom row: the band under the board, at most 140, 90 in one row      yes       yes   numbers (turn.within_band)
+  edge line, strict form: at most 10 pixels over 8 in one edge line     no        yes   numbers (turn._edge_top, the same clean rune as the limits above)
+  edge line, form for a shimmering board: at most 15 over 16, against   no        yes   judge (turn.edge_line_ok with shimmer, all clean runes of the colour)
+    the NEAREST exemplar
+  the reader (special_cells.inspect) does not flag the cell             no        yes   verdict (frame_flags: the frame of the question) and live (the live board)
+  (not of rule a) faint pixels: at most 400 that differ by more than 40 yes       yes   numbers (MAX_FAINT, FAINT)
+Rule a asks ONE of the two edge forms, by the number of inexact cells of the board, and none on a board that differs as a whole (21 cells or more). The guard asks both,
+always: it cannot know the board that the answer will be used on.
+
+The rule (verdict), in this order; every "no" is a refusal:
+  1. The cell does not lie under a GO tag, an END mark, a Pandora skull, a no-entry sign or a lock glow (explained, by name: those marks have their own checks, and a
+     provisional answer says nothing about them).
+  2. The picture of the cell saved with the question (the 180x180 crop of the item, reduced to 90x90) looks like a CLEAN rune of the answered colour and state that the USER
+     has confirmed (known_states.KnownStates.clean_exemplars: the user's own answers with that colour, exactly that state and the normal handling, without a conflict). "Looks
+     like" (judge), after the best shift of up to 2 pixels (turn.cell_difference): ONE clean rune is inside the strong limits, the bottom band, the faint limit and the strict
+     edge line at once; and the edge line of the shimmer form holds against the nearest clean rune.
+  3. The reader of rule a does not flag the cell on the frame of the question, and that frame shows no puzzle outline (frame_flags: a node run, asked last and only for a
+     picture that passed the pixels). The reader is asked as rule a asks it (the board alone, turn.embed_board). The stricter option: the exemptions that rule a has for a
+     flag (the `$` of END sparks, the `+` of ice) are not taken over: a flagged cell is refused.
+The marks that a reader of the tools knows AND that have a pixel mask in rule a are taken out before the comparison (explained):
   - the burst of a GO tag and the sparks of an END mark on the 8 neighbours (turn.spill_masks);
   - yellow position brackets on the cell, and their glow on the 8 neighbours (turn.soft_masks).
-They are read from the frame saved with the question, by a pure picture reader (marks.analyse). A cell that itself lies under a GO tag, an END mark, a Pandora skull, a no-entry
-sign or a lock glow is refused with that name: those marks have their own checks, and a provisional answer says nothing about them.
-NOT taken out, so such a cell is refused (the stricter option; the report of work order 148 has the counts): the team badge (rule d of turn.ordinary decides a badge cell without
-any answer), a skull on a badge cell, a glass shield, ice, a sticky glow, and every mark that no reader knows.
+They are read from the frame saved with the question, by a pure picture reader (marks.analyse).
+NOT taken out, so such a cell is refused (the stricter option; the reports of work order 148 have the counts): the team badge (rule d of turn.ordinary decides a badge cell
+without any answer), a skull on a badge cell, a glass shield, ice, a sticky glow, and every mark that no reader knows.
 
-No answer of the guard is a refusal: no clean rune of that colour and state, a crop or a frame that cannot be read, a reader error, any exception.
-A refused record counts NOWHERE (board_answers.recent drops it for rule b; KnownStates drops it for the cover, the kinds and the lookups). A user answer is never judged here.
+The live part (live, round 2). The verdict is about the picture of the QUESTION. Rule b ties a saved answer to the live cell with the strong limits alone
+(turn.answer_pixels), so a faint mark or an outline that came after the question would be opened by a verdict about another picture. For a provisional answer
+board_answers.match asks `live`: the live cell must show the cell of the frame of the question (question_cell: in the form of the live board, not the crop) inside the strong
+limits, the bottom band, the faint limit and the strict edge line, with no mask; and the reader of rule a must not flag the cell on the live board (turn.ordinary gives its
+flags; a caller that does not ask the reader gets no provisional answer). An answer of the user is not touched by any of this.
 
-Limits with the nearest recorded values (work order 148, replay of 2026-12-25; the report has the tables). Plain side: 5,490 cells of 183 recorded boards that were played, with
-the explained marks taken out, and the 59 clean runes of the user each against the others. Marked side: the cells that the PC asked about on 99 recorded frames.
-  limit                      a plain rune that opens has at most    the nearest marked cell that is refused
-  strong pixels 45 (rule a)  24                                     40 (a grid overlay on a Heart: inside this limit), then 163 (a dim board), 622 (weathered Water)
-  patch 40 (rule a)          10                                     15 (the grid overlay: inside this limit), then 71 (the dim board), 620 (weathered Water)
-  line 14 (rule a)           7                                      14 (the dim board: at the limit), then 24 (the grid overlay), 28 (weathered Water)
-  faint pixels MAX_FAINT 400 103                                    1,179 (weathered Water), then 1,769 (the dim board), 1,874 (the grid overlay)
-The three limits of rule a are not new and each one alone has a recorded marked cell inside it; every recorded marked cell is outside at least two limits, and the faint limit
-is the one with room on both sides. A mark with fewer than 400 faint pixels and inside the limits of rule a (a patch of 6 x 6 pixels, a thin line of 14) passes the guard. So
-a provisional answer can stand in for what rule a has besides its pixel limits (the reader that flags no cell, the edge-line test); it never stands in for the pixel limits.
+No answer of the guard is a refusal: no clean rune of that colour and state, a crop or a frame that cannot be read, a reader that gives no usable answer, any exception.
+A refused record is never an ANSWER (board_answers.recent, KnownStates: no rule b, no cover, no kind, no lookup). It stays a WITNESS (round 2, review 148 M2; the decision of
+the commander as for order 145: a stop never removes a witness): in board_answers.recent it stays in the group of its cell, and a cell with a refused record takes no
+provisional answer at all; in KnownStates the clash rule reads the tables as master had them (each provisional record is kept or dropped exactly as on master), pixels with a
+refused record are covered by no provisional answer, and the handling of a refused record still votes in kind_handling. So what opens with the guard is a part of what
+opens without it (test_mark_guard_subset.py; the report has the proof on 120 made stores). A user answer is never judged here.
 """
 from pathlib import Path
 import sys
@@ -46,6 +63,8 @@ NAME = 'mark guard'
 UNDER = (('go', 'a GO tag'), ('end', 'an END mark'), ('skulls', 'a Pandora skull'), ('noentry', 'a no-entry sign'), ('locked', 'a lock glow'))
 
 _FRAMES = {}   # (frame path, time, size) -> the marks of the frame (pure picture readers)
+_FLAGS = {}    # (frame path, time, size, outline scope) -> the cells that the reader of rule a flags on the frame
+_LAST = []     # [key, picture] of the frame that was read last (the marks and the flags of one frame need one decode)
 
 
 def _tools():
@@ -71,23 +90,31 @@ def state_of(record):
 
 
 def numbers(cell, example, bottom=False, mask=None):
-    """((strong pixels, largest patch, longest line), faint pixels, inside the limits) of the 90x90 CELL against the clean EXAMPLE. MASK: the explained pixels (turn.resolve_mask)."""
+    """((strong pixels, largest patch, longest line), faint pixels, edge line, inside the limits) of the 90x90 CELL against the clean EXAMPLE. MASK: the explained pixels
+    (turn.resolve_mask). EDGE LINE: the most pixels of one edge row or column (turn.EDGE_LINES) that differ by more than turn.CELL_WEAK: the number of the edge-line test of
+    rule a in its strict form. INSIDE: every pixel limit holds against THIS example (the strong limits, the bottom band, the faint limit, the strict edge line)."""
     turn, _ = _tools()
     strong = turn.cell_strong_stats(cell, example, bottom, mask)
-    faint = turn.cell_difference(cell, example) > FAINT
+    diff = turn.cell_difference(cell, example)
+    faint = diff > FAINT
     if bottom:
         faint[turn.CELL_BOTTOM_BAND:] = False
     own = turn.resolve_mask(mask, cell, example)
     if own is not None:
         faint[own] = False
     count = int(faint.sum())
-    inside = turn.within_limits(strong) and (not bottom or turn.within_band(cell, example, mask)) and count <= MAX_FAINT
-    return strong, count, bool(inside)
+    edge = turn._edge_top(diff, turn.CELL_WEAK, bottom, own)
+    inside = (turn.within_limits(strong) and (not bottom or turn.within_band(cell, example, mask)) and count <= MAX_FAINT
+              and edge <= turn.CELL_EDGE_LINE)
+    return strong, count, edge, bool(inside)
 
 
 def judge(cell, colour, state, clean, bottom=False, mask=None):
     """(True, '') when the 90x90 BGR CELL looks like one of the CLEAN runes ([(colour name, BGR crop 180x180 or 90x90)]) of COLOUR; else (False, reason). The reason has the numbers
-    of the nearest clean rune. MASK: the pixels of the explained marks (a boolean 90x90 array, or a function of (cell, example)); BOTTOM: the cell is in the bottom row."""
+    of the nearest clean rune. MASK: the pixels of the explained marks (a boolean 90x90 array, or a function of (cell, example)); BOTTOM: the cell is in the bottom row.
+    Every pixel test of rule a is held (round 2): ONE clean rune must be inside the strong limits, the bottom band, the faint limit and the strict edge line at once; then the
+    edge-line test for a shimmering board (turn.edge_line_ok with shimmer: the NEAREST clean rune) must pass too. Rule a asks one of the two edge forms, by the state of the
+    board, and none on a board that differs as a whole; the guard asks both, always."""
     turn, _ = _tools()
     if cell is None or getattr(cell, 'shape', None) != (90, 90, 3) or cell.dtype != np.uint8:
         return False, f'{NAME}: the picture of the cell cannot be read'
@@ -101,33 +128,96 @@ def judge(cell, colour, state, clean, bottom=False, mask=None):
             mine.append(crop)
     if not mine:
         return False, f'{NAME}: the user has confirmed no clean {state} {colour} rune, so there is nothing to compare the picture with'
-    best = None
+    best, found = None, False
     for example in mine:
-        strong, faint, inside = numbers(cell, example, bottom, mask)
+        strong, faint, edge, inside = numbers(cell, example, bottom, mask)
         if inside:
-            return True, ''
-        key = (strong[1], strong[0], faint)
+            found = True
+            break
+        key = (not (turn.within_limits(strong) and faint <= MAX_FAINT), strong[1], strong[0], faint, edge)
         if best is None or key < best[0]:
-            best = key, strong, faint
-    _, (count, patch, line), faint = best
-    return False, (f'{NAME}: the picture is not a clean {state} {colour} rune: against the nearest of {len(mine)} clean runes that the user confirmed it has {count} strong '
-                   f'pixels, a patch of {patch}, {line} in one line and {faint} faint pixels (limits {turn.CELL_MAX_STRONG}, {turn.CELL_MAX_BLOB}, {turn.CELL_MAX_LINE}, {MAX_FAINT}); '
-                   f'a mark that no reader explains can be on it')
+            best = key, strong, faint, edge
+    if not found:
+        _, (count, patch, line), faint, edge = best
+        return False, (f'{NAME}: the picture is not a clean {state} {colour} rune: against the nearest of {len(mine)} clean runes that the user confirmed it has {count} strong '
+                       f'pixels, a patch of {patch}, {line} in one line, {faint} faint pixels and {edge} weak pixels in one edge line (limits {turn.CELL_MAX_STRONG}, '
+                       f'{turn.CELL_MAX_BLOB}, {turn.CELL_MAX_LINE}, {MAX_FAINT}, {turn.CELL_EDGE_LINE}); a mark that no reader explains can be on it')
+    if not turn.edge_line_ok(cell, NAME, [(NAME, example) for example in mine], bottom=bottom, shimmer=True, mask=mask):
+        return False, (f'{NAME}: the picture is not a clean {state} {colour} rune: an edge line stands out against the nearest of {len(mine)} clean runes that the user confirmed '
+                       f'(the edge-line test of rule a for a shimmering board: more than {turn.CELL_EDGE_STRONG_LINE} pixels over {turn.CELL_EDGE_STRONG} in one edge line); '
+                       f'an outline that no reader explains can be on it')
+    return True, ''
+
+
+def question_cell(path, col, row):
+    """The 90x90 cell COL, ROW of the frame at PATH (the frame saved with a question) in the form of the LIVE board: turn.tiles of the 540x1170 picture (a full-size frame is
+    halved as turn.py halves a capture). The crop of a review item is cut from the DOUBLED frame (rune_data.frame); reduced to 90 pixels again it differs from the cell of the
+    capture by up to 12 weak pixels in one edge line with no change on the board at all, so the live part of the guard (live) compares with this picture, not with the crop.
+    Raises OSError / ValueError when the frame cannot be read."""
+    turn, _ = _tools()
+    if not (0 <= col < 6 and 0 <= row < 5):
+        raise ValueError('not a cell of the board')
+    return turn.tiles(turn.drag.board(_half(path)[1]))[6 * row + col].copy()
+
+
+def live(cell, question, bottom=False, flagged=None):
+    """(True, '') when a PROVISIONAL answer may open the LIVE 90x90 cell: the cell shows the picture of the QUESTION (question_cell: the same cell of the frame that the answer
+    was given for) inside every pixel limit of the guard (the strong limits, the bottom band, the faint limit, the strict edge line), and the reader of rule a does not flag
+    the cell on the live board. Rule b ties a saved answer to the live cell with the strong limits alone (turn.answer_pixels); for a provisional answer that is not enough: a
+    faint mark or an outline that came after the question would be opened by a verdict about another picture. No mask: a live cell with moving sparks is no proof.
+    FLAGGED: a function without arguments that says if the reader flags this cell on the live board (the caller has the reader and its exemptions). None = the caller did
+    not ask the reader: refused. Everything that cannot be compared is a refusal."""
+    turn, _ = _tools()
+    for picture in (cell, question):
+        if picture is None or getattr(picture, 'shape', None) != (90, 90, 3) or picture.dtype != np.uint8:
+            return False, f'{NAME}: the live cell cannot be compared with the picture of the question'
+    (count, patch, line), faint, edge, inside = numbers(cell, question, bottom)
+    if not inside:
+        return False, (f'{NAME}: the live cell is not the picture that the provisional answer was given for: {count} strong pixels, a patch of {patch}, {line} in one line, '
+                       f'{faint} faint pixels and {edge} weak pixels in one edge line (limits {turn.CELL_MAX_STRONG}, {turn.CELL_MAX_BLOB}, {turn.CELL_MAX_LINE}, {MAX_FAINT}, '
+                       f'{turn.CELL_EDGE_LINE}); a mark can have come after the question')
+    if flagged is None:
+        return False, f'{NAME}: the reader was not asked about the live cell; a provisional answer never stands in for the reader'
+    if flagged():
+        return False, f'{NAME}: the reader flags the cell on the live board; a provisional answer never stands in for the reader'
+    return True, ''
+
+
+def _half(path):
+    """((path, time, size), the 540x1170 picture) of the frame at PATH. Raises OSError / ValueError when it cannot be read or is no board frame."""
+    stat = Path(path).stat()
+    key = str(path), stat.st_mtime_ns, stat.st_size
+    if _LAST and _LAST[0] == key:
+        return key, _LAST[1]
+    image = cv2.imread(str(path))
+    if image is None or image.shape not in ((1170, 540, 3), (2340, 1080, 3)):
+        raise ValueError(f'{Path(path).name} is not a board frame')
+    half = cv2.resize(image, (540, 1170), interpolation=cv2.INTER_AREA) if image.shape[0] == 2340 else image
+    _LAST[:] = [key, half]
+    return key, half
 
 
 def frame_marks(path):
     """The marks of the frame at PATH as marks.analyse reads them (GO, END, skulls, no-entry signs, lock glows, position brackets), kept per (path, time, size). A pure picture
     reader: it reads no answer store (the guard runs inside the readers of the answers). Raises OSError / ValueError when the frame cannot be read."""
     _, marks = _tools()
-    stat = Path(path).stat()
-    key = str(path), stat.st_mtime_ns, stat.st_size
+    key = _half(path)[0]
     if key not in _FRAMES:
-        image = cv2.imread(str(path))
-        if image is None or image.shape not in ((1170, 540, 3), (2340, 1080, 3)):
-            raise ValueError(f'{Path(path).name} is not a board frame')
-        half = cv2.resize(image, (540, 1170), interpolation=cv2.INTER_AREA) if image.shape[0] == 2340 else image
-        _FRAMES[key] = marks.analyse(half)
+        _FRAMES[key] = marks.analyse(_half(path)[1])
     return _FRAMES[key]
+
+
+def frame_flags(path):
+    """{(col, row): label} of the cells that autospin's one-frame reader flags on the board of the frame at PATH (special_cells.inspect, the reader of rule a, asked as rule a
+    asks it: the board alone, turn.embed_board), or the word 'puzzle' for a frame with a puzzle outline. Kept per (path, time, size, the outline scope). The reader is a node
+    run that reads pixels only. Raises special_cells.Refused when the reader gives no usable answer, OSError / ValueError when the frame cannot be read."""
+    turn, _ = _tools()
+    import special_cells
+    key = _half(path)[0] + (special_cells.OUTLINE_IGNORED is not None,)
+    if key not in _FLAGS:
+        found = special_cells.inspect(turn.embed_board(turn.drag.board(_half(path)[1])), detail=True)
+        _FLAGS[key] = found if found == 'puzzle' else {(x, y): label for x, y, label in found or ()}
+    return _FLAGS[key]
 
 
 def explained(found, col, row):
@@ -167,7 +257,16 @@ def verdict(review, record, clean_of):
         mask, why = explained(frame_marks(meta['files']['pre']), col, row)
         if why:
             return False, why
-        return judge(cv2.resize(crop, (90, 90), interpolation=cv2.INTER_AREA), record['base'], state, clean_of(state), bottom=row == 4, mask=mask)
+        fine, why = judge(cv2.resize(crop, (90, 90), interpolation=cv2.INTER_AREA), record['base'], state, clean_of(state), bottom=row == 4, mask=mask)
+        if not fine:
+            return False, why
+        # Round 2: the reader of rule a is a witness too; a provisional answer never stands in for it. It is asked last: a node run, only for a picture that passed the pixels.
+        flags = frame_flags(meta['files']['pre'])
+        if flags == 'puzzle':
+            return False, f'{NAME}: the frame of the question shows a puzzle outline; a provisional answer says nothing about it'
+        if (col, row) in flags:
+            return False, (f'{NAME}: the reader flags the cell on the frame of the question ({flags[(col, row)]}); a provisional answer never stands in for the reader')
+        return True, ''
     except Exception as error:   # the guard cannot compare: refused (it never fails open)
         return False, f'{NAME}: the picture cannot be compared ({type(error).__name__}: {str(error)[:120]})'
 

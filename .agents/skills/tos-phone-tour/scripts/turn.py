@@ -1162,7 +1162,18 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []   # unusable answers count as none; rule c may still apply
         import board_answers
-        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4))
+
+        def reader_says(cell=(col, row), where=where):
+            """Work order 148 round 2: True when the reader flags this cell on the live board. Asked only for a PROVISIONAL answer (board_answers.match): such an answer
+            never stands in for the reader. The flags are read once, as for rule a."""
+            nonlocal flagged
+            if flagged is None:
+                try:
+                    flagged = reader_flags(framed, exempt, soft, spill, labels, notes)
+                except special_cells.Refused as e:
+                    raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
+            return cell in flagged
+        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4), flagged=reader_says)
         if said:
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule b ({said[0]})')
@@ -1254,7 +1265,8 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []
         import board_answers
-        said = board_answers.match(answers, cells[6 * y + x], x, y, None, answer_pixels, states=('enhanced',))
+        # Work order 148 round 2: every candidate here is a cell that the reader flags (X^), so a PROVISIONAL answer `enhanced` never names it: only the user's answer does.
+        said = board_answers.match(answers, cells[6 * y + x], x, y, None, answer_pixels, states=('enhanced',), flagged=lambda: True)
         if said:
             out[(x, y)] = LETTER[said[1]]
             lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, passed to the solver as {said[1]} (rule b: {said[0]})')

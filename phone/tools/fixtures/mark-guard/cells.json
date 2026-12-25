@@ -1,5 +1,5 @@
 {
- "note": "Work order 148: 90x90 cells of recorded phone frames (540x1170 captures), one after the other in cells.png. Runes only. clean: the stand-in for runes that the user confirmed; plain: other captures of plain runes; the rest: marks.",
+ "note": "Work order 148: 90x90 cells of recorded phone frames (540x1170 captures), one after the other in cells.png. Runes only. clean: the stand-in for runes that the user confirmed; plain: other captures of plain runes that every test of the guard passes; plain rune of another look: plain runes that the edge-line test refuses (round 2: the cost); the rest: marks.",
  "cells": [
   {
    "name": "clean-heart",
@@ -51,16 +51,16 @@
    "source": "arena-1209/t1.ref.raw cell 5,2"
   },
   {
-   "name": "plain-light",
+   "name": "look-light",
    "colour": "light",
-   "what": "plain",
+   "what": "plain rune of another look",
    "bottom": true,
    "source": "yz-1217/c21.ref.png cell 2,4"
   },
   {
-   "name": "plain-dark",
+   "name": "look-dark",
    "colour": "dark",
-   "what": "plain",
+   "what": "plain rune of another look",
    "bottom": false,
    "source": "relics-20261204-1121/rank1/w8-ref.png cell 0,0"
   },
@@ -72,16 +72,16 @@
    "source": "preset-run/s1/t2.ref.raw cell 1,4"
   },
   {
-   "name": "plain-water",
+   "name": "look-water",
    "colour": "water",
-   "what": "plain",
+   "what": "plain rune of another look",
    "bottom": false,
    "source": "arena-run-20261203-193524/b4/fire-ref.png cell 3,0"
   },
   {
-   "name": "plain-fire",
+   "name": "look-fire",
    "colour": "fire",
-   "what": "plain",
+   "what": "plain rune of another look",
    "bottom": false,
    "source": "probe-stage-20261204-1416/w5-ref.png cell 5,1"
   },
@@ -203,6 +203,48 @@
    "what": "plain rune with a spark of a GO or END mark",
    "bottom": false,
    "source": "sat-1212/b2/w5m1e.ref.raw cell 5,1"
+  },
+  {
+   "name": "plain-water",
+   "colour": "water",
+   "what": "plain",
+   "bottom": false,
+   "source": "arena-task/run11/g2.ref.raw cell 1,1"
+  },
+  {
+   "name": "plain-fire",
+   "colour": "fire",
+   "what": "plain",
+   "bottom": false,
+   "source": "pursuit-w6-20261208-112541, the first frame of its turn loop cell 3,0"
+  },
+  {
+   "name": "plain-light",
+   "colour": "light",
+   "what": "plain",
+   "bottom": false,
+   "source": "arena-t1/c1.ref.raw cell 5,3"
+  },
+  {
+   "name": "plain-dark",
+   "colour": "dark",
+   "what": "plain",
+   "bottom": false,
+   "source": "arena-1209/t1.ref.raw cell 3,1"
+  },
+  {
+   "name": "outline-dark",
+   "colour": "dark",
+   "what": "puzzle outline",
+   "bottom": false,
+   "source": "arena-1209/b2w3-ref.png cell 4,2"
+  },
+  {
+   "name": "outline-fire",
+   "colour": "fire",
+   "what": "puzzle outline",
+   "bottom": false,
+   "source": "arena-1209/b2w3-ref.png cell 3,2"
   }
  ]
 }

@@ -96,6 +96,43 @@ class Question(unittest.TestCase):
         self.assertIn('`move-time-light`', text)
         self.assertIn('--first-wave-no=l', text)
 
+    def test_an_entry_that_is_not_about_the_icon_in_the_slot_waives_nothing(self):
+        """Review 138, L2. The entry of the NAME decides against a flag of the icon only when the entry is about the icon in the slot (one of its icon patterns fits it). Before, each entry
+        with flags of its own closed the question of every rule icon: `tsukuyomi` with `--first-wave-no=d` played against the five colours, `combo-shield-8` against a clear-all shield."""
+        five, dark = reading('five_colour', '--first-wave-have=w,f,g,l,d'), reading('first_no:l', '--first-wave-no=l')
+        for seen, name, own in ((five, 'tsukuyomi', {'--first-wave-no': 'd'}), (FIRE, 'combo-shield-8', {'--total-combos': '8+'}), (FIRE, 'start-end', {}), (FIRE, 'sticky', {}),
+                                (FLOOR, 'tsukuyomi', {'--first-wave-no': 'd'}), (dark, 'n-colour-shield', {'--first-wave-have': 'w,f,g,l,d'})):
+            with self.subTest((seen.label, name)):
+                entry = rules.entry_of(name)
+                self.assertFalse(rules._fits(entry, seen))
+                self.assertFalse(rules._slot(entry, seen))
+                self.assertEqual(rules.entry_lacks(entry, seen, own), list(seen.flags))   # the demands of the entry are there; every demand of the icon is still open
+                code, text = rules.icon_question(seen, own, None, name)
+                self.assertEqual(code, 'icon_uncovered')
+                self.assertIn(seen.flags[0], text)
+        # the flags of the icon answer it, when the two can hold together
+        self.assertIsNone(self.ask(FIRE, {'--total-combos': '8+', '--clear-all': 'f'}, name='combo-shield-8'))
+        self.assertIsNone(self.ask(FLOOR, {'--first-wave-no': 'd', '--total-combos': '5+'}, name='tsukuyomi'))
+        # an entry that fits only a MARK beside the slot is not about the icon in the slot: the side-mark entry does not speak against the clear-all shield in the slot
+        side = rules.entry_of('combo-side-mark')
+        self.assertEqual((rules._fits(side, BOTH), rules._slot(side, BOTH)), (True, False))
+        self.assertEqual(rules.entry_lacks(side, BOTH, {'--total-combos': '6+'}), ['--clear-all=w'])
+        self.assertEqual(self.ask(BOTH, {'--total-combos': '6+'}, name='combo-side-mark'), 'icon_uncovered')   # before: nothing open, and Water was not asked
+        self.assertIsNone(self.ask(BOTH, {'--total-combos': '6+', '--clear-all': 'w'}, name='combo-side-mark'))
+        self.assertTrue(rules._slot(side, FLOOR))   # the same entry is about a combo floor in the slot
+        # an entry that is about the slot decides, as before (and as the tools read a named defender)
+        self.assertTrue(rules._slot(rules.entry_of('tsukuyomi'), dark))
+        self.assertIsNone(self.ask(dark, {'--first-wave-no': 'd'}, name='tsukuyomi'))
+        self.assertIsNone(self.ask(CROSS, {'--first-wave-no': 'l'}, name='move-time-light'))
+        self.assertTrue(rules._slot(rules.entry_of('shock-first-no'), reading('first_no:f+shock', '--first-wave-no=f')))
+        # every tracked entry against these icons: an entry that is not about the slot never makes the question smaller than `unlisted` does, and each entry is about the slot of its own patterns
+        for entry in defender_list.current()['entries']:
+            own = {f.partition('=')[0]: f.partition('=')[2] for f in entry['move']['flags'] if f.partition('=')[0] in rules.FLAGS and re.fullmatch(rules.FLAGS[f.partition('=')[0]], f.partition('=')[2])}
+            for seen in (five, FIRE, FLOOR, dark, BOTH):
+                if not rules._slot(entry, seen):
+                    self.assertEqual(self.ask(seen, own, name=entry['key']) is None, self.ask(seen, own, name='unlisted') is None, (entry['key'], seen.label))
+            self.assertTrue(any(rules._slot(entry, reading(pattern.replace('*', 'f'))) for pattern in entry['icons'] if not pattern.startswith('*')), entry['key'])
+
     def test_an_entry_never_asks_for_what_the_app_cannot_send(self):
         for entry in defender_list.current()['entries']:
             lacking = rules.entry_lacks(entry, NONE, {})

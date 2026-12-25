@@ -560,8 +560,8 @@ def waves(service, app, battles):
                             return 'open'
                         except turn.Stop:
                             return 'read'
-                    # work order 138: `hp_bar_ended` (a wave step is asked for after an ended bar where the tools ask for no read) counts as closed: a pair (open, read) is a move at which the service is stricter than the tools
-                    said = lambda a: 'read' if (a.get('refused') or {}).get('code') in ('read_defender', 'wave_step', 'result_missing', 'hp_bar_ended') else 'open'   # noqa: E731
+                    # work order 138: `hp_bar_ended` and `wave_unsure` (a wave step is asked for after a frame where the tools ask for no read) count as closed: a pair (open, read) is a move at which the service is stricter than the tools
+                    said = lambda a: 'read' if (a.get('refused') or {}).get('code') in ('read_defender', 'wave_step', 'result_missing', 'hp_bar_ended', 'wave_unsure') else 'open'   # noqa: E731
                     answer = app.plan(another(raw, 2))
                     row.update(tools=gate(), service=said(answer), code=(answer.get('refused') or {}).get('code', 'plan'))
                     if 'read' in (row['tools'], row['service']):

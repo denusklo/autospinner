@@ -213,23 +213,23 @@ class PanesTest {
         // `Overlay` makes each window from these numbers, and from nothing else
         fun source(name: String) = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "android/app/src/main/kotlin/dev/autospinner/client/ui/$name") }.first { it.isFile }.readText()
         val overlay = source("Overlay.kt")
-        assertTrue("pane.width, pane.height, pane.left, pane.top, LayoutParams.TYPE_APPLICATION_OVERLAY," in overlay)
-        assertTrue("(if (pane.touch) 0 else LayoutParams.FLAG_NOT_TOUCHABLE) or (if (pane.watch) LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH else 0)," in overlay)
+        assertTrue("the frame of a window is the frame of its `Pane`", "pane.width, pane.height, pane.left, pane.top, LayoutParams.TYPE_APPLICATION_OVERLAY," in overlay)
+        assertTrue("what a window does with a touch is what its `Pane` says", "(if (pane.touch) 0 else LayoutParams.FLAG_NOT_TOUCHABLE) or (if (pane.watch) LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH else 0)," in overlay)
         assertEquals("one place makes a window", 1, Regex("""LayoutParams\(\s""").findAll(overlay).count())
         assertEquals("one place adds a view", 1, Regex("""manager\.addView\(""").findAll(overlay).count())
         // the handle draws the square that the check of a picture looks for, at the place where the check looks
         val handle = source("HandleView.kt")
-        assertTrue("addView(View(context).apply { setBackgroundColor(Lamp.COLOR) }, LayoutParams(Lamp.SIZE, Lamp.SIZE).apply { leftMargin = Lamp.HANDLE.x - Handle.LEFT; topMargin = Lamp.HANDLE.y - Handle.TOP })" in handle)
+        assertTrue("the handle has the square of the lamp colour at the place of `Lamp.HANDLE`", "addView(View(context).apply { setBackgroundColor(Lamp.COLOR) }, LayoutParams(Lamp.SIZE, Lamp.SIZE).apply { leftMargin = Lamp.HANDLE.x - Handle.LEFT; topMargin = Lamp.HANDLE.y - Handle.TOP })" in handle)
         assertTrue("a tap on the handle counts only after its half second", "setOnClickListener { if (rest.takes(0)) onTap() }" in handle)
         // the keys of the bar ask the half second: Fold has the first place of the list, each other key the place after it, and the switch for the speed asks after an unfold
         val bar = source("BarView.kt")
         for (line in listOf("rest.set(first + all)", "if (rest.takes(first.size + i)) onTap(tap)", "bar.fold?.let { key -> set(fold, key.label, key.tap?.let { tap -> { if (rest.takes(0)) onTap(tap) } }) }", "({ if (rest.awake()) onSpeed() })")) assertTrue(line, line in bar)
         // an unfold begins the half second of each key before the keys of the new view are set
         val show = overlay.substringAfter("override fun show(").substringBefore("override fun")
-        assertTrue(show.indexOf("panes.bar()") in 0 until show.indexOf("this.bar.set(bar)"))
+        assertTrue("the half second begins before the keys are set", show.indexOf("panes.bar()") in 0 until show.indexOf("this.bar.set(bar)"))
         // and the two locks of a folded bar are in the calls for a picture and for a move
-        assertTrue("if (!panes.picture()) return@onMain done(false)" in overlay.substringAfter("override fun hide()").substringBefore("override fun"))
-        assertTrue(Regex("""val free = panes\.away\(\).*\r?\n\s+afterFrames\(AWAY_FRAMES\) \{ done\(free\) }""").containsMatchIn(overlay.substringAfter("override fun away()").substringBefore("private fun")))
+        assertTrue("`hide` gives no picture from a folded bar", "if (!panes.picture()) return@onMain done(false)" in overlay.substringAfter("override fun hide()").substringBefore("override fun"))
+        assertTrue("`away` gives no move from a folded bar", Regex("""val free = panes\.away\(\).*\r?\n\s+afterFrames\(AWAY_FRAMES\) \{ done\(free\) }""").containsMatchIn(overlay.substringAfter("override fun away()").substringBefore("private fun")))
     }
 
     /** One key of the game on a recorded screen, as the builder read it from the capture (pixels of the screen, about 10 pixels exact). */

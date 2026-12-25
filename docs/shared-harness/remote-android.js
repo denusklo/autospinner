@@ -123,8 +123,8 @@ const send = (list, signal) => { for (const p of list) try { process.kill(p.pid,
 
 /** End our own child and its descendants by process ID. Gradle starts the build in a session of its own, so a signal to a process group would not reach it. The process of the tests goes at
  *  once: it writes nothing that stays, and a loop in it would go on. The others can be in the middle of a write into the store, so they have 8 s to end by themselves. */
-async function endFamily(child) {
-  const table = processTable() || [];
+async function endFamily(child, known) {
+  const table = processTable() || known;   // no answer now: the last list, so that no process of the run stays there and stands still
   const family = familyOf(child.pid, table);   // read before the first signal: a process whose parent ended has another parent ID
   const alive = () => { const now = processTable() || []; return family.filter(p => now.some(q => q.pid === p.pid && q.start === p.start)); };
   send(testersOf(child.pid, table), 'SIGKILL');
@@ -137,14 +137,14 @@ async function endFamily(child) {
 
 /** Ask the process of the tests what it does, and end it. The run can stand still already: `known` got SIGSTOP at the moment of the decision, so a loop in it opens nothing while this
  *  function reads the process list. Then, step by step, and each step only while the connections are below `cap`:
- *  1. Only the processes that are NOT the tests go on for 30 ms. Do the connections go up? Then the loop is in them (all of the run gets SIGKILL: -1), or in another program (they stand
- *     still again for 30 ms, and the connections go up also then).
+ *  1. All of the run stands still for 30 ms more. Do the connections go up also then? Then another program opens them (or the system still closes some): go on with 2. If not, the
+ *     processes that are NOT the tests go on for 30 ms. Do the connections go up now? Then the loop is in them, and all of the run gets SIGKILL: -1.
  *  2. SIGQUIT is a question for a JVM: it prints a thread dump into the output of Gradle (its threads stand still for it) and goes on. A loop goes on too, before the answer and after
  *     it: so the tests go on for 3 ms at a time, and stand still for 10 ms in which their words come through Gradle. This ends with their answer, at `cap`, or after 5 s.
  *  `lines`: where the output goes from now on. Returns how many processes were asked, null when `ps` gave no table. */
 async function askTests(child, lines, cap, known, mark) {
   const table = processTable();
-  const [family, testers] = [familyOf(child.pid, table || []), testersOf(child.pid, table || [])];
+  const [family, testers] = [familyOf(child.pid, table || known), testersOf(child.pid, table || known)];   // no answer: the last list
   const [asked, others] = [testers.filter(p => TESTER.test(p.command)), family.filter(p => !testers.includes(p))];
   send(family, 'SIGSTOP');   // also what the last list did not have
   send(known.filter(k => !family.some(p => p.pid === k.pid && p.start === k.start)), 'SIGCONT');   // a number that is not of this run any more
@@ -152,11 +152,8 @@ async function askTests(child, lines, cap, known, mark) {
   const said = () => lines.some(line => /^JNI global ref/.test(line));   // the line behind the last thread
   const below = () => { const now = connections(); return now !== null && now < cap; };
   const up = async list => { const from = connections(); send(list, 'SIGCONT'); await pause(30); const to = connections(); return from === null || to === null || to > from + 100; };
-  if (others.length && await up(others)) {
-    send(others, 'SIGSTOP');
-    if (!(await up([]))) { send(family, 'SIGKILL'); mark('the loop is not in the tests'); return -1; }
-    send(others, 'SIGCONT');
-  }
+  if (others.length && !(await up([])) && await up(others)) { send(family, 'SIGKILL'); mark('the loop is not in the tests'); return -1; }
+  send(others, 'SIGCONT');   // they bring the words of the tests to this program
   if (asked.length && below()) {
     send(asked, 'SIGQUIT');
     const clock = new Int32Array(new SharedArrayBuffer(4));
@@ -223,7 +220,7 @@ async function agent(a) {
     over = { why, ask, lines: [], marks: [] };
     const mark = text => over.marks.push([Date.now() - at, text, connections()]);
     try { if (live && ask) over.asked = await askTests(child, over.lines, a.most * 1.4, known, mark); } catch (_) { /* then without the name of the test */ }
-    try { if (live) await endFamily(child); } catch (error) { console.error(error); }
+    try { if (live) await endFamily(child, known); } catch (error) { console.error(error); }
     mark('all processes of the run ended');
     done(null);
   };

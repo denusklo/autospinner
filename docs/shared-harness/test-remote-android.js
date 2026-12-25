@@ -339,7 +339,7 @@ test('the program for the second machine goes there whole: below the 8,192 chara
   const text = textOf(command);
   assert.doesNotThrow(() => new vm.Script(text));
   for (const word of ['/**', '   // ', '\n// ', 'async function sign(']) assert.ok(!text.includes(word), word);
-  assert.ok(text.includes('async function endFamily(child)') && text.includes("process.kill(p.pid, signal)"));
+  assert.ok(text.includes('async function endFamily(child, known)') && text.includes("process.kill(p.pid, signal)"));
   // the look of --owner-plays: its own part of the program, and the last word that tells it from a run in the process list there
   const look = remote.commandThere({ android: 'a' }, { nonce: 'n'.repeat(16), sign: 'on', waitSec: 45, quietSec: 20, repo: 'clone' });
   assert.doesNotThrow(() => new vm.Script(textOf(look)));
@@ -368,6 +368,8 @@ const PIDS = path.join(SCRATCH, 'pids');
 const PAGE = fs.readFileSync(path.join(__dirname, 'SECOND-MACHINE-ANDROID.md'), 'utf8').replace(/\r\n/g, '\n');
 const COUNT = path.join(HOME, 'connections');   // what the stand-in for sysctl says. Without the file: 44
 const BLIND = path.join(HOME, 'blind');   // while it is there, sysctl gives no answer
+const SLOW = path.join(HOME, 'slow-ps');   // while it is there, ps takes 0.3 s: as long as on a busy machine, and long enough to see what a loop does in that time
+const DEAF = path.join(HOME, 'no-ps');   // while it is there, ps gives no answer
 const TABLE = path.join(HOME, 'ps');   // more lines for the stand-in for ps
 
 // `ssh [-o X]... HOST COMMAND`. SSH_MODE: `down` never connects. `cut` ends in the middle of the tests (its pipes close, as when a connection breaks). `deaf` passes no sign of life on.
@@ -395,7 +397,8 @@ if (agent && ['damaged', 'mute', 'stuck'].includes(mode)) {
 // The stand-in for Gradle in the commit. STUB: what goes wrong; it says "BUILD SUCCESSFUL" also then. `wait` has a child in a session of its own, as Gradle has. `exit1` writes every result
 // and ends with exit 1. `gaps` ends with exit 0, but one test is skipped, one has no result and one is unknown. `long` and `over` wait longer. `blind` too, and the number of connections cannot be read.
 // `loop` has a child with the name of the test process of Gradle, which answers SIGQUIT with a thread dump, as a JVM. A child of this one lets the number of connections go up. `mute` is a loop
-// that does not answer. In `outer` the loop is a child of the build itself, not of the test process. The last process of `loop`, `mute`, `outer` and `long` does not end at SIGTERM.
+// that does not answer. In `outer` the loop is a child of the build itself, not of the test process. `deaf` is `loop`, and `ps` gives no answer any more when the connections come to 500.
+// The last process of `loop`, `mute`, `deaf`, `outer` and `long` does not end at SIGTERM.
 // The file has the name of the main class of the real wrapper: this is how a look at the process list knows a Gradle.
 const STUB = `
 const fs = require('fs');
@@ -408,7 +411,7 @@ console.log('STUB ARGS ' + JSON.stringify(process.argv.slice(2)) + ' in ' + root
 const life = process.platform === 'win32' ? { long: 60000, blind: 8000, loop: 6000, over: 5000 }[mode] || 2000 : 300000;
 if (process.platform === 'win32') setInterval(() => { if (fs.existsSync(${JSON.stringify(path.join(HOME, ...remote.SIGN))})) setTimeout(() => process.exit(0), 1500); }, 200).unref();
 if (mode === 'blind') fs.writeFileSync(${JSON.stringify(BLIND)}, '');
-if (mode === 'loop' || mode === 'mute') {
+if (mode === 'loop' || mode === 'mute' || mode === 'deaf') {
   spawn(process.execPath, [path.join(__dirname, 'worker.js'), 'worker.org.gradle.process.internal.worker.GradleWorkerMain'], { stdio: ['ignore', 'inherit', 'inherit'] });
   setTimeout(() => {}, life);
 } else if (mode === 'outer') {
@@ -438,16 +441,17 @@ if (mode === 'loop' || mode === 'mute') {
 `;
 const WORKER = `
 const fs = require('fs');
-if (process.argv[2] === 'grow') {   // after 1 s, so that the process list of the agent has this process; then 20 times a second more connections. A loop of the tests is slow here (1,000 a second)
+if (process.argv[2] === 'grow') {   // after 1 s, so that the process list of the agent has this process; then 200 times a second more connections (the number in 20 ms comes with the call). A loop of the tests is slow here (1,000 a second)
   process.on('SIGTERM', () => {});
   let n = 100;
   const put = () => { try { fs.writeFileSync(${JSON.stringify(`${COUNT}.new`)}, n + '\\n'); fs.renameSync(${JSON.stringify(`${COUNT}.new`)}, ${JSON.stringify(COUNT)}); } catch (_) { /* Windows: somebody reads the file */ } };   // never an empty file
-  const grow = () => setInterval(() => { n += Number(process.argv[3]); put(); if (process.platform === 'win32' && n > 6000) process.exit(0); }, 20);
-  setTimeout(grow, 1000);
+  const every = process.platform === 'win32' ? 20 : 5;   // Windows: a new file is slow there, and the agent finds no process: this one ends by itself after 5 s
+  const grow = () => setInterval(() => { n += Number(process.argv[3]) * every / 20; put(); if (process.env.STUB === 'deaf' && n >= 500) fs.writeFileSync(${JSON.stringify(path.join(HOME, 'no-ps'))}, ''); }, every);
+  setTimeout(() => { grow(); if (process.platform === 'win32') setTimeout(() => process.exit(0), 5000); }, 1000);
 } else {
   const child = require('child_process').spawn(process.execPath, [__filename, 'grow', '20'], { stdio: 'ignore' }).on('exit', () => process.exit(0));
   fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.ppid, process.pid, child.pid]));
-  if (process.platform !== 'win32') process.on('SIGQUIT', () => { if (process.env.STUB === 'loop') console.log(${JSON.stringify(DUMP)}); });
+  if (process.platform !== 'win32') process.on('SIGQUIT', () => { if (process.env.STUB !== 'mute') console.log(${JSON.stringify(DUMP)}); });
 }
 `;
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
@@ -487,7 +491,7 @@ function makeWorld() {
     write(path.join(tools, 'jdk', 'release'), 'JAVA_VERSION="17.0.9"\n');
     write(path.join(tools, 'env.sh'), `A="${slashes(tools)}"\nexport JAVA_HOME="$A/jdk" GRADLE_USER_HOME="$A/gradle" PATH="$PWD/bin:$PATH"\nNODE="${slashes(process.execPath)}"\n${ownerLines()}\n`);
     write(path.join(tools, 'bin', 'sysctl'), '#!/bin/sh\n[ ! -e "$HOME/blind" ] && { cat "$HOME/connections" 2>/dev/null || echo 44; }\n');
-    write(path.join(tools, 'bin', 'ps'), `#!/bin/sh\n[ ! -e "$HOME/no-ps" ] || exit 1\ncat "$HOME/ps" 2>/dev/null\n${WINDOWS ? 'echo "1 0 Fri Dec 25 21:00:00 2026 /sbin/launchd"' : mine}\n`);
+    write(path.join(tools, 'bin', 'ps'), `#!/bin/sh\n[ ! -e "$HOME/no-ps" ] || exit 1\n[ ! -e "$HOME/slow-ps" ] || sleep 0.3\ncat "$HOME/ps" 2>/dev/null\n${WINDOWS ? 'echo "1 0 Fri Dec 25 21:00:00 2026 /sbin/launchd"' : mine}\n`);
     for (const name of ['sysctl', 'ps']) fs.chmodSync(path.join(tools, 'bin', name), 0o755);
     fs.mkdirSync(path.join(tools, 'runs'));
     git(tools, 'init', '-q', '--bare', 'repo.git');
@@ -530,7 +534,7 @@ function bystander() {
   const file = path.join(SCRATCH, `bystander-${Date.now()}`);
   const child = spawn(process.execPath, ['-e', `setInterval(() => require('fs').appendFileSync(${JSON.stringify(file)}, '.'), 50)`, 'worker.org.gradle.process.internal.worker.GradleWorkerMain'], { stdio: 'ignore' });
   const size = () => { try { return fs.statSync(file).size; } catch (_) { return 0; } };
-  return { works: async () => { const before = size(); return alive(child.pid) && await until(() => size() > before, 20); }, end: () => child.kill() };
+  return { works: async () => { const before = size(); return alive(child.pid) && await until(() => size() > before, 20); }, end: () => child.kill('SIGKILL') };   // our own child, by its handle; also when it stands still
 }
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
 async function until(fn, seconds = 120) { for (const end = Date.now() + seconds * 1000; Date.now() < end && !fn();) await pause(100); return fn(); }
@@ -669,11 +673,10 @@ test('the owner plays: the sign is made, seen and removed from this side. While 
 test('ONE place for the sign (review 151, M1): a caller whose settings name another folder of the tools sees it. He sends nothing and starts nothing, by hand too, and his older program does not start', async () => {
   makeWorld();
   git(HERE, 'push', '-q', path.join(THERE2, 'repo.git'), 'HEAD:refs/remote-android/by-hand');
-  const other = (args, env = {}) => call(['--direct', ...args], env, HERE, SETTINGS2);   // without the sign such a call passes, in its own folder: the next test starts one
+  const other = (args, env = {}) => call(['--direct', ...args], env, HERE, SETTINGS2);   // without the sign such a call passes, in its own folder: a later test starts one
   try {
-    assert.strictEqual((await sign('on'))[0], 3);   // the usual settings: the folder of the tools is the usual one
-    assert.deepStrictEqual([fs.existsSync(SIGN), fs.existsSync(COPY)], [true, false], 'the sign is at its one place, and nobody wrote into the other folder');
-    const since = fs.readFileSync(SIGN, 'utf8');
+    const since = '2026-12-25 21:00:00';
+    fs.writeFileSync(SIGN, since);   // as `--owner-plays on` with the usual settings makes it (the test before this one): at its one place, and nothing in the other folder
     const before = refs(THERE2);
     const { code, out } = await other([git(HERE, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'a commit that was never in the other folder')]);
     assert.strictEqual(code, 3, out);
@@ -685,9 +688,8 @@ test('ONE place for the sign (review 151, M1): a caller whose settings name anot
     const older = spawnSync(findBash(), ['-c', 'cd other/tools && . ./env.sh && echo STARTED'], { cwd: HOME, env: { ...process.env, HOME }, encoding: 'utf8' });
     assert.deepStrictEqual([older.status, older.stdout, older.stderr.split('\n')[0]], [3, '', `the owner plays through this machine since ${since}`], 'the lines of env.sh name the one place, not the folder of the file');
     assert.deepStrictEqual((await sign('status', { settings: SETTINGS2 })).slice(0, 2), [3, `OWNER_PLAYS ON since ${since}${SHORT}`], 'the look with the other settings reads the same file');
-    // `on` with the other settings: the one place, and a copy in that folder. `off` with the usual settings does not know the copy: it stays a sign for calls with the other settings
-    assert.strictEqual((await sign('off'))[0], 0);
-    assert.strictEqual((await sign('on', { settings: SETTINGS2 }))[0], 3);
+    // `on` with the other settings: the one place keeps its time, and a copy comes into that folder. `off` with the usual settings does not know the copy: it stays a sign for calls with the other settings
+    assert.strictEqual((await sign('on', { settings: SETTINGS2 }))[1], `OWNER_PLAYS ON since ${since}${SHORT}`);
     assert.deepStrictEqual([fs.existsSync(SIGN), fs.existsSync(COPY)], [true, true]);
     assert.deepStrictEqual((await sign('off')).slice(0, 2), [0, OFF]);
     assert.deepStrictEqual([fs.existsSync(SIGN), fs.existsSync(COPY)], [false, true]);
@@ -704,39 +706,36 @@ test('ONE place for the sign (review 151, M1): a caller whose settings name anot
 test('the look of --owner-plays (review 151, M2): a test tier, a Gradle, a call of remote-run.js that waits, a checkout and the lock of remote-run.js are NOT FREE with exit 3, each by its name; no process list is not "free"', async () => {
   makeWorld();
   const lock = path.join(CLONE, '.git', 'remote-run.lock');
+  const blind = path.join(HOME, 'no-ps');
   const row = (pid, command) => `${pid} 1 Fri Dec 25 21:00:00 2026 ${command}\n`;
-  const cases = [
-    [row(4242, 'node docs/shared-harness/run-tests.js --full'), '1 test tier(s) of run-tests.js: process 4242'],
-    [row(4343, '/x/jdk/bin/java -Xmx1536m org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.13') + row(4344, '/x/jdk/bin/java worker.org.gradle.process.internal.worker.GradleWorkerMain'), '2 Gradle process(es): process 4343, 4344'],
-    [row(4444, 'node -e eval(require("zlib").gunzipSync(Buffer.from("H4sIAAAA", "base64")).toString())'), '1 call(s) of remote-android.js or remote-run.js: process 4444'],
-    [row(4545, '/usr/bin/git checkout --quiet --detach 0123456789abcdef'), '1 checkout(s) of git: process 4545'],
-  ];
-  const each = [1, 0, 2, 3].map(n => cases[n][1]).join('; ');   // in the order of the look
+  const table = row(4343, '/x/jdk/bin/java -Xmx1536m org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.13') + row(4344, '/x/jdk/bin/java worker.org.gradle.process.internal.worker.GradleWorkerMain')
+    + row(4242, 'node docs/shared-harness/run-tests.js --full') + row(4444, 'node -e eval(require("zlib").gunzipSync(Buffer.from("H4sIAAAA", "base64")).toString())') + row(4545, '/usr/bin/git checkout --quiet --detach 0123456789abcdef');
+  const each = '2 Gradle process(es): process 4343, 4344; 1 test tier(s) of run-tests.js: process 4242; 1 call(s) of remote-android.js or remote-run.js: process 4444; 1 checkout(s) of git: process 4545';
+  // the lock file of remote-run.js: JSON with the process. Half a file is a process that starts; the lock of a process that has ended is no run
+  const file = path.join(SCRATCH, 'a-lock');
+  for (const [text, who] of [[JSON.stringify({ pid: process.pid, commit: 'c'.repeat(40), started: 'now' }), `process ${process.pid}`], [String(process.pid), `process ${process.pid}`], ['{"pid": ', 'process (it starts now)'], ['', 'process (it starts now)'],
+    [JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid }), '']]) { fs.writeFileSync(file, text); assert.strictEqual(remote.holder(file), who, text); }
+  assert.strictEqual(remote.holder(path.join(SCRATCH, 'no-lock')), '');
   try {
     fs.writeFileSync(SIGN, '2026-12-25 21:00:00\n');
-    fs.writeFileSync(TABLE, cases.map(([table]) => table).join(''));
+    fs.writeFileSync(TABLE, table);
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, commit: 'c'.repeat(40), started: 'now' }));
     const [code, line] = await sign('on', { wait: 0.01 });
-    assert.deepStrictEqual([code, line.replace(/a look of \d+ s/, 'a look of N s')], [3, `OWNER_PLAYS ON since 2026-12-25 21:00:00, but NOT FREE. Seen in a look of N s: ${each}. 44 TCP connections. This command ends nothing there: a run of remote-android.js ends itself, for all else wait, then look again (--owner-plays status)`]);
-    fs.writeFileSync(TABLE, cases[2][0]);   // only the call that waits for its lock or checks its commit out: no tier and no lock is there yet
-    assert.match((await sign('status', { wait: 0.01 }))[1], /, but NOT FREE\. Seen in a look of \d+ s: 1 call\(s\) of remote-android\.js or remote-run\.js: process 4444\. /);
-    // another look of this kind is no test run, and a program that only names git is none
+    assert.deepStrictEqual([code, line.replace(/a look of \d+ s/, 'a look of N s')], [3, `OWNER_PLAYS ON since 2026-12-25 21:00:00, but NOT FREE. Seen in a look of N s: a run of remote-run.js (process ${process.pid} has its lock); ${each}. 44 TCP connections. This command ends nothing there: a run of remote-android.js ends itself, for all else wait, then look again (--owner-plays status)`]);
+    // another look of this kind is no test run, a program that only names git is none, and the lock of a process that has ended is none
     fs.writeFileSync(TABLE, row(4646, 'node -e eval(require("zlib").gunzipSync(Buffer.from("H4sIAAAA", "base64")).toString()) owner-plays') + row(4747, 'vim .git/config checkout'));
-    fs.writeFileSync(lock, JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid }));   // and the lock of a process that has ended is no run
+    fs.writeFileSync(lock, JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid }));
     assert.strictEqual((await sign('status'))[1], `OWNER_PLAYS ON since 2026-12-25 21:00:00${SHORT}`);
-    fs.unlinkSync(TABLE);
-    for (const [text, who] of [[JSON.stringify({ pid: process.pid, commit: 'c'.repeat(40), started: 'now' }), `process ${process.pid}`], ['{"pid": ', 'process (it starts now)']]) {
-      fs.writeFileSync(lock, text);
-      assert.match((await sign('on', { wait: 0.01 }))[1], new RegExp(`, but NOT FREE\\. Seen in a look of \\d+ s: a run of remote-run\\.js \\(${who.replace(/[()]/g, '\\$&')} has its lock\\)\\. `));
-    }
-    fs.unlinkSync(lock);
-    fs.writeFileSync(path.join(HOME, 'no-ps'), '');
-    assert.match((await sign('on', { wait: 0.01 }))[1], /, but NOT FREE\. Seen in a look of \d+ s: the process list gave no answer, so nobody knows what runs\. /);
-    fs.unlinkSync(path.join(HOME, 'no-ps'));
+    fs.writeFileSync(TABLE, row(4444, 'node -e eval(require("zlib").gunzipSync(Buffer.from("H4sIAAAA", "base64")).toString())'));   // only the call that waits for its lock or checks its commit out: no tier and no lock yet
+    fs.writeFileSync(blind, '');
+    assert.match((await sign('status', { wait: 0.01 }))[1], /, but NOT FREE\. Seen in a look of \d+ s: the process list gave no answer, so nobody knows what runs\. /);
+    fs.unlinkSync(blind);
+    assert.match((await sign('on', { wait: 0.01 }))[1], /, but NOT FREE\. Seen in a look of \d+ s: 1 call\(s\) of remote-android\.js or remote-run\.js: process 4444\. /);
     // without the sign there is one look, and what is there is named
     fs.unlinkSync(SIGN);
-    fs.writeFileSync(TABLE, cases.map(([table]) => table).join(''));
+    fs.writeFileSync(TABLE, table);
     assert.deepStrictEqual((await sign('status')).slice(0, 2), [0, `OWNER_PLAYS OFF: test runs can start there. There now: ${each}. 44 TCP connections`]);
-  } finally { for (const file of [SIGN, TABLE, lock, path.join(HOME, 'no-ps')]) fs.rmSync(file, { force: true }); }
+  } finally { for (const name of [SIGN, TABLE, lock, blind]) fs.rmSync(name, { force: true }); }
 });
 
 test('a test run that starts a second after the sign is seen: the look is not one moment (review 151, M2)', async () => {
@@ -815,15 +814,16 @@ function loopRun(mode) {
   if (!looped.has(mode)) looped.set(mode, (async () => {
     makeWorld();
     const other = bystander();
+    fs.writeFileSync(SLOW, '');
     try {
       const { out, report } = await incomplete(['--most', '500'], { STUB: mode }, /: the second machine ended the run after \d+ s: \d+ TCP connections on that machine \(44 at the start of the run\), the bound is 500; /);
       const pids = JSON.parse(fs.readFileSync(PIDS, 'utf8'));
       assert.deepStrictEqual(left(), []);
       await until(() => !pids.some(alive));   // on Windows the stand-in ends by itself
       const count = Number(fs.readFileSync(COUNT, 'utf8'));
-      for (const file of [COUNT, `${COUNT}.new`]) fs.rmSync(file, { force: true });
-      return { out, report, pids, count, beside: await other.works() };
-    } finally { other.end(); }
+      const decided = Number(/: (\d+) TCP connections on that machine/.exec(lastLine(out))[1]);   // the number at the decision
+      return { out, report, pids, count, decided, beside: await other.works() };
+    } finally { other.end(); for (const file of [COUNT, `${COUNT}.new`, SLOW, DEAF]) fs.rmSync(file, { force: true }); }
   })());
   return looped.get(mode);
 }
@@ -883,26 +883,47 @@ test('a connection that breaks in the middle of the tests, and one that is silen
 
 test('after such an end no process of the run is left there, and a loop that gives no answer ends as soon as many connections are there', async () => {
   for (const mode of ['cut', 'deaf']) for (const pid of await lostRun(mode)) assert.ok(await until(() => !alive(pid)), `${mode}: process ${pid} there has ended`);
-  for (const mode of ['loop', 'mute']) {
-    const { pids, count, beside } = await loopRun(mode);
+  for (const mode of ['loop', 'mute', 'deaf']) {
+    const { pids, count, decided, beside, report } = await loopRun(mode);
+    const marks = JSON.stringify(report.ended.marks);
     for (const pid of pids) assert.ok(!alive(pid), `${mode}: process ${pid} there has ended`);
-    // the loop of the stand-in opens 1,000 connections a second. It stands still at the decision (above 500) and again at 1.4 x 500 = 700: nobody waits 5 s for an answer (5,500)
-    assert.ok(count < 3000, `${mode}, ${count} connections: the test process stood still while the agent read the process list, and it went on only up to 700`);
+    // The loop of the stand-in opens 1,000 connections a second, 5 at a time. It stands still at the decision: the 0.3 s of `ps` add nothing (300 if the loop went on)
+    if (mode !== 'deaf') assert.ok(report.ended.marks[0][2] <= decided + 100, `${mode}: ${decided} connections at the decision, and the run stood still while the agent read the process list: ${marks}`);
+    // and it goes on only up to 1.4 x 500 = 700: nobody waits 5 s for an answer
+    assert.ok(count < 900, `${mode}, ${count} connections at the end: ${marks}`);
     assert.ok(beside, `${mode}: a process with the name of the test process that is not of the run goes on (review 151, L3)`);
   }
   const mute = await loopRun('mute');
   assert.match(lastLine(mute.out), /; the test that ran is not known\. /);
   assert.deepStrictEqual(mute.report.ended.marks.map(([, text]) => text), ['the run stands still', 'the tests were asked', 'the tests ended without an answer', 'all processes of the run ended']);
   assert.ok(mute.report.ended.marks[1][2] >= 700 && mute.report.ended.marks[1][2] === mute.report.ended.marks[2][2], `the tests stood still again at 700 connections, and nothing came after it: ${JSON.stringify(mute.report.ended.marks)}`);
+  // `ps` gives no answer from the decision on: the agent uses its last process list, so the run ends all the same, and nothing of it stays there and stands still
+  const deaf = await loopRun('deaf');
+  assert.match(lastLine(deaf.out), /the bound is 500; the test that ran: p\.ATest :: two\. /);
+  assert.deepStrictEqual(deaf.report.ended.marks.map(([, text, number]) => [text, number === null]), [['the run stands still', false], ['the tests were asked', false], ['the tests said what ran, and ended', false], ['all processes of the run ended', false]]);
 }, WINDOWS ? 'the agent finds the processes of the run with `ps`; on Windows the stand-in ends by itself, so the test would show nothing' : '');
 
 test('a loop that is not in the test process (review 151, L5): the build itself stands still at the decision, and all processes of the run end at once, without the 8 s that a build has else', async () => {
-  const { out, pids, count, beside, report } = await loopRun('outer');
+  const { out, pids, count, decided, beside, report } = await loopRun('outer');
   assert.match(lastLine(out), /the bound is 500; the connections came from a process of the run that is no test process \(the build, or a program that it started\)\. /);
   for (const pid of pids) assert.ok(!alive(pid), `process ${pid} there has ended`);
   assert.deepStrictEqual(report.ended.marks.map(([, text]) => text), ['the run stands still', 'the loop is not in the tests', 'all processes of the run ended']);
-  // 15,000 connections a second here, and the last process does not end at SIGTERM: with the 8 s for it this would be 120,000
+  // 15,000 connections a second here, 75 at a time. The build stood still at the decision: the 0.3 s of `ps` add nothing (4,500 if the loop went on)
+  assert.ok(report.ended.marks[0][2] <= decided + 900, `${decided} connections at the decision: ${JSON.stringify(report.ended.marks)}`);
+  // and the last process does not end at SIGTERM: with the 8 s for it this would be 120,000
   assert.ok(count < 20000 && beside, `${count} connections; a process that is not of the run goes on: ${beside}`);
+  // The connections of ANOTHER program go up (review 151, L4): the run ends too, but nobody takes the build for the loop: it ends as a build ends else, and the line does not name it
+  fs.rmSync(PIDS, { force: true });
+  const run = start(['--direct', '--most', '500'], { STUB: 'wait' });
+  assert.ok(await until(() => fs.existsSync(PIDS)), run.out);
+  const outside = spawn(process.execPath, [path.join(HERE, 'android', 'worker.js'), 'grow', '300'], { stdio: 'ignore' });   // not a process of the run
+  try {
+    const other = await run.end;
+    assert.strictEqual(other.code, 3, other.out);
+    assert.match(lastLine(other.out), /: \d+ TCP connections on that machine \(44 at the start of the run\), the bound is 500; no test ran at that time\. Planned: 4 tests\. /);
+    assert.deepStrictEqual(reportOf(other.out).ended.marks.map(([, text]) => text), ['the run stands still', 'the tests ended without an answer', 'all processes of the run ended']);
+    assert.ok(alive(outside.pid), 'the other program is not touched');
+  } finally { outside.kill('SIGKILL'); for (const file of [COUNT, `${COUNT}.new`]) fs.rmSync(file, { force: true }); }   // our own child, by its handle
 }, WINDOWS ? 'the agent finds the processes of the run with `ps`; on Windows it finds none, so it cannot tell where the loop is' : '');
 
 test('while another call holds the lock there: INCOMPLETE with its process, and nothing starts', async () => {

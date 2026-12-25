@@ -1,0 +1,21 @@
+{
+  "note": "The Android tests that may skip on the second machine (remote-android.js; work order 146, issue #124). Exact names (class :: test), no patterns, a reason for each. A skipped test that is not here makes a call INCOMPLETE. An entry whose test is not in the commit is an error. How to add one: SECOND-MACHINE-ANDROID.md, section 2.",
+  "skips": [
+    {
+      "test": "dev.autospinner.client.session.LiveServiceTest :: the recorded moves of a run folder - where each turn of auto ends, and with which text",
+      "reason": "BRIDGE_LIVE is not set: a run by hand only, against the real service, with the recorded moves of a run folder"
+    },
+    {
+      "test": "dev.autospinner.client.session.LiveServiceTest :: an auto wave of two moves until the wave changes",
+      "reason": "BRIDGE_LIVE is not set: a run by hand only, against the real service, with made-up pictures"
+    },
+    {
+      "test": "dev.autospinner.client.session.LiveServiceTest :: Enemy read on a stage - refused, no rule, an auto wave of two moves, and the next wave asks again",
+      "reason": "BRIDGE_LIVE is not set: a run by hand only, against the real service, with made-up pictures"
+    },
+    {
+      "test": "dev.autospinner.client.session.LiveServiceTest :: Enemy read in the arena - a new picture goes with the read, and then there is a path",
+      "reason": "BRIDGE_LIVE is not set: a run by hand only, against the real service, with made-up pictures"
+    }
+  ]
+}

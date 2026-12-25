@@ -5,7 +5,8 @@
 preview-key.png  the four characters of the lit key, 66x20 px of a 540x1170 capture of the tools: the picture that screen.preview_key compares.
 keys.png         one row per entry of keys.json: the whole key and its frame, 140x50 px (no HUD number, no name): lit, dim, the fade between them, a dimmed screen, and the key 進入預覽 of the editor.
 rows.json        for each frame of frames.json the OCR rows that the screen decision reads: a word of a dialog, a warning, a button, the word Battle, the key itself, and the team HP (as 1000/1000).
-                 Every other text of the frame is left out (names, numbers, the account).
+                 Every other text of the frame is left out (names, numbers, the account). Work order 144: a row that stays can hold a count of the account (the refill offer says how many Magic Stones
+                 are left after it). So every number in such a row is written as NEUTRAL, except in the texts of CONSTANTS. The raw pictures and the raw OCR answers stay local.
 """
 import argparse
 import json
@@ -19,6 +20,12 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 FOLDER = HERE / 'fixtures' / 'wo133'
 BOX = (0, 100, 140, 150)   # x1, y1, x2, y2 in the 540x1170 frame
+# Work order 144 (issue #116). NEUTRAL stands for a count of the account. It cannot be one: more than a billion Magic Stones (screen.parse reads 1 to 6 digits as the count of the top bar, this has ten).
+# No rule of the screen decision reads a number in these rows, so the decision is the same (test_wo133.TheCount). docs/shared-harness/test_privacy.py accepts it by its exact value and
+# in this kind of sentence only (what is left after a use, ALLOW): change both together, and give each other sentence that needs it an entry of its own there.
+NEUTRAL = '1234567890'
+CONSTANTS = ('以1粒魔法石完全回復體力', '獲贈1粒魔法石')   # a price and a reward: the same for every player, so the whole text stays as it was read. An exact list: any other number becomes NEUTRAL
+COUNT = re.compile(r'(?<=剩[餘余馀])[^\u3400-\u9fff]+(?=[粒支])|\d+(?:[,.]\d+)*')   # what stands between 剩餘 (left) and its unit, also a digit that OCR read as a letter, and every other number
 KEYS = [   # (recorded frame, what screen.preview_key says, what the frame shows)
     ('dmg-1218/n2.ref.raw', 'lit', 'a capture of the tools, the board waits'), ('free-1218/b_goend/s1.png', 'lit', 'the GO/END board of team 1-30'), ('free-1218/b_goend28/s1.png', 'lit', 'the GO/END board of team 1-28'),
     ('diva/hl/p08.png', 'lit', 'another background'), ('gods-night/sd6.png', 'lit', 'after the last tap of a skill choice'), ('emulator/heart/c12.png', 'lit', 'the emulator draws the characters a little differently'),
@@ -50,8 +57,14 @@ def load():
     return [(sheet[i * height:(i + 1) * height], row) for i, row in enumerate(rows)]
 
 
+def neutral(text):
+    """TEXT with NEUTRAL in the place of every number, or TEXT itself when it is one of CONSTANTS."""
+    return text if text.replace(' ', '') in CONSTANTS else COUNT.sub(NEUTRAL, text)
+
+
 def decision_rows(rows):
-    """The OCR rows (text, score, x, y) that turn.scan and screen.parse use to name the screen. Their text is kept as it was read, the HP is a fixed number."""
+    """The OCR rows (text, score, x, y) that turn.scan and screen.parse use to name the screen. Their words, score and place are kept as they were read, the HP is a fixed number and every other number
+    is NEUTRAL."""
     import screen
     words = tuple(map(screen.normalize, ('確定', '取消', '是否', '繼續', '復活', '關閉', '離開', '確認', '重試', 'LEVEL UP', '獲得召喚師', '領取', 'battle', '結算', 'complete', 'victory', *screen.WARN, *screen.BUTTONS)))
     out = []
@@ -61,7 +74,9 @@ def decision_rows(rows):
         if re.fullmatch(r'[0-9]{1,8}/[1-9][0-9]{0,7}', plain) and 600 <= x <= 1000 and 1190 <= y <= 1240:
             now, full = map(int, plain.split('/'))
             text = '1000/1000' if now == full else f'{max(0, min(999, round(1000 * now / full)))}/1000' if now < full else '2000/1000'   # a misread number stays one that is not valid
-        elif not (any(w in t for w in words) or t in ('ok', 'yes', 'no', 'confirm', 'cancel', 'retry')):
+        elif any(w in t for w in words) or t in ('ok', 'yes', 'no', 'confirm', 'cancel', 'retry'):
+            text = neutral(text)
+        else:
             continue
         out.append([text, round(score, 3), round(x), round(y)])
     return out

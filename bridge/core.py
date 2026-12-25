@@ -185,8 +185,9 @@ class Bridge:
         self.seam.close()
 
     # ---- the request ---------------------------------------------------------------------------------------------------------------
-    def call(self, name, body, frames, received=None):
-        """The answer (a dict) of one request. BODY: the JSON object; FRAMES: the frames (frames.Sent, or the bytes of a frame). RECEIVED: when the request came (self.clock)."""
+    def call(self, name, body, frames, received=None, whole=None):
+        """The answer (a dict) of one request. BODY: the JSON object; FRAMES: the frames (frames.Sent, or the bytes of a frame). RECEIVED: when the request came (self.clock). WHOLE: when the last byte of its
+        body was there (server.py; None: nobody measured it)."""
         received = self.clock.monotonic() if received is None else received
         handler = {'session/start': self.start, 'session/wave': self.wave, 'session/stop': self.end, 'plan': self.make_plan, 'ticket': self.ticket,
                    'confirm': self.confirm, 'result': self.result}[name]
@@ -195,6 +196,7 @@ class Bridge:
         try:
             began = time.perf_counter()
             self.stages, self.ids, self.searched = {}, [], None
+            self._came(received, whole, frames)
             session = None
             if name != 'session/start':
                 session = self._session(body)
@@ -212,12 +214,30 @@ class Bridge:
                 answer['frame_ids'] = self.ids
             if self.searched:
                 answer['search'] = self.searched
+            if frames:
+                answer['line'] = self.line
             if name in ('plan', 'confirm', 'result'):
                 answer['ms'] = {**{k: round(v * 1000, 1) for k, v in self.stages.items()}, 'total': round((time.perf_counter() - began) * 1000, 1)}
             self._journal(session, name, body, frames, answer)
             return answer
         finally:
             self.lock.release()
+
+    # ---- work order 147: the way of a request, as this PC saw it. For the answer (`line`) and the log only: no rule reads these numbers ------
+    def _came(self, received, whole, frames):
+        """`line` of the answer: `bytes` = the frames as they came (packed, a difference or whole); `upload_ms` = from the head of the request to the last byte of its body (only when server.py measured
+        it). A slow line shows here, and a busy PC does not."""
+        self.came = received, received if whole is None else max(received, whole)
+        self.line = dict(bytes=sum(len(f.data if isinstance(f, frame_heads.Sent) else f) for f in frames))
+        if whole is not None:
+            self.line['upload_ms'] = round((self.came[1] - received) * 1000)
+
+    def _way(self, since):
+        """Where the time since the ticket (SINCE) went, in words for the log. `line.to_request_ms`: from the ticket to the head of the confirm request (the answer with the ticket on its way, the capture
+        and the packing on the phone, the request on its way); then the upload of the body; then every check of the service."""
+        received, whole = self.came
+        self.line['to_request_ms'] = round(max(0.0, received - since) * 1000)
+        return f'the request came {max(0.0, received - since):.3f} s after the ticket, its body took {whole - received:.3f} s, the checks {max(0.0, self.clock.monotonic() - whole):.3f} s'
 
     def _failed(self, s, name, error):
         s.plan = None
@@ -917,19 +937,21 @@ class Bridge:
             self._stage('gate', began)
             self.stages['node_reads'] = sum(b - a for _, a, b, _ in self.seam.pool.take_calls())
         gate = s.folder / f'drag-gate-{stamp}.raw'
+        way = self._way(since)
         if verdict != 'go':
             if not gate.is_file():
                 gate.write_bytes(raw)
             refusal = named(value)
-            if s.mode == 'auto-wave' and refusal.code == 'capture_too_old':   # the checks ended more than 3.0 s after the ticket (a busy PC, a slow network): this says nothing about the game
-                refusal.look = 'too_old'
+            if refusal.code == 'capture_too_old':   # the checks ended more than 3.0 s after the ticket (a busy PC, a slow network): this says nothing about the game
+                refusal.look = 'too_old'           # work order 147: in preview too. There it changes no state: it is only the wish `again` in the answer
+                self._log(s, f'{gate.name} | too old: {way}')
             raise refusal
         s.plan, s.word_waits = None, False   # (work order 138: this live frame showed the enemy of the planning frame, so the word about its icon counts on)
         s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=self.clock.monotonic(), seen=None, seen_stamp=None, looks=0, plan=p, arena=p['arena'])
         if p['arena']:   # spin_one: until a frame after it is judged, the next arena move is refused
             wave_change.mark_touch(s.folder)
         left = int(drag.MAX_CAPTURE_AGE * 1000 - value * 1000)
-        self._log(s, f'{gate.name} | GO given to the app, {value:.3f} s after the ticket; the app touches within {left} ms or not at all')
+        self._log(s, f'{gate.name} | GO given to the app, {value:.3f} s after the ticket; the app touches within {left} ms or not at all ({way})')
         return dict(go=True, plan=p['id'], same_pixels=self.seam.reused, path=[f'{x},{y}' for x, y in p['path']], touch=p['touch'], touch_within_ms=left, age_ms=round(value * 1000), auto=self._auto(s))
 
     # ---- after the move --------------------------------------------------------------------------------------------------------------

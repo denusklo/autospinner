@@ -87,17 +87,24 @@ class WaveStep(val next: Boolean, val flags: Map<String, String>? = null, val ic
 /**
  * The client of the PC service (bridge/PROTOCOL.md). Each function is one call. It returns a checked answer or throws a [Fault].
  * It never sends a request twice, and never a picture without its format. `stopped` is asked while the call waits: true cuts the call.
+ * A picture of the recorder goes packed, and as the difference to an earlier one when the service has that one ([Packing], work order 147): the service builds the same bytes again.
+ * A call without an answer does not cost the bases that the service surely has (round 2): the next picture is a small difference again.
  * Call it from a worker thread, one call at a time.
  */
 class Bridge(private val server: Server, private val limits: Limits = Limits()) {
     @Volatile private var session = ""
+    private val packing = Packing()
 
     fun start(s: Settings, stopped: () -> Boolean = NEVER): Started {
+        packing.forget() // a new session of the service has no picture
         val fields = linkedMapOf<String, Any?>("mode" to "preview", "stage" to s.stage, "flags" to s.flags, "arena" to s.arena, "use_team_ignores" to s.useTeamIgnores)
         s.team?.let { fields["team"] = it }
         s.hpFloor?.let { fields["hp_floor"] = it }
         s.speed?.let { fields["speed"] = it }
-        return post("session/start", fields, limits.session, stopped, read = Answers::started).also { session = it.session }
+        return post("session/start", fields, limits.session, stopped, read = Answers::started).also {
+            session = it.session
+            packing.started()
+        }
     }
 
     fun stop() = post("session/stop", mapOf("session" to session), limits.session, NEVER) { }
@@ -143,10 +150,10 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         return post("result", fields, limits.result, stopped, listOfNotNull(frame), Answers::judged)
     }
 
-    /** The entry of a picture in the request. The format and the stamp are those of the capture: nothing here makes one up. */
-    private fun head(f: Frame): Map<String, Any?> {
+    /** The entry of a picture in the request, and its bytes. The format and the stamp are those of the capture: nothing here makes one up. */
+    private fun wire(f: Frame): Wired {
         val format = f.format ?: throw Fault(Fault.Kind.PHONE, "no_format", "The picture does not say how it was made")
-        return mapOf("bytes" to f.bytes.size, "format" to format.label, "stamp" to f.takenMs * NS_IN_MS)
+        return packing.wire(f, format, f.takenMs * NS_IN_MS)
     }
 
     private fun device(f: Frame) = device(f.device)
@@ -158,9 +165,11 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
      * After the limit the connection is cut and nobody looks at the exchange again: an answer that comes later has no reader.
      */
     private fun <T> post(call: String, fields: Map<String, Any?>, limit: Int, stopped: () -> Boolean, frames: List<Frame> = emptyList(), read: (Fields) -> T): T {
-        val line = (Json.write(if (frames.isEmpty()) fields else fields + ("frames" to frames.map(::head))) + "\n").toByteArray()
+        val wired = frames.map(::wire)
+        val line = (Json.write(if (frames.isEmpty()) fields else fields + ("frames" to wired.map { it.head })) + "\n").toByteArray()
         if (line.size > MAX_JSON) throw Fault(Fault.Kind.REJECTED, "too_long", "The text of the request is too long")
-        val exchange = Exchange(call, listOf(line) + frames.map { it.bytes }, limits.connect + limit)
+        var known = false // an answer with the status 200 came, and it said which pictures the service has
+        val exchange = Exchange(call, listOf(line) + wired.map { it.body }, limits.connect + limit)
         val task = FutureTask { exchange.run() }
         val until = System.nanoTime() + (limits.connect + limit) * 1_000_000L
         thread(isDaemon = true, name = "bridge $call") { task.run() }
@@ -170,7 +179,12 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
                 val left = until - System.nanoTime()
                 if (left <= 0) throw silent(call)
                 try {
-                    return answer(task.get(minOf(left, POLL_NS), TimeUnit.NANOSECONDS), read)
+                    val reply = task.get(minOf(left, POLL_NS), TimeUnit.NANOSECONDS)
+                    val seen = { a: Fields ->
+                        packing.answered(frames, a.textsOrNull("frame_ids"), a.fieldsOrNull("refused")?.textOrNull("code"))
+                        known = true
+                    }
+                    return answer(reply, seen, read)
                 } catch (_: TimeoutException) {
                     // still waiting
                 }
@@ -181,6 +195,12 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             throw Fault(Fault.Kind.LOST, "no_connection", "No connection to the PC ($call)")
         } finally {
             if (!task.isDone) exchange.cut()
+            when {
+                known -> Unit
+                exchange.heard -> packing.forget() // an answer came, or its first part, and it is not usable (another status, a broken text): nobody on the phone knows what the service is and what it has
+                exchange.left -> packing.lost(frames) // no answer: the service can have read the pictures. The bases that it surely has stay
+                else -> Unit // the request never left the phone (no connection): the service has what it had
+            }
         }
     }
 
@@ -188,7 +208,8 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
 
     private fun broken(why: String?) = Fault(Fault.Kind.LOST, "broken_answer", "The answer of the PC is not valid: $why")
 
-    private fun <T> answer(reply: Reply, read: (Fields) -> T): T {
+    /** [seen] gets each answer with the status 200 before anything else reads it, also a refusal. */
+    private fun <T> answer(reply: Reply, seen: (Fields) -> Unit, read: (Fields) -> T): T {
         try {
             if (reply.status == 401) throw Fault(Fault.Kind.REJECTED, "token", "The PC refuses the token")
             val text = try {
@@ -197,6 +218,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
                 throw Broken("no UTF-8")
             }
             val a = Fields.of(Json.parse(text), "answer")
+            if (reply.status == 200) seen(a)
             if (reply.status != 200) {
                 val said = short(a.textOrNull("error") ?: "status ${reply.status}")
                 throw if (reply.status in 400..499) Fault(Fault.Kind.REJECTED, "status_${reply.status}", said) else Fault(Fault.Kind.LOST, "status_${reply.status}", said)
@@ -215,11 +237,20 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
 
     private inner class Exchange(private val call: String, private val parts: List<ByteArray>, private val limit: Int) {
         @Volatile private var connection: HttpURLConnection? = null
-        @Volatile private var cut = false
+        private var cut = false // read and written under the lock of this exchange, as [left]
+
+        /** The status line of an answer came. */
+        @Volatile var heard = false
+            private set
+
+        /** The request is on its way, or a part of it. When this is false after [cut] or after the end of [run], no byte of the request left the phone, and none will. */
+        @get:Synchronized
+        var left = false
+            private set
 
         /** On its own thread: when the head of the answer came and the body stops, `disconnect` waits behind the reader (seen on the JVM). Nobody reads the exchange after this. */
         fun cut() {
-            cut = true
+            synchronized(this) { cut = true }
             thread(isDaemon = true, name = "bridge cut") { connection?.disconnect() }.join(CUT_MS)
         }
 
@@ -236,9 +267,13 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             c.setRequestProperty("Content-Type", "application/octet-stream")
             c.setFixedLengthStreamingMode(parts.sumOf { it.size.toLong() }) // also: the platform cannot send such a request a second time by itself
             c.connect()
-            if (cut) throw IOException("cut")
+            synchronized(this) {
+                if (cut) throw IOException("cut")
+                left = true // from here on the service can get the request
+            }
             c.outputStream.use { out -> parts.forEach(out::write) }
             val status = c.responseCode
+            heard = true
             val stream = (if (status < 400) c.inputStream else c.errorStream) ?: return Reply(status, ByteArray(0)) // the JVM keeps the body of a 401
             val body = stream.use { input ->
                 val out = java.io.ByteArrayOutputStream()

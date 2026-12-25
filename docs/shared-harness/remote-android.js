@@ -6,7 +6,8 @@ Usage: node docs/shared-harness/remote-android.js [COMMIT] [--build] [--wait MIN
   COMMIT    default HEAD. Only what is committed runs: a NOTE counts the uncommitted files of this folder.
   --build   also the debug APK, as `harness-check.js --android` does. The APK is not sent back: another debug key signs it there, so it is never for the phone.
   --wait    minutes to wait while another call runs there (default 10). --limit: minutes for the whole call (default 20; a run takes about 1).
-It starts itself as a watched job (`remote-android-NAME`, watch-job.js), so the watchdog tells the commander when it ended. --direct leaves that out.
+It starts itself as a watched job (watch-job.js), so the watchdog tells the commander when it ended. The job is `remote-android-NAME`: NAME comes from COMMIT, or from the branch here
+(wo/wo137 gives wo137). --direct leaves the job out.
 Local settings (this machine only, never tracked): JSON in <git common dir>/info/remote-run.json, or --config FILE, or env REMOTE_RUN_CONFIG: {"host": "SSH_ALIAS"}
   host      an entry of the ssh configuration of the user. An address, a host name or a user name belongs in this file only.
   android   optional: the folder with the tools there, counted from the home folder (default .autospinner-android). Other keys belong to other programs.
@@ -372,7 +373,7 @@ async function main(argv) {
   const commit = git(['rev-parse', '--verify', '--quiet', `${o.commit || 'HEAD'}^{commit}`]).stdout.trim();
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Refused(`${o.commit || 'HEAD'} is not a commit of this repository`);
   const asked = { commit, build: o.build, plan: plannedTests(commit) };
-  const name = (o.commit || git(['branch', '--show-current']).stdout.trim()).replace(/^(refs\/heads\/)?(wo\/)?/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'run';
+  const name = (o.commit && o.commit !== 'HEAD' ? o.commit : git(['branch', '--show-current']).stdout.trim()).replace(/^(refs\/heads\/)?(wo\/)?/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'run';
   if (!o.direct) return spawnSync(process.execPath, [path.join(__dirname, 'watch-job.js'), `remote-android-${name}`, '--', process.execPath, __filename, ...argv, '--direct'], { stdio: 'inherit' }).status ?? 3;
   const dirty = git(['status', '--porcelain']).stdout.split('\n').filter(Boolean).length;
   console.log(`REMOTE_ANDROID ${commit} (${name}): ${asked.plan.length} tests planned${o.build ? ', and the debug APK' : ''}${dirty ? `; NOTE: ${dirty} uncommitted file(s) of this folder are not part of it` : ''}`);

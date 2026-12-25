@@ -277,7 +277,7 @@ async function until(fn, seconds = 120) { for (const end = Date.now() + seconds 
 test('a whole call: a watched job, the commit without GitHub and without a branch there, the results here, nothing left there', async () => {
   makeWorld();
   const commit = git(HERE, 'rev-parse', 'HEAD');
-  const { code, out } = await call(['--build']);
+  const { code, out } = await call(['HEAD', '--build']);
   assert.strictEqual(code, 0, out);
   assert.match(lastLine(out), new RegExp(`^REMOTE_ANDROID PASS \\(tests and debug APK, second machine\\) of ${commit.slice(0, 12)}: 1 of 1 planned tests passed, 0 skipped as on the PC, \\d+ s\\. An early check, NOT the merge check$`));
   assert.ok(out.includes(`STUB ARGS ${JSON.stringify(remote.gradleArgs(true))}`), out);

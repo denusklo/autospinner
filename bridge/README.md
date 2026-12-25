@@ -42,7 +42,7 @@ Use this address at home too. Then nothing changes when you take the phone away.
 |---|---|---|
 | Plan, the first of a session or of another screen | 1,895 KB | 1,085 KB (1,130 KB) |
 | Plan again, or the next plan in preview | 1,895 KB | 30 to 92 KB |
-| Go (the live picture) | 1,895 KB | 75 KB (142 KB) |
+| Go (the live picture) | 1,895 KB | 75 KB (142 KB) on the free board of the test; 151 KB (779 KB) on the recorded battles of the PC tools |
 | The first picture after a move | 1,895 KB | 509 KB (566 KB) |
 
 **The Go has 3.0 s.** From its ticket to the end of its checks the PC permits 3.0 s, on every route. In this time nobody looks at the screen, so a slow route gets a refusal, not more time. Nothing is touched then.
@@ -51,8 +51,8 @@ Use this address at home too. Then nothing changes when you take the phone away.
 |---|---|---|---|
 | Cable | 0.1 s | 0.6 to 0.7 s | the same |
 | Home Wi-Fi | 1.2 s | 1.8 s | Plan 0.7 s, Go about 0.7 s |
-| Tailscale on the home Wi-Fi, direct | 1.5 to 1.8 s | 2.1 to 3.3 s (1 of 3 refused, on a busy PC) | Plan 0.9 s, Go 1.1 to 2.0 s |
-| Hotspot of another phone, Tailscale through a relay | 8 to 22 s, 1 of 8 without an answer | 9 to 14 s (0 of 3 passed) | Plan 4 to 12 s, Go 1.6 to 3.9 s: it passes only in good moments |
+| Tailscale on the home Wi-Fi, direct | 1.5 to 1.8 s | 2.1 to 3.3 s (1 of 3 refused, on a busy PC) | Plan 0.9 s, Go 0.8 to 2.0 s (the upper end on a busy PC) |
+| Hotspot of another phone, Tailscale through a relay | 8 to 22 s, 1 of 8 without an answer | 9 to 14 s (0 of 3 passed) | Plan 4 to 12 s, Go 1.4 to 3.8 s: it passes only in good moments |
 
 Rules of thumb: a first plan needs about 9 s at 1 Mbit/s up and 2 s at 5 Mbit/s. A Go needs the ticket answer, the capture (0.5 s), the picture on its way and the checks (0.1 s, up to 1 s on a busy PC) inside 3.0 s. With a delay (ping) above about 0.4 s, or when packets are lost, the Go fails most times.
 

@@ -85,11 +85,12 @@ The frames of several requests are never the base of each other inside one reque
 |---|---|---|---|---|
 | planning frame, the first of a session (packed alone): the 27 moves of the app itself, 2026-12-25 | 27 | 1,085 KB | 1,128 KB | 1,130 KB |
 | live frame of a confirm (difference to the planning frame): the same 27 moves | 27 | 75 KB | 120 KB | 142 KB |
+| live frame of a confirm: the 370 recorded sends of the PC tools (other stages, 4 to 185 s between the two frames; the bytes only, `--sizes`) | 370 | 151 KB | 490 KB | 779 KB |
 | first frame after the move (difference to the live frame; the board is new) | 16 | 509 KB | 554 KB | 566 KB |
 | planning frame in preview after a judged move (difference to the last result frame; measured on the files, 5 moves) | 5 | 73 KB | - | 92 KB |
 | planning frame of the same board again (Plan tapped again; measured on the files) | 19 | 30 KB | 82 KB | 83 KB |
 
-The report of work order 147 has the same table for the 370 recorded sends of the PC tools. All 27 moves of the app got the same answers with whole frames and with these frames (plan, confirm and result, field by field without IDs and times).
+The report of work order 147 has the other rows of the 370 recorded sends of the PC tools. All 27 moves of the app got the same answers with whole frames and with these frames (plan, confirm and result, field by field without IDs and times).
 
 **What packing costs.** On the JVM of the PC (busy at that time): 54 ms for a frame packed alone, 29 ms for a difference of 500 KB (the hash and the difference included). Level 6 makes a frame 6 % smaller and takes 94 ms. The phone is taken as two to three times slower (an assumption: not measured on the phone). So level 1 stays.
 

@@ -1,6 +1,6 @@
 # The second test machine (work order 135, issue #86)
 
-Status: COMPLETE. The Mac mini of the user runs the full test tier in about 5 minutes; the PC needs about 25 (5 jobs). This page says what a result from there counts for, how to get one, and how the machine is set up. No address, host name or user name is in a tracked file: they stand in one local settings file.
+Status: COMPLETE. The Mac mini of the user runs the full test tier in 5 to 7 minutes (10 jobs); the merge check on the PC takes about 25 (5 jobs). This page says what a result from there counts for, how to get one, and how the machine is set up. No address, host name or user name is in a tracked file: they stand in one local settings file.
 
 ## 1. What the result counts for
 
@@ -10,7 +10,7 @@ Status: COMPLETE. The Mac mini of the user runs the full test tier in about 5 mi
 - **What can change this:** `compare-results.js --proof FOLDER` passes, and then the user decides. The proof needs the last three full checks of master on the PC in a row, each with a full run of the same commit on the second machine: every single test has the same status on both. The only difference that is allowed is a test that `platform-skips.json` names for that platform.
 - A pass of the proof is evidence, not a permission. A new system, Python or library version on either machine, or one unequal result, makes an old proof worthless.
 
-What a comparison cannot see: a wrong test that is wrong in the same way on both machines, a recording that a library opens by itself (`cv2.imread` of a missing file: the test then fails in most cases), and the content of a recording that has the right size (`remote-data.js verify` takes a sample).
+What a comparison cannot see: a wrong test that is wrong in the same way on both machines, the single tests of a JavaScript file that prints no line for them (four files today: only their exit code is compared), a recording that a library opens by itself (`cv2.imread` of a missing file: the test then fails in most cases), and the content of a recording that has the right size (`remote-data.js verify` takes a sample).
 
 ## 2. Commands (on the PC)
 
@@ -50,4 +50,4 @@ On the second machine:
 3. The recordings below `phone/` of the clone (`remote-data.js send`). They hold account data: only a machine of the same user gets them, only over ssh.
 4. Only when somebody runs `harness-check.js` there by hand: declare the folder, in the folder itself: `pwd -P > docs/shared-harness/harness-root.local`. Git ignores the file. Every other folder is refused, a tracked declaration too, and Windows does not read it. In a declared folder the last line says that the check is an early check, and `worktree.js merge` refuses.
 
-Why the clone and not a worktree beside it: the merge check runs in the main folder of the PC, where the local data stand inside the checkout. In a worktree the saved answers (`phone/datasets/review`) and some recordings are not found, so tests skip or read something else. Measured on 2026-12-25 on the Mac mini, same commit line: 222 of 6,309 tests skipped in a worktree, 21 of 6,312 in a clone with the data.
+Why the clone and not a worktree beside it: the merge check runs in the main folder of the PC, where the local data stand inside the checkout. In a worktree the saved answers (`phone/datasets/review`) and some recordings are not found, so tests skip or read something else. Measured on 2026-12-25 on the Mac mini: 222 of 6,309 tests skipped in a worktree, 2 of 6,419 in a clone with the data.

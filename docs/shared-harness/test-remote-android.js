@@ -357,7 +357,7 @@ const mode = process.env.STUB;
 const root = path.resolve(__dirname, '..');
 console.log('STUB ARGS ' + JSON.stringify(process.argv.slice(2)) + ' in ' + root + path.sep + 'android');
 // Longer than the test waits, so only the agent can end it in time. On Windows the agent finds no process of the run: there the stand-in ends by itself, some time after the agent has decided
-const life = process.platform === 'win32' ? { long: 60000, blind: 8000, over: 5000 }[mode] || 2000 : 300000;
+const life = process.platform === 'win32' ? { long: 60000, blind: 8000, loop: 6000, over: 5000 }[mode] || 2000 : 300000;
 if (process.platform === 'win32') setInterval(() => { if (fs.existsSync(${JSON.stringify(path.join(THERE, remote.SIGN))})) setTimeout(() => process.exit(0), 1500); }, 200).unref();
 if (mode === 'blind') fs.writeFileSync(${JSON.stringify(BLIND)}, '');
 if (mode === 'loop' || mode === 'mute') {

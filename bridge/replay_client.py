@@ -546,7 +546,8 @@ def waves(service, app, battles):
                             return 'open'
                         except turn.Stop:
                             return 'read'
-                    said = lambda a: 'read' if (a.get('refused') or {}).get('code') in ('read_defender', 'wave_step', 'result_missing') else 'open'   # noqa: E731
+                    # work order 138: `hp_bar_ended` (a wave step is asked for after an ended bar where the tools ask for no read) counts as closed: a pair (open, read) is a move at which the service is stricter than the tools
+                    said = lambda a: 'read' if (a.get('refused') or {}).get('code') in ('read_defender', 'wave_step', 'result_missing', 'hp_bar_ended') else 'open'   # noqa: E731
                     answer = app.plan(another(raw, 2))
                     row.update(tools=gate(), service=said(answer), code=(answer.get('refused') or {}).get('code', 'plan'))
                     if 'read' in (row['tools'], row['service']):
@@ -661,7 +662,7 @@ def icons(service, app, todo, after_each=lambda rows: None):
                 began = time.perf_counter()
                 read = app.read(another(raw, next(marks)))
                 row[f'{mode} read'] = dict(code='read' if 'read' in read else read['refused']['code'], wall=round((time.perf_counter() - began) * 1000),
-                                           **{k: v for k, v in dict(icon=(read.get('read') or {}).get('icon'), choices=(read.get('read') or {}).get('choices'), may_continue=(read.get('auto') or {}).get('may_continue')).items() if v is not None})
+                                           **{k: v for k, v in dict(label=(read.get('read') or {}).get('icon'), icon=read.get('icon'), choices=read.get('choices'), may_continue=(read.get('auto') or {}).get('may_continue')).items() if v is not None})
             row[mode] = plan()
             shutil.rmtree(service.bridge.session.folder, ignore_errors=True)   # a frame has 1.9 MB
             service.bridge.session.folder.mkdir()

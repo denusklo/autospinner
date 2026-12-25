@@ -18,6 +18,9 @@ const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'per-test-
 process.on('exit', () => { try { fs.rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js goes with the run */ } });
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
+class Skip extends Error {}   // a test that cannot run on this platform prints `SKIP name :: reason` (review 135, L2), never `ok`
+const WINDOWS = process.platform === 'win32';
+const NO_SKIPS = '0 platform skips: 0 files, 0 tests, 0 steps';
 const row = (name, status = 'ok', detail = '', missing = []) => [name, status, detail, missing];
 const result = (base, rows, over = {}) => ({ file: base, base, code: 0, ms: 5, output: '', kind: 'unittest', tests: rows, missing: [], ...over });
 
@@ -75,7 +78,7 @@ test('a name of the list that the file did not report as skipped comes back: it 
   assert.strictEqual(results[2].tests[0][1], 'ok');
 });
 
-test('a file without one test that ran shows SKIP; the last line gives the number of tests that did not run; the exit code stays', () => {
+test('a file without one test that ran shows SKIP; the last line gives the skipped tests and the platform skips; the exit code stays', () => {
   const none = result('a.py', [row('A.a', 'skip', 'no data'), row('A.b', 'platform-skip', 'paths')]);
   const some = result('b.py', [row('B.a', 'skip', 'no data'), row('B.b')]);
   assert.strictEqual(runner.statusOf(none), 'SKIP');
@@ -83,8 +86,30 @@ test('a file without one test that ran shows SKIP; the last line gives the numbe
   assert.strictEqual(runner.statusOf(result('c.py', [])), 'PASS', 'a file that names no tests');
   assert.strictEqual(runner.statusOf({ ...none, code: 1 }), 'FAIL');
   assert.match(runner.table([none, some], 1000, {}), /^SKIP +0\.0 s {2}exit 0 +a\.py$/m);
-  assert.deepStrictEqual(runner.finalVerdict([none, some], { full: true, changedMode: false }), { code: 0, line: 'RUN_TESTS PASS (full, 3 tests did not run)' });
-  assert.deepStrictEqual(runner.finalVerdict([result('c.py', [row('C.a')])], { full: true, changedMode: false }), { code: 0, line: 'RUN_TESTS PASS (full)' });
+  assert.deepStrictEqual(runner.finalVerdict([none, some], { full: true, changedMode: false }), { code: 0, line: 'RUN_TESTS PASS (full, 2 tests skipped; 1 platform skips: 0 files, 1 tests, 0 steps)' });
+  assert.deepStrictEqual(runner.finalVerdict([none, some], { full: true, changedMode: false, skips: { files: 2, steps: 1 } }), { code: 0, line: 'RUN_TESTS PASS (full, 2 tests skipped; 4 platform skips: 2 files, 1 tests, 1 steps)' });
+  assert.deepStrictEqual(runner.finalVerdict([result('c.py', [row('C.a')])], { full: true, changedMode: false }), { code: 0, line: `RUN_TESTS PASS (full; ${NO_SKIPS})` });
+  assert.deepStrictEqual(runner.finalVerdict([{ ...none, code: 1 }], { full: true, changedMode: false, skips: { files: 1, steps: 0 } }), { code: 1, line: 'RUN_TESTS FAIL (full, 1 test skipped; 2 platform skips: 1 files, 1 tests, 0 steps)' }, 'a failed run carries the numbers too');
+});
+
+test('review 135 M3: the run knows what it planned: a planned job without exactly one result, or a planned test without a result in a file that ended with 0, is INCOMPLETE, never PASS', () => {
+  const [a, b] = [result('a.py', [row('A.a')]), result('b.py', [row('B.a')])];
+  const planned = ['a.py', 'b.py'];
+  assert.strictEqual(runner.finalVerdict([a, b], { full: true, changedMode: false, planned }).code, 0);
+  for (const [results, message] of [
+    [[a], /^RUN_TESTS INCOMPLETE: 1 of 2 planned job\(s\) without exactly one result, first b\.py: not a pass$/],
+    [[a, b, b], /^RUN_TESTS INCOMPLETE: 1 of 2 planned job\(s\) without exactly one result, first b\.py: not a pass$/],
+    [[], /^RUN_TESTS INCOMPLETE: 2 of 2 planned job\(s\)/],
+    [[a, result('b.py', [row('B.a'), row('B.b', 'not-run', 'the run ended before this test')])], /^RUN_TESTS INCOMPLETE: 1 planned test\(s\) have no result although their file ended with exit 0, first b\.py :: B\.b: not a pass$/],
+  ]) {
+    for (const mode of [{ full: true, changedMode: false }, { full: false, changedMode: false }, { full: true, changedMode: true }]) {
+      const verdict = runner.finalVerdict(results, { ...mode, planned });
+      assert.strictEqual(verdict.code, 3, verdict.line);
+      assert.match(verdict.line, message);
+      assert.doesNotMatch(verdict.line, /PASS/);
+    }
+  }
+  assert.strictEqual(runner.finalVerdict([a, { ...b, code: 1 }], { full: true, changedMode: false, planned: ['a.py', 'b.py', 'c.py'] }).code, 1, 'a failure stays a failure');
 });
 
 // ---- through the runner: a small repository with a copy of the runner ----------------------------------------------------------------
@@ -93,7 +118,7 @@ function makeRepo(files, list = LIST) {
   const dir = fs.mkdtempSync(path.join(SCRATCH, 'repo-'));
   const shared = path.join(dir, 'docs', 'shared-harness');
   fs.mkdirSync(shared, { recursive: true });
-  for (const name of ['run-tests.js', 'per-test.js', 'platform.js', 'py_report.py', 'shard_unittest.py', 'check_test_classes.py']) fs.copyFileSync(path.join(__dirname, name), path.join(shared, name));
+  for (const name of ['run-tests.js', 'per-test.js', 'platform.js', 'tier-names.js', 'py_report.py', 'shard_unittest.py', 'check_test_classes.py']) fs.copyFileSync(path.join(__dirname, name), path.join(shared, name));
   fs.writeFileSync(path.join(shared, 'platform-skips.json'), JSON.stringify(list));
   fs.writeFileSync(path.join(dir, 'verify.js'), "console.log('PASS verify');\n");
   fs.writeFileSync(path.join(dir, '.gitignore'), '__pycache__/\n*.json.out\n');
@@ -105,25 +130,39 @@ function makeRepo(files, list = LIST) {
   const run = (...args) => { const r = spawnSync(process.execPath, [path.join(shared, 'run-tests.js'), '--full', '--jobs', '4', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, RUN_TESTS_JSON: '' } }); return { code: r.status, out: r.stdout + r.stderr }; };
   return { dir, git, run };
 }
-const elsewhere = ['win32', 'darwin', 'linux'].filter(p => p !== process.platform);   // the entry leaves the test out on the machine that runs this test
-const PYTHON = "import unittest\nclass A(unittest.TestCase):\n    def test_a(self): pass\n    def test_b(self): self.skipTest('no recording')\n    def test_c(self): raise RuntimeError('ran on the wrong platform')\nif __name__ == '__main__':\n    unittest.main()\n";
-const ONLY = (file, name) => ({ file, test: name, runsOn: elsewhere, reason: 'made up for the test of the runner' });
+// Review 135, H1: an entry must hold win32, so it can leave a test out on the OTHER platforms only. The named test and the named file fail when they run where the entry leaves them out,
+// and pass on Windows, where every test runs. So one made-up repository shows both: the skip elsewhere, and "nothing is left out" on the PC.
+const LEFT_OUT_HERE = ['win32', ...['darwin', 'linux'].filter(p => p !== process.platform)].slice(0, 2);   // elsewhere: Windows and the other one; on Windows: Windows and darwin
+const PYTHON = "import sys, unittest\nclass A(unittest.TestCase):\n    def test_a(self): pass\n    def test_b(self): self.skipTest('no recording')\n    def test_c(self): self.assertEqual(sys.platform, 'win32', 'ran on a platform where the list leaves it out')\nif __name__ == '__main__':\n    unittest.main()\n";
+const WHOLE = "if (process.platform !== 'win32') throw new Error('ran on a platform where the list leaves it out');\nconsole.log('ok   c');\n";
+const ONLY = (file, name) => ({ file, test: name, runsOn: LEFT_OUT_HERE, reason: 'made up for the test of the runner' });
 
-test('a whole run: named and other skips, the JSON with commit and clean tree, the pass that names what did not run', () => {
-  const repo = makeRepo({ 'test_a.py': PYTHON, 'test-b.js': "console.log('ok   b');\n", 'test-c.js': "throw new Error('ran on the wrong platform');\n" }, { skips: [ONLY('test_a.py', 'A.test_c'), ONLY('test-c.js', '(whole file)')] });
+test('a whole run: named and other skips, the JSON with commit and clean tree, the last line with the numbers; on Windows the same list leaves nothing out', () => {
+  const repo = makeRepo({ 'test_a.py': PYTHON, 'test-b.js': "console.log('ok   b');\n", 'test-c.js': WHOLE }, { skips: [ONLY('test_a.py', 'A.test_c'), ONLY('test-c.js', '(whole file)')] });
   const target = path.join(repo.dir, 'r.json.out');
   const { code, out } = repo.run('--json', target);
   assert.strictEqual(code, 0, out);
   assert.match(out, /^SKIPPED TESTS {3}1 x no recording: test_a\.py \(1\)$/m);
-  assert.match(out, /^PLATFORM SKIP {3}test-c\.js \(whole file\): made up/m);
-  assert.match(out, /^PLATFORM SKIP {3}test_a\.py :: A\.test_c: made up/m);
-  assert.match(out, /^RUN_TESTS PASS \(full, 2 tests did not run\)$/m);
   const report = JSON.parse(fs.readFileSync(target, 'utf8'));
-  assert.deepStrictEqual([report.schema, report.complete, report.clean, report.layout, report.tier, report.filter, report.exit, report.platform], [1, true, true, 'main folder', 'full', null, 0, process.platform]);
+  if (WINDOWS) {   // the merge machine: every file and every test ran, and the last line says 0
+    assert.doesNotMatch(out, /PLATFORM SKIP/);
+    assert.match(out, new RegExp(`^RUN_TESTS PASS \\(full, 1 test skipped; ${NO_SKIPS}\\)$`, 'm'));
+    assert.deepStrictEqual([report.planned.sort(), report.notRun, report.platformSkips], [['test-b.js', 'test-c.js', 'test_a.py', 'verify.js'], [], { files: 0, tests: 0, steps: 0 }]);
+    assert.deepStrictEqual(report.files.find(f => f.file === 'test_a.py').tests.map(r => r.slice(0, 2)), [['A.test_a', 'ok'], ['A.test_b', 'skip'], ['A.test_c', 'ok']]);
+  } else {
+    assert.match(out, /^PLATFORM SKIP {3}test-c\.js \(whole file\): made up/m);
+    assert.match(out, /^PLATFORM SKIP {3}test_a\.py :: A\.test_c: made up/m);
+    assert.match(out, /^RUN_TESTS PASS \(full, 1 test skipped; 2 platform skips: 1 files, 1 tests, 0 steps\)$/m);
+    assert.deepStrictEqual([report.planned.sort(), report.platformSkips], [['test-b.js', 'test_a.py', 'verify.js'], { files: 1, tests: 1, steps: 0 }]);
+    assert.deepStrictEqual(report.notRun, [{ file: 'test-c.js', why: 'platform', reason: 'made up for the test of the runner' }]);
+    assert.deepStrictEqual(report.files.find(f => f.file === 'test_a.py').tests.map(r => r.slice(0, 2)), [['A.test_a', 'ok'], ['A.test_b', 'skip'], ['A.test_c', 'platform-skip']]);
+  }
+  assert.strictEqual(out.trim().split(/\r?\n/).pop(), report.verdict, 'the last line of the output is the verdict of the report');
+  assert.deepStrictEqual([report.schema, report.complete, report.clean, report.layout, report.tier, report.filter, report.exit, report.platform], [2, true, true, 'main folder', 'full', null, 0, process.platform]);
+  assert.match(report.environment.python, /^3\.\d+\.\d+/, 'review 135 L4: the report says on which Python it ran');
+  assert.match(report.environment.libraries, /^\d+ [0-9a-f]{16}$/);
+  assert.ok(report.environment.system.length > 5 && perTest.environmentText(report).includes(report.node));
   assert.strictEqual(report.commit, repo.git('rev-parse', 'HEAD'));
-  assert.deepStrictEqual(report.planned.sort(), ['test-b.js', 'test_a.py', 'verify.js']);
-  assert.deepStrictEqual(report.notRun, [{ file: 'test-c.js', why: 'platform', reason: 'made up for the test of the runner' }]);
-  assert.deepStrictEqual(report.files.find(f => f.file === 'test_a.py').tests.map(r => r.slice(0, 2)), [['A.test_a', 'ok'], ['A.test_b', 'skip'], ['A.test_c', 'platform-skip']]);
   // a second report never replaces the first; a folder gets a name of its own
   assert.deepStrictEqual([repo.run('--json', target)].map(r => [r.code, /exists already/.test(r.out), /files,/.test(r.out)]), [[2, true, false]], 'refused before the run');
   fs.writeFileSync(path.join(repo.dir, 'new.txt'), 'x');   // an untracked file: the tree is not the commit
@@ -136,12 +175,33 @@ test('a whole run: named and other skips, the JSON with commit and clean tree, t
   assert.deepStrictEqual(names.map(name => name.replace(/^b{12}-full-\w+-\d{8}-\d{6}/, '')), ['.json', '-2.json', '-3.json']);
 });
 
-test('a name of the list that its file does not report as skipped makes the run fail; a stale entry stops it before the first test, on every platform', () => {
+test('a name of the list that its file does not report as skipped makes the run fail', () => {
+  if (WINDOWS) throw new Skip('on Windows no entry leaves a test out, so no file has a skip to report; the run of this same list on Windows is the next test');
   const deaf = makeRepo({ 'test-b.js': "console.log('ok   ' + 'one');\nconst names = ['one'];\n" }, { skips: [ONLY('test-b.js', 'one')] });   // it never asks platformSkip
   const ran = deaf.run();
   assert.strictEqual(ran.code, 1, ran.out);
   assert.match(ran.out, /test-b\.js :: one: named in docs\/shared-harness\/platform-skips\.json for this platform, but the file did not report it as skipped/);
-  for (const [skip, message] of [[ONLY('test-gone.js', 'one'), /no such test file/], [{ ...ONLY('test-b.js', 'two'), runsOn: [process.platform] }, /no test with the exact name "two"/]]) {
+});
+
+test('review 135 H1: a list with an entry that would leave a test or a file out on Windows stops the run before the first test, on every platform: a refusal, not a skip', () => {
+  const files = { 'test_a.py': PYTHON.replace("self.assertEqual(sys.platform, 'win32', 'ran on a platform where the list leaves it out')", 'pass'), 'test-b.js': "console.log('ok   ' + 'one');\nconst names = ['one'];\n" };
+  for (const [skip, name] of [[{ ...ONLY('test-b.js', '(whole file)'), runsOn: ['darwin', 'linux'] }, 'a whole file'], [{ ...ONLY('test_a.py', 'A.test_c'), runsOn: ['darwin'] }, 'one test'], [{ ...ONLY('test-b.js', 'one'), runsOn: ['linux'] }, 'one test of a JavaScript file']]) {
+    const repo = makeRepo(files, { skips: [skip] });
+    const stopped = repo.run();
+    assert.strictEqual(stopped.code, 2, `${name}: ${stopped.out}`);
+    assert.match(stopped.out, /^RUN_TESTS ERROR: docs\/shared-harness\/platform-skips\.json:\n {2}entry 1 \(test[_-][ab]\.(py|js)\): runsOn must hold win32/m, name);
+    assert.doesNotMatch(stopped.out, /files,|PLATFORM SKIP|RUN_TESTS PASS/, `${name}: no test ran and nothing was skipped`);
+  }
+  // the same files with a good list (win32 in runsOn): on Windows every test runs and the line says 0
+  const good = makeRepo(files, { skips: [{ ...ONLY('test-b.js', '(whole file)'), runsOn: ['win32'] }] });
+  const ran = good.run();
+  assert.strictEqual(ran.code, 0, ran.out);
+  assert.match(ran.out, WINDOWS ? new RegExp(`^RUN_TESTS PASS \\(full, 1 test skipped; ${NO_SKIPS}\\)$`, 'm') : /^RUN_TESTS PASS \(full, 1 test skipped; 1 platform skips: 1 files, 0 tests, 0 steps\)$/m);
+});
+
+test('a stale entry stops the run before the first test, on every platform', () => {
+  const deaf = makeRepo({ 'test-b.js': "console.log('ok   ' + 'one');\nconst names = ['one'];\n" });
+  for (const [skip, message] of [[ONLY('test-gone.js', 'one'), /no such test file/], [{ ...ONLY('test-b.js', 'two'), runsOn: ['win32'] }, /no test with the exact name "two"/]]) {
     fs.writeFileSync(path.join(deaf.dir, 'docs', 'shared-harness', 'platform-skips.json'), JSON.stringify({ skips: [skip] }));
     const stopped = deaf.run();
     assert.strictEqual(stopped.code, 2, stopped.out);
@@ -158,15 +218,24 @@ test('a Python file that ends with 0 in the middle of its tests is no pass', () 
   assert.match(out, /exit 0, but the file ended before its report was written: not a pass/);
 });
 
-test('--skipped-on runs exactly the files that another platform leaves out, as a whole or in part; an unknown platform is refused', () => {
-  const skip = (file, name) => ({ ...ONLY(file, name), runsOn: [process.platform] });
-  const repo = makeRepo({ 'test_a.py': PYTHON.replace("raise RuntimeError('ran on the wrong platform')", 'pass'), 'test-b.js': "console.log('ok   b');\n", 'test-c.js': "console.log('ok   c');\n" }, { skips: [skip('test_a.py', 'A.test_c'), skip('test-c.js', '(whole file)')] });
-  assert.deepStrictEqual(repo.run('--skipped-on', elsewhere[0], '--list').out.trim().split(/\r?\n/).sort(), ['test-c.js', 'test_a.py']);
-  assert.strictEqual(repo.run('--skipped-on', process.platform, '--list').out.trim(), '');
+test('--skipped-on names exactly the files that another platform leaves out, as a whole or in part; for Windows there is none; an unknown platform is refused', () => {
+  const skip = (file, name) => ({ ...ONLY(file, name), runsOn: ['win32'] });
+  const repo = makeRepo({ 'test_a.py': PYTHON, 'test-b.js': "console.log('ok   b');\n", 'test-c.js': WHOLE }, { skips: [skip('test_a.py', 'A.test_c'), skip('test-c.js', '(whole file)')] });
+  // elsewhere the whole file is no job at all (this platform leaves it out too): only the PC can run all of them
+  for (const other of ['darwin', 'linux']) assert.deepStrictEqual(repo.run('--skipped-on', other, '--list').out.trim().split(/\r?\n/).sort(), WINDOWS ? ['test-c.js', 'test_a.py'] : ['test_a.py'], other);
+  assert.strictEqual(repo.run('--skipped-on', 'win32', '--list').out.trim(), '');
   assert.strictEqual(repo.run('--skipped-on', 'mac').code, 2);
 });
 
-test('the environment of the runner does not reach what a test starts; the temp root of a child is a real path outside Windows', () => {
+test('review 135 L4: the last line of a --skipped-on run says that it is a part of the tier', () => {
+  const repo = makeRepo({ 'test_a.py': PYTHON, 'test-b.js': "console.log('ok   b');\n" }, { skips: [{ ...ONLY('test_a.py', 'A.test_c'), runsOn: ['win32'] }] });
+  const { code, out } = repo.run('--skipped-on', 'darwin');
+  assert.strictEqual(code, 0, out);
+  assert.match(out, /^1 files, 0 failed/m, 'one of the three files ran');
+  assert.match(out, new RegExp(`^RUN_TESTS PASS \\(full, only the files of --skipped-on darwin: a PART of the tier, 1 test skipped; ${WINDOWS ? NO_SKIPS : '1 platform skips: 0 files, 1 tests, 0 steps'}\\)$`, 'm'));
+});
+
+test('the environment of the runner does not reach what a test starts', () => {
   const before = { ...process.env };
   try {
     Object.assign(process.env, { RUN_TESTS_JSON: 'a', RUN_TESTS_REPORT: 'b', RUN_TESTS_SKIPS: 'c' });
@@ -174,7 +243,11 @@ test('the environment of the runner does not reach what a test starts; the temp 
     for (const name of ['RUN_TESTS_JSON', 'RUN_TESTS_REPORT', 'RUN_TESTS_SKIPS']) assert.ok(!(name in env), name);
     assert.strictEqual((env.PATH || env.Path || '').includes('posix-bin'), process.platform !== 'win32');
   } finally { for (const name of ['RUN_TESTS_JSON', 'RUN_TESTS_REPORT', 'RUN_TESTS_SKIPS']) if (name in before) process.env[name] = before[name]; else delete process.env[name]; }
-  if (process.platform === 'win32') return;   // the temp folder is not a link there, and the path stays as it is
+});
+
+// Review 135, L2: this part returned early on Windows and printed `ok`. It is a test of its own now, and on Windows it says SKIP.
+test('the temp root of a child is a real path outside Windows', () => {
+  if (WINDOWS) throw new Skip('the temp folder is not a link on Windows, and the path stays as it is');
   const real = path.join(SCRATCH, 'real');
   const link = path.join(SCRATCH, 'link');
   fs.mkdirSync(real);
@@ -188,7 +261,8 @@ test('the environment of the runner does not reach what a test starts; the temp 
 (async () => {
   let failed = 0;
   for (const [name, fn] of tests) {
-    try { await fn(); console.log(`ok   ${name}`); } catch (error) { failed++; console.log(`FAIL ${name}\n${error.stack}`); }
+    try { await fn(); console.log(`ok   ${name}`); }
+    catch (error) { if (error instanceof Skip) console.log(`SKIP ${name} :: ${error.message}`); else { failed++; console.log(`FAIL ${name}\n${error.stack}`); } }
   }
   console.log(failed ? `${failed} of ${tests.length} failed` : `all ${tests.length} tests passed`);
   process.exit(failed ? 1 : 0);

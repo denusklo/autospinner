@@ -1,7 +1,8 @@
 /*
 Status: COMPLETE
 Purpose: Tests of compare-results.js (work order 135, issue #86): `equal` means every single test, the only allowed difference is a name that platform-skips.json of the commit holds for that
-         platform, and the proof needs the last three full runs of the PC in a row. Reports are made up; one small git repository; no phone, no network.
+         platform, and the proof needs a passed full run of BOTH machines for each of the three NEWEST commits of the branch (review 135, M1: no commit is passed over), on one
+         state of each machine (L4). Reports are made up; one small git repository; no phone, no network.
 Usage: node docs/shared-harness/test-compare-results.js
 */
 'use strict';
@@ -22,7 +23,7 @@ const SHA = 'a'.repeat(40);
 const row = (name, status = 'ok', missing = []) => [name, status, '', missing];
 const file = (name, rows, over = {}) => ({ file: name, base: name.split('#')[0], status: 'PASS', exit: 0, ms: 1, kind: 'unittest', tests: rows, missing: [], folders: {}, ...over });
 function report(platform, files, over = {}) {
-  return { schema: 1, commit: SHA, clean: true, platform, layout: 'main folder', node: 'v22', tier: 'full', filter: null, started: '2026-12-25T00:00:00.000Z', wallMs: 1000, jobs: 5, exit: 0, verdict: 'RUN_TESTS PASS (full)', planned: files.map(f => f.file), notRun: [], files, complete: true, ...over };
+  return { schema: 2, commit: SHA, clean: true, platform, layout: 'main folder', node: 'v22', environment: { python: '3.12.1', system: 'System 1 x64', libraries: '40 0123456789abcdef' }, tier: 'full', filter: null, started: '2026-12-25T00:00:00.000Z', wallMs: 1000, jobs: 5, exit: 0, verdict: 'RUN_TESTS PASS (full)', planned: files.map(f => f.file), notRun: [], files, complete: true, ...over };
 }
 const LIST = [{ file: 'w.py', test: 'W.test_paths', runsOn: ['win32'], reason: 'x' }, { file: 'hooks.js', test: '(whole file)', runsOn: ['win32'], reason: 'x' }];
 const pc = (files, over) => report('win32', files, over);
@@ -86,7 +87,7 @@ test('reports that cannot be compared are an error, never `equal`', () => {
   assert.throws(() => results.compare(pc(files, { commit: '' }), mac(files, { commit: '' }), LIST), /no commit/);
   const at = path.join(SCRATCH, 'bad.json');
   for (const [text, message] of [
-    ['{', /is no report/], ['{"schema": 1}', /no complete report/], [JSON.stringify(mac(files, { complete: undefined })), /no complete report/], [JSON.stringify(mac(files, { schema: 2 })), /no complete report/],
+    ['{', /is no report/], ['{"schema": 2}', /no complete report/], [JSON.stringify(mac(files, { complete: undefined })), /no complete report/], [JSON.stringify(mac(files, { schema: 1 })), /no complete report/],
     [JSON.stringify(mac(files, { planned: ['a.py', 'b.py'] })), /1 planned file\(s\) without exactly one result, first b\.py/],
   ]) { fs.writeFileSync(at, text); assert.throws(() => results.readReport(at), message); }
   assert.throws(() => results.readReport(path.join(SCRATCH, 'none.json')), results.NotComparable);
@@ -114,25 +115,46 @@ function folderOf(list) {
   list.forEach(([commit, platform, { rows = [row('A.x')], over = {} } = {}], n) => fs.writeFileSync(path.join(dir, `${String(n).padStart(2, '0')}.json`), JSON.stringify(report(platform, [file('a.py', rows)], { commit: commits[commit], ...over }))));
   return dir;
 }
-const prove = list => quietly(() => results.main(['--proof', folderOf(list), '--repo', REPO]));
+const MACHINE = 'node v22, python 3.12.1, System 1 x64, libraries 40 0123456789abcdef';   // environmentText of the made-up reports: this machine "is" the one of the reports
+const prove = (list, present = () => MACHINE) => quietly(() => results.main(['--proof', folderOf(list), '--repo', REPO], { present }));
 const both = (...ids) => ids.flatMap(id => [[id, 'win32'], [id, 'darwin']]);
+const short = id => commits[id].slice(0, 12);
 
-test('the proof holds for the last three full runs of the PC in a row, each equal and passed on both machines', () => {
-  const { code, said } = prove(both(1, 2, 4));
+test('the proof holds when each of the three NEWEST commits of the branch has a passed full run of both machines and all are equal', () => {
+  const { code, said } = prove(both(2, 3, 4));
   assert.strictEqual(code, 0, said);
   assert.strictEqual(said.match(/^EQUAL /gm).length, 3);
-  assert.match(said, /^EQUALITY_PROOF PASS: the last 3 full runs of master in a row are equal on both machines apart from the named skips\. The commander and the user decide what follows$/m);
+  assert.match(said, new RegExp(`^EQUALITY_PROOF PASS: the 3 newest commits of master \\(newest ${short(4)}, 0 commits ahead of the row\\) each have a full run of both machines that passed, and all are equal apart from the named skips\\. The commander and the user decide what follows$`, 'm'));
+  assert.match(said, /^MACHINE win32: node v22, python 3\.12\.1, System 1 x64, libraries 40 0123456789abcdef \(first in 0\d\.json\)$/m);
+  assert.match(said, /^MACHINE darwin: /m);
 });
 
-test('the row is broken by a difference, a failed run, a commit without the second machine, or fewer than three commits; an older one cannot fill the gap', () => {
+test('review 135 M1 (the case of the review): the two newest commits failed on the second machine and have no report of the PC; three older commits are green on both: the proof FAILS and names them', () => {
+  // before the fix: the row was "the newest commits that have a report of the PC" = 2, 1, 0; result `ok: true`, three EQUAL lines, nothing about 4 and 3
+  const failed = { over: { exit: 1, verdict: 'RUN_TESTS FAIL (full)' } };
+  const { code, said } = prove([...both(0, 1, 2), [3, 'darwin', failed], [4, 'darwin', failed]]);
+  assert.strictEqual(code, 1, said);
+  for (const id of [4, 3]) assert.match(said, new RegExp(`^BREAKS THE ROW ${short(id)}: the PC: no report; a merge check without RUN_TESTS_JSON writes none; \\d+\\.json: exit 1 \\(RUN_TESTS FAIL \\(full\\)\\)$`, 'm'));
+  assert.match(said, new RegExp(`^EQUAL ${short(2)}: `, 'm'), 'the third commit of the row');
+  assert.strictEqual(said.match(/^EQUAL /gm).length, 1, 'commits 1 and 0 are not in the row');
+  assert.strictEqual(said.match(/^NOT COUNTED .* commit\(s\) behind the newest commit of master, the row is the 3 newest$/gm).length, 4);
+  assert.match(said, /^EQUALITY_PROOF FAIL: the merge check stays on the PC$/m);
+  assert.doesNotMatch(said, /EQUALITY_PROOF PASS/);
+});
+
+test('the row is the three newest commits: a commit without a report of one machine, a failed run or one difference breaks the proof; an older commit cannot fill the gap', () => {
   const bad = { rows: [row('A.x', 'skip')] };
   for (const [name, list, message] of [
-    ['two commits', both(1, 2), /^ONLY 2 commit\(s\) of master/m],
-    ['a difference in the newest', [...both(1, 2, 3), [4, 'win32'], [4, 'darwin', bad]], /^BREAKS THE ROW .*1 difference\(s\), first a\.py: A\.x: ok on win32, skip on darwin/m],
-    ['no run of the second machine for one in the row', [...both(0, 1, 2, 4), [3, 'win32']], /^BREAKS THE ROW .*no full run of the second machine/m],
-    ['a failed run there', [...both(1, 2), [4, 'win32'], [4, 'darwin', { over: { exit: 1, verdict: 'RUN_TESTS FAIL (full)' } }]], /^BREAKS THE ROW .*exit 1 \(RUN_TESTS FAIL/m],
-    ['a slow run here', [...both(1, 2), [4, 'win32', { over: { exit: 3, verdict: 'RUN_TESTS INCOMPLETE' } }], [4, 'darwin']], /^BREAKS THE ROW .*exit 3/m],
-    ['a second run there that differs', [...both(1, 2, 4), [2, 'darwin', bad]], /^BREAKS THE ROW .*difference/m],
+    ['reports for two older commits only', both(1, 2), new RegExp(`^BREAKS THE ROW ${short(4)}: the PC: no report; a merge check without RUN_TESTS_JSON writes none; the second machine: no report$`, 'm')],
+    ['a newer commit without any report (the row moved)', both(1, 2, 3), new RegExp(`^BREAKS THE ROW ${short(4)}: the PC: no report`, 'm')],
+    ['a difference in the newest', [...both(2, 3), [4, 'win32'], [4, 'darwin', bad]], /^BREAKS THE ROW .*1 difference\(s\), first a\.py: A\.x: ok on win32, skip on darwin/m],
+    ['no run of the second machine for one in the row', [...both(2, 4), [3, 'win32']], new RegExp(`^BREAKS THE ROW ${short(3)}: the second machine: no report$`, 'm')],
+    ['no run of the PC for one in the row (a merge check that wrote no report)', [...both(2, 4), [3, 'darwin']], new RegExp(`^BREAKS THE ROW ${short(3)}: the PC: no report; a merge check without RUN_TESTS_JSON writes none$`, 'm')],
+    ['a report of the PC that does not count (the tree was not clean)', [...both(2, 4), [3, 'darwin'], [3, 'win32', { over: { clean: false } }]], new RegExp(`^BREAKS THE ROW ${short(3)}: the PC: no report \\(1 report\\(s\\) of this commit were not counted\\)`, 'm')],
+    ['a failed run there', [...both(2, 3), [4, 'win32'], [4, 'darwin', { over: { exit: 1, verdict: 'RUN_TESTS FAIL (full)' } }]], /^BREAKS THE ROW .*exit 1 \(RUN_TESTS FAIL/m],
+    ['a slow run here', [...both(2, 3), [4, 'win32', { over: { exit: 3, verdict: 'RUN_TESTS INCOMPLETE' } }], [4, 'darwin']], /^BREAKS THE ROW .*exit 3/m],
+    ['a second run there that differs', [...both(2, 3, 4), [3, 'darwin', bad]], /^BREAKS THE ROW .*difference/m],
+    ['a report of the second machine that remote-run.js saved from a Windows machine is not a report of the PC', [...both(2, 4), [3, 'darwin'], [3, 'win32', { over: { remote: true } }]], new RegExp(`^BREAKS THE ROW ${short(3)}: the PC: no report`, 'm')],
   ]) {
     const { code, said } = prove(list);
     assert.strictEqual(code, 1, `${name}: ${said}`);
@@ -141,10 +163,28 @@ test('the row is broken by a difference, a failed run, a commit without the seco
   }
 });
 
+test('review 135 L4: the machines of the row: another Python, system or library set inside the row, a report without them, or a present machine that differs, end the proof', () => {
+  const other = { over: { environment: { python: '3.13.0', system: 'System 1 x64', libraries: '40 0123456789abcdef' } } };
+  const none = { over: { environment: { python: '', system: 'System 1 x64', libraries: '' } } };
+  for (const [name, list, present, message] of [
+    ['another Python on the second machine for one commit', [...both(2, 3), [4, 'win32'], [4, 'darwin', other]], undefined, /^MACHINE CHANGED on darwin inside the row \(2 states\)/m],
+    ['another Python on the PC for one commit', [...both(2, 3), [4, 'darwin'], [4, 'win32', other]], undefined, /^MACHINE CHANGED on win32 inside the row \(2 states\)/m],
+    ['a report that does not say where it ran', [...both(2, 3), [4, 'win32'], [4, 'darwin', none]], undefined, /^BREAKS THE ROW .*the report does not say on which node, Python, system and libraries it ran/m],
+    ['this machine is not the one of the reports any more', both(2, 3, 4), () => MACHINE.replace('3.12.1', '3.12.9'), new RegExp(`^MACHINE CHANGED on ${process.platform}: this machine is now node v22, python 3\\.12\\.9`, 'm')],
+    ['this machine cannot be read', both(2, 3, 4), () => '', new RegExp(`^MACHINE CHANGED on ${process.platform}: this machine is now not readable`, 'm')],
+  ]) {
+    if (/this machine/.test(name) && !['win32', 'darwin'].includes(process.platform)) continue;   // the made-up reports come from these two
+    const { code, said } = prove(list, present);
+    assert.strictEqual(code, 1, `${name}: ${said}`);
+    assert.match(said, message, name);
+    assert.match(said, /^EQUALITY_PROOF FAIL: the merge check stays on the PC$/m);
+  }
+});
+
 test('reports that prove nothing are named and not counted: other tiers, a tree that was not clean, a branch, a broken file', () => {
-  const dir = folderOf([...both(1, 2, 4), [3, 'win32', { over: { tier: 'changed' } }], [3, 'win32', { over: { filter: 'a' } }], [3, 'win32', { over: { clean: false } }], [3, 'win32', { over: { layout: 'worktree' } }], ['side', 'win32']]);
+  const dir = folderOf([...both(2, 3, 4), [3, 'win32', { over: { tier: 'changed' } }], [3, 'win32', { over: { filter: 'a' } }], [3, 'win32', { over: { clean: false } }], [3, 'win32', { over: { layout: 'worktree' } }], ['side', 'win32']]);
   fs.writeFileSync(path.join(dir, 'broken.json'), '{');
-  const { code, said } = quietly(() => results.main(['--proof', dir, '--repo', REPO]));
+  const { code, said } = quietly(() => results.main(['--proof', dir, '--repo', REPO], { present: () => MACHINE }));
   assert.strictEqual(code, 0, said);
   assert.strictEqual(said.match(/^NOT COUNTED /gm).length, 6, said);
   assert.match(said, /full tier, not in a main folder$/m);

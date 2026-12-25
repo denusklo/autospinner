@@ -11,15 +11,17 @@ Where the rows come from:
   Python   py_report.py runs the file and writes a report into the temp root of the child (REPORT_NAME); the kind is `unittest`
   others   the output: a line that starts with ok, not ok, PASS, FAIL or SKIP is one row (kind `lines`); a time at its end, (1.6 s), is cut off.
            A skip is printed as `SKIP name :: reason`. A plain Python script gives its PASS lines and the missing recordings of its report
-The JSON (schema 1) is described at buildReport. The files with more than one shard keep one entry per shard (the split is the same on every machine).
+The JSON (schema 2: review 135 added `platformSkips` and `environment`; a report of schema 1 is no report any more) is described at buildReport. The files with more than one shard keep one entry per shard (the split is the same on every machine).
 */
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const crypto = require('crypto');
+const os = require('os');
 
-const SCHEMA = 1;
+const SCHEMA = 2;
 const REPORT_NAME = 'run-tests-report.json';   // in the temp root of the child: not counted as a leak
 const LINE = /^(ok|not ok|PASS|FAIL|SKIP)\b[\s:-]*(\S.*)$/;
 const LINE_STATUS = { ok: 'ok', PASS: 'ok', 'not ok': 'fail', FAIL: 'fail', SKIP: 'skip' };
@@ -132,16 +134,37 @@ function gitState(root) {
 }
 
 /**
+ * The machine as far as it can change a result (review 135, L4): {python, system, libraries}. `python`: the version of the interpreter of the tests; `libraries`: the number of the
+ * installed distributions and the SHA-256 of their sorted `name==version` lines; `system`: kind, release and architecture. A part that cannot be read is '' (the proof then refuses the report).
+ * The equality proof prints them and asks that they are equal inside the row and equal to the present machine (compare-results.js).
+ */
+const LIBRARIES = "import json, sys\nfrom importlib import metadata\nrows = sorted({f'{d.metadata[\"Name\"]}=={d.version}'.lower() for d in metadata.distributions() if d.metadata[\"Name\"]})\nprint(json.dumps({'python': sys.version.split()[0], 'rows': rows}))";
+function environmentOf(python, run = spawnSync) {
+  const out = { python: '', system: `${os.type()} ${os.release()} ${os.arch()}`, libraries: '' };
+  try {
+    const done = run(python, ['-B', '-c', LIBRARIES], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+    const data = done.status === 0 ? JSON.parse(done.stdout) : null;
+    if (data && Array.isArray(data.rows) && data.rows.length) Object.assign(out, { python: String(data.python), libraries: `${data.rows.length} ${crypto.createHash('sha256').update(data.rows.join('\n')).digest('hex').slice(0, 16)}` });
+  } catch (_) { /* '' says it */ }
+  return out;
+}
+/** One text for the comparison of two machines states and for a line; '' when a part is not known. */
+const environmentText = r => (r && r.environment && r.environment.python && r.environment.libraries && r.environment.system && r.node
+  ? `node ${r.node}, python ${r.environment.python}, ${r.environment.system}, libraries ${r.environment.libraries}` : '');
+
+/**
  * The JSON of a run. `before` and `after`: gitState at the start and at the end; a tree that is not clean at both, or another commit at the end, gives clean: false.
- * {schema, commit, clean, platform, layout: main folder|worktree, node, tier: full|fast|changed, filter (the text of --only, or null), started (ISO), wallMs, jobs, exit, verdict,
- *  planned: [job names], notRun: [{file, why: platform|main folder, reason}], files: [{file, base, status, exit, ms, kind, tests: [rows], missing, folders}], complete: true}
+ * {schema, commit, clean, platform, layout: main folder|worktree, node, environment, tier: full|fast|changed, filter (the text of --only, or null), started (ISO), wallMs, jobs, exit, verdict,
+ *  planned: [job names], notRun: [{file, why: platform|main folder, reason}], platformSkips: {files, tests, steps}, files: [{file, base, status, exit, ms, kind, tests: [rows], missing, folders}], complete: true}
  *  layout: in a worktree the local data stand outside the checkout, so some tests skip or read something else than in the main folder, where the merge check runs
+ *  platformSkips: the numbers of the last line (run-tests.js): whole files and single tests that platform-skips.json left out of this run, steps of harness-check.js that it leaves out here
  *  folders: the folders below phone/ that the file listed, with the number of recordings in them (py_report.py)
  */
-function buildReport({ before, after, layout, tier, filter, started, wallMs, jobs, verdict, planned, notRun, results, statusOf }) {
+function buildReport({ before, after, layout, tier, filter, started, wallMs, jobs, verdict, planned, notRun, results, statusOf, platformSkips, environment }) {
   return {
     schema: SCHEMA, commit: before.commit, clean: Boolean(before.commit) && before.commit === after.commit && !before.dirty.length && !after.dirty.length,
-    platform: process.platform, layout, node: process.version, tier, filter: filter || null, started, wallMs, jobs, exit: verdict.code, verdict: verdict.line, planned, notRun,
+    platform: process.platform, layout, node: process.version, environment: environment || { python: '', system: '', libraries: '' }, tier, filter: filter || null, started, wallMs, jobs, exit: verdict.code, verdict: verdict.line, planned, notRun,
+    platformSkips: platformSkips || { files: 0, tests: 0, steps: 0 },
     files: results.map(r => ({ file: r.file, base: r.base || r.file, status: statusOf(r), exit: r.code, ms: r.ms, kind: r.kind || 'lines', tests: r.tests || [], missing: r.missing || [], folders: r.folders || {} })),
     complete: true,
   };
@@ -167,4 +190,4 @@ function targetProblem(target) {
   return fs.existsSync(path.dirname(path.resolve(target))) ? '' : `the folder of ${target} does not exist`;
 }
 
-module.exports = { SCHEMA, REPORT_NAME, rowsFromOutput, collect, applyPlatformRows, allSkipped, skipLines, looksForMissing, recordingsLine, gitState, buildReport, reportName, writeReport, targetProblem, DID_NOT_RUN };
+module.exports = { SCHEMA, REPORT_NAME, rowsFromOutput, collect, applyPlatformRows, allSkipped, skipLines, looksForMissing, recordingsLine, gitState, buildReport, reportName, writeReport, targetProblem, DID_NOT_RUN, environmentOf, environmentText };

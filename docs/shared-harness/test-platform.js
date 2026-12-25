@@ -2,6 +2,8 @@
 Status: COMPLETE
 Purpose: Tests of platform.js and platform-skips.json (work order 135, issue #86): the named skip list has no patterns and no stale entry, and a second repository root counts only when a
          local, untracked file in that folder declares it (never on Windows). Also the stand-in for `timeout` (posix-bin). Temporary folders; no phone, no network.
+         Review 135 (H1): no entry can leave a file, a test or a step out on Windows; the list has one reader, which checks it. A part of a test that cannot run on a platform
+         is a test of its own that prints `SKIP name :: reason` (L2), never `ok`.
 Usage: node docs/shared-harness/test-platform.js
 */
 'use strict';
@@ -12,13 +14,14 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const platform = require('./platform.js');
-const { discover } = require('./run-tests.js');
+const { discover, plan: planLoud, loadTiers } = require('./run-tests.js');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'platform-')));
 process.on('exit', () => { try { fs.rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js goes with the run */ } });
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
+class Skip extends Error {}   // thrown by a test that cannot run on this platform: the line is `SKIP name :: reason`, and the runner counts it as a test that did not run
 
 // ---- the list ----------------------------------------------------------------------------------------------------------------------
 const PY = 'x/test_a.py';
@@ -31,9 +34,67 @@ const entry = (over = {}) => ({ file: PY, test: 'Win.test_paths', runsOn: ['win3
 const problems = (...entries) => platform.skipProblems(entries, [PY, JS], file => SOURCES[file]);
 
 test('the tracked list is valid: every entry names a file and a test that exist, on every platform', () => {
-  const entries = platform.readSkips();
+  const entries = platform.loadSkips();
   assert.ok(entries.length > 0);
   assert.deepStrictEqual(platform.skipProblems(entries, [...discover(), ...platform.HARNESS_STEPS]), []);
+  for (const entry of entries) assert.ok(entry.runsOn.includes('win32'), `${entry.file} :: ${entry.test}: every test runs on the PC`);
+});
+
+// The three entries of the review (H1), against the real files: before the fix the check accepted them, and the PC left out a test file and two steps of harness-check.js with a PASS.
+const REVIEW_H1 = [
+  { file: 'docs/shared-harness/validate-shared-harness.js', test: platform.WHOLE_FILE, runsOn: ['darwin'], reason: 'made up by the review: a step that the PC would leave out' },
+  { file: 'docs/shared-harness/check_test_classes.py', test: platform.WHOLE_FILE, runsOn: ['darwin', 'linux'], reason: 'made up by the review: a step that the PC would leave out' },
+  { file: 'docs/shared-harness/test_privacy.py', test: platform.WHOLE_FILE, runsOn: ['darwin', 'linux'], reason: 'made up by the review: a test file that the PC would leave out' },
+];
+
+test('review 135 H1: an entry that would leave a file, a test or a step out on Windows is refused by the list check', () => {
+  const found = platform.skipProblems(REVIEW_H1, [...discover(), ...platform.HARNESS_STEPS]);
+  assert.strictEqual(found.length, 5, found.join(' | '));
+  for (const name of ['validate-shared-harness\\.js', 'check_test_classes\\.py', 'test_privacy\\.py']) assert.ok(found.some(text => new RegExp(`${name}\\): runsOn must hold win32: the PC is the merge machine and leaves nothing out`).test(text)), name);
+  for (const name of ['validate-shared-harness\\.js', 'check_test_classes\\.py']) assert.ok(found.some(text => new RegExp(`${name}\\): no such test file or validator`).test(text)), `${name} is no step that an entry may name`);
+  assert.deepStrictEqual(platform.HARNESS_STEPS, ['.codex/hooks/validate-harness.js'], 'the one step that needs the fixed root');
+  for (const runsOn of [['darwin'], ['linux'], ['darwin', 'linux']]) assert.match(problems(entry({ runsOn })).join(), /runsOn must hold win32/, runsOn.join());
+  assert.deepStrictEqual(problems(entry({ runsOn: ['win32', 'linux'] })), []);
+  const step = { file: platform.HARNESS_STEPS[0], test: 'one test', runsOn: ['win32'], reason: 'a step has no single tests to name' };
+  assert.match(platform.skipProblems([step], platform.HARNESS_STEPS, () => "test('one test')").join(), /a step of harness-check\.js is left out as a whole/);
+});
+
+test('review 135 H1: on Windows nothing is left out, also by entries that passed no check: no file, no test, no step, and the planner plans every file', () => {
+  for (const item of REVIEW_H1) assert.deepStrictEqual(platform.skipsOf(REVIEW_H1, item.file, 'win32'), { whole: null, tests: new Map() }, item.file);
+  assert.match(platform.skipsOf(REVIEW_H1, REVIEW_H1[0].file, 'linux').whole, /made up by the review/, 'the control: the same entries are live on a platform that is not the PC');
+  const windowsOnly = [entry({ runsOn: ['darwin', 'linux'] }), entry({ file: JS, test: platform.WHOLE_FILE, runsOn: ['darwin'] })];   // entries that the check refuses
+  assert.deepStrictEqual(platform.skipsOf(windowsOnly, PY, 'win32'), { whole: null, tests: new Map() });
+  assert.strictEqual(platform.skipsOf(windowsOnly, JS, 'win32').whole, null);
+  assert.match(platform.skipsOf(windowsOnly, JS, 'linux').whole, /drive letters/, 'the same entries do leave the file out elsewhere: the lock is the platform, not the entries');
+  assert.deepStrictEqual(platform.stepsLeftOut([{ file: platform.HARNESS_STEPS[0], test: platform.WHOLE_FILE, runsOn: ['darwin'], reason: 'x' }], 'win32'), []);
+  assert.strictEqual(platform.platformSkip(path.join(REPO, 'x', 'test_a.py'), 'Win.test_paths', 'win32', windowsOnly), null);
+  // the planner of run-tests.js: before the fix test_privacy.py was not planned on win32 with these entries (it stood in notRun) and the last line stayed PASS
+  const files = discover();
+  const tiers = loadTiers();
+  const [left, without] = [[], []];
+  const plan = (...args) => { const log = console.log; console.log = () => {}; try { return planLoud(...args); } finally { console.log = log; } };   // in a worktree the planner prints a line for each file that needs the main folder
+  const jobs = plan(files, tiers, true, REVIEW_H1, left, 'win32');
+  assert.ok(jobs.some(job => job.base === 'docs/shared-harness/test_privacy.py'), 'planned on the PC');
+  assert.deepStrictEqual(left.filter(item => item.why === 'platform'), []);
+  assert.deepStrictEqual(jobs.map(job => job.file), plan(files, tiers, true, [], without, 'win32').map(job => job.file), 'the same jobs as with an empty list');
+  const elsewhere = [];   // the control: on a platform that an entry does not name, the planner does leave the file out and says so
+  const onlyDarwin = [{ ...REVIEW_H1[2], runsOn: ['darwin'] }];
+  assert.ok(!plan(files, tiers, true, onlyDarwin, elsewhere, 'linux').some(job => job.base === 'docs/shared-harness/test_privacy.py'));
+  assert.deepStrictEqual(elsewhere.filter(item => item.why === 'platform').map(item => item.file), ['docs/shared-harness/test_privacy.py']);
+});
+
+test('review 135 H1: the list has ONE reader, and it checks: a made-up list with a skip on Windows is refused, never given out', () => {
+  const file = path.join(SCRATCH, 'made-up.json');
+  fs.writeFileSync(file, JSON.stringify({ skips: REVIEW_H1 }));
+  assert.throws(() => platform.loadSkips({ file }), error => /platform-skips\.json:\n/.test(error.message) && /runsOn must hold win32/.test(error.message) && /no such test file or validator/.test(error.message));
+  fs.writeFileSync(file, JSON.stringify({ skips: [{ ...REVIEW_H1[2], runsOn: ['win32'] }] }));
+  assert.strictEqual(platform.loadSkips({ file }).length, 1, 'the same entry with win32 in runsOn is a good entry');
+  assert.strictEqual(platform.readSkips, undefined, 'the raw reader is not exported: no program can use the list without the check');
+  const users = ['run-tests.js', 'harness-check.js', 'py-report-ab.js', 'remote-run.js', 'compare-results.js', 'per-test.js', 'worktree.js', 'validate-shared-harness.js'];
+  for (const name of users) {
+    const source = fs.readFileSync(path.join(__dirname, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+    assert.doesNotMatch(source, /readSkips|readList|LIST_FILE|platform-skips\.json'\)/, `${name} does not read the list by itself`);
+  }
 });
 
 test('an entry needs an existing file, one exact test name, some platforms and a reason', () => {
@@ -51,6 +112,7 @@ test('an entry needs an existing file, one exact test name, some platforms and a
     [entry({ runsOn: [] }), /runsOn must name/],
     [entry({ runsOn: ['windows'] }), /runsOn must name/],
     [entry({ runsOn: ['win32', 'darwin', 'linux'] }), /runsOn must name/],      // runs everywhere: no skip
+    [entry({ runsOn: ['darwin'] }), /runsOn must hold win32/],                  // review 135 H1: it would be left out on the PC
     [{ ...entry(), platforms: ['win32'] }, /keys must be exactly/],
     ['x', /keys must be exactly/],
   ]) {
@@ -64,11 +126,18 @@ test('an entry needs an existing file, one exact test name, some platforms and a
 
 test('a missing or broken list is an error, never an empty list', () => {
   const file = path.join(SCRATCH, 'list.json');
-  assert.throws(() => platform.readSkips(file), /cannot be read/);
+  assert.throws(() => platform.loadSkips({ file }), /cannot be read/);
   fs.writeFileSync(file, '{"skips": [');
-  assert.throws(() => platform.readSkips(file), /cannot be read/);
+  assert.throws(() => platform.loadSkips({ file }), /cannot be read/);
   fs.writeFileSync(file, '{"skip": []}');
-  assert.throws(() => platform.readSkips(file), /no "skips" list/);
+  assert.throws(() => platform.loadSkips({ file }), /no "skips" list/);
+});
+
+test('review 135 M3: the numbers of platform skips are written and read back in one form; a line without them, or with a sum that does not fit, gives nothing', () => {
+  const line = `RUN_TESTS PASS (full, 2 tests skipped; ${platform.skipCount({ files: 1, tests: 3, steps: 1 })})`;
+  assert.strictEqual(line, 'RUN_TESTS PASS (full, 2 tests skipped; 5 platform skips: 1 files, 3 tests, 1 steps)');
+  assert.deepStrictEqual(platform.readSkipCount(line), { files: 1, tests: 3, steps: 1 });
+  for (const bad of ['RUN_TESTS PASS (full)', 'RUN_TESTS PASS (full; 4 platform skips: 1 files, 3 tests, 1 steps)', 'RUN_TESTS PASS (full; platform skips: 1 files)', '']) assert.strictEqual(platform.readSkipCount(bad), null, bad);
 });
 
 test('an entry counts on the other platforms only, for exactly its name', () => {
@@ -145,11 +214,19 @@ test('descendants are found through every level, without the process itself, and
   assert.deepStrictEqual(platform.descendantsOf(30, table).map(x => x.pid), [31]);
 });
 
-test('the process table holds this process with its parent, its start and its command line (outside Windows; there it is empty)', () => {
+test('on Windows the process table is empty (`ps` does not know the options there)', () => {
+  if (process.platform !== 'win32') throw new Skip('the answer of Windows; the table of this platform is the next test');
+  assert.deepStrictEqual(platform.processTable(), []);
+});
+
+test('outside Windows the process table holds this process with its parent, its start and its command line; no answer of `ps` is null, not an empty table', () => {
+  if (process.platform === 'win32') throw new Skip('`ps` with these options is a program of the other platforms');
   const table = platform.processTable();
-  if (process.platform === 'win32') { assert.deepStrictEqual(table, []); return; }
   const me = table.find(p => p.pid === process.pid);
   assert.ok(me && me.ppid === process.ppid && /\d{4}$/.test(me.start) && /node/.test(me.command), JSON.stringify(me));
+  const saved = process.env.PATH;
+  process.env.PATH = SCRATCH;   // no `ps` there
+  try { assert.strictEqual(platform.processTable(), null, 'review 135 L3: "no table" is not "no process"'); } finally { process.env.PATH = saved; }
 });
 
 test('the stand-in for timeout keeps its mode and its line ends in git', () => {
@@ -158,22 +235,29 @@ test('the stand-in for timeout keeps its mode and its line ends in git', () => {
   assert.match(shown, /i\/lf/);
 });
 
-test('the stand-in for timeout: 124 when the time runs out, else the exit code of the command; stdin goes through', () => {
-  const perl = spawnSync('perl', ['-e', 'print 1'], { encoding: 'utf8' });
-  if (perl.status !== 0) { console.log('SKIP the stand-in for timeout runs :: no perl on this machine'); return; }
-  const run = (args, input) => spawnSync('perl', [path.join(__dirname, 'posix-bin', 'timeout'), ...args], { encoding: 'utf8', input });
-  assert.strictEqual(run(['60', process.execPath, '-e', 'process.exit(7)']).status, 7);
-  assert.strictEqual(run(['60', process.execPath, '-e', 'process.stdin.pipe(process.stdout)'], 'hello').stdout, 'hello');
-  assert.strictEqual(run([]).status, 125);
-  assert.strictEqual(run(['x', 'y']).status, 125);
-  if (process.platform === 'win32') return;   // the signals of perl for Windows are not those of the machines that use the stand-in
-  assert.strictEqual(run(['0.5', process.execPath, '-e', 'setTimeout(() => {}, 60000)']).status, 124);
-  assert.strictEqual(run(['60', path.join(SCRATCH, 'no-such-program')]).status, 127);
+const timeoutStandIn = (args, input) => spawnSync('perl', [path.join(__dirname, 'posix-bin', 'timeout'), ...args], { encoding: 'utf8', input });
+const needPerl = () => { if (spawnSync('perl', ['-e', 'print 1'], { encoding: 'utf8' }).status !== 0) throw new Skip('no perl on this machine'); };
+
+test('the stand-in for timeout: the exit code of the command, stdin goes through, 125 for wrong use', () => {
+  needPerl();
+  assert.strictEqual(timeoutStandIn(['60', process.execPath, '-e', 'process.exit(7)']).status, 7);
+  assert.strictEqual(timeoutStandIn(['60', process.execPath, '-e', 'process.stdin.pipe(process.stdout)'], 'hello').stdout, 'hello');
+  assert.strictEqual(timeoutStandIn([]).status, 125);
+  assert.strictEqual(timeoutStandIn(['x', 'y']).status, 125);
+});
+
+// Review 135, L2: this part returned early on Windows and printed `ok`. It is a test of its own now, and on Windows it says SKIP.
+test('the stand-in for timeout: 124 when the time runs out, 127 for a program that does not exist', () => {
+  if (process.platform === 'win32') throw new Skip('the signals of perl for Windows are not those of the machines that use the stand-in (it is never on the PATH of the PC)');
+  needPerl();
+  assert.strictEqual(timeoutStandIn(['0.5', process.execPath, '-e', 'setTimeout(() => {}, 60000)']).status, 124);
+  assert.strictEqual(timeoutStandIn(['60', path.join(SCRATCH, 'no-such-program')]).status, 127);
 });
 
 let failed = 0;
 for (const [name, fn] of tests) {
-  try { fn(); console.log(`ok   ${name}`); } catch (error) { failed++; console.log(`FAIL ${name}\n${error.stack}`); }
+  try { fn(); console.log(`ok   ${name}`); }
+  catch (error) { if (error instanceof Skip) console.log(`SKIP ${name} :: ${error.message}`); else { failed++; console.log(`FAIL ${name}\n${error.stack}`); } }
 }
 console.log(failed ? `${failed} of ${tests.length} failed` : `all ${tests.length} tests passed`);
 process.exit(failed ? 1 : 0);

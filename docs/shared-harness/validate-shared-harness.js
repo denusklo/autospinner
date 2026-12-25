@@ -83,7 +83,8 @@ function validate() {
     if (!condition) errors.push(message);
   };
 
-  check(rootState(ROOT).ok, `root mismatch: ${rootState(ROOT).why}`);
+  // Review 135, L1: on the PC the text of before order 135; a declared root exists on another platform only, and there the reason is told.
+  check(rootState(ROOT).ok, process.platform === 'win32' ? `root mismatch: ${ROOT}` : `root mismatch: ${rootState(ROOT).why}`);
   const files = new Map();
   for (const relative of REQUIRED) {
     check(fs.existsSync(full(relative)), `missing required path ${relative}`);

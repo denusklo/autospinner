@@ -19,13 +19,24 @@ What happens:
   2. The agent (the text between <agent> and </agent> below) is sent with the call and runs there: it waits for its turn (a lock file in the git folder, and `ps` for a run-tests.js that
      somebody started by hand), refuses a clone that is not clean, checks the commit out, starts `run-tests.js ... --json`, passes the output on and sends the report with its length, its
      SHA-256 and the one-time number of this call.
-  3. Here the report is checked: number, hash, commit, clean tree, tier, one result for each planned file, the same exit code from the program and in the report. Then the recordings: a test
-     that looked in vain for a recording that THIS machine has did not test what it tests here (the copy there is old: remote-data.js). A folder that the tests listed and that holds fewer
-     recordings there is a NOTE: the sweeps over that folder saw fewer cases.
+  3. Here the report is checked: number, hash, commit, clean tree, tier, one result for each planned file, the same exit code from the program and in the report.
+  4. What THIS machine knows by itself is held against the report (review 135, M3): the jobs of the tier are counted here from git (`git ls-tree` of the commit with the name rule of
+     run-tests.js, and test-tiers.json and platform-skips.json of that commit). A job of the commit that the run there did not plan, a job there that the commit does not hold, a whole
+     file or a single test that was left out without its name in the list of the commit, and numbers of platform skips that do not fit are INCOMPLETE. In the changed tier the selection
+     is made there (it reads the checkout): here only the smoke set and the changed test files are asked for, and nothing may be left out without a name.
+  5. Missing local data there are never a PASS (review 135, M2). Each of these makes the call INCOMPLETE, with the number and the names:
+     - a test that looked in vain for a recording that THIS machine has (the copy there is old: remote-data.js);
+     - a folder that the tests listed and that holds fewer recordings there than here (the sweeps over it saw fewer cases);
+     - a run in a layout that is not the one of the merge check ("repo" is a worktree there: the local data stand elsewhere);
+     - a test that was skipped there (or has no result) and is not named in platform-skips.json: the reason of a skip cannot be judged from here. It counts only when a report of the
+       PC for the same commit, tier and filter (clean, main folder) in the folder of --out shows the same test as skipped;
+     - the recordings of THIS machine cannot be found (no phone/screenshots beside the git folder): then nothing can be said about old recordings there.
+     NOT seen (it stays so): a recording that a child process of a test or a library opens by itself (cv2.imread), and the content of a recording with the right name.
 A lost connection is INCOMPLETE, never a pass: a sign of life goes to the agent every 10 s. When its input ends or stays silent for 60 s, the agent ends its own run (SIGTERM to the runner
 that it started: the runner ends its own children by process ID and removes their temp folders), so nothing keeps the second machine busy.
 Exit codes: 0 every test that ran passed; 1 a test failed; 2 refused here (wrong use, no settings, unknown commit); 3 INCOMPLETE: no valid result (connection, limit, busy, a damaged or
-  foreign report, slow files, old recordings). The last line says which: `REMOTE_RUN PASS|FAIL|INCOMPLETE`.
+  foreign report, slow files, missing local data there, fewer jobs than the commit holds). The last line says which, and it carries the platform skips, counted here from the list of
+  the commit: `REMOTE_RUN PASS (full; N platform skips: F files, T tests, S steps) of COMMIT on PLATFORM: ...`.
 Tests: test-remote-run.js (a stand-in for ssh, no network).
 */
 'use strict';
@@ -89,8 +100,14 @@ async function agent(a, table) {
     if (folder.status !== 0) return await refuse('"repo" of the settings is no git repository there');
     for (let told = 0, until = Date.now() + a.waitMin * 60000; ;) {   // one tier at a time
       const lock = takeLock(path.join(folder.stdout.trim(), 'remote-run.lock'), { commit: a.commit, started: new Date().toISOString() });
-      const hand = typeof lock === 'function' && !process.env.REMOTE_RUN_TEST_NO_PS ? runByHand(table()) : '';   // the variable: test-remote-run.js, which can itself run inside a tier
-      if (typeof lock === 'function') { if (hand) lock(); else { release.push(lock); break; } }
+      let hand = '';
+      if (typeof lock === 'function') {
+        const test = process.env.REMOTE_RUN_TEST_NO_PS;   // test-remote-run.js, which can itself run inside a tier: '1' an empty table, 'no answer' no table
+        const rows = test ? (test === 'no answer' ? null : []) : table();
+        if (rows === null) { lock(); return await refuse('`ps` gave no answer there: a run of run-tests.js that somebody started by hand could not be seen'); }   // review 135, L3
+        hand = runByHand(rows);
+        if (hand) lock(); else { release.push(lock); break; }
+      }
       if (lost) return 1;
       if (Date.now() >= until) return await refuse(`busy: ${hand || lock.busy}`);
       if (Date.now() - told > 60000) { told = Date.now(); await say('waiting', { why: hand || lock.busy }); }
@@ -131,7 +148,8 @@ async function agent(a, table) {
 // </agent>
 
 const perTest = require('./per-test.js');
-const { processTable } = require('./platform.js');
+const tierNames = require('./tier-names.js');   // not run-tests.js: that file is the program under test of the commit
+const { processTable, skipsOf, stepsLeftOut, skipCount, LIST_NAME, PC } = require('./platform.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
@@ -221,16 +239,97 @@ function thinFolders(report, count) {
 }
 const RECORDINGS = /\.(png|jpe?g|webp|raw|mp4|mkv|h264|npz|npy|plan|taptest|board)$/i;   // the same list as in py_report.py
 
-/** The verdict: {code, line}. `problem`: why there is no valid report. */
-function judge(report, stale, problem) {
+/**
+ * What THIS machine knows about the tier of a commit, from its own git and not from the report (review 135, M3):
+ * {jobs: [names], whole: [files that the list of the commit leaves out on `platform`], steps: number, entries: the list of the commit, exact}.
+ * `text(args)`: the output of git, throws when git gives no answer. exact false (changed tier): the selection is made there; `jobs` holds what every such run must hold.
+ */
+function plannedHere(text, commit, { tier, only, platform, base }) {
+  const files = text(['ls-tree', '-r', '--name-only', '-z', commit]).split('\0').filter(file => file && tierNames.isTestPath(file));
+  const tiers = JSON.parse(text(['show', `${commit}:docs/shared-harness/test-tiers.json`]));
+  const entries = JSON.parse(text(['show', `${commit}:${LIST_NAME}`])).skips;
+  if (!Array.isArray(entries)) throw new Error(`${LIST_NAME} of the commit has no "skips" list`);
+  const full = tier !== 'fast';
+  const [skip, slow] = [new Set(tiers.skip || []), new Set(tiers.slow || [])];
+  let inTier = files.filter(file => !skip.has(file) && (full || !slow.has(file)));
+  if (tier === 'changed') {
+    const must = new Set([...(tiers.smoke || []), ...text(['diff', '--name-only', '--no-renames', '-z', base, commit]).split('\0')]);
+    inTier = inTier.filter(file => must.has(file));
+  }
+  const wanted = name => !only || name.includes(only);
+  const whole = inTier.filter(file => skipsOf(entries, file, platform).whole);
+  const jobs = inTier.filter(file => !whole.includes(file)).flatMap(file => tierNames.jobNames(file, tiers, full)).filter(wanted);
+  return { jobs, whole: whole.filter(wanted), steps: stepsLeftOut(entries, platform).length, entries, exact: tier !== 'changed' };
+}
+
+/** The tests that a report of the PC for the same commit, tier and filter (clean, main folder, whole) shows as skipped: Set of `job :: name`, the ones that EVERY such report holds; null
+ *  when `folder` holds none. Only such a report can say that a skip there is no missing local data (review 135, M2). A report that this program saved (`remote`: it came from the
+ *  second machine) is never a witness, whatever platform it names. */
+function witnessSkips(folder, report) {
+  let names = [];
+  try { if (fs.statSync(folder).isDirectory()) names = fs.readdirSync(folder).filter(name => name.endsWith('.json')); } catch (_) { return null; }
+  let common = null;
+  for (const name of names) {
+    let r;
+    try { r = JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8')); } catch (_) { continue; }
+    if (!r || r.schema !== perTest.SCHEMA || r.complete !== true || r.remote || r.platform !== PC || r.commit !== report.commit || r.tier !== report.tier || r.filter !== report.filter || r.clean !== true || r.layout !== 'main folder' || !Array.isArray(r.files)) continue;
+    const skipped = new Set(r.files.flatMap(f => (f.tests || []).filter(row => row[1] === 'skip').map(row => `${f.file} :: ${row[0]}`)));
+    common = common ? new Set([...common].filter(key => skipped.has(key))) : skipped;
+  }
+  return common;
+}
+
+const some = (list, max = 5) => `${list.slice(0, max).join(', ')}${list.length > max ? ` and ${list.length - max} more` : ''}`;
+
+/**
+ * Why a report that passed there is still no PASS of the call: {reasons: [sentences], skips: {files, tests, steps}, excused: number} (review 135, M2 and M3).
+ *   mine     plannedHere, or {problem} when git of this machine gave no answer
+ *   data     {found: phone/screenshots of this machine exists, stale: staleRecordings, thin: thinFolders, witness: witnessSkips}
+ */
+function gaps(report, mine, data) {
+  const reasons = [];
+  const leftOut = report.notRun.filter(n => n.why === 'platform').map(n => n.file);
+  const named = report.files.flatMap(f => f.tests.filter(row => row[1] === 'platform-skip').map(row => ({ file: f.file, base: f.base, name: row[0] })));
+  const skips = { files: leftOut.length, tests: named.length, steps: (report.platformSkips || {}).steps };
+  if (mine.problem) reasons.push(`this machine cannot count the jobs of the commit (${mine.problem})`);
+  else {
+    skips.steps = mine.steps;
+    const lacking = mine.jobs.filter(name => !report.planned.includes(name));
+    if (lacking.length) reasons.push(`${lacking.length} of ${mine.jobs.length} job(s) that the commit holds were not planned there: ${some(lacking)}`);
+    const extra = mine.exact ? report.planned.filter(name => !mine.jobs.includes(name)) : [];
+    if (extra.length) reasons.push(`${extra.length} job(s) ran there that the commit does not hold: ${some(extra)}`);
+    const noName = [...leftOut.filter(file => !skipsOf(mine.entries, file, report.platform).whole).map(file => `${file} (whole file)`),
+      ...named.filter(t => !skipsOf(mine.entries, t.base, report.platform).tests.has(t.name)).map(t => `${t.file} :: ${t.name}`)];
+    if (noName.length) reasons.push(`${noName.length} file(s) or test(s) were left out there without their name in ${LIST_NAME} of the commit: ${some(noName)}`);
+    const kept = mine.whole.filter(file => !leftOut.includes(file));
+    if (kept.length) reasons.push(`${kept.length} file(s) that the list leaves out on ${report.platform} are not in the list of the run there: ${some(kept)}`);
+    const told = report.platformSkips || {};
+    if (told.files !== skips.files || told.tests !== skips.tests || told.steps !== skips.steps) reasons.push(`the platform skips of the report (${told.files} files, ${told.tests} tests, ${told.steps} steps) are not the ones counted here (${skips.files}, ${skips.tests}, ${skips.steps})`);
+  }
+  const other = report.notRun.filter(n => n.why !== 'platform').map(n => `${n.file} (${n.reason})`);
+  if (other.length) reasons.push(`${other.length} file(s) were left out there for another reason: ${some(other)}`);
+  if (report.layout !== 'main folder') reasons.push(`the run there was in a ${report.layout}: not comparable with the merge check (the local data stand elsewhere, tests skip or read other data)`);
+  if (!data.found) reasons.push('the recordings of this machine were not found (no phone/screenshots beside the git folder): old recordings there cannot be seen');
+  const stale = [...new Set(data.stale.map(s => `phone/${s.recording}`))];
+  if (stale.length) reasons.push(`${stale.length} recording(s) of this machine were not found there (send them: remote-data.js): ${some(stale)}`);
+  if (data.thin.length) reasons.push(`${data.thin.length} folder(s) hold fewer recordings there than here (the sweeps saw fewer cases; remote-data.js check): ${some(data.thin.map(([folder, there, here]) => `phone/${folder} (${there} there, ${here} here)`))}`);
+  const skipped = report.files.flatMap(f => f.tests.filter(row => row[1] === 'skip' || row[1] === 'not-run').map(row => ({ key: `${f.file} :: ${row[0]}`, reason: row[2] })));
+  const alone = skipped.filter(s => !(data.witness && data.witness.has(s.key)));
+  if (alone.length) reasons.push(`${alone.length} test(s) did not run there, without a name in ${LIST_NAME} and without the same skip in a report of the PC for this commit: ${some(alone.map(s => `${s.key} (${String(s.reason).slice(0, 80) || 'no reason given'})`))}`);
+  return { reasons, skips, excused: skipped.length - alone.length };
+}
+
+/** The verdict: {code, line}. `problem`: why there is no valid report. `found`: the answer of gaps. */
+function judge(report, found, problem) {
   if (!report) return { code: 3, line: `REMOTE_RUN INCOMPLETE: ${problem}. Not a pass and not a failure: run again` };
   const tests = report.files.flatMap(f => f.tests);
-  const left = tests.filter(row => perTest.DID_NOT_RUN.has(row[1])).length;
-  const what = `${report.tier} tier${report.filter ? ` (only ${report.filter})` : ''} of ${report.commit.slice(0, 12)} on ${report.platform}: ${report.planned.length} files, ${tests.length} tests, ${left} did not run, ${(report.wallMs / 1000).toFixed(0)} s`;
-  if (report.exit === 1) return { code: 1, line: `REMOTE_RUN FAIL ${what}; ${report.verdict}` };
-  if (report.exit !== 0) return { code: 3, line: `REMOTE_RUN INCOMPLETE: ${what}; exit ${report.exit}, ${report.verdict}` };
-  if (!report.planned.length) return { code: 3, line: `REMOTE_RUN INCOMPLETE: ${what}: nothing ran` };
-  if (stale.length) return { code: 3, line: `REMOTE_RUN INCOMPLETE: ${what}; ${new Set(stale.map(s => s.recording)).size} recording(s) of this machine were not found there: send them (remote-data.js), then run again` };
+  const count = skipCount({ files: found.skips.files, tests: found.skips.tests, steps: Number.isInteger(found.skips.steps) ? found.skips.steps : 0 });
+  const what = `(${report.tier}${report.filter ? `, only ${report.filter}` : ''}; ${count}) of ${report.commit.slice(0, 12)} on ${report.platform}: ${report.planned.length} jobs, ${tests.length} tests${found.excused ? `, ${found.excused} skipped as on the PC` : ''}, ${(report.wallMs / 1000).toFixed(0)} s`;
+  const also = found.reasons.length ? `; and not complete: ${found.reasons.join('; ')}` : '';
+  if (report.exit === 1) return { code: 1, line: `REMOTE_RUN FAIL ${what}; ${report.verdict}${also}` };
+  if (report.exit !== 0) return { code: 3, line: `REMOTE_RUN INCOMPLETE: ${what}; exit ${report.exit}, ${report.verdict}${also}` };
+  if (!report.planned.length) return { code: 3, line: `REMOTE_RUN INCOMPLETE: ${what}: nothing ran${also}` };
+  if (found.reasons.length) return { code: 3, line: `REMOTE_RUN INCOMPLETE: ${what}; ${found.reasons.join('; ')}. Not a pass and not a failure` };
   return { code: 0, line: `REMOTE_RUN PASS ${what}. An early check, NOT the merge check` };
 }
 
@@ -338,6 +437,8 @@ async function main(argv) {
   if (o.tier === 'changed') {
     const base = git(['merge-base', o.ref, commit]);
     if (base.status !== 0 || !SHA.test(base.stdout.trim())) throw new Refused(`no merge base of ${o.ref} and ${commit}`);
+    // Review 135, L5: `--changed wo/X` for the head of wo/X itself has no changed file; only the smoke set would run and the line would say PASS.
+    if (base.stdout.trim() === commit) throw new Refused(`--changed: ${o.ref} holds ${commit.slice(0, 12)} itself, so no file is changed against it. Give the branch to compare with (default master), or run --full`);
     tier = ['--changed', base.stdout.trim()];
   }
   if (!o.direct) {   // the watched job: the same call again, inside watch-job.js
@@ -352,21 +453,31 @@ async function main(argv) {
     const args = [...tier, ...(o.only ? ['--only', o.only] : []), ...(o.jobs ? ['--jobs', o.jobs] : [])];
     answer = await callAgent(settings, { nonce: crypto.randomBytes(8).toString('hex'), commit, tier: o.tier, only: o.only, args, waitMin: o.waitMin, silenceSec: o.silenceSec }, o);
   }
-  let stale = [];
+  let gap = null;
   if (answer.report) {
-    const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir']).stdout.trim();
-    const phone = path.join(path.dirname(common), 'phone');
-    stale = staleRecordings(answer.report, phone);
-    if (answer.report.layout !== 'main folder') console.log('NOTE "repo" of the settings is a worktree there: some tests skip or read other data than in a clone that holds the local data');
-    const thin = thinFolders(answer.report, folder => { try { return fs.readdirSync(path.join(phone, folder)).filter(name => RECORDINGS.test(name)).length; } catch (_) { return 0; } });
-    if (thin.length) console.log(`NOTE the copy there is old: ${thin.length} folder(s) that the tests listed hold fewer recordings than here, first phone/${thin[0][0]} (${thin[0][1]} there, ${thin[0][2]} here); see remote-data.js check`);
-    for (const recording of [...new Set(stale.map(s => s.recording))].slice(0, 20)) {
-      const users = stale.filter(s => s.recording === recording);
+    const report = answer.report;
+    const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    const phone = common.status === 0 && common.stdout.trim() ? path.join(path.dirname(common.stdout.trim()), 'phone') : '';
+    const data = { found: Boolean(phone) && fs.existsSync(path.join(phone, 'screenshots')), stale: [], thin: [], witness: witnessSkips(target, report) };   // review 135, L3: no folder here is not "nothing is old there"
+    if (data.found) {
+      data.stale = staleRecordings(report, phone);
+      data.thin = thinFolders(report, folder => { try { return fs.readdirSync(path.join(phone, folder)).filter(name => RECORDINGS.test(name)).length; } catch (_) { return 0; } });
+    }
+    let mine;
+    try {
+      const text = args => { const done = git(args, { maxBuffer: 1 << 26 }); if (done.status !== 0) throw new Error(`git ${args[0]} gave no answer`); return done.stdout; };
+      mine = plannedHere(text, commit, { tier: o.tier, only: o.only, platform: report.platform, base: tier[1] });
+    } catch (error) { mine = { problem: error.message }; }
+    gap = gaps(report, mine, data);
+    for (const [folder, there, here] of data.thin.slice(0, 20)) console.log(`FEWER THERE phone/${folder}: ${there} recording(s) there, ${here} here`);
+    for (const recording of [...new Set(data.stale.map(s => s.recording))].slice(0, 20)) {
+      const users = data.stale.filter(s => s.recording === recording);
       console.log(`NOT FOUND THERE phone/${recording}: ${users.length} look(s), first ${users[0].file}${users[0].name ? ` :: ${users[0].name}` : ' (outside of a test)'}`);
     }
-    try { console.log(`REPORT: ${perTest.writeReport(target, answer.report)}`); } catch (error) { answer = { report: null, problem: `the report cannot be saved here (${error.message})` }; }
+    for (const reason of gap.reasons) console.log(`NOT COMPLETE ${reason}`);
+    try { console.log(`REPORT: ${perTest.writeReport(target, { ...report, remote: true })}`); } catch (error) { answer = { report: null, problem: `the report cannot be saved here (${error.message})` }; }   // remote: it is not a report of this machine
   }
-  const verdict = judge(answer.report, stale, answer.problem);
+  const verdict = judge(answer.report, gap, answer.problem);
   console.log(verdict.line);
   return verdict.code;
 }
@@ -383,4 +494,4 @@ if (require.main === module) {
     });
   }
 }
-module.exports = { agentLine, openReport, staleRecordings, thinFolders, judge, settingsFile, readSettings, sshCall, nodeThere, takeLock, runByHand, parse, nameOf, Refused, MARK };
+module.exports = { agentLine, openReport, staleRecordings, thinFolders, plannedHere, witnessSkips, gaps, judge, settingsFile, readSettings, sshCall, nodeThere, takeLock, runByHand, parse, nameOf, Refused, MARK };

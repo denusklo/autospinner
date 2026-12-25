@@ -33,4 +33,4 @@ Closing rule for the rest: a row in state "not worth it" or "fixed" is closed. A
 
 ## 5. The second test machine (issue #86)
 
-A run on the Mac mini, the comparison of two machines and the copy of the recordings are commands, not manual checks: [SECOND-MACHINE.md](SECOND-MACHINE.md). By hand stays: after a change of the system, of Python or of a library on either machine, an old equality proof does not count any more.
+A run on the Mac mini, the comparison of two machines and the copy of the recordings are commands, not manual checks: [SECOND-MACHINE.md](SECOND-MACHINE.md). After a change of the system, of Python or of a library an old equality proof does not count any more: the proof holds the versions in the reports against each other and against the PC as it is now. By hand stays: the present state of the second machine (the proof sees it only in its newest report), and `py-report-ab.js` on the PC after a change of `py_report.py`.

@@ -376,7 +376,7 @@ test('part D: the runner stops with exit 2 and names file and line when a test c
   const dir = tempDir('rt-classes-');
   const shared = path.join(dir, 'docs', 'shared-harness');
   fs.mkdirSync(shared, { recursive: true });
-  for (const name of ['run-tests.js', 'check_test_classes.py', 'platform.js', 'per-test.js']) fs.copyFileSync(path.join(__dirname, name), path.join(shared, name));
+  for (const name of ['run-tests.js', 'check_test_classes.py', 'platform.js', 'per-test.js', 'tier-names.js']) fs.copyFileSync(path.join(__dirname, name), path.join(shared, name));
   fs.writeFileSync(path.join(shared, 'platform-skips.json'), '{"skips": []}');   // work order 135: the list of this repository names files that the copy does not have
   const late = 'import unittest\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        pass\n\nif __name__ == "__main__":\n    unittest.main()\n\nclass B(unittest.TestCase):\n    def test_b(self):\n        pass\n';
   const ok = 'import unittest\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        pass\n\nif __name__ == "__main__":\n    unittest.main()\n';
@@ -841,9 +841,10 @@ test('work order 121: a file under android/ that no test reaches is named in one
 });
 
 test('work order 121: the discovery does not enter the output folders of Gradle', () => {
-  const source = fs.readFileSync(path.join(__dirname, 'run-tests.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, 'tier-names.js'), 'utf8');   // review 135: the list of the folders moved there, one place for run-tests.js and remote-run.js
   const line = source.split(/\r?\n/).find(text => text.startsWith('const SKIP_DIRS'));
   for (const name of ['build', '.gradle']) assert.ok(line.includes(`'${name}'`), name);
+  assert.match(fs.readFileSync(path.join(__dirname, 'run-tests.js'), 'utf8'), /if \(!SKIP_DIRS\.has\(entry\.name\)\) walk\(/, 'the walk of the runner uses that list');
   const hidden = spawnSync('git', ['-C', path.join(__dirname, '..', '..'), 'ls-files', '*/build/*', '*/.gradle/*'], { encoding: 'utf8' });
   assert.strictEqual(hidden.status, 0, hidden.stderr);
   assert.strictEqual(hidden.stdout, '', 'no tracked file is in a folder that the discovery skips');
@@ -863,20 +864,46 @@ test('review M2: SLOW is INCOMPLETE (exit 3) in --full, never PASS; --fast and -
   const ok = { file: 'a.py', code: 0 };
   const slow = { file: 'b.py', code: 0, slow: true };
   const bad = { file: 'c.py', code: 1 };
-  assert.deepStrictEqual(runner.finalVerdict([ok], { full: true, changedMode: false }), { code: 0, line: 'RUN_TESTS PASS (full)' });
+  const none = '; 0 platform skips: 0 files, 0 tests, 0 steps)';   // review 135, M3: the last line carries the platform skips on every machine
+  assert.deepStrictEqual(runner.finalVerdict([ok], { full: true, changedMode: false }), { code: 0, line: `RUN_TESTS PASS (full${none}` });
   const incomplete = runner.finalVerdict([ok, slow], { full: true, changedMode: false });
   assert.strictEqual(incomplete.code, 3);
   assert.match(incomplete.line, /^RUN_TESTS INCOMPLETE: 1 files slow, machine busy: run again \(b\.py\)$/);
   assert.doesNotMatch(incomplete.line, /PASS/);
   const fast = runner.finalVerdict([ok, slow], { full: false, changedMode: false });
   assert.strictEqual(fast.code, 0);
-  assert.match(fast.line, /^RUN_TESTS PASS \(fast, 1 SLOW \(machine busy\): b\.py\)$/);
+  assert.strictEqual(fast.line, `RUN_TESTS PASS (fast, 1 SLOW (machine busy): b.py${none}`);
   const changed = runner.finalVerdict([ok, slow], { full: true, changedMode: true, changedNote: ', changed mode: 2 of 9 files, NOT the merge check' });
   assert.strictEqual(changed.code, 0);
   assert.match(changed.line, /SLOW \(machine busy\): b\.py/);
   const failed = runner.finalVerdict([ok, slow, bad], { full: true, changedMode: false });
   assert.strictEqual(failed.code, 1);
-  assert.match(failed.line, /^RUN_TESTS FAIL \(full\), 1 SLOW: b\.py$/);
+  assert.strictEqual(failed.line, `RUN_TESTS FAIL (full, 1 SLOW: b.py${none}`);
+});
+
+test('review 135 M3: the name rule and the job names that remote-run.js counts with are the ones of discover() and plan()', () => {
+  const names = require('./tier-names.js');
+  const files = runner.discover();
+  for (const file of files) assert.ok(names.isTestPath(file), file);
+  const repo = path.join(__dirname, '..', '..');
+  const tracked = spawnSync('git', ['-C', repo, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout.split('\0').filter(Boolean);
+  assert.ok(tracked.length > 100);
+  for (const file of tracked.filter(names.isTestPath)) assert.ok(files.includes(file) || !fs.existsSync(path.join(repo, file)), `${file}: a tracked test file by the rule that discover() does not find`);
+  for (const [file, yes] of [['verify.js', true], ['a/verify.js', false], ['a/test_x.py', true], ['test-x.js', true], ['a/test_x.py.bak', false], ['a/test_x.bak.py', false], ['a/build/test_x.py', false], ['phone/screenshots/r/test_x.py', false], ['a/testx.py', false], ['a/test_x.txt', false]]) {
+    assert.strictEqual(names.isTestPath(file), yes, file);
+  }
+  const tiers = runner.loadTiers();
+  const log = console.log;
+  console.log = () => {};   // in a worktree the planner prints a line for each file that needs the main folder
+  try {
+    for (const full of [true, false]) {
+      const jobs = runner.plan(files, tiers, full, [], [], 'win32');
+      const bases = [...new Set(jobs.map(job => job.base))];
+      assert.deepStrictEqual(bases.flatMap(file => names.jobNames(file, tiers, full)), jobs.map(job => job.file), `full ${full}`);
+    }
+  } finally { console.log = log; }
+  assert.deepStrictEqual(names.jobNames('a.py', { shards: { 'a.py': 3 } }, true), ['a.py#1/3', 'a.py#2/3', 'a.py#3/3']);
+  assert.deepStrictEqual([names.jobNames('verify.js', { verifyShards: 2 }, true), names.jobNames('verify.js', { verifyShards: 2 }, false), names.jobNames('a.js', { shards: { 'a.js': 3 } }, true)], [['verify.js#1/2', 'verify.js#2/2'], ['verify.js'], ['a.js']]);
 });
 
 test('review L: a bad ref gives one clear line and exit 2, no stack trace', () => {

@@ -35,12 +35,19 @@ Single tests (work order 135, issue #86): every Python file runs through py_repo
   - `SKIPPED TESTS` lines after the table: how many tests did NOT run, by reason, on every machine (a missing recording is a skip with a count, never a silent pass). A file whose tests were all
     skipped shows SKIP, not PASS, and the last line gives the number. The exit code does not change.
   - platform-skips.json names the tests that cannot run on this platform (platform.js: exact names, a reason, no patterns). They are left out, counted and printed (`PLATFORM SKIP`). The list is
-    checked at the start of every run, on every platform: an entry without its file or test stops the run (exit 2); a name that its file did not report as skipped is a failure.
+    read and checked by ONE function (platform.js, loadSkips) at the start of every run, on every platform: an entry without its file or test, or an entry that would leave anything out on
+    Windows, stops the run (exit 2); a name that its file did not report as skipped is a failure. On Windows (the merge machine) no file and no test is ever left out (review 135, H1).
+  - The LAST line carries the platform skips on every machine (review 135, M3): `RUN_TESTS PASS (full; N platform skips: F files, T tests, S steps)`: F whole files and T single tests that
+    this run left out by the list, S steps of harness-check.js that the list leaves out on this platform (this program runs no step). On Windows all are 0. Tests that were skipped for
+    another reason (a recording that is not here) stand before it: `, K tests skipped`.
+  - The run knows by itself what it planned: a planned job without exactly one result, or a planned test of a Python file that has no result although its file ended with exit 0
+    (`not-run`), makes the run `RUN_TESTS INCOMPLETE` (exit 3), never PASS.
   - `RECORDINGS` line: how many tests ran although they looked in vain for a recording (py_report.py, `missing`); the JSON names them. Some code looks for an optional file, so this is a number to
     compare, not a failure: remote-run.js and compare-results.js judge it.
   --json PATH (or env RUN_TESTS_JSON, which harness-check.js passes on): the result of every test, the commit and the state of the working tree as JSON. PATH is a new file, or a folder
     (then the name is made from the commit, the tier, the platform and the time). compare-results.js compares two of them; remote-run.js brings one from the second machine.
-  --skipped-on PLATFORM (win32, darwin, linux): only the files that hold a test which platform-skips.json leaves out on that platform (what the second machine cannot show).
+  --skipped-on PLATFORM (win32, darwin, linux): only the files that hold a test which platform-skips.json leaves out on that platform (what the second machine cannot show). The last line
+    says that this is a PART of the tier.
 Tier data: docs/shared-harness/test-tiers.json ({"slow": [relative paths], "skip": [files that match the name pattern but are not tests], "shards": {relative path of a unittest file: number of parallel shards}, "needsMainFolder": [files that cannot pass in a builder worktree], "smoke": [files that --changed always runs]}). A file that is not listed is fast; keep each fast file under about 5 s.
 Discovery: test_*.py, test-*.js under the repository (not .git, node_modules, .venv, phone/screenshots, build, .gradle, *.bak*), plus verify.js.
 The phone app (work order 121, issue #82): the Gradle tests of android/ are in NO tier here (they need the Android SDK and a filled Gradle cache). Run them with `node docs/shared-harness/harness-check.js --android`.
@@ -55,15 +62,15 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const platformList = require('./platform.js');
 const perTest = require('./per-test.js');
+const { SKIP_DIRS, isTestName, isTestPath, jobNames } = require('./tier-names.js');   // review 135, M3: the name rule and the job names, shared with remote-run.js
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const SKIP_DIRS = new Set(['.git', 'node_modules', '.venv', 'screenshots', '__pycache__', 'portfolio-assets', 'build', '.gradle']);   // build, .gradle: outputs of the Gradle project in android/ (work order 121)
 
 function walk(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       if (!SKIP_DIRS.has(entry.name)) walk(path.join(dir, entry.name), out);
-    } else if (/^test[_-].*\.(py|js)$/.test(entry.name) && !entry.name.includes('.bak')) {
+    } else if (isTestName(entry.name)) {
       out.push(path.relative(ROOT, path.join(dir, entry.name)).replace(/\\/g, '/'));
     }
   }
@@ -116,14 +123,15 @@ function schedule(jobs, timings) {
   return jobs.slice().sort((a, b) => weight(b) - weight(a) || a.file.localeCompare(b.file));
 }
 
-// `entries`: platform-skips.json. `notRun` (work order 135) collects the files that this run leaves out as a whole: {file, why, reason}.
-function plan(files, tiers, full, entries = [], notRun = []) {
+// `entries`: platform-skips.json. `notRun` (work order 135) collects the files that this run leaves out as a whole: {file, why, reason}. `platformName`: tests only.
+// On win32 no file is left out by the list, whatever the entries say (platform.js, skipsOf).
+function plan(files, tiers, full, entries = [], notRun = [], platformName = process.platform) {
   const slow = new Set(tiers.slow || []);
   const skip = new Set(tiers.skip || []);
   // Files that only work in the main folder (their rule names the main folder's path, e.g. the hook tests). A builder worktree skips them
   // and says so; they run in the main folder after the merge.
   const main = new Set(mainFolder() === ROOT ? [] : tiers.needsMainFolder || []);
-  const platform = new Map(files.map(file => [file, platformList.skipsOf(entries, file).whole]).filter(([, reason]) => reason));
+  const platform = new Map(files.map(file => [file, platformList.skipsOf(entries, file, platformName).whole]).filter(([, reason]) => reason));
   for (const file of files) {
     if (skip.has(file) || (!full && slow.has(file))) continue;
     if (platform.has(file)) notRun.push({ file, why: 'platform', reason: platform.get(file) });
@@ -407,7 +415,8 @@ function runOne(job, timeoutMs, options = {}) {
     }
     // Outside Windows the child leads its own process group, so that a timeout can end the group (its descendants) by the group ID, never by name.
     const env = testEnv(root);
-    const isPython = (job.args || []).some(arg => /(^|[\\/])(py_report|shard_unittest)\.py$/.test(arg));
+    // job.direct (py-report-ab.js): the file runs as before work order 135, without a report and without the probes (py_report.install does nothing when it gets neither variable)
+    const isPython = !job.direct && (job.args || []).some(arg => /(^|[\\/])(py_report|shard_unittest)\.py$/.test(arg));
     const report = path.join(root, perTest.REPORT_NAME);
     if (isPython) {   // work order 135: py_report.py and shard_unittest.py read these two and remove them before the test starts
       env.RUN_TESTS_REPORT = report;
@@ -505,12 +514,12 @@ function killTree(child, deps = {}) {
   }
   // Work order 135: a descendant that was started detached leads a group of its own, so the end of the child's group does not reach it (Windows finds it by its parent ID). The table is
   // read while the child still runs: once a parent has ended, its children belong to init and the link is gone. Not reached: a process that starts between the reading and the end.
-  const tree = platformList.descendantsOf(pid, platformList.processTable());
+  const tree = platformList.descendantsOf(pid, platformList.processTable() || []);   // no table: the group of the child is still ended below
   let group = true;
   try { process.kill(-pid, 'SIGKILL'); }   // the child leads its own process group (spawn detached): the group ID is the child's PID
   catch (_) { group = false; try { child.kill('SIGKILL'); } catch (_) { /* gone */ } }
   // What is left of the tree has a group of its own: ended by its process ID, when that number still is the process that was read (the same start time).
-  const now = tree.length ? platformList.processTable() : [];
+  const now = tree.length ? platformList.processTable() || [] : [];
   const left = tree.filter(p => now.some(q => q.pid === p.pid && q.start === p.start));
   for (const p of left) { try { process.kill(p.pid, 'SIGKILL'); } catch (_) { /* gone */ } }
   return `ended the process tree of its own child (PID ${pid}, ${group ? 'its process group' : 'its process group could not be ended'}, ${left.length} descendant(s) outside the group), by process ID; no process was ended by name`;
@@ -605,7 +614,7 @@ const TEST_FILE = /(^|\/)(test[_-][^/]*\.(py|js)|verify\.js)$/;
 const QUOTED = /(["'`])((?:\\.|(?!\1)[^\\\r\n]){1,240})\1/g;
 // A change here can change every test file (the runner sets the environment of every test, test-tiers.json decides what runs and how it is sharded).
 const GLOBAL_TRIGGERS = ['requirements.txt', 'docs/shared-harness/shard_unittest.py', 'docs/shared-harness/run-tests.js', 'docs/shared-harness/test-tiers.json', 'docs/shared-harness/cpu_run.py',
-  'docs/shared-harness/py_report.py', 'docs/shared-harness/per-test.js', 'docs/shared-harness/platform.js', 'docs/shared-harness/platform-skips.json'];
+  'docs/shared-harness/py_report.py', 'docs/shared-harness/per-test.js', 'docs/shared-harness/platform.js', 'docs/shared-harness/platform-skips.json', 'docs/shared-harness/tier-names.js'];
 const ANDROID_ONLY = /^android\//;   // work order 121: the Gradle project; its own tests run with harness-check.js --android, not in these tiers
 const INERT = /\.md$/i;   // prose: a changed file of this kind that no test reaches selects nothing; any other unreached file selects the full tier
 
@@ -802,18 +811,27 @@ function printChanged(changed, ref, result, total) {
 
 // The last line and the exit code (work order 78 round 2, review M2). A file that passed only on the second run (SLOW, machine busy) did not prove its
 // test in the normal run: in the merge check (--full, not --changed) that is INCOMPLETE (exit 3), never PASS. --fast and --changed pass and name the files.
-function finalVerdict(results, { full, changedMode, changedNote = '' }) {
+// Review 135 (M3): the last line carries the platform skips on every machine, and the run is INCOMPLETE when it holds less than it planned.
+//   planned: the names of the jobs that this run planned (main gives them; without the list the results are taken as they are: unit tests of this function)
+//   skips: {files, steps}: whole files that the list left out of this run, steps of harness-check.js that the list leaves out on this platform. The single tests are counted from the rows.
+function finalVerdict(results, { full, changedMode, changedNote = '', planned = null, skips = {} }) {
   const tier = full ? 'full' : 'fast';
   const failed = results.filter(r => r.code !== 0);
   const slow = results.filter(r => r.slow);
   const names = slow.map(r => r.file).join(', ');
-  const left = results.reduce((sum, r) => sum + (r.tests || []).filter(row => perTest.DID_NOT_RUN.has(row[1])).length, 0);
-  changedNote += left ? `, ${left} test${left === 1 ? '' : 's'} did not run` : '';   // work order 135: named in the SKIPPED TESTS and PLATFORM SKIP lines
-  if (failed.length) return { code: 1, line: `RUN_TESTS FAIL (${tier}${changedNote})${slow.length ? `, ${slow.length} SLOW: ${names}` : ''}` };
+  const rows = status => results.flatMap(r => (r.tests || []).filter(row => row[1] === status).map(row => `${r.file} :: ${row[0]}`));
+  const skipped = rows('skip').length;
+  changedNote += skipped ? `, ${skipped} test${skipped === 1 ? '' : 's'} skipped` : '';   // named in the SKIPPED TESTS lines
+  const count = `; ${platformList.skipCount({ files: skips.files || 0, tests: rows('platform-skip').length, steps: skips.steps || 0 })})`;
+  if (failed.length) return { code: 1, line: `RUN_TESTS FAIL (${tier}${changedNote}${slow.length ? `, ${slow.length} SLOW: ${names}` : ''}${count}` };
+  const lacking = (planned || []).filter(name => results.filter(r => r.file === name).length !== 1);
+  if (lacking.length) return { code: 3, line: `RUN_TESTS INCOMPLETE: ${lacking.length} of ${planned.length} planned job(s) without exactly one result, first ${lacking[0]}: not a pass` };
+  const lost = rows('not-run');
+  if (lost.length) return { code: 3, line: `RUN_TESTS INCOMPLETE: ${lost.length} planned test(s) have no result although their file ended with exit 0, first ${lost[0]}: not a pass` };
   if (slow.length && full && !changedMode) {
     return { code: 3, line: `RUN_TESTS INCOMPLETE: ${slow.length} files slow, machine busy: run again (${names})` };
   }
-  return { code: 0, line: `RUN_TESTS PASS (${tier}${changedNote}${slow.length ? `, ${slow.length} SLOW (machine busy): ${names}` : ''})` };
+  return { code: 0, line: `RUN_TESTS PASS (${tier}${changedNote}${slow.length ? `, ${slow.length} SLOW (machine busy): ${names}` : ''}${count}` };
 }
 
 async function main() {
@@ -831,9 +849,7 @@ async function main() {
   const files = discover();
   const tiers = loadTiers();
   let entries;
-  try { entries = platformList.readSkips(); } catch (error) { console.error(`RUN_TESTS ERROR: ${error.message}`); return 2; }
-  const problems = platformList.skipProblems(entries, [...files, ...platformList.HARNESS_STEPS]);
-  if (problems.length) { console.error(`RUN_TESTS ERROR: ${platformList.LIST_NAME}:\n  ${problems.join('\n  ')}`); return 2; }
+  try { entries = platformList.loadSkips({ files }); } catch (error) { console.error(`RUN_TESTS ERROR: ${error.message}`); return 2; }   // read AND checked: the one way to the list
   const target = arg('--json') || process.env.RUN_TESTS_JSON || '';
   const targetProblem = target ? perTest.targetProblem(target) : '';
   if (targetProblem) { console.error(`RUN_TESTS ERROR: --json: ${targetProblem}`); return 2; }
@@ -867,6 +883,7 @@ async function main() {
     const named = file => entries.some(entry => entry.file === file && !entry.runsOn.includes(other));
     jobs = jobs.filter(job => named(job.base));
     notRun.splice(0, notRun.length, ...notRun.filter(s => named(s.file)));
+    changedNote += `, only the files of --skipped-on ${other}: a PART of the tier`;   // review 135, L4
   }
   if (argv.includes('--list')) { console.log(jobs.map(job => job.file).join('\n')); return 0; }
   const concurrency = defaultJobs(os.cpus().length, process.env, arg('--jobs'));
@@ -907,11 +924,14 @@ async function main() {
     fs.writeFileSync(TIMINGS_FILE, JSON.stringify({ ...(full && !changedMode ? {} : loadTimings()), ...timingsNow }, null, 1) + '\n');
     console.log(`timings of ${Object.keys(timingsNow).length} passed files recorded in ${path.relative(ROOT, TIMINGS_FILE)}`);
   }
-  const verdict = finalVerdict(results, { full, changedMode, changedNote });
+  const skips = { files: notRun.filter(s => s.why === 'platform').length, steps: platformList.stepsLeftOut(entries).length };
+  const planned = jobs.map(job => job.file);
+  const verdict = finalVerdict(results, { full, changedMode, changedNote, planned, skips });
   if (target) {
     const report = perTest.buildReport({
+      platformSkips: { ...skips, tests: results.reduce((sum, r) => sum + (r.tests || []).filter(row => row[1] === 'platform-skip').length, 0) }, environment: perTest.environmentOf(pythonCommand()),
       before: git, after: perTest.gitState(ROOT), layout: mainFolder() === ROOT ? 'main folder' : 'worktree', tier: changedMode ? 'changed' : full ? 'full' : 'fast', filter: arg('--only') || (other ? `--skipped-on ${other}` : ''),
-      started: new Date(started).toISOString(), wallMs: wall, jobs: concurrency, verdict, planned: jobs.map(job => job.file), notRun, results, statusOf,
+      started: new Date(started).toISOString(), wallMs: wall, jobs: concurrency, verdict, planned, notRun, results, statusOf,
     });
     try { console.log(`JSON: ${perTest.writeReport(target, report)}`); }
     catch (error) { console.error(`RUN_TESTS ERROR: --json: ${error.message}`); console.log(verdict.line); return verdict.code || 2; }
@@ -922,6 +942,6 @@ async function main() {
 
 if (require.main === module) main().then(code => process.exit(code), error => { console.error(error); process.exit(1); });
 module.exports = {
-  discover, plan, loadTiers, schedule, pythonCommand, testEnv, runOne, runAll, retryTimeouts, table, statusOf,
+  isTestPath, jobNames, discover, plan, loadTiers, loadTimings, schedule, pythonCommand, testEnv, runOne, runAll, retryTimeouts, table, statusOf,
   priorityLevel, setPriority, defaultJobs, REMOVE_TRIES, RM_OPTIONS, tempState, resetTempState, interruptCleanup, installInterruptCleanup, makeTempRoot, isOwnRoot, measureTree, removeRoot, retryPending, recheckRoots, tempLine, TEMP_PREFIX, retryable, fileLimitSec, missingTimings, killTree, loadFactor, busyBetween, LOAD_STEPS, checkTestClasses, changedFiles, buildGraph, selectChanged, printChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
 };

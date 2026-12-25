@@ -27,8 +27,9 @@ const RUNNER_OUTPUT = [
   'WARNING temp root run-tests-abc123 of a.py is still there after the end of the run: a process still holds something below it',
   'TEMP: tests left 2 entries (4 files and folders, 0.0 KB) in their temp roots, removed by the runner; 1 file(s) leak: a.py 2 (4 files and folders, 0.0 KB); TEMP LEFT BEHIND: run-tests-abc123',
   'some other line of no interest',
-  'RUN_TESTS PASS (fast)',
+  'RUN_TESTS PASS (fast; 0 platform skips: 0 files, 0 tests, 0 steps)',
 ].join('\n');
+const NO_SKIPS = '0 platform skips: 0 files, 0 tests, 0 steps';
 
 async function capture(fn) {
   const printed = [];
@@ -45,14 +46,14 @@ test('a PASS of the test step prints the TEMP line and every WARNING line of the
   const { code, printed } = await capture(() => check.all([['tests (fast tier)', 'node', ['x']]], { run, ok: () => true }));
   assert.strictEqual(code, 0);
   const text = printed.join('\n');
-  assert.match(text, /^PASS tests \(fast tier\) \(exit 0, [\d.]+ s\): RUN_TESTS PASS \(fast\)$/m);
+  assert.match(text, /^PASS tests \(fast tier\) \(exit 0, [\d.]+ s\): RUN_TESTS PASS \(fast; 0 platform skips: 0 files, 0 tests, 0 steps\)$/m);
   assert.match(text, /^TEMP: tests left 2 entries .*TEMP LEFT BEHIND: run-tests-abc123$/m);
   assert.match(text, /^WARNING 1 slow-tier file\(s\) without a recorded time/m);
   assert.match(text, /^WARNING temp root run-tests-abc123 of a\.py is still there/m);
   assert.match(text, /^EXTENDED big\.py: /m);
   assert.match(text, /^MACHINE: 12 %/m);
   assert.doesNotMatch(text, /some other line of no interest/);
-  assert.match(text, /^HARNESS_CHECK PASS$/m);
+  assert.strictEqual(printed[printed.length - 1], `HARNESS_CHECK PASS (steps; ${NO_SKIPS})`);
 });
 
 test('a PASS of another step prints its WARNING lines only; a step without a warning prints one line', async () => {
@@ -62,7 +63,7 @@ test('a PASS of another step prints its WARNING lines only; a step without a war
   assert.ok(printed.includes('WARNING a validator warns'));
   assert.ok(!printed.some(line => line.startsWith('TEMP:')), 'the TEMP line is a line of the test runner');
   const quiet = await capture(() => check.all([['shared validator', 'node', ['v']]], { run: () => ({ status: 0, stdout: 'OK done', stderr: '' }), ok: () => true }));
-  assert.deepStrictEqual(quiet.printed.filter(line => !line.startsWith('PASS ') && line !== 'HARNESS_CHECK PASS'), []);
+  assert.deepStrictEqual(quiet.printed.filter(line => !line.startsWith('PASS ') && line !== `HARNESS_CHECK PASS (steps; ${NO_SKIPS})`), []);
 });
 
 test('a failing step stops the run, prints its whole output on stderr and no later step starts', async () => {
@@ -94,29 +95,98 @@ test('the filter matches the lines that run-tests.js really prints (the temp lin
   assert.deepStrictEqual(check.summaryLines('git diff --check', ['x', 'TEMP: t', 'WARNING w']), ['WARNING w']);
 });
 
-test('work order 135: in a declared root the run says that it is an early check; a step that platform-skips.json names for this platform is told and not started', async () => {
-  const steps = [['shared validator', 'node', ['v.js']], ['codex harness validator', 'node', ['.codex/hooks/validate-harness.js']]];
+const CODEX = '.codex/hooks/validate-harness.js';
+const STEPS = [['shared validator', 'node', ['v.js'], 'v.js'], ['codex harness validator', 'node', [CODEX], CODEX]];
+function madeUpList(skips) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-check-list-'));
+  const file = path.join(dir, 'list.json');
+  fs.writeFileSync(file, JSON.stringify({ skips }));
+  return { file, remove: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('work order 135: in a declared root the run says that it is an early check; the step that platform-skips.json names for this platform is told, counted and not started', async () => {
+  const steps = STEPS;
   const started = [];
   const run = (command, args) => { started.push(args[0]); return { status: 0, stdout: 'fine', stderr: '' }; };
-  const second = await capture(() => check.all(steps, { run, state: { ok: true, declared: true, why: '' }, platform: 'darwin' }));
+  const second = await capture(() => check.all(steps, { mode: 'full', run, state: { ok: true, declared: true, why: '' }, platform: 'darwin' }));
   assert.strictEqual(second.code, 0);
   assert.deepStrictEqual(started, ['v.js']);
   assert.match(second.printed.join('\n'), /^ROOT .*declared on this machine \(second machine, early checks only\)$/m);
   assert.match(second.printed.join('\n'), /^PLATFORM SKIP codex harness validator: .*fixed root/m);
-  assert.strictEqual(second.printed[second.printed.length - 1], 'HARNESS_CHECK PASS (second machine: an early check, NOT the merge check)');
+  assert.strictEqual(second.printed[second.printed.length - 1], 'HARNESS_CHECK PASS (full, second machine: an early check, NOT the merge check; 1 platform skips: 0 files, 0 tests, 1 steps)');
   started.length = 0;
-  const pc = await capture(() => check.all(steps, { run, state: { ok: true, declared: false, why: '' }, platform: 'win32' }));
-  assert.deepStrictEqual([started, pc.printed[pc.printed.length - 1]], [['v.js', '.codex/hooks/validate-harness.js'], 'HARNESS_CHECK PASS'], 'on the PC every step runs and the last line is the one of before');
+  const pc = await capture(() => check.all(steps, { mode: 'full', run, state: { ok: true, declared: false, why: '' }, platform: 'win32' }));
+  assert.deepStrictEqual([started, pc.printed[pc.printed.length - 1]], [['v.js', CODEX], `HARNESS_CHECK PASS (full; ${NO_SKIPS})`], 'on the PC every step runs and the last line says that nothing was left out');
+  assert.doesNotMatch(pc.printed.join('\n'), /PLATFORM SKIP/);
   started.length = 0;
   const refused = await capture(() => check.all(steps, { run, state: { ok: false, declared: false, why: 'wrong repository root: X (this machine has not declared it)' } }));
   assert.deepStrictEqual([refused.code, started], [1, []]);
   assert.match(refused.errors.join(''), /^HARNESS_CHECK FAIL wrong repository root: X \(this machine has not declared it\)/);
 });
 
+test('review 135 H1: a made-up list that would leave something out on Windows is REFUSED before the first step, on the PC and elsewhere: a refusal, not a skip', async () => {
+  // the three entries of the review: two steps of harness-check.js and one test file, each left out on win32
+  const list = madeUpList([
+    { file: 'docs/shared-harness/validate-shared-harness.js', test: '(whole file)', runsOn: ['darwin'], reason: 'made up by the review: a step that the PC would leave out' },
+    { file: 'docs/shared-harness/check_test_classes.py', test: '(whole file)', runsOn: ['darwin', 'linux'], reason: 'made up by the review: a step that the PC would leave out' },
+    { file: 'docs/shared-harness/test_privacy.py', test: '(whole file)', runsOn: ['darwin', 'linux'], reason: 'made up by the review: a test file that the PC would leave out' },
+  ]);
+  const steps = [['shared validator', 'node', ['docs/shared-harness/validate-shared-harness.js'], 'docs/shared-harness/validate-shared-harness.js'],
+    ['test class order', 'python', ['-B', 'docs/shared-harness/check_test_classes.py', '--root', '.'], 'docs/shared-harness/check_test_classes.py'], ...STEPS];
+  try {
+    for (const platform of ['win32', 'darwin']) {
+      const started = [];
+      const errors = [];
+      const saved = console.error;
+      console.error = text => { errors.push(String(text)); };
+      let result;
+      try { result = await capture(() => check.all(steps, { run: (command, args) => { started.push(args); return { status: 0, stdout: 'fine', stderr: '' }; }, state: { ok: true, declared: platform !== 'win32', why: '' }, platform, list: list.file })); } finally { console.error = saved; }
+      assert.strictEqual(result.code, 1, platform);
+      assert.deepStrictEqual(started, [], `${platform}: no step starts with a list that is refused`);
+      assert.match(errors.join('\n'), /^HARNESS_CHECK FAIL docs\/shared-harness\/platform-skips\.json:/, platform);
+      assert.match(errors.join('\n'), /test_privacy\.py\): runsOn must hold win32/, platform);
+      assert.doesNotMatch(result.printed.join('\n'), /PLATFORM SKIP|HARNESS_CHECK PASS/, platform);
+    }
+  } finally { list.remove(); }
+});
+
+test('review 135 H1: an entry is compared with the script of a step only, never with its other arguments; and no step is left out on win32 with any list', async () => {
+  const good = madeUpList([{ file: CODEX, test: '(whole file)', runsOn: ['win32'], reason: 'it compares its folder with the fixed root of the PC' }]);
+  // the name of the script stands among the arguments of two other steps (as the path of run-tests.js stood among the arguments of the test step): they must run
+  const steps = [['a step that only names it', 'node', ['other.js', CODEX], 'other.js'], ['a step without a script', 'git', ['diff', CODEX]], ['codex harness validator', 'node', [CODEX], CODEX]];
+  try {
+    for (const [platform, runs, last] of [['darwin', [['other.js', CODEX], ['diff', CODEX]], '1 platform skips: 0 files, 0 tests, 1 steps'], ['win32', [['other.js', CODEX], ['diff', CODEX], [CODEX]], NO_SKIPS]]) {
+      const started = [];
+      const { code, printed } = await capture(() => check.all(steps, { run: (command, args) => { started.push(args); return { status: 0, stdout: 'fine', stderr: '' }; }, ok: () => true, platform, list: good.file }));
+      assert.strictEqual(code, 0, platform);
+      assert.deepStrictEqual(started, runs, platform);
+      assert.strictEqual(printed[printed.length - 1], `HARNESS_CHECK PASS (steps; ${last})`, platform);
+    }
+  } finally { good.remove(); }
+});
+
+test('review 135 M3: the last line adds up what the test step left out and the steps of this run; a test step that gives no numbers is a failure, not a pass', async () => {
+  const output = last => ({ status: 0, stdout: `x\n${last}`, stderr: '' });
+  const run = (command, args) => (args[0] === 'tests' ? output('RUN_TESTS PASS (full, 2 tests skipped; 5 platform skips: 1 files, 3 tests, 1 steps)') : output('fine'));
+  const steps = [...STEPS, ['tests (full tier)', 'node', ['tests']]];
+  const second = await capture(() => check.all(steps, { mode: 'full', run, state: { ok: true, declared: true, why: '' }, platform: 'darwin' }));
+  assert.strictEqual(second.printed[second.printed.length - 1], 'HARNESS_CHECK PASS (full, second machine: an early check, NOT the merge check; 5 platform skips: 1 files, 3 tests, 1 steps)', 'the step is counted once: by this run, not from the line of the runner');
+  for (const last of ['RUN_TESTS PASS (full)', 'RUN_TESTS PASS (full; 9 platform skips: 1 files, 3 tests, 1 steps)', '']) {   // the old line, a sum that does not fit, no line
+    const errors = [];
+    const saved = console.error;
+    console.error = text => { errors.push(String(text)); };
+    let result;
+    try { result = await capture(() => check.all([['tests (full tier)', 'node', ['tests']]], { run: () => output(last), ok: () => true })); } finally { console.error = saved; }
+    assert.strictEqual(result.code, 1, last);
+    assert.match(errors.join('\n'), /^HARNESS_CHECK FAIL tests \(full tier\): its last line gives no number of platform skips/, last);
+    assert.ok(!result.printed.some(line => line.startsWith('HARNESS_CHECK PASS')), last);
+  }
+});
+
 test('work order 135: a PASS of the test step still tells what did not run', async () => {
   const lines = ['SKIPPED TESTS: 2 of 9 tests in 1 file(s) did not run (a pass does not cover them), by reason:', 'SKIPPED TESTS   2 x no frames: a.py (2)', 'PLATFORM SKIP: 0 file(s) and 1 test(s) do not run on darwin', 'PLATFORM SKIP   a.js :: b: c',
     'RECORDINGS: 1 test(s) that ran', 'JSON: r.json', '  SKIP    0.1 s  exit 0   b.py'];
-  const { printed } = await capture(() => check.all([['tests (full tier)', 'node', ['x']]], { run: () => ({ status: 0, stdout: [...lines, 'RUN_TESTS PASS (full, 3 tests did not run)'].join('\n'), stderr: '' }), ok: () => true }));
+  const { printed } = await capture(() => check.all([['tests (full tier)', 'node', ['x']]], { run: () => ({ status: 0, stdout: [...lines, 'RUN_TESTS PASS (full, 2 tests skipped; 1 platform skips: 0 files, 1 tests, 0 steps)'].join('\n'), stderr: '' }), ok: () => true }));
   for (const line of lines) assert.ok(printed.join('\n').split('\n').includes(line), line);
 });
 
@@ -140,7 +210,7 @@ test('work order 121: --android runs the wrapper with the JDK of JAVA_HOME, offl
   for (const word of ['--offline', '--no-daemon', 'testDebugUnitTest', 'assembleDebug']) assert.ok(args.includes(word), word);
   assert.ok(fs.existsSync(path.join(__dirname, '..', '..', args[args.indexOf('-classpath') + 1])), 'the wrapper is in the repository');
   assert.match(printed.join('\n'), /^ANDROID TESTS: 4 passed$/m);
-  assert.strictEqual(printed[printed.length - 1], 'HARNESS_CHECK PASS');
+  assert.strictEqual(printed[printed.length - 1], `HARNESS_CHECK PASS (android; ${NO_SKIPS})`);
 });
 
 test('work order 121: --android is red without a test result, after a Gradle error and without JAVA_HOME', async () => {
@@ -161,7 +231,7 @@ test('work order 121: --android is red without a test result, after a Gradle err
     try { result = await capture(action); } finally { console.error = saved; }
     assert.strictEqual(result.code, 1, name);
     assert.match([...errors, ...result.errors].join('\n'), message, name);
-    assert.ok(!result.printed.includes('HARNESS_CHECK PASS'), name);
+    assert.ok(!result.printed.some(line => line.startsWith('HARNESS_CHECK PASS')), name);
   }
 });
 

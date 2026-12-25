@@ -92,7 +92,12 @@ async function agent(a) {
   let [heard, lost, child, locked, made, keep] = [Date.now(), false, null, false, false, false];
   let done;
   const ended = new Promise(resolve => { done = resolve; });
-  const lose = () => { if (!lost) { lost = true; if (child) endFamily(child).then(() => done(null)); } };   // nobody listens any more
+  const lose = () => {   // nobody listens any more: end the run
+    if (lost) return;
+    lost = true;
+    const runs = child && child.exitCode === null && child.signalCode === null;   // the number of a child that has ended can belong to another process
+    (runs ? endFamily(child) : Promise.resolve()).then(() => done(null));
+  };
   process.stdin.on('data', () => { heard = Date.now(); });
   for (const event of ['end', 'error', 'close']) process.stdin.on(event, lose);
   process.stdout.on('error', lose);
@@ -126,9 +131,9 @@ async function agent(a) {
     const seconds = (Date.now() - started) / 1000;
     if (lost) return 1;
     const xml = {};
-    for (const module of fs.readdirSync(path.join(run, 'android'))) {
-      const folder = path.join(run, 'android', module, 'build', 'test-results', 'testDebugUnitTest');
-      if (fs.existsSync(folder)) for (const name of fs.readdirSync(folder)) if (name.endsWith('.xml')) xml[`${module}/${name}`] = short(fs.readFileSync(path.join(folder, name), 'utf8')).replace(/ hostname="[^"]*"/g, '');
+    for (const part of fs.readdirSync(path.join(run, 'android'))) {   // app, recorder
+      const folder = path.join(run, 'android', part, 'build', 'test-results', 'testDebugUnitTest');
+      if (fs.existsSync(folder)) for (const name of fs.readdirSync(folder)) if (name.endsWith('.xml')) xml[`${part}/${name}`] = short(fs.readFileSync(path.join(folder, name), 'utf8')).replace(/ hostname="[^"]*"/g, '');
     }
     let apk = null;
     if (a.build) try { const bytes = fs.readFileSync(path.join(run, 'android/app/build/outputs/apk/debug/app-debug.apk')); apk = { bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }; } catch (_) { /* null: no APK */ }

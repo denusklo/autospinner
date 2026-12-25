@@ -4,7 +4,7 @@ Purpose: Tests of remote-android.js (work order 146, issue #124). The main point
          The verdict is tested with made-up results. The whole way of a commit is tested with a stand-in for ssh, which runs the command in a folder of this machine that plays the
          home folder there, and with a stand-in for the Gradle wrapper in the commit. No network, no Gradle, no phone.
          NOT tested on Windows: that the agent ends the Gradle processes after a lost connection (it reads `ps`). There the stand-in ends by itself; elsewhere only the agent can end it.
-Usage: node docs/shared-harness/test-remote-android.js
+Usage: node docs/shared-harness/test-remote-android.js [TEXT]      TEXT: only the tests with this text in their name
 */
 'use strict';
 
@@ -136,7 +136,7 @@ test('a test that cannot be named is refused: the number of planned tests is nev
 
 test('the real test sources of this commit: every @Test has a name, and the class that may skip is one of them', () => {
   const plan = remote.plannedTests('HEAD');
-  const lines = spawnSync('git', ['-C', ROOT, 'grep', '-hE', '^\\s*@Test\\b', 'HEAD', '--', 'android/*/src/test*'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).length;
+  const lines = spawnSync('git', ['-C', ROOT, 'grep', '-hE', '^[[:space:]]*@Test([^[:alnum:]_]|$)', 'HEAD', '--', 'android/*/src/test*'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).length;
   assert.strictEqual(plan.length, lines);
   assert.ok(plan.length >= 259, 'the number on master when this test was written');
   for (const name of remote.SKIPPED_ON_THE_PC_TOO) assert.ok(plan.some(key => key.startsWith(`${name} :: `)), name);
@@ -240,8 +240,9 @@ const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: tr
 const git = (dir, ...args) => { const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8' }); assert.strictEqual(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
 const slashes = file => file.split(path.sep).join('/');
 
-/** This machine (HERE, two commits on the branch wo/t1) and the folder of the tools there. One pair for all tests below. */
+/** This machine (HERE, two commits on the branch wo/t1) and the folder of the tools there. One pair for all tests below; the first of them makes it. */
 function makeWorld() {
+  if (fs.existsSync(HERE)) return;
   const shared = path.join(HERE, 'docs', 'shared-harness');
   for (const name of ['remote-android.js', 'watch-job.js']) write(path.join(shared, name), fs.readFileSync(path.join(__dirname, name)));
   write(path.join(HERE, 'android', 'gradlew'), `exec "${slashes(process.execPath)}" "$(dirname "$0")/stub.js" "$@"\n`);
@@ -287,6 +288,7 @@ test('a whole call: a watched job, the commit without GitHub and without a branc
 });
 
 test('a tree that changed there, another commit there, a damaged result and no connection: INCOMPLETE, exit 3, also after "BUILD SUCCESSFUL"', async () => {
+  makeWorld();
   const cases = [[{ STUB: 'dirty' }, /the tree there has changes, so it is not the commit \(\?\? left\.txt\)/], [{ STUB: 'other' }, /the tree there was at another commit/], [{ SSH_MODE: 'damage' }, /the result is damaged/], [{ SSH_MODE: 'down' }, /the commit could not be sent \(git push, exit 128/]];
   for (const [env, words] of cases) {
     const { code, out } = await call(['--direct'], env);
@@ -303,6 +305,7 @@ test('a tree that changed there, another commit there, a damaged result and no c
 });
 
 test('a connection that breaks in the middle, one that is silent, and a call over its limit: INCOMPLETE, and the run there ends', async () => {
+  makeWorld();
   const cases = [[['--silence', '600'], { SSH_MODE: 'cut' }, /the connection ended before the result came \(ssh: exit 255\)/], [['--silence', '1'], { SSH_MODE: 'deaf' }, /the connection ended before the result came/], [['--silence', '600', '--limit', '0.1'], {}, /no result within 0\.1 minutes/]];
   for (const [args, env, words] of cases) {
     fs.rmSync(PIDS, { force: true });
@@ -316,6 +319,7 @@ test('a connection that breaks in the middle, one that is silent, and a call ove
 });
 
 test('while another call holds the lock there: INCOMPLETE with its process, and nothing starts', async () => {
+  makeWorld();
   const lock = path.join(THERE, 'lock');
   fs.writeFileSync(lock, String(process.pid));
   const { code, out } = await call(['--direct', '--wait', '0']);
@@ -327,6 +331,7 @@ test('while another call holds the lock there: INCOMPLETE with its process, and 
 });
 
 test('refused here (exit 2): an unknown commit, a commit without Android tests', async () => {
+  makeWorld();
   for (const [args, words] of [[['no-such-branch'], /no-such-branch is not a commit/], [['HEAD', '--build', 'x'], /unknown argument x/]]) {
     const { code, out } = await call(['--direct', ...args]);
     assert.deepStrictEqual([code, words.test(out), /PASS/.test(out)], [2, true, false], out);
@@ -335,9 +340,11 @@ test('refused here (exit 2): an unknown commit, a commit without Android tests',
 
 (async () => {
   let failed = 0;
-  for (const [name, fn] of tests) {
+  const wanted = tests.filter(([name]) => name.includes(process.argv[2] || ''));
+  for (const [name, fn] of wanted) {
     try { await fn(); console.log(`ok   ${name}`); } catch (error) { failed++; console.log(`FAIL ${name}\n${error.stack}`); }
   }
-  console.log(failed ? `REMOTE_ANDROID_TEST FAIL ${failed}/${tests.length}` : `REMOTE_ANDROID_TEST PASS ${tests.length}/${tests.length}`);
-  process.exitCode = failed ? 1 : 0;
+  const good = wanted.length > 0 && !failed;
+  console.log(`REMOTE_ANDROID_TEST ${good ? 'PASS' : 'FAIL'} ${wanted.length - failed}/${wanted.length}${wanted.length < tests.length ? ` (of ${tests.length})` : ''}`);
+  process.exitCode = good ? 0 : 1;
 })();

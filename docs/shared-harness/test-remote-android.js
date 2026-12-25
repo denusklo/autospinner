@@ -341,7 +341,7 @@ else {
 }
 `;
 // The stand-in for Gradle in the commit. STUB: what goes wrong; it says "BUILD SUCCESSFUL" also then. `wait` has a child in a session of its own, as Gradle has. `exit1` writes every result
-// and ends with exit 1. `gaps` ends with exit 0, but one test is skipped, one has no result and one is unknown. `blind`: the number of connections cannot be read any more, else as `wait`.
+// and ends with exit 1. `gaps` ends with exit 0, but one test is skipped, one has no result and one is unknown. `long` and `over` wait longer. `blind` too, and the number of connections cannot be read.
 // `loop` has a child with the name of the test process of Gradle: the number of connections goes up, and it answers SIGQUIT with a thread dump, as a JVM. `mute` is a loop that does not answer.
 const STUB = `
 const fs = require('fs');
@@ -350,14 +350,16 @@ const { spawn, spawnSync } = require('child_process');
 const mode = process.env.STUB;
 const root = path.resolve(__dirname, '..');
 console.log('STUB ARGS ' + JSON.stringify(process.argv.slice(2)) + ' in ' + root + path.sep + 'android');
-const life = process.platform === 'win32' ? 2000 : 300000;   // elsewhere: longer than the test waits, so only the agent can end it in time
+// Longer than the test waits, so only the agent can end it in time. On Windows the agent finds no process of the run: there the stand-in ends by itself, some time after the agent has decided
+const life = process.platform === 'win32' ? { long: 60000, blind: 8000, over: 5000 }[mode] || 2000 : 300000;
+if (process.platform === 'win32') setInterval(() => { if (fs.existsSync(${JSON.stringify(path.join(THERE, remote.SIGN))})) setTimeout(() => process.exit(0), 1500); }, 200).unref();
 if (mode === 'blind') fs.writeFileSync(${JSON.stringify(BLIND)}, '');
 if (mode === 'loop' || mode === 'mute') {
   const worker = spawn(process.execPath, [path.join(__dirname, 'worker.js'), 'worker.org.gradle.process.internal.worker.GradleWorkerMain'], { stdio: ['ignore', 'inherit', 'inherit'] });
   fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.pid, worker.pid]));
   setTimeout(() => {}, life);
-} else if (mode === 'wait' || mode === 'blind') {
-  const daemon = spawn(process.execPath, ['-e', 'setTimeout(() => {}, ' + life + ')'], { detached: true, stdio: 'ignore' });
+} else if (['wait', 'long', 'over', 'blind'].includes(mode)) {
+  const daemon = spawn(process.execPath, ['-e', 'setTimeout(() => {}, ' + (process.platform === 'win32' ? 2000 : life) + ')'], { detached: true, stdio: 'ignore' });
   fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.pid, daemon.pid]));
   console.log('@@REMOTE-ANDROID 0123456789abcdef result {"gz":"the result of another call"}');
   console.log('IN THE MIDDLE');
@@ -595,7 +597,7 @@ test('the agent looks at the sign by itself: before the start, and while it wait
 test('the sign comes while a run is under way: the run ends itself, INCOMPLETE with these words, and `--owner-plays on` says that the machine is free only after it', async () => {
   makeWorld();
   fs.rmSync(PIDS, { force: true });
-  const run = start(['--direct'], { STUB: 'wait' });
+  const run = start(['--direct'], { STUB: 'long' });
   assert.ok(await until(() => fs.existsSync(PIDS)), run.out);
   try {
     const [code, line] = await sign('on');
@@ -649,7 +651,7 @@ test('no start with too many connections there or without their number, and a ru
 
 test('a run over its limit: the agent ends it by itself, also when nobody on this side does', async () => {
   makeWorld();
-  await incomplete(['--limit', '0.03'], { STUB: 'wait' }, /: the second machine ended the run after \d+ s: a run has 0\.03 minutes \(--limit\); no test ran at that time\. /);
+  await incomplete(['--limit', '0.03'], { STUB: 'over' }, /: the second machine ended the run after \d+ s: a run has 0\.03 minutes \(--limit\); no test ran at that time\. /);
   assert.deepStrictEqual(left(), []);
 });
 

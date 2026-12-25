@@ -285,8 +285,9 @@ def move(a):
         print(head, answer('exit', '-', f'{ended}: a dry run. No move was sent, there is nothing to check'), sep='\n')
         return 0
     if gate is None:
-        print(head, answer('exit', '-', f'{ended}: it stopped before the touch. No move was sent') if turn.live_exit == 1 else answer('exit', '?', f'{ended}, and drag.py wrote no line. Look at the phone'), sep='\n')
-        return 0
+        refused = turn.live_exit == 1
+        print(head, answer('exit', '-', f'{ended}: it stopped before the touch. No move was sent') if refused else answer('exit', '?', f'{ended}, and drag.py wrote no line. Look at the phone'), sep='\n')
+        return int(not refused)
     code, message = gate.get('exit'), gate.get('message', '')
     if code == 1:
         print(head, answer('exit', '-', f'exit=1: no move was sent. {message}'), sep='\n')
@@ -304,7 +305,7 @@ def move(a):
         found.insert(1, ('as planned', '?', lying(text, (run / gate['id']).with_suffix('.post.raw'))))
     print(head, *(answer(*part) for part in found), sep='\n')
     print('BOARD_AFTER_ROW, the board at the release:' + (''.join(f'\n  {" ".join(f"{rune:<6}" for rune in row).rstrip()}' for row in grid) if grid else ' ?'))
-    return int(any(word in ('DIFFERS', 'STOP') for _, word, _ in found))
+    return int(found[0][1] == '?' or any(word in ('DIFFERS', 'STOP') for _, word, _ in found))   # `?` at `exit`: nobody knows if the move landed. The other checks are `?` on most moves
 
 
 # ---- note ----------------------------------------------------------------------------------------------------------------------------

@@ -338,9 +338,10 @@ class Move(Folder):
         self.assertTrue(out.endswith('BOARD_AFTER_ROW, the board at the release:\n' + ''.join('  ' + ' '.join(f'{rune:<6}' for rune in row.split(',')).rstrip() + '\n' for row in RELEASE)), out)
 
     def test_the_exit_code_against_the_board(self):
+        """RESULT 1 for `?` too: nobody knows if the move landed, and a caller that reads the exit code only must not go on."""
         for n, (code, samples, changed, status, word, result) in enumerate((
-                (0, 15, True, 'yes', 'ok', 0), (0, 15, True, None, 'ok', 0), (0, 15, False, 'no', 'DIFFERS', 1), (0, 15, True, 'no', '?', 0), (0, 0, False, None, '?', 0), (0, 0, False, 'yes', 'ok', 0),
-                (3, 15, True, None, 'DIFFERS', 1), (3, 15, False, None, 'ok', 0), (3, 0, False, None, '?', 0), (4, 15, True, None, 'STOP', 1), (5, 15, True, None, 'STOP', 1), (None, 15, True, None, '?', 0))):
+                (0, 15, True, 'yes', 'ok', 0), (0, 15, True, None, 'ok', 0), (0, 15, False, 'no', 'DIFFERS', 1), (0, 15, True, 'no', '?', 1), (0, 0, False, None, '?', 1), (0, 0, False, 'yes', 'ok', 0),
+                (3, 15, True, None, 'DIFFERS', 1), (3, 15, False, None, 'ok', 0), (3, 0, False, None, '?', 1), (4, 15, True, None, 'STOP', 1), (5, 15, True, None, 'STOP', 1), (None, 15, True, None, '?', 1))):
             with self.subTest(code=code, samples=samples, changed=changed, status=status):
                 self.session.spin(f'm{n}', code, status=f'{f"changed={status} " if status else ""}combos_seen=7 combos_planned=7', samples=samples, changed=changed, message='The reason.')
                 got, checks, _ = self.session.look(f'm{n}')
@@ -360,9 +361,9 @@ class Move(Folder):
 
     def test_two_exit_codes(self):
         self.session.spin(code=3, spin_code=1)
-        word, text = self.session.look()[1]['exit']
-        self.assertEqual(word, '?')
-        self.assertIn('drag.py says 3, spin.sh says 1', text)
+        code, checks, _ = self.session.look()
+        self.assertEqual((code, checks['exit'][0]), (1, '?'))
+        self.assertIn('drag.py says 3, spin.sh says 1', checks['exit'][1])
 
     def test_the_launches_against_the_banner(self):
         taps = ' | taps={}/{} slots=[1, 2, 6] points=[[90, 1090]] delay_ms=60 gap_ms=250 (after the UP, same stream)'
@@ -400,7 +401,7 @@ class Move(Folder):
                                   ('g4', '?', 'exit=?, and drag.py wrote no line. Look at the phone')):
             with self.subTest(name):
                 code, checks, _ = s.look(name)
-                self.assertEqual((code, list(checks), checks['exit'][0]), (0, ['exit'], word))
+                self.assertEqual((code, list(checks), checks['exit'][0]), (int(word == '?'), ['exit'], word))
                 self.assertTrue(checks['exit'][1].startswith(words), checks)
 
     def test_a_name_that_was_used_again(self):

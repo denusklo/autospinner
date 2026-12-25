@@ -29,7 +29,7 @@ What happens:
      Gradle folder there; with --build also the APK.
 A lost connection is INCOMPLETE, never a pass. A sign of life goes to the agent every 10 s. When its input ends or stays silent for 60 s, the agent ends its own Gradle processes (by
 process ID, from the parent IDs), removes the worktree and gives the lock back.
-A run never takes the machine away from the owner, who plays through it (work order 151, issue #128; bridge/PASSTHROUGH.md on its branch or on master):
+A run never takes the machine away from the owner, who plays through it (work order 151, issue #128; bridge/PASSTHROUGH.md; the page, section 9):
   - The sign: the file `owner-plays` in the folder of the tools there. While it is there no run starts, and nothing is sent. A run that is under way ends itself in some seconds.
     `--owner-plays on` makes the file and waits until no test run is there (30 s at most), `off` removes it, `status` looks. Exit 0: the state is as asked, and with the sign the machine is
     free. Exit 3: not free yet, or no answer.

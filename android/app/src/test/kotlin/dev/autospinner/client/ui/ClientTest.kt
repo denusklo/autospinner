@@ -9,6 +9,7 @@ import dev.autospinner.client.net.Frame
 import dev.autospinner.client.net.Request
 import dev.autospinner.client.net.TouchEvent
 import dev.autospinner.client.net.recorded
+import dev.autospinner.client.root.Timing
 import dev.autospinner.client.session.FrameSource
 import dev.autospinner.client.session.Played
 import dev.autospinner.client.session.Rig
@@ -97,6 +98,8 @@ class ClientTest {
     @Test
     fun `one overlay from start to end - Start by itself, each picture between hide and show, no window of the app on the screen at the touch, one touch`() {
         var ready = 0
+        val times = Timing(1, 2, 3, 4_000, 5_000, 6_000, 7_000, 8_000)
+        hand.timing = { times } // as the root helper measures its touch
         val same = recorded("preview").last { it.call == "result" }.answer
         val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "result") same else if (r.call == "session/stop") "{}" else rows[if (r.call == "plan") 1 else i].answer) }) { bar, _ ->
             when {
@@ -121,6 +124,7 @@ class ClientTest {
         assertEquals("helper closed", all.last())
         assertTrue(lines.toString(), "hide 0 ms, stamp after 0 ms, picture after 100 ms" in lines && lines.any { it.startsWith("MOVING wave 1") })
         assertTrue("the time from MOVING to the DOWN is in the log", lines.any { it.startsWith("move: sent, DOWN 0 ms after MOVING, DOWN to UP ") })
+        assertEquals("work order 137: one line with the times of the helper for the one move of the game", listOf("move: helper: ${Moves.times(times)}"), lines.filter { it.startsWith("move: helper") })
         assertFalse(lines.any { "xxxx" in it || "127.0" in it })
     }
 
@@ -364,7 +368,7 @@ class ClientTest {
         assertEquals(2, touches())
         assertEquals(listOf("sent", "sent", "sent", "sent"), told(service))
         assertEquals("the windows go and come for each move", listOf(2, 2), listOf(log.count { it == "away" }, log.indices.count { log[it] == "UP" && log[it - 1] == "away" && log[it + 1] == "unhide" }))
-        assertTrue(last!!.status, last!!.status.startsWith("W1 | The wave has changed"))
+        assertEquals("the short text of the answer (`auto.phone`), not a text of the app", "W1 | The wave changed. Read the enemy, then tap Next wave.", last!!.status)
     }
 
     @Test
@@ -426,8 +430,57 @@ class ClientTest {
         assertEquals(listOf(Tone.LOOK, "W1 | Look at the game. No rule: I read the enemy text, and it has no rule for this wave (the PC cannot name the icon)"), listOf(question.tone, question.status))
         assertNull("the place of the key that asked is dead in the question", question.enemy)
         assertEquals(listOf("W2 | Look at the game. The PC cannot name the enemy icon. Read the enemy text. Then tap Enemy read.", "Enemy read"), listOf(last!!.status, last!!.enemy!!.label))
-        assertTrue("the wave changed: the bar said that the word about the enemy is gone", said.any { it.startsWith("W1 | ${Presenter.UNREAD} The wave has changed") })
+        assertTrue("the wave changed: the bar said that the word about the enemy is gone", "W1 | ${Presenter.UNREAD} The wave changed. Read the enemy, then tap Next wave." in said)
         assertTrue(said.toString(), "Wave 1. Enemy read: no rule" in said)
+    }
+
+    @Test
+    fun `Stop at rest - alive on the bar only while the user has a no rule, one tap takes it away, and nothing goes to the helper, the display of a move or the PC`() {
+        // Review 137, M1, through the whole app: the bar, `Client.tap` (which tells the helpers of a Stop that counts), the helper and the service
+        val rows = recorded("enemy_read") // start, the step of Auto, a plan that is refused with the question about the icon, the step with the answer of the user
+        val taps = ArrayList<String>()
+        var rest: Bar? = null
+        var mark = 0 // the size of the log at the tap on Stop
+        var between: List<String>? = null
+        var phone = 0
+        var second: List<Boolean>? = null
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else rows[i].answer) }) { bar, _ ->
+            fun tap(label: String) { // no assertion here: the machine would go on after it and wait for a tap that never comes
+                taps += label
+                if (!(if (label == "Enemy read") tap(bar.enemy!!.tap!!) else key(bar, label))) close().also { taps += "this tap did not count" }
+            }
+            when {
+                taps.size > 5 -> close() // the app does another thing: the test must not go on for ever
+                taps.lastOrNull() == "Stop" -> {
+                    last = bar
+                    between = log.toList().drop(mark)
+                    second = listOf(key(bar, "Stop"), tap(Tap.Stop)) // the key of the bar, and the tap itself past the bar
+                    close()
+                }
+                "No rule" in alive(bar) -> tap("No rule")
+                bar.status == "Wave 1. Enemy read: no rule" -> {
+                    rest = bar
+                    mark = log.size
+                    phone = lines.size
+                    tap("Stop")
+                }
+                bar.enemy != null -> tap("Enemy read")
+                bar.status == "Wave 1" -> {
+                    taps += "Stop without a word: ${key(bar, "Stop") || tap(Tap.Stop)}"
+                    tap("Auto")
+                }
+                alive(bar).any { it != "Stop" } && bar.status != "Not connected" -> close().also { taps += "not expected: ${bar.status}" } // the app rests in a view that this user does not know: no wait for the time limit
+            }
+        }
+        service.use { c.run() }
+        assertEquals(listOf("Stop without a word: false", "Auto", "Enemy read", "No rule", "Stop"), taps)
+        assertEquals("the key is alive while the word is stored", listOf("Plan", "Auto", "Next wave", "Stop"), alive(rest!!))
+        assertEquals("the bar says that it stopped and that the word is gone, and nothing else came between: no hide, no capture, no window away, no touch", listOf("W1 | ${Presenter.UNREAD} Stopped"), between)
+        assertEquals(listOf(Tone.NORMAL, listOf("Plan", "Auto", "Next wave")), listOf(last!!.tone, alive(last!!)))
+        assertEquals("a second tap does nothing", listOf(false, false), second)
+        assertEquals("nothing for the PC: the last call before the end is the answer of the user", listOf("session/start", "session/wave", "plan", "session/wave", "session/stop"), service.calls)
+        assertEquals("the helper took the one picture of the plan, and no touch", listOf(1, 0), listOf(log.count { it == "capture" }, touches()))
+        assertEquals("the log of the phone has the phase of the new view, and no line of a move or a picture", listOf("IDLE wave 1  "), lines.toList().drop(phone).filter { !it.startsWith("CLOSED") })
     }
 
     @Test

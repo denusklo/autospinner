@@ -2,6 +2,7 @@
 
     .venv\\Scripts\\python android/app/src/test/record/record_answers.py [NAME...]  writes all files, or these
     .venv\\Scripts\\python android/app/src/test/record/record_answers.py --live DIR  a service for LiveServiceTest: frames and settings in DIR, until DIR/stop exists
+    .venv\\Scripts\\python android/app/src/test/record/record_answers.py --live DIR --recorded RUN MOVE...  the same with the RECORDED frames of the moves MOVE of the run folder RUN (work order 137)
 
 The service, the planner and the gate are the real ones over HTTP, with the made-up frames of bridge/test_bridge.py (no recording of the owner, no device). The text reader is a stand-in, as in
 that test. One line for each call: the request as the app must send it (without the entries of the frames: each has its size, the format `recorder` and a time stamp), the number of frames, the status and the whole answer.
@@ -66,12 +67,13 @@ class Talk:
     def step(self, step, mode='preview', frames=(), **fields):
         return self.say('session/wave', frames, step=step, mode=mode, **fields)
 
-    def confirm(self, plan, live, late=0):
+    def confirm(self, plan, live, late=0, age=0):
+        """LATE: the checks of the service end so many seconds after the ticket. AGE: what the phone says about the age of the picture (ms); the tests of the app do not compare this field."""
         ticket = self.say('ticket', plan=plan['plan'])['ticket']
         if late:   # the clock of the service, as in test_bridge
             name, when = self.bridge.session.plan['ticket']
             self.bridge.session.plan['ticket'] = name, when - late
-        return self.say('confirm', [live], plan=plan['plan'], ticket=ticket, device=DEVICE, captured_ms_ago=0)
+        return self.say('confirm', [live], plan=plan['plan'], ticket=ticket, device=DEVICE, captured_ms_ago=age)
 
     def result(self, plan, *pictures, touch='sent'):
         """Two pictures: the first is never settled; the clock of the second one is moved."""
@@ -125,7 +127,10 @@ def auto(t):
 def auto_end(after):
     def scene(t):
         t.auto()
-        said = t.move(t.plan(raw(filled(80))), raw(filled(80)), after())
+        plan = t.plan(raw(filled(80)))
+        said = t.move(plan, raw(filled(80)), after())
+        while said.get('again_ms') is not None:   # work order 130: the board is still and the enemy is not clear. The service looks at up to three more captures, and each one is a new capture
+            said = t.say('result', [after()], plan=plan['plan'], touch='sent', down_to_up_ms=plan['touch']['ms'])
         assert not said['auto']['may_continue']
         t.say('session/stop')
     return scene
@@ -162,7 +167,7 @@ def too_old(t):
     """The first picture is too old for the service; the second Go of the user has a new ticket and a new picture."""
     t.start()
     plan = t.plan(raw(filled(80)))
-    assert t.confirm(plan, raw(filled(80)), late=3.0)['refused']['again'] == 'fresh_frame'
+    assert t.confirm(plan, raw(filled(80)), late=3.01)['refused']['again'] == 'fresh_frame'
     said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
     assert said['settled']
     t.plan(frame=said['frame_ids'][-1])
@@ -324,11 +329,80 @@ def enemy_not_same(t):
 
 
 def enemy_kept(t):
-    """Order 132 round 2: a refusal that says nothing about the enemy (the live picture was too old). The word still counts: the next step into auto-wave says it again, and the service plans."""
+    """Order 132 round 2: a refusal that says nothing about the enemy (the live picture was too old). The word still counts: the next step into auto-wave says it again, and the service plans.
+    Order 137: the picture is one from BEFORE its ticket (the phone says an age that is larger than the time since the ticket). For that the service asks for no other picture: something is wrong
+    with the capture. (A picture whose checks only took too long gets `again: too_old`: the scene `auto_again_slow`.)"""
     t.auto()
-    assert t.confirm(t.plan(raw(filled(80))), raw(filled(80)), late=3.0)['refused']['code'] == 'capture_too_old'
+    said = t.confirm(t.plan(raw(filled(80))), raw(filled(80)), age=60_000)
+    assert (said['refused']['code'], said['refused']['again'], said.get('again')) == ('capture_too_old', 'fresh_frame', None), said
     t.step('same', 'auto-wave', icon_read='unknown')
     assert t.move(t.plan(raw(filled(80))), raw(filled(80)), frame(other(), **NEW_WAVE))['wave'] == 'changed'
+    t.say('session/stop')
+
+
+def hidden():
+    """A live picture of the board of the plan on which something hides the enemy HP bar (bridge/test_bridge.py, class Looks). Each call is a new capture."""
+    return frame(bars=None)
+
+
+def auto_again(t):
+    """Order 137, the second live frame of order 130: something hides the enemy HP bar on the first live picture. The service refuses it (`wave_not_same`, `fresh_frame`) and asks for another
+    one (`again`: `bar_hidden`, try 1 of 5). The app takes a new ticket and a new picture: GO. The turns go on until the wave changes."""
+    t.auto()
+    plan = t.plan(raw(filled(80)))
+    said = t.confirm(plan, hidden())
+    assert (said['refused']['code'], said['refused']['again'], said['again']['code'], said['again']['try'], said['again']['of']) == ('wave_not_same', 'fresh_frame', 'bar_hidden', 1, 5), said
+    said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
+    assert said['auto']['may_continue'], said
+    plan = t.plan(frame=said['frame_ids'][-1])
+    said = t.move(plan, raw(filled(60), other()), frame(other(2), **NEW_WAVE))
+    assert (said['wave'], said['auto']['code']) == ('changed', 'wave_changed'), said
+    t.say('session/stop')
+
+
+def auto_again_end(t):
+    """Order 137: the bar stays hidden. Four wishes, then the fifth live picture ends the plan (`new_plan`, no `again`). Nothing is played. The enemy may be another one: the next step into
+    auto-wave says nothing about the icon, and the service asks again."""
+    t.auto()
+    plan = t.plan(raw(filled(80)))
+    for n in range(1, 5):
+        assert t.confirm(plan, hidden())['again']['try'] == n
+    said = t.confirm(plan, hidden())
+    assert (said['refused']['code'], said['refused']['again'], said.get('again')) == ('wave_not_same', 'new_plan', None), said
+    t.step('same', 'auto-wave')
+    assert t.plan(raw(filled(80)))['refused']['code'] == 'enemy_rule'
+    t.say('session/stop')
+
+
+def auto_again_slow(t):
+    """Order 137: the checks of the first live picture ended more than 3.0 s after its ticket (a busy PC). `capture_too_old` with `again: too_old`: it says nothing about the game, and the next live
+    picture gets the GO."""
+    t.auto()
+    plan = t.plan(raw(filled(80)))
+    said = t.confirm(plan, raw(filled(80)), late=3.01)
+    assert (said['refused']['code'], said['again']['code'], said['again']['try']) == ('capture_too_old', 'too_old', 1), said
+    assert t.move(plan, raw(filled(80)), frame(other(), **NEW_WAVE))['wave'] == 'changed'
+    t.say('session/stop')
+
+
+def first_live(t):
+    """Order 137 (order 127 round 2): a board of a kind that no live wave has proven (every rune of one colour has the no-entry sign; the board of bridge/test_first_live.py). In auto-wave the plan
+    comes with `first_live_kind` and without the word to go on (`auto.code`: `first_live_kind`): the app asks for no ticket. The user goes back to preview (Plan: a wave step that says nothing about
+    the icon, because the stop took that word away), sees the name beside the path and taps Go: GO. The recording ends there (`not_sent`)."""
+    import test_first_live
+    picture = test_first_live.board('no_entry_sign')
+    shot = lambda: frame(picture)   # noqa: E731
+    t.start(flags={})
+    icon = t.plan(shot())['enemy_icon']
+    t.step('same', icon_read=icon)
+    t.step('same', 'auto-wave', icon_read=icon)
+    held = t.plan(shot())
+    assert (held['first_live_kind'], held['auto']['may_continue'], held['auto']['code']) == ('no_entry_sign', False, 'first_live_kind'), held
+    t.step('same')
+    plan = t.plan(shot())
+    assert (plan['first_live_kind'], plan['auto']) == ('no_entry_sign', None), plan
+    assert t.confirm(plan, shot())['go']
+    t.say('result', plan=plan['plan'], touch='not_sent')
     t.say('session/stop')
 
 
@@ -349,7 +423,8 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               auto_board_same=auto_end(lambda: raw(filled(60))), auto_text=auto_text, auto_refused=auto_refused, board_changed=board_changed, too_old=too_old, not_sent=not_sent, uncertain=uncertain,
               full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
-              enemy_bar_ended=enemy_bar(80, 99, 'ended'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept)
+              enemy_bar_ended=enemy_bar(80, 99, 'ended'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
+              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live)
 
 
 def live(folder):
@@ -369,7 +444,88 @@ def live(folder):
             time.sleep(0.2)
 
 
+def private_folder(folder):
+    """Review 137, L7: the recorded screens show the account of the owner. FOLDER must be one that `git check-ignore` names (asked for the path as it will be, also when it does not exist yet).
+    Everything else is refused: a folder that Git tracks or can add, a folder outside of a repository, and each case where Git gives no answer."""
+    import subprocess
+    folder = Path(folder).resolve()
+    base = next(p for p in (folder, *folder.parents) if p.is_dir())
+    try:
+        ignored = subprocess.run(['git', '-C', str(base), 'check-ignore', '-q', str(folder)], capture_output=True, timeout=30).returncode == 0   # 1: not ignored; 128: no repository
+    except (OSError, subprocess.SubprocessError):
+        ignored = False
+    if not ignored:
+        sys.exit(f'--recorded: {folder} is not a folder that Git ignores (git check-ignore): the recorded screens show the account of the owner. Use a folder below android/captures/')
+
+
+def recorded(folder, session, names):
+    """Work order 137: what LiveServiceTest needs to play the recorded moves NAMES of the run folder SESSION (the recordings of the main folder, read only) through the app, one auto-wave session for each
+    move. The service is the real one with its real clock, the real search and the real text reader; the session of the test names the speed `fast`, as the app does by default.
+    FOLDER/moves.txt names the moves. FOLDER/MOVE/ has the screen as the phone would show it: before-N.raw = the still screen before the move (the planning frame, then the capture before the touch),
+    after-N.raw = the still screen after it (the capture after the move, then the planning frame and the capture before the touch of the next move when they show the same board), settings.json = the
+    fields of the session that the app can set. Only frames of the recorder (540x1170 RGB) are used: the app sends no other kind. The frames show the account of the owner: FOLDER is a local folder
+    that Git ignores, and it is deleted after the table is made."""
+    import known_states
+    import os
+    private_folder(folder)   # before anything is read or written
+    from replay_session import parse_actions, resolve, use_main_folder_data
+    use_main_folder_data()
+    if os.environ.get('TOS_REVIEW'):   # a builder worktree has no saved answers of the user
+        known_states.REVIEW = Path(os.environ['TOS_REVIEW'])
+    seam, drag, rules, run = fixtures.seam, fixtures.drag, fixtures.core.rules, resolve(session)
+    size = drag.RAW_BYTES
+    turns = [t for t in parse_actions(run) if t.gate and (run / t.gate['id']).is_file()]   # also a move whose plan a person typed (`drag`): its options are not in the log, and the session has none
+    board = lambda data: drag.board(seam.decode(data)[1])   # noqa: E731
+
+    def read(name):
+        """The bytes of a recorded frame in the form of the recorder, or None. A planning frame that was kept as a PNG of 540x1170 has the pixels of the recorder (as in bridge/auto_stops.py)."""
+        if not (run / name).is_file():
+            return None
+        data = (run / name).read_bytes()
+        if len(data) == size:
+            return data
+        try:
+            pixels, _, kind = seam.decode(data)
+        except (seam.BadFrame, ValueError):
+            return None
+        return bytes(pixels) if kind == 'png540' else None
+
+    folder.mkdir(parents=True, exist_ok=True)
+    done = []
+    for i, t in enumerate(turns):
+        if t.name not in names:
+            continue
+        before = [read(t.ref), read(t.gate['id'])]
+        after = [read(t.gate['id'][:-4] + '.post.raw')]
+        if None in before or None in after:
+            print(f'{t.name}: left out, a frame of the recorder is missing', flush=True)
+            continue
+        later = turns[i + 1] if i + 1 < len(turns) else None
+        for name in (later.ref, later.gate['id']) if later else ():
+            data = read(name)
+            if data is not None and (board(data) == board(after[0])).all():
+                after.append(data)
+        fields, left = fixtures.replay_client.fields_of(t)
+        fields['flags'] = {k: v for k, v in fields['flags'].items() if k not in rules.ONE_BOARD}   # a flag that names cells is a rule of one board: auto-wave does not take it
+        out = folder / f'{session.replace("/", "_")}_{t.name}'
+        out.mkdir(exist_ok=True)
+        for kind, shots in (('before', before), ('after', after)):
+            for n, data in enumerate(shots):
+                (out / f'{kind}-{n}.raw').write_bytes(data)
+        (out / 'settings.json').write_text(json.dumps(dict(fields, not_set=left, before=len(before), after=len(after))), encoding='utf-8')
+        done.append(out.name)
+    (folder / 'moves.txt').write_text(''.join(name + '\n' for name in done), encoding='ascii')
+    with tempfile.TemporaryDirectory() as runs, fixtures.replay_client.Service(Path(runs)) as service:
+        (folder / 'service.txt').write_text(f'{service.server.server_port}\n{service.token}\n', encoding='ascii')
+        print('live', ' '.join(done), flush=True)
+        until = time.monotonic() + 170
+        while not (folder / 'stop').exists() and time.monotonic() < until:
+            time.sleep(0.2)
+
+
 def main():
+    if sys.argv[1:2] == ['--live'] and sys.argv[3:4] == ['--recorded']:
+        return recorded(Path(sys.argv[2]), sys.argv[4], sys.argv[5:])
     if sys.argv[1:2] == ['--live']:
         return live(Path(sys.argv[2]))
     fixtures.Http.setUpClass()

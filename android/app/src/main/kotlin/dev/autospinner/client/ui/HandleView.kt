@@ -31,8 +31,8 @@ class HandleView(context: Context, private val fingers: Fingers, private val res
     /** As the bar: a DOWN outside the handle comes as `ACTION_OUTSIDE`, one time, without its place. */
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> fingers.down()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fingers.up()
+            MotionEvent.ACTION_DOWN -> fingers.down(Pane.HANDLE)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fingers.up(Pane.HANDLE)
             MotionEvent.ACTION_OUTSIDE -> fingers.outside(e.deviceId)
         }
         return super.dispatchTouchEvent(e)

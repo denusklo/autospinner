@@ -1917,6 +1917,45 @@ class TurnsTest {
     }
 
     @Test
+    fun `a fault of the app while the bar is folded - the view of the fault is folded too, so the handle stays and only Unfold and End count`() {
+        // Review 150, L2: `Turns.show` gives each view the fold of the moment. The handlers of Fold and Unfold show their views with `again`, which lets nothing out. So the one way to a
+        // view of `show` while the bar is folded is a fault outside of a handler: the worker is interrupted while it waits for a tap.
+        FakeService { i, _ -> Act.Answer(200, if (i == 0) START else "{}") }.use { service ->
+            val none = object : FrameSource, TouchPlayer {
+                override fun capture() = throw AssertionError()
+                override fun device() = throw AssertionError()
+                override fun play(events: List<TouchEvent>, downBeforeMs: Long) = throw AssertionError()
+            }
+            val views = ArrayList<View>()
+            val taps = ArrayList<Boolean>()
+            lateinit var turns: Turns
+            turns = Turns(service.bridge(), none, none, Rig.FakeClock()) { v ->
+                views += v
+                when (views.size) {
+                    1 -> turns.tap(Tap.Start(Settings()))
+                    3 -> taps += turns.tap(Tap.Fold) // IDLE, "Wave 1"
+                    4 -> Thread.currentThread().interrupt() // the view of the fold: the worker goes to wait for a tap with the flag set
+                    5 -> taps += listOf(turns.tap(Tap.Plan), turns.tap(Tap.Auto), turns.tap(Tap.Stop), turns.tap(Tap.Fold)) // the view of the fault
+                }
+            }
+            turns.run()
+            assertEquals(listOf(Phase.OFF, Phase.STARTING, Phase.IDLE, Phase.IDLE, Phase.IDLE, Phase.CLOSED), views.map { it.phase })
+            assertEquals("the fold, and then the view of the fault with the fold", listOf(false, false, false, true, true), views.take(5).map { it.folded })
+            assertEquals(listOf("Fault in the app: InterruptedException", true), listOf(views[4].text, views[4].look))
+            assertEquals("the bar of that view has no key but the handle", listOf(true, true, false, false, false), listOf(Button.UNFOLD, Button.END, Button.PLAN, Button.STOP, Button.FOLD).map { views[4].takes(it) })
+            assertEquals("the Fold counted, and no tap of the view of the fault", listOf(true, false, false, false, false), taps)
+            assertEquals(listOf("session/start", "session/stop"), service.calls)
+        }
+    }
+
+    @Test
+    fun `a view names a reason by its code, by the short text of the service, or by look alone`() {
+        // Review 150, L3: the third part had no test. No view of today has the word of the user with `look` alone; the rule is there so that a brown bar stays brown after a Stop at rest.
+        fun view(code: String? = null, look: Boolean = false, said: String? = null) = View(Phase.IDLE, "x", code, emptyList(), look, 1, false, null, said = said, word = true)
+        assertEquals(listOf(false, true, true, true), listOf(view().reasoned, view(code = "too_late").reasoned, view(said = "The picture was too old.").reasoned, view(look = true).reasoned))
+    }
+
+    @Test
     fun `a lost not_sent is said before the next plan`() {
         val rig = script(*opening, "result" to "!", "result" to NOT_SENT, "plan" to PLAN, "session/stop" to "{}") {
             played = { Played.NotSent("x") }

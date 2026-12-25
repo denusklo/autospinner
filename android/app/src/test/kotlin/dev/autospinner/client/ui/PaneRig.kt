@@ -10,6 +10,7 @@ import dev.autospinner.client.net.TouchEvent
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.FrameSource
 import dev.autospinner.client.session.Played
+import dev.autospinner.client.session.Tap
 import dev.autospinner.client.session.TouchPlayer
 import java.io.File
 import java.util.Collections
@@ -63,6 +64,12 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
 
     /** The windows that are on the screen. */
     val on = LinkedHashSet<Pane>()
+
+    /** The windows that draw nothing. */
+    val blank = LinkedHashSet<Pane>()
+
+    /** When each window left the screen (the time of the clock), in the order of the log. */
+    val left = ArrayList<Pair<Pane, Long>>()
     private val glass = object : Glass {
         override fun add(pane: Pane) {
             check(on.add(pane)) { "$pane is added twice" }
@@ -72,7 +79,14 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
         override fun remove(pane: Pane) {
             check(on.remove(pane)) { "$pane is removed, and it is not there" }
             log += "-$pane"
+            left += pane to clock.now()
         }
+
+        override fun blank(pane: Pane, on: Boolean) {
+            if (on) blank += pane else blank -= pane
+        }
+
+        override fun later(ms: Long, then: () -> Unit) = clock.at(ms, then) // the main looper: here it runs when the clock of the test passes that time
     }
     val panes = Panes(glass, fingers, keys, grip)
 
@@ -84,6 +98,7 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
                 panes.fold()
             } else {
                 panes.bar()
+                keys.set(listOfNotNull(bar.fold) + bar.keys + listOfNotNull(bar.enemy)) // as `BarView.set`: Fold has the first place of the list
                 panes.path(drawing != null)
             }
             log += if (bar.folded) "HANDLE" else bar.status
@@ -142,8 +157,24 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
     }
 
     fun close() = client.close()
-    fun tap(tap: dev.autospinner.client.session.Tap) = client.tap(tap)
+    fun tap(tap: Tap) = client.tap(tap)
+
+    /** The tap of a key reaches the state machine, without the half second of the key (as the tests of `ClientTest` do it). */
     fun key(bar: Bar, label: String) = bar.keys.single { it.label == label }.tap.let { it != null && client.tap(it) }
+
+    /**
+     * A click on the key [label] of [bar], as `BarView` passes it on: only when the half second of that key is over ([KeyRest.takes]), and only when the key is alive. Fold is at place 0 of
+     * the list of the keys, each other key behind it. True: the state machine took the tap.
+     */
+    fun press(bar: Bar, label: String): Boolean {
+        val all = listOfNotNull(bar.fold) + bar.keys + listOfNotNull(bar.enemy)
+        val i = all.indexOfFirst { it.label == label }
+        val tap = all[i].tap ?: return false
+        return keys.takes(i) && client.tap(tap)
+    }
+
+    /** A click on the handle, as `HandleView` passes it on: only when its half second is over. */
+    fun pressHandle() = grip.takes(0) && client.tap(Tap.Unfold)
     fun alive(bar: Bar) = bar.keys.filter { it.tap != null }.map { it.label }
     val touches get() = log.count { it == "UP" }
 

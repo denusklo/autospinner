@@ -4,29 +4,35 @@ import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Tap
 
 /**
- * The real fingers that the windows of the app saw: each DOWN and UP on the bar, and each DOWN somewhere else on the screen (Android tells a window that asks for it: one event for each new touch,
- * with the device that made it, without the place and without the UP). The main thread writes, the worker asks.
+ * The real fingers that the windows of the app saw: each DOWN and UP on the bar and on the handle, and each DOWN somewhere else on the screen (Android tells a window that asks for it: one event
+ * for each new touch, with the device that made it, without the place and without the UP). The main thread writes, the worker asks.
+ *
+ * A finger that is down on a window of the app is known until its UP, in each view of the bar and through each change of the view (review 150, H1). Only one thing ends it before the UP:
+ * Android has removed that window from the screen ([gone]), because the UP of such a finger never comes. `Panes` alone says that, and only for a window that it really removed. The bar and the
+ * handle are counted apart: for half a second after a fold or an unfold both windows are on the screen (the one that left is a shield of its place, `Panes`), and the end of one of them says
+ * nothing about a finger on the other.
  *
  * During a move the bar is away, and the small window outside the screen (`Overlay`) still gets these events. The finger of the root helper is device [HELPER_DEVICE], which no touch screen has:
  * its own DOWN is counted apart ([own]), and each other DOWN in that time is a real finger.
  */
 class Fingers(private val clock: Clock) {
-    private var onBar = false
+    private val on = HashSet<Pane>() // the windows of the app that have a real finger on them
     private var lastMs: Long? = null
     private var count = 0L
     private var moving = false
     private var own = 0
 
+    /** A touch began on the window [pane] (the bar, or the handle of a folded bar). */
     @Synchronized
-    fun down() {
-        onBar = true
+    fun down(pane: Pane = Pane.BAR) {
+        on += pane
         note()
     }
 
-    /** Also when Android takes the touch away from the bar. */
+    /** The touch on [pane] ended. Also when Android takes the touch away from the window. */
     @Synchronized
-    fun up() {
-        onBar = false
+    fun up(pane: Pane = Pane.BAR) {
+        on -= pane
         note()
     }
 
@@ -47,10 +53,13 @@ class Fingers(private val clock: Clock) {
     @Synchronized
     fun own() = own
 
-    /** The bar left the screen: a finger that is on it has no window any more, and its UP never comes. */
+    /**
+     * The window [pane] was removed from the screen: a finger that is on it has no window any more, and its UP never comes. Only `Panes` calls this, and only at the moment at which it has
+     * removed a window that was on the screen. A view that is shown again, a picture, and a call for a window that is not there change nothing here.
+     */
     @Synchronized
-    fun barGone() {
-        onBar = false
+    fun gone(pane: Pane) {
+        on -= pane
     }
 
     private fun note() {
@@ -63,7 +72,7 @@ class Fingers(private val clock: Clock) {
     fun seen() = count
 
     /**
-     * Waits until no finger is on the bar and the last touch that was seen is [QUIET_MS] old: then it returns [seen] of that moment.
+     * Waits until no finger is on a window of the app (the bar, the handle) and the last touch that was seen is [QUIET_MS] old: then it returns [seen] of that moment.
      * Null: that did not come in [limitMs], or cannot come in it.
      */
     fun quiet(limitMs: Long): Long? {
@@ -73,7 +82,7 @@ class Fingers(private val clock: Clock) {
                 val now = clock.now()
                 val rest = lastMs?.let { it + QUIET_MS - now } ?: 0
                 when {
-                    onBar -> if (now >= until) return null else STEP_MS
+                    on.isNotEmpty() -> if (now >= until) return null else STEP_MS
                     rest <= 0 -> return count
                     now + rest > until -> return null
                     else -> minOf(rest, STEP_MS)
@@ -103,11 +112,16 @@ class Fingers(private val clock: Clock) {
  * waits half a second in a busy phase would be a Stop that the user cannot trust.
  *
  * After an unfold ([forget]) each key begins its half second again, also a key with the same name as before the fold, and the handle of a folded bar begins it when it comes on the screen.
+ *
+ * The place of a key that LEFT (review 150, M1). The rule above protects a key that came. After the tap on Fold the bar is gone, and after the tap on the handle the handle is gone: a second
+ * tap on the same place would go to the game (召喚 or 確定 are under the place of Fold). So the window whose key was tapped stays on the screen for [DEAD_MS] as a shield of its place
+ * (`Panes`), and in that time none of its keys takes a tap, also not Stop ([none]): the tap is for nobody.
  */
 class KeyRest(private val clock: Clock) {
     private var shown = emptyList<Key>()
     private var since = emptyList<Long>()
     private var from: Long? = null
+    private var shield = false
 
     fun set(keys: List<Key>) {
         val now = clock.now()
@@ -119,6 +133,7 @@ class KeyRest(private val clock: Clock) {
     }
 
     fun takes(i: Int): Boolean {
+        if (shield) return false
         val key = shown.getOrNull(i) ?: return false
         return key.tap != null && (key.tap == Tap.Stop || clock.now() - since[i] >= DEAD_MS)
     }
@@ -128,10 +143,16 @@ class KeyRest(private val clock: Clock) {
         shown = emptyList()
         since = emptyList()
         from = clock.now()
+        shield = false
     }
 
-    /** False in the first [DEAD_MS] after [forget]. For the switch of the speed, which is no [Key] of the list. */
-    fun awake(): Boolean = from?.let { clock.now() - it >= DEAD_MS } ?: true
+    /** The window of these keys is only a shield of its place from now on: no key takes a tap, also not Stop and not the switch of the speed, until the next [forget]. */
+    fun none() {
+        shield = true
+    }
+
+    /** False in the first [DEAD_MS] after [forget], and while the window is a shield ([none]). For the switch of the speed, which is no [Key] of the list. */
+    fun awake(): Boolean = !shield && (from?.let { clock.now() - it >= DEAD_MS } ?: true)
 
     companion object {
         const val DEAD_MS = 500L

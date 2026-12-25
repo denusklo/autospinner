@@ -158,6 +158,7 @@ class ClientTest {
                     callsAtFold = seen.calls.size
                     taps += "Fold: ${bar.fold!!.tap?.let { tap(it) }}"
                 }
+                bar.status == "Wave 1" && step == 1 -> close().also { taps += "a bar that is not folded came after the Fold" } // review 150, L1: no wait for the time limit of the test
                 bar.status == "Wave 1" && step == 2 -> {
                     step = 3
                     back = bar
@@ -180,6 +181,39 @@ class ClientTest {
         assertEquals("the picture of the plan after the unfold is taken as each picture: the bar hides, and the handle is not there", listOf("hide", "capture", "unhide"), log.toList().let { all -> all.subList(all.indexOf("capture") - 1, all.indexOf("capture") + 2) })
         assertEquals(0, touches())
         assertEquals("the log of the phone has the fold", 1, lines.count { it.startsWith("IDLE wave 1") && it.endsWith(" FOLDED") })
+    }
+
+    @Test
+    fun `a display that did not follow the first view - no later view starts a session by itself, also not the view of an unfold, and the key Start does it`() {
+        // Review 150, L4. The Start that "Start overlay" owes belongs to the first view. Before, it waited for the next view in OFF that the display showed: the view of an unfold called the PC.
+        val unfolded = CountDownLatch(1)
+        val last = java.util.concurrent.atomic.AtomicReference<Bar>()
+        val (c, display, service) = client({ _, r -> Act.Answer(200, if (r.call == "session/start") rows[0].answer else "{}") }) { bar, _ ->
+            last.set(bar)
+            when {
+                bar.folded -> tap(Tap.Unfold)
+                bar.status == "Not connected" -> unfolded.countDown()
+                bar.status == "Wave 1" -> close()
+            }
+        }
+        display.closed = true // the display does not follow the first view of the overlay
+        service.use {
+            val worker = thread { c.run() }
+            fun rests() { // the worker waits for a tap (or has ended: then the checks below say why)
+                while (worker.state != Thread.State.WAITING && worker.isAlive) Thread.yield()
+            }
+            rests()
+            display.closed = false
+            assertTrue("Fold counts in OFF", c.tap(Tap.Fold))
+            unfolded.await()
+            rests()
+            assertEquals("the view of the unfold started nothing", emptyList<String>(), service.calls)
+            assertEquals(listOf("HANDLE", "Not connected"), said)
+            assertTrue("the bar has its key Start", c.key(last.get(), "Start"))
+            worker.join()
+        }
+        assertEquals(listOf("session/start", "session/stop"), service.calls)
+        assertEquals(listOf("HANDLE", "Not connected", "Starting. Allow root when the phone asks", "Wave 1"), said)
     }
 
     @Test

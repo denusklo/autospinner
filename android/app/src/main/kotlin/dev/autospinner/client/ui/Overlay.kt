@@ -35,6 +35,10 @@ import java.util.concurrent.TimeUnit
  * The fold (work order 150): a bar that is folded ([Bar.folded]) is removed, with the path, and a fourth window comes, the handle ([Handle], [HandleView]): 240 x 40 pixels at the top edge.
  * A window that only draws nothing would still take each touch of its frame, so the bar must go. Which windows are on the screen in which state is the rule of [Panes], which a JVM test
  * proves; this class adds and removes the views that [Panes] names, and waits for the display. Folded, [hide] and [away] end with the exception: no picture and no move.
+ *
+ * The place of a key that left (review 150, M1): the bar goes half a second AFTER the tap on Fold, and the handle half a second after the tap on it. In that time the window is the shield of
+ * its place ([Panes]): it takes each touch of its frame, so a second tap there is not for the game, and no key of it counts. The bar draws nothing then (alpha 0, as for a picture); the
+ * handle keeps its picture. [Panes] asks for the end of that time with [Glass.later], which is `postDelayed` of the main looper here.
  */
 class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Unit, onSpeed: () -> Unit) : Windows {
     private val main = Handler(Looper.getMainLooper())
@@ -55,6 +59,15 @@ class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Un
     private val panes = Panes(object : Glass {
         override fun add(pane: Pane) = manager.addView(view(pane), place(pane))
         override fun remove(pane: Pane) = manager.removeViewImmediate(view(pane))
+
+        /** Only the bar is ever asked to draw nothing, as for a picture: the window stays and takes each touch of its frame. */
+        override fun blank(pane: Pane, on: Boolean) {
+            if (pane == Pane.BAR) bar.content.alpha = if (on) 0f else 1f
+        }
+
+        override fun later(ms: Long, then: () -> Unit) {
+            main.postDelayed(then, ms) // the main looper never runs it sooner
+        }
     }, fingers, keys, grip)
 
     /** Main thread. [ready]: the window is there. */
@@ -69,7 +82,7 @@ class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Un
     override fun show(bar: Bar, drawing: Drawing?) = onMain { done ->
         if (bar.folded) {
             path.set(null)
-            panes.fold() // the bar and the path leave, the handle comes
+            panes.fold() // the path leaves, the handle comes, and the bar is the shield of its place for half a second: then it leaves too
             attached(handle) { committed(listOf(handle)) { afterFrames(FRAMES) { done(true) } } }
         } else {
             panes.bar() // after a move, and after a fold (then each key begins its half second again, before the keys are set)
@@ -88,7 +101,7 @@ class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Un
 
     override fun unhide() {
         main.post {
-            bar.content.alpha = 1f
+            if (Pane.BAR !in panes.shields) bar.content.alpha = 1f // the shield of a folded bar draws nothing until it leaves or the bar is unfolded
             panes.back()
         }
     }

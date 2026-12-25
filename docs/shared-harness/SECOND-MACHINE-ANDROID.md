@@ -17,12 +17,12 @@ node docs/shared-harness/remote-android.js [COMMIT] [--build]
 ```
 
 - Without COMMIT it takes the `HEAD` of the worktree in which you start it. `--build` also makes the debug APK and prints its size and SHA-256.
-- Only committed files run. If the worktree of the commit has uncommitted files, the first and the last line say `NOT in it: N uncommitted file(s)`.
+- Only committed files run. If the worktree of the commit has uncommitted files, the first and the last line say `(N uncommitted file(s) NOT in it)`.
 - It is a watched job (`remote-android-ORDER`). The result of every test is in a JSON file. The line `REPORT:` names it.
 - Exit 0 PASS, 1 FAIL (a test failed, or the commit does not build), 2 refused here, 3 INCOMPLETE. The header of the file has the full rules.
 - One call at a time runs there. A second call waits (`--wait`). A test tier of `run-tests.js` can run beside it. The output names the load.
 - The PC counts the tests of the commit by itself, by name. These are never a PASS: a test without a result, a result of another test, a skipped test that is not on the list (below), another commit, a changed tree, settings of its own in the Gradle folder there (`gradle.properties`, `init.d`) and a lost connection.
-- The last line has the first three names of each gap. The output has one line for each name (`SKIPPED`, `NO RESULT`, `NOT PLANNED`, `FAILED`), and the JSON file has all of them.
+- The last line has the first three names of each gap. The output has one line for each name: `FAILED`, `SKIPPED`, `NO RESULT`, `NOT PLANNED`. If no result came at all, only the JSON file has the names.
 
 It needs one local file on the PC, `<main folder>/.git/info/remote-run.json`. All worktrees see it, and Git cannot track it: `{"host": "SSH_ALIAS"}`. `host` is an entry of the ssh configuration of the user with a key that needs no password. Other keys in this file belong to other programs.
 

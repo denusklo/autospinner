@@ -185,7 +185,7 @@ const SKIPS = 'docs/shared-harness/android-skips.json';   // the permitted skips
 class Refused extends Error {}
 const git = (args, options = {}) => spawnSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, ...options });
 const some = (list, max = 3) => `${list.slice(0, max).join(', ')}${list.length > max ? ` and ${list.length - max} more` : ''}`;
-const notInIt = asked => (asked.uncommitted ? ` (NOT in it: ${asked.uncommitted} uncommitted file(s))` : '');   // behind the commit, in the first and in the last line
+const notInIt = asked => (asked.uncommitted ? ` (${asked.uncommitted} uncommitted file(s) NOT in it)` : '');   // behind the commit, in the first and in the last line
 
 // ---- the planned tests -----------------------------------------------------------------------------------------------------------
 /** Kotlin source without its texts and comments. A `${...}` in a text is code that can hold texts again, so the open texts are kept in a list, the inner one last. */
@@ -450,7 +450,7 @@ async function main(argv) {
   const name = (o.commit && o.commit !== 'HEAD' ? o.commit : git(['-C', folder, 'branch', '--show-current']).stdout.trim()).replace(/^(refs\/heads\/)?(wo\/)?/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'run';
   if (!o.direct) return spawnSync(process.execPath, [path.join(__dirname, 'watch-job.js'), `remote-android-${name}`, '--', process.execPath, __filename, ...argv, '--direct'], { stdio: 'inherit' }).status ?? 3;
   asked.uncommitted = uncommittedFiles(o.commit, commit, folder);
-  console.log(`REMOTE_ANDROID ${commit}${notInIt(asked)}, job name ${name}: ${plan.length} tests planned, ${asked.skips.size} of them on the list of permitted skips ${asked.list}${o.build ? '; and the debug APK' : ''}`);
+  console.log(`REMOTE_ANDROID ${commit} (${name})${notInIt(asked)}: ${plan.length} tests planned, ${asked.skips.size} of them on the list of permitted skips ${asked.list}${o.build ? '; and the debug APK' : ''}`);
   const program = settings.ssh.map(word => `"${word.replace(/\\/g, '/')}"`).join(' ');
   const sent = git(['push', '--quiet', `${settings.host}:${settings.android}/repo.git`, `+${commit}:refs/remote-android/${name}`], { env: { ...process.env, GIT_SSH_COMMAND: program, GIT_SSH_VARIANT: 'ssh', GIT_TERMINAL_PROMPT: '0' } });
   const { answer, output } = sent.status === 0 ? await callAgent(settings, { nonce: crypto.randomBytes(8).toString('hex'), commit, build: o.build, waitMin: o.waitMin, silenceSec: o.silenceSec }, o)

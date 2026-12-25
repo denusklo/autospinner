@@ -50,7 +50,7 @@ test('PASS: every planned test has its result; the line names the second machine
   assert.strictEqual(line, 'REMOTE_ANDROID PASS (tests, second machine) of aaaaaaaaaaaa: 2 of 3 planned tests passed, 1 skipped, each on the list of permitted skips, 44 s. An early check, NOT the merge check');
   assert.deepStrictEqual(rows.map(t => [t.key, t.status, t.seconds]), [['p.ATest :: one', 'passed', 0.5], ['p.ATest :: two', 'passed', 0.5], [LIVE, 'skipped', 0.5]]);
   assert.match(judge(good({ apk: { bytes: 5, sha256: 'x' } }), { build: true }).line, /^REMOTE_ANDROID PASS \(tests and debug APK, second machine\)/);
-  assert.match(judge(good({ xml: { a: good().xml['app/a.xml'] } }), { plan: PLAN.slice(0, 2), skips: new Map(), uncommitted: 3 }).line, / of aaaaaaaaaaaa \(NOT in it: 3 uncommitted file\(s\)\): 2 of 2 planned tests passed, 0 skipped, 44 s\. /);
+  assert.match(judge(good({ xml: { a: good().xml['app/a.xml'] } }), { plan: PLAN.slice(0, 2), skips: new Map(), uncommitted: 3 }).line, / of aaaaaaaaaaaa \(3 uncommitted file\(s\) NOT in it\): 2 of 2 planned tests passed, 0 skipped, 44 s\. /);
 });
 
 test('the list excuses one thing: a skip of the test with this whole name. Not another test of the same class, not a longer name, not a failure, not a lost result', () => {
@@ -363,8 +363,8 @@ test('a whole call from another worktree than the one of the program: a watched 
   const commit = git(SIDE, 'rev-parse', 'HEAD');
   const { code, out } = await call(['--build'], {}, SIDE);
   assert.strictEqual(code, 0, out);
-  assert.match(lastLine(out), new RegExp(`^REMOTE_ANDROID PASS \\(tests and debug APK, second machine\\) of ${commit.slice(0, 12)} \\(NOT in it: 2 uncommitted file\\(s\\)\\): 3 of 4 planned tests passed, 1 skipped, each on the list of permitted skips, \\d+ s\\. An early check, NOT the merge check$`));
-  assert.ok(out.split(/\r?\n/).includes(`REMOTE_ANDROID ${commit} (NOT in it: 2 uncommitted file(s)), job name t2: 4 tests planned, 1 of them on the list of permitted skips of the commit; and the debug APK`), out);
+  assert.match(lastLine(out), new RegExp(`^REMOTE_ANDROID PASS \\(tests and debug APK, second machine\\) of ${commit.slice(0, 12)} \\(2 uncommitted file\\(s\\) NOT in it\\): 3 of 4 planned tests passed, 1 skipped, each on the list of permitted skips, \\d+ s\\. An early check, NOT the merge check$`));
+  assert.ok(out.split(/\r?\n/).includes(`REMOTE_ANDROID ${commit} (t2) (2 uncommitted file(s) NOT in it): 4 tests planned, 1 of them on the list of permitted skips of the commit; and the debug APK`), out);
   assert.match(out, /^SKIPPED p\.ATest :: rests: it needs a service that does not run here$/m);
   assert.ok(out.includes(`STUB ARGS ${JSON.stringify(remote.gradleArgs(true))}`), out);
   if (!WINDOWS) assert.match(out, / in android$/m, 'the output has paths of the repository, without the folder there');
@@ -395,7 +395,7 @@ test('the caller: HEAD and the number of uncommitted files are those of the work
 async function incomplete(args, env, words, { direct = true } = {}) {
   const { code, out } = await call([...(direct ? ['--direct'] : []), ...args], env);
   assert.strictEqual(code, 3, out);
-  assert.match(lastLine(out), /^REMOTE_ANDROID INCOMPLETE \(tests, second machine\) of [0-9a-f]{12} \(NOT in it: 1 uncommitted file\(s\)\): .*Planned: 4 tests\. Not a pass and not a failure$/);
+  assert.match(lastLine(out), /^REMOTE_ANDROID INCOMPLETE \(tests, second machine\) of [0-9a-f]{12} \(1 uncommitted file\(s\) NOT in it\): .*Planned: 4 tests\. Not a pass and not a failure$/);
   assert.match(lastLine(out), words);
   assert.doesNotMatch(out, /REMOTE_ANDROID (PASS|FAIL)/);
   return { out, report: reportOf(out) };

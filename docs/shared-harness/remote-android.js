@@ -40,7 +40,7 @@ A run never takes the machine away from the owner, who plays through it (work or
     sends no signal and ends nothing. Two lines before the last one say what it looked at and what it cannot see. Exit 0: the state is as asked, two ways to read the file agree,
     and with the sign nothing was there for 20 s. Exit 3: NOT FREE (with what was seen), or NOT KNOWN.
   - The ports: 100 times a second the agent reads the number of all TCP connections of that machine (`sysctl net.inet.tcp.pcbcount`, no sudo, 0.6 ms). It counts also the closed ones
-    that still hold a port (30 s). A usual run came to 1,295 at most. Above 2,000 all processes of the run stand still at once (SIGSTOP by process ID, from a process list that the agent
+    that still hold a port (30 s). A usual run came to 1,327 at most. Above 2,000 all processes of the run stand still at once (SIGSTOP by process ID, from a process list that the agent
     reads beside the run: nobody waits for `ps` at that moment). Then the test process goes on only to say which test ran (a thread dump): 3 ms at a time, and not above 2,800
     connections. The last line has the number and the test. A loop opens 15,000 to 25,500 connections a second there, and the number counts both ends of each one: in the real
     proof it went up by 54 in a ms (59 at most). Computed peak with that: 2,000 + 14 ms of a loop (one look and its delay) = 2,760 at the stop, and 2,800 + 3 ms = 2,960 with
@@ -381,7 +381,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const FOLDER = '.autospinner-android';
 const SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
 const JDK_MAJOR = '17';   // android/README.md, "Toolchain"
-// TCP connections of the whole second machine: above MOST a run stands still at once and ends itself (work order 151, review M3). A usual run came to 1,295 at most: 705 below it. The
+// TCP connections of the whole second machine: above MOST a run stands still at once and ends itself (work order 151, review M3). A usual run came to 1,327 at most: 673 below it. The
 // test process goes on only to say which test ran, 3 ms at a time, and only below 1.4 x MOST = 2,800. A quarter of the 16,384 ports is 4,096.
 const MOST = 2000;
 const QUIET = 20;   // seconds without any test run there, in a row, before `--owner-plays` says that the machine is free (review M2)

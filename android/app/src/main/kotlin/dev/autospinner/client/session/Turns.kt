@@ -365,6 +365,10 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      * Use: the marked set is sent as the rules of this wave. The plan is dropped BEFORE the call: the service makes its own plan void, also for the same set, and no Go for the old path
      * may be on the bar when the answer is lost. After an accepted set the word about the enemy is gone, and the open question about the enemy with it (the next plan asks again). Nothing
      * follows by itself: the view is a rest.
+     *
+     * The text of that rest is a text of the APP (review 153, M2). In auto-wave the service keeps a stop that was there before the set, and its answer carries that OLDER stop: "check the
+     * rules, then tap Auto" after the user did that, the question about the icon, "choose the shield rule" after he chose it. None of them is the result of Use, so no code and no text
+     * of such a stop goes into the view. Only the stop of the set itself (`rules_changed`) does. The text of the app promises nothing: after it, Auto can still ask about the enemy.
      */
     private fun use() {
         val set = draft!!.flags()
@@ -374,7 +378,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val said = ruled(set) ?: return
         doubt()
         enemy = null
-        rest("Wave $wave", stopOf(said.auto)) // in auto-wave the service stops auto with the code `rules_changed`: only a tap on Auto starts it again
+        rest(RULES_SET, stopOf(said.auto?.takeIf { it.code == CHANGED_RULES })) // auto is off in the app in each case: only a tap on Auto starts it again
     }
 
     /** Plan or Auto while nobody knows which rules count: the app asks the service, shows its answer, and stops. A path or auto needs another tap, with the rules of the service on the bar. */
@@ -519,12 +523,13 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val p = plan!!
         // The service says "read the enemy text and set the flags". The bar has a key for that, and little room.
         val hint = reading()?.let { "The enemy icon reads `${enemy!!.label}`. Auto needs Enemy read first" }
-        // The rules of the wave are to check, and this is a preview plan: the service says it in its first warning (PROTOCOL-NOTES-154, point 6). It goes in front, where the bar does
-        // not cut it: the user sees it before Go.
-        val check = p.warnings.firstOrNull()?.takeIf { options != null && p.rules?.open == true }
-        val rest = if (check == null) p.warnings else p.warnings.drop(1)
+        // The rules of the wave are to check, and this is a preview plan. The service says it in its first warning (PROTOCOL-NOTES-154, point 6): a sentence of 121 to 150 characters,
+        // which alone would fill the line of the bar. The head of the bar says `rules?` on a brown bar already, so a SHORT text of the app stands for that sentence, BEHIND the caution
+        // of a first live use and the combos of the plan: those two are never cut away while Go is alive (review 153, M1).
+        val open = options != null && p.rules?.open == true
+        val rest = if (open) p.warnings.drop(1) else p.warnings
         val warnings = if (hint == null) rest else rest.filter { Answers.icon(it) == null } + hint
-        show(Phase.READY, (listOfNotNull(note?.text, check, p.caution, p.brief, named(p)?.let { "$it: does the path obey its rule?" }) + warnings).joinToString(". "), note)
+        show(Phase.READY, (listOfNotNull(note?.text, p.caution, p.brief, CHECK_RULES.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + warnings).joinToString(". "), note)
     }
 
     private fun replan() {
@@ -827,6 +832,9 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val OPEN_ICONS = setOf(UNKNOWN, "none")
         const val FRESH = "fresh_frame" // `refused.again`: the same plan, a new ticket and a new live frame
         const val CHECK = "rules_check" // auto-wave: the rules of the wave are to check, because the enemy may be another one (DESIGN-OPTIONS, section 4.5)
+        const val CHANGED_RULES = "rules_changed" // the stop of auto-wave that an accepted set itself makes, when no stop was there before
+        const val RULES_SET = "Rules set. Tap Plan or Auto"
+        const val CHECK_RULES = "Rules to check: tap Rules" // short: with the longest line of the rules (40 characters), a first live use and the combos it is still whole on the bar
         const val CHOOSE = "Rules: tap the choices. Then Use"
         const val NOT_KNOWN = "Rules: not known. Tap Rules"
         const val MOST_LIVES = 5 // bridge/PROTOCOL.md: "A plan takes at most 5 live frames" (`TRIES` in bridge/core.py). A wish that names more is not followed

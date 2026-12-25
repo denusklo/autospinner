@@ -39,9 +39,9 @@ class OptionsTest {
         assertEquals(listOf(Triple("--first-wave-have", "--first-wave-no", true), Triple("--clear-all", "--first-wave-no", true)), options.apart.map { Triple(it.first, it.second, it.same) })
         assertEquals("One colour cannot be 'must clear' and 'never' in the first batch.", options.apart[0].phone)
         // the choices of a session, for the settings screen of a later order: a value is null, a text or a whole number
-        assertEquals(listOf("team", "speed", "hp_floor"), options.session.map { it.id })
-        assertEquals(listOf<Any?>(null, "1-28"), options.session[0].choices.map { it.first })
-        assertEquals(listOf<Any?>(listOf(35, 40, 50, 60, 70), 35, "full"), listOf(options.session[2].choices.map { it.first }, options.session[2].default, options.session[1].default))
+        assertEquals(listOf("team", "speed", "hp_floor"), options.session!!.map { it.id })
+        assertEquals(listOf<Any?>(null, "1-28"), options.session!![0].choices.map { it.first })
+        assertEquals(listOf<Any?>(listOf(35, 40, 50, 60, 70), 35, "full"), listOf(options.session!![2].choices.map { it.first }, options.session!![2].default, options.session!![1].default))
         assertEquals(9, options.wave.sumOf { it.lines.size })
     }
 
@@ -70,7 +70,12 @@ class OptionsTest {
         broken(made(row() + ", " + row(id = "y"), """{"ids": ["x", "y"], "rule": "never_on_sunday"}""")) // a rule that the app does not know: it could not say which keys are grey
         broken("""{"session": [], "wave": []}""") // no version
         broken("""{"version": "", "session": [], "wave": []}""")
-        broken("""{"version": "v", "wave": []}""") // no `session`
+        // Review 153, M3: the part `session` is for the settings screen of a later order, and this order uses it for nothing. A fault in it never makes the list of the rules void:
+        // the part is then null ("no session part"). Missing; a team label of 48 characters (the service takes such an ID); a value that is no text and no whole number
+        for (part in listOf("", """"session": [{"id": "team", "title": "Team", "choices": [{"value": "a", "label": "${"t".repeat(48)}"}], "default": null}], """, """"session": [{"id": "team", "title": "Team", "choices": [{"value": true, "label": "x"}]}], """, """"session": {}, """)) {
+            val read = list("""{"version": "v", ${part}"wave": [${row()}]}""")
+            assertEquals(part, listOf(null, 1), listOf(read.session, read.wave.size))
+        }
         broken("""{"version": "v", "session": [], "wave": [], "presets": {}}""") // `presets` is a list
         // the room of the panel: 12 lines of keys, 8 keys in a line
         assertEquals(12, list(ByHand.made(12)).wave.size)

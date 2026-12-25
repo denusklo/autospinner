@@ -75,6 +75,16 @@ object ByHand {
     fun refused(code: String, phone: String, line: String? = "plain", open: Boolean = false, more: String = "") =
         """{"refused": {"code": "$code", "text": "$code: a text of the tools", "cells": [], "again": "look", "phone": "$phone"$more}, ${line?.let { now(it, open) + ", " }.orEmpty()}"auto": null}"""
 
+    /**
+     * A REAL answer of the service of order 154 (`resources/bridge/real154.txt`: the commit and the way are in its head), by its name there. These are no conversations of the app:
+     * the service made them in process, and round 2 of this order plays them where a hand-written answer was not what the service sends.
+     */
+    fun real(name: String): String = ByHand::class.java.getResourceAsStream("/bridge/real154.txt")!!.reader().readLines().filter { !it.startsWith("#") }
+        .single { it.substringBefore('\t') == name }.substringAfter('\t')
+
+    /** The first warning of a preview plan of that service while the rules [line] are to check (`_rules_warning` in bridge/core.py of order 154 at fc1bbb7). 110 characters and the line. */
+    fun warning(line: String) = "the rules of this wave are to check ($line): the enemy may be another one, or in another phase, since they were set"
+
     const val REFUSED = "The PC does not take this rule: Shielded runes. The rules did not change."
     const val CHANGED = "The list of rules on the PC is new. Tap Rules again."
     const val CHECK = "The enemy may have changed. Check the rules of this wave, then tap Auto."

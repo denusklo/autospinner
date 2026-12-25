@@ -124,7 +124,7 @@ class RulesPanelTest {
             "a second value at once: the keys of the panel did not come anew" to true,
             "Use" to true,
             "sending: the windows, the shields, what draws nothing" to listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES), setOf(Pane.RULES), setOf(Pane.RULES), null),
-            "after Use: the bar, the calls, the pictures" to listOf("W1 \u00B7 never: Fire \u00B7 path 16", listOf("session/start", "session/rules"), 0, 0),
+            "after Use: the bar, the calls, the pictures" to listOf("W1 \u00B7 never: Fire \u00B7 path 16 | Rules set. Tap Plan or Auto", listOf("session/start", "session/rules"), 0, 0),
             "200 ms: a second tap on the place of a value is for nobody" to listOf(true, false, false),
             "Plan, at once" to true,
             "the picture: the panel left before it, at the tap on Plan" to listOf(true, 0L, false, true),

@@ -8,6 +8,8 @@ import dev.autospinner.client.net.Rules
 import dev.autospinner.client.net.Settings
 import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.net.recorded
+import dev.autospinner.client.ui.Form
+import dev.autospinner.client.ui.Presenter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -221,7 +223,7 @@ class RulesTurnsTest {
                 atUse = counts()
                 Tap.Use(v.panel!!.flags())
             }, { v ->
-                assertEquals("Use: a rest without a plan, with the rules as the service has them", listOf(Phase.IDLE, "Wave 1", null, Rules("shield: keep 1", false), false, false), listOf(v.phase, v.text, v.plan, v.rules, v.auto, v.unknown))
+                assertEquals("Use: a rest without a plan, with the rules as the service has them", listOf(Phase.IDLE, "Rules set. Tap Plan or Auto", null, Rules("shield: keep 1", false), false, false), listOf(v.phase, v.text, v.plan, v.rules, v.auto, v.unknown))
                 assertEquals("one call, no picture, no touch: no plan, no ticket and no GO follows Use by itself", listOf(atUse[0] + 1, atUse[1], atUse[2]), counts())
                 assertFalse("the Go of the old path is dead", turns.tap(Tap.Go(first)))
                 Tap.Plan
@@ -262,7 +264,7 @@ class RulesTurnsTest {
                 Tap.Rules
             }, mark("--first-wave-no", "f"), use, { v ->
                 // the word was "no rule beside the rules of then". The service drops it with the set, and so does the app: the bar says it, and the question is asked again
-                assertEquals(listOf(Phase.IDLE, "Wave 1", true, false, null, Rules("never: Fire", false)), listOf(v.phase, v.text, v.dropped, v.word, v.read, v.rules))
+                assertEquals(listOf(Phase.IDLE, "Rules set. Tap Plan or Auto", true, false, null, Rules("never: Fire", false)), listOf(v.phase, v.text, v.dropped, v.word, v.read, v.rules))
                 assertFalse("no answer about the enemy is open: the next plan asks again", turns.tap(Tap.Enemy))
                 Tap.Plan
             }, { v ->
@@ -341,6 +343,19 @@ class RulesTurnsTest {
             })
         }
         assertEquals(listOf<Any?>(fire), rig.sets())
+        // (8) review 153, L1: the plan before asked about the enemy icon. After the lost answer no answer about the enemy is open: its sentence would say "no rule beside" rules
+        // that nobody knows. The key Enemy read is dead until a plan asks again
+        rig = script("session/start" to START, "plan" to asks(), "session/rules" to "!", "session/stop" to "{}") {
+            run(start, plan, { v ->
+                assertEquals("the plan asks about the icon: Enemy read is alive", listOf(Phase.READY, "unknown", true), listOf(v.phase, v.read?.iconRead, v.takes(Button.ENEMY)))
+                Tap.Rules
+            }, mark("--first-wave-no", "f"), use, { v ->
+                v.notKnown() // `read` is null there
+                assertFalse("a tap on Enemy read is dropped", turns.tap(Tap.Enemy))
+                Tap.End
+            })
+        }
+        assertEquals(listOf("session/start", "plan", "session/rules", "session/stop"), rig.service.calls)
         // (7) the step to the next wave makes the rules known again: each wave starts with no rule, and the answer of the step says so
         rig = script(*lost, "session/wave" to step(wave = 2), "session/stop" to "{}") {
             run(*toUse, { v -> v.notKnown(); Tap.Wave(WaveStep(next = true)) }, yes, { v ->
@@ -363,7 +378,7 @@ class RulesTurnsTest {
         }
         made.use { rig ->
             rig.run(start, rules, mark("--first-wave-no", "f"), use, { v ->
-                assertEquals("the answer came and counts", listOf(Phase.IDLE, "Wave 1", Rules("never: Fire", false), false), listOf(v.phase, v.text, v.rules, v.unknown))
+                assertEquals("the answer came and counts", listOf(Phase.IDLE, "Rules set. Tap Plan or Auto", Rules("never: Fire", false), false), listOf(v.phase, v.text, v.rules, v.unknown))
                 Tap.End
             })
             assertEquals(listOf("session/start", "session/rules", "session/stop"), rig.service.calls)
@@ -452,16 +467,20 @@ class RulesTurnsTest {
 
     // ---- auto
 
+    private fun Rig.bar(v: View, noTouch: Boolean = false) = Presenter(clock).bar(v, Form(noTouch = noTouch)).status
+
     @Test
     fun `rules_check - auto stops at rest with the key Rules alive, Use starts nothing, and only the tap on Auto goes on`() {
-        val stopped = """{"may_continue": false, "reason": "the rules of the wave changed", "code": "rules_changed", "phone": "The rules were set. Tap Auto to go on."}"""
+        // The REAL answers of the service of order 154 (ByHand.real): the refusal of the plan, and the accepted set. In auto-wave the service keeps the stop that was there, so the
+        // answer of the set carries the OLDER stop `rules_check` again (review 153, M2; round 1 of this order had a hand-written `rules_changed` there)
         val had = "{\"--first-wave-no\": \"f\"}" // the wave has a rule, and the HP bar of the enemy ended: the rule is to check
         val rig = script(
-            "session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES, flags = had, line = "never: Fire"), "plan" to ByHand.refused("rules_check", ByHand.CHECK, line = "never: Fire", open = true),
-            "session/rules" to ByHand.ruled(fire, "never: Fire", mode = "auto-wave", auto = stopped), "session/wave" to step(mode = "auto-wave", auto = GOES, flags = had, line = "never: Fire"), "plan" to "!", "session/stop" to "{}",
+            "session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES, flags = had, line = "never: Fire"), "plan" to ByHand.real("plan refused rules_check"),
+            "session/rules" to ByHand.real("set after rules_check"), "session/wave" to step(mode = "auto-wave", auto = GOES, flags = had, line = "never: Fire"), "plan" to "!", "session/stop" to "{}",
         ) {
             run(start, auto, { v ->
                 assertEquals(listOf(Phase.IDLE, "rules_check", ByHand.CHECK, false, Rules("never: Fire", true)), listOf(v.phase, v.code, v.said, v.auto, v.rules))
+                assertEquals("W1 \u00B7 rules? never: Fire | Look at the game. ${ByHand.CHECK}", bar(v))
                 assertTrue("the key Rules is alive", v.takes(Button.RULES))
                 Tap.Rules
             }, { v ->
@@ -469,8 +488,10 @@ class RulesTurnsTest {
                 for (tap in listOf(Tap.Auto, Tap.Plan, Tap.Yes)) assertFalse("auto never starts from the panel: ${tap.button}", turns.tap(tap))
                 Tap.Use(v.panel!!.flags()) // no change: "it is still right"
             }, { v ->
-                // the service is in auto-wave and stops auto with the set. The app rests: no step, no plan, no picture follows by itself
-                assertEquals(listOf(Phase.IDLE, "rules_changed", "The rules were set. Tap Auto to go on.", false, Rules("never: Fire", false)), listOf(v.phase, v.code, v.said, v.auto, v.rules))
+                // The app rests: no step, no plan, no picture follows by itself. The bar has the text of the APP: the older stop of the answer ("Check the rules ... then tap Auto")
+                // is not the result of Use, and neither its code nor its text is in the view
+                assertEquals(listOf(Phase.IDLE, null, null, "Rules set. Tap Plan or Auto", false, false, Rules("never: Fire", false)), listOf(v.phase, v.code, v.said, v.text, v.auto, v.look, v.rules))
+                assertEquals("W1 \u00B7 never: Fire | Rules set. Tap Plan or Auto", bar(v))
                 assertEquals(listOf(4, 1, 0), counts())
                 Tap.Auto
             })
@@ -480,6 +501,78 @@ class RulesTurnsTest {
         // a refusal `rules_check` that names no line: the rules that the app knows are to check all the same
         val bare = script("session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to ByHand.refused("rules_check", ByHand.CHECK, line = null), "session/stop" to "{}") { run(start, auto) }
         assertEquals(listOf(Phase.IDLE, Rules("plain", true)), bare.last.let { listOf(it.phase, it.rules) })
+    }
+
+    @Test
+    fun `after an accepted set in auto-wave the bar has a text of the app - the older stop of the service is not the result of Use, and only the stop of the set itself is shown`() {
+        // Review 153, M2, with the REAL answers of the service of order 154 after three stops of auto-wave. Before, the bar showed the older stop as the result of Use:
+        // "No answer of the app fits: play this wave by hand" (false: Enemy read comes back at the next Auto), and "choose the shield rule" after the owner chose it.
+        val keep = mapOf("--shield-rule" to "keep_one")
+        // (b) the PC cannot name the icon: the usual stop on a stage
+        var rig = script(
+            "session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to ByHand.real("plan refused enemy_rule"), "session/rules" to ByHand.real("set after enemy_rule"), "session/stop" to "{}",
+        ) {
+            run(start, auto, { v ->
+                assertEquals(listOf(Phase.IDLE, "enemy_rule", "unknown"), listOf(v.phase, v.code, v.read?.iconRead))
+                assertEquals("W1 \u00B7 plain | Look at the game. The PC cannot name the enemy icon. Read the enemy text. Then tap Enemy read.", bar(v))
+                Tap.Rules
+            }, mark("--first-wave-no", "f"), use, { v ->
+                assertEquals(listOf(Phase.IDLE, null, null, "Rules set. Tap Plan or Auto", null, false, Rules("never: Fire", false)), listOf(v.phase, v.code, v.said, v.text, v.read, v.look, v.rules))
+                for (noTouch in listOf(false, true)) {
+                    val bar = bar(v, noTouch)
+                    assertEquals((if (noTouch) "NO TOUCH | " else "") + "W1 \u00B7 never: Fire | Rules set. Tap Plan or Auto", bar)
+                    assertFalse("the bar says nothing about the icon and nothing about a wave for the hand: $bar", "by hand" in bar || "icon" in bar || "Enemy read" in bar)
+                }
+                assertTrue("Plan, Auto, Next wave and Rules are alive", listOf(Button.PLAN, Button.AUTO, Button.WAVE, Button.RULES).all { v.takes(it) })
+                Tap.End
+            })
+        }
+        assertEquals(listOf<Any?>(fire), rig.sets())
+        // (c) shielded runes and no shield rule; the owner chooses one
+        rig = script(
+            "session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to ByHand.real("plan refused shield_decision"), "session/rules" to ByHand.real("set after shield_decision"), "session/stop" to "{}",
+        ) {
+            run(start, auto, { v ->
+                assertEquals(listOf(Phase.IDLE, "shield_decision", "Shielded runes: choose the shield rule of this wave.", 2), listOf(v.phase, v.code, v.said, v.cells.size))
+                Tap.Rules
+            }, mark("--shield-rule", "keep_one"), use, { v ->
+                assertEquals(listOf(Phase.IDLE, null, null, 0, Rules("shield: keep 1", false)), listOf(v.phase, v.code, v.said, v.cells.size, v.rules))
+                assertEquals("W1 \u00B7 shield: keep 1 | Rules set. Tap Plan or Auto", bar(v))
+                Tap.End
+            })
+        }
+        assertEquals(listOf<Any?>(keep), rig.sets())
+        // (d) no stop was there (the plan before got no answer): the stop is the one of the set itself, and the bar has the text of the service for it
+        rig = script("session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to "!", "session/rules" to ByHand.real("set with no stop before"), "session/stop" to "{}") {
+            run(start, auto, rules, mark("--first-wave-no", "f"), use, { v ->
+                assertEquals(listOf(Phase.IDLE, "rules_changed", "The rules of this wave were set. Tap Auto to go on.", false), listOf(v.phase, v.code, v.said, v.auto))
+                assertEquals("W1 \u00B7 never: Fire | The rules of this wave were set. Tap Auto to go on.", bar(v))
+                Tap.End
+            })
+        }
+        // preview: no stop in the answer at all
+        rig = script("session/start" to START, "session/rules" to ByHand.ruled(fire, "never: Fire"), "session/stop" to "{}") {
+            run(start, rules, mark("--first-wave-no", "f"), use, { v ->
+                assertEquals("W1 \u00B7 never: Fire | Rules set. Tap Plan or Auto", bar(v))
+                Tap.End
+            })
+        }
+    }
+
+    @Test
+    fun `a team label that the settings screen could not show does not end the start - the session part of the list is not used here, and the key Rules is there`() {
+        // Review 153, M3 (1): the label of a team is its ID, and the service takes an ID of 48 characters. Before, one such profile file on the PC ended each Start
+        val long = ByHand.LIST.replace("{\"value\": \"1-28\", \"label\": \"1-28\"}", "{\"value\": \"${"t".repeat(48)}\", \"label\": \"${"t".repeat(48)}\"}").also { check(it != ByHand.LIST) }
+        val rig = script("session/start" to START, "session/stop" to "{}", list = long) {
+            run(start, { v ->
+                assertEquals("the session started, with the list of the rules", listOf(Phase.IDLE, true, true, Rules("plain", false)), listOf(v.phase, v.listed, v.takes(Button.RULES), v.rules))
+                Tap.Rules
+            }, { v ->
+                assertEquals("the rules of a wave are all there, and the list has no session part", listOf(7, null), listOf(v.panel!!.options.wave.size, v.panel!!.options.session))
+                Tap.End
+            })
+        }
+        assertEquals(listOf("health", "options"), rig.service.asked)
     }
 
     @Test
@@ -504,17 +597,42 @@ class RulesTurnsTest {
     }
 
     @Test
-    fun `a preview plan with rules that are to check - the first warning of the service is in front of the plan, where the bar does not cut it`() {
-        // PROTOCOL-NOTES-154, point 6: with open rules the warning about them is `warnings[0]`
-        val check = "The enemy may have changed: check the rules of this wave before Go"
-        fun warned(open: Boolean) = path("never: Fire", open).replace("\"warnings\": []", "\"warnings\": [\"$check\", \"another warning\"]").also { check(check in it) }
+    fun `a preview plan with rules that are to check - the caution and the combos stay on the bar, and a short text of the app stands for the long sentence of the service`() {
+        // Review 153, M1. The REAL first warning of the service of order 154 (`_rules_warning`, fc1bbb7) has 110 characters and the line of the rules: with the longest line, 150.
+        // Before, it stood in front of the plan and filled the whole bar: "First live use", the combos and the icon warning were cut away while Go was alive.
+        val line = "first 8+ \u00B7 never: 5 colours \u00B7 path 48 +1" // 40 characters, the longest line of the service
+        val real = ByHand.warning(line)
+        assertEquals(listOf(40, 150), listOf(line.length, real.length))
+        fun warned(open: Boolean) = ByHand.with(TURN[1].answer.replace("\"warnings\": [\"", "\"warnings\": [${if (open) "\"$real\", " else ""}\"first live use (no_entry_sign): a mark of an enemy skill\", \"").also { check(it != TURN[1].answer) }, line, open)
+            .replaceFirst("{", "{\"first_live_kind\": \"no_entry_sign\", ")
+        val caution = "First live use (no_entry_sign): look at the path before Go"
         val rig = script("session/start" to START, "plan" to warned(open = true), "plan" to warned(open = false), "session/stop" to "{}") {
             run(start, plan, { v ->
-                assertEquals(listOf(Phase.READY, Rules("never: Fire", true), "$check. ${v.plan!!.brief}. another warning"), listOf(v.phase, v.rules, v.text))
-                assertTrue("Go stays free in preview: the user sees the path and the warning", v.takes(Button.GO))
+                val brief = v.plan!!.brief
+                assertEquals(listOf(Phase.READY, Rules(line, true), true, "unknown"), listOf(v.phase, v.rules, v.takes(Button.GO), v.read?.iconRead))
+                assertTrue("the caution, the combos, then the short word about the rules: ${v.text}", v.text.startsWith("$caution. $brief. Rules to check: tap Rules. "))
+                assertFalse("the long sentence of the service is not in the view", "since they were set" in v.text || "the enemy may be another one" in v.text)
+                assertTrue("each other warning stays", "first live use (no_entry_sign): a mark of an enemy skill" in v.text && v.text.endsWith("Auto needs Enemy read first"))
+                // the bar, as the overlay makes it: one presenter for the views of this plan, so the line has its plan time too
+                var now = 0L
+                val presenter = Presenter(object : Clock {
+                    override fun now() = now
+                    override fun sleep(ms: Long) = Unit
+                })
+                presenter.bar(views.last { it.phase == Phase.PLANNING }, Form(noTouch = false))
+                now = 12_340
+                for (noTouch in listOf(false, true)) {
+                    val bar = presenter.bar(v, Form(noTouch = noTouch)).status
+                    assertTrue("$noTouch: ${bar.length} characters: $bar", bar.length <= 170)
+                    assertTrue("$noTouch: the head, the caution and the combos: $bar", bar.startsWith((if (noTouch) "NO TOUCH | " else "") + "W1 \u00B7 rules? $line | $caution. $brief. "))
+                    assertTrue("$noTouch: the plan time: $bar", bar.endsWith(" | 12.3 s"))
+                    // with the longest line the word about the rules is whole; with NO TOUCH in front too, its first words are there (and the head says `rules?` in each case)
+                    assertTrue("$noTouch: the word about the rules: $bar", (if (noTouch) "Rules to check" else "Rules to check: tap Rules") in bar)
+                }
                 Tap.Replan(v.plan!!.id)
             }, { v ->
-                assertEquals("rules that are not to check: the warnings behind the plan, as before", listOf(Rules("never: Fire", false), "${v.plan!!.brief}. $check. another warning"), listOf(v.rules, v.text))
+                assertEquals("rules that are not to check: no word about them", listOf(Rules(line, false), false), listOf(v.rules, "Rules to check" in v.text))
+                assertTrue(v.text.startsWith("$caution. ${v.plan!!.brief}. first live use"))
                 Tap.End
             })
         }

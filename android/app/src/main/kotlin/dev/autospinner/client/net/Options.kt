@@ -30,9 +30,11 @@ class Field(val id: String, val title: String, val choices: List<Pair<Any?, Stri
 /**
  * The list of the service: what the app can offer (`GET /v1/options`). The service owns it. The app keeps it in memory for one session, draws it in its order and sends back only values
  * that it holds: no name of an option, no value and no title is in the code of the app.
- * Everything that is not as section 4.2 says is [Broken], and so is a list that the panel cannot show whole: then there is no session.
+ * Everything of the rules of a wave that is not as section 4.2 says is [Broken], and so is a list that the panel cannot show whole: then there is no session.
+ * [session]: the choices of a session (the team, the search, the HP floor), for the settings screen of a later order. Nothing uses them yet, so a fault in that part never ends a start
+ * (review 153, M3): the part is then null, "no session part", and the rules of a wave are read as always.
  */
-class Options(val version: String, val session: List<Field>, val wave: List<Entry>, val apart: List<Apart>) {
+class Options(val version: String, val session: List<Field>?, val wave: List<Entry>, val apart: List<Apart>) {
     fun entry(id: String) = wave.firstOrNull { it.id == id }
 
     companion object {
@@ -51,7 +53,12 @@ class Options(val version: String, val session: List<Field>, val wave: List<Entr
             if (wave.sumOf { it.lines.size } > MOST_LINES) throw Broken("the list has more rows than the panel can show")
             val apart = (if (o.has("not_together")) o.list("not_together") else emptyList()).mapNotNull { apart(Fields.of(it, "not_together"), wave) }
             if (o.has("presets")) o.list("presets") // version 1 of the service gives none, and section 4.2 does not say what one looks like: its entries are not read
-            return Options(text(o, "version", 64), o.list("session").map { field(Fields.of(it, "session")) }, wave, apart)
+            val session = try {
+                o.list("session").map { field(Fields.of(it, "session")) }
+            } catch (_: Broken) {
+                null // a part that is missing, or that has a text that the settings screen could not show (a team label of 48 characters): no session part
+            }
+            return Options(text(o, "version", 64), session, wave, apart)
         }
 
         /** A text for the screen: one line of visible signs, not empty and not longer than [most]. A cut text could say another thing. */

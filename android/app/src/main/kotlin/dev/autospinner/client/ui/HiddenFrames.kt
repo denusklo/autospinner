@@ -101,7 +101,7 @@ object Place {
  * Why there. The game has keys at the bottom edge of almost each screen outside a battle (the row 隊伍 to 召喚, 確定 of 戰鬥準備), on the whole map of a city, and in each list. The top 55
  * rows are a frame without a key on each recorded screen of the walk to a battle and of a battle (android/README.md has the table). The nearest keys: the name of the player from row 55
  * (15 rows below the handle), the round Back key of 選擇戰友 from column 62 to 155 (15 columns to the left), the picture of the leader from column 455 (45 columns to the right).
- * Outside a full-screen app Android draws its status bar above this place: the handle is seen and reached in the game, not on the home screen.
+ * Outside a full-screen app the status bar of Android is above this place and takes its touches: the handle is reached in the game, not on the home screen (emulator, Android 10).
  */
 object Handle {
     const val LEFT = 170

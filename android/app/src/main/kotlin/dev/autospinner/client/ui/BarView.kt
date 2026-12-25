@@ -13,7 +13,7 @@ import dev.autospinner.client.session.Tap
 
 /**
  * The bar: the lamp and the status line, and below them the keys. All sizes are pixels of the one screen, 1080x2340. It tells [fingers] each touch that its window gets.
- * At the right end of the status line: the key Fold (work order 150), when the bar has one. [rest] is the half second of each key; `Panes` begins it again after an unfold.
+ * At the right end of the status line: the key Fold (work order 150), when the bar has one. [rest] is the half second of each key; `Panes` begins it again after an unfold, and takes each key away while the window is only the shield of its place (the half second after the tap on Fold).
  */
 class BarView(context: Context, private val fingers: Fingers, private val rest: KeyRest, private val onTap: (Tap) -> Unit, private val onSpeed: () -> Unit) : FrameLayout(context) {
     val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }

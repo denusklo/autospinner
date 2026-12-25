@@ -59,6 +59,9 @@ class Presenter(private val clock: Clock) {
             v.code != null -> "${v.text} [${v.code}]"
             else -> v.text
         }
+        // Review 137, L5: in CHANGED only Next wave is alive, and the bar must say why in each of its views. The service names the FIRST reason of its stop only (a touch that is not sure stands
+        // before the wave), and a later text in this phase (the PC is busy, Stopped) says nothing about the wave. The text of the app for the change itself begins with these words already.
+        if (v.phase == Phase.CHANGED && v.code !in WAVE && !text.startsWith(CHANGED)) text = "$CHANGED $text"
         if (v.dropped) text = "$UNREAD $text" // in front: the end of a long text can be cut
         if (v.look && !text.contains("look at the game", ignoreCase = true)) text = "Look at the game. $text"
         if (v.look && doubt != null) text += " (touch: $doubt)"
@@ -66,10 +69,13 @@ class Presenter(private val clock: Clock) {
         return (if (v.wave > 0 && v.phase != Phase.OFF && !text.startsWith("Wave ")) "W${v.wave} | " else "") + text + time
     }
 
-    /** A key is alive only when the state machine takes its tap in this phase. While the finger moves, no key is. */
+    /**
+     * A key is alive only when the state machine takes its tap with this view ([View.takes]). While the finger moves, no key is. At rest (IDLE) Stop is alive only while the user has a "no rule" that
+     * counts: one tap takes it away (review 137, M1).
+     */
     private fun keys(v: View, form: Form): List<Key> {
         val asking = v.phase == Phase.ASKING
-        fun key(label: String, tap: Tap?) = Key(label, tap?.takeIf { v.phase != Phase.MOVING && it.button in v.phase.buttons })
+        fun key(label: String, tap: Tap?) = Key(label, tap?.takeIf { v.phase != Phase.MOVING && v.takes(it.button) })
         return listOf(
             if (v.phase == Phase.OFF) key("Start", Tap.Start(form.settings())) else key("Plan", Tap.Plan),
             // Yes and No are not in the places of Plan, Auto and Next wave: a second tap there must not answer the question.
@@ -91,6 +97,12 @@ class Presenter(private val clock: Clock) {
 
         /** [View.dropped]: the "no rule" of the user does not count any more. The next Auto asks again. */
         const val UNREAD = "Enemy read is gone: read the enemy again."
+
+        /** In front of each text in CHANGED whose code does not say it. The text of the app for the change itself begins with the same words (`Turns.closed`). */
+        const val CHANGED = "The wave has changed."
+
+        /** The codes whose short text says that the wave changed (`wave_step` in the table `PHONE` of bridge/core.py; `wave_changed`, `wave_banner` in `phone_texts.STOPS`). */
+        private val WAVE = setOf("wave_changed", "wave_step", "wave_banner")
 
         /** The service takes the speed only with a new session, and a new session counts from wave 1. So the switch is free only while there is no session; in a session the key shows the speed. */
         fun speedFree(v: View) = v.phase == Phase.OFF

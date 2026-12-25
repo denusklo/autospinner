@@ -444,6 +444,20 @@ def live(folder):
             time.sleep(0.2)
 
 
+def private_folder(folder):
+    """Review 137, L7: the recorded screens show the account of the owner. FOLDER must be one that `git check-ignore` names (asked for the path as it will be, also when it does not exist yet).
+    Everything else is refused: a folder that Git tracks or can add, a folder outside of a repository, and each case where Git gives no answer."""
+    import subprocess
+    folder = Path(folder).resolve()
+    base = next(p for p in (folder, *folder.parents) if p.is_dir())
+    try:
+        ignored = subprocess.run(['git', '-C', str(base), 'check-ignore', '-q', str(folder)], capture_output=True, timeout=30).returncode == 0   # 1: not ignored; 128: no repository
+    except (OSError, subprocess.SubprocessError):
+        ignored = False
+    if not ignored:
+        sys.exit(f'--recorded: {folder} is not a folder that Git ignores (git check-ignore): the recorded screens show the account of the owner. Use a folder below android/captures/')
+
+
 def recorded(folder, session, names):
     """Work order 137: what LiveServiceTest needs to play the recorded moves NAMES of the run folder SESSION (the recordings of the main folder, read only) through the app, one auto-wave session for each
     move. The service is the real one with its real clock, the real search and the real text reader; the session of the test names the speed `fast`, as the app does by default.
@@ -453,6 +467,7 @@ def recorded(folder, session, names):
     that Git ignores, and it is deleted after the table is made."""
     import known_states
     import os
+    private_folder(folder)   # before anything is read or written
     from replay_session import parse_actions, resolve, use_main_folder_data
     use_main_folder_data()
     if os.environ.get('TOS_REVIEW'):   # a builder worktree has no saved answers of the user

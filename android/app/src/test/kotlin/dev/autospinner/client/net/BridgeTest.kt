@@ -278,6 +278,12 @@ class BridgeTest {
         assertNull(phone("null").phone)
         assertEquals(listOf(120, true), phone("\"${"x".repeat(500)}\"").phone!!.let { listOf(it.length, it.endsWith("\u2026")) })
         assertEquals("broken_answer", phone("7").code)
+        // Review 137, L4: a character that shows nothing is no text (control and format characters, each separator, half of a pair). A row of them is ONE blank, and a text of them only is no
+        // text: then the bar has the text of the app for the code, not an empty line in its place
+        assertEquals("A B C D E", phone("\"A\\u0000B\\u2028C\\u0085\\u202eD\\u200b\\u00a0E\"").phone)
+        for (nothing in listOf("\\u0000\\u0007", "\\u200b\\u202e\\ufeff", "\\u2028\\u2029\\u0085\\u00a0", "\\ud800", " \\t\\u200d ")) assertNull(nothing, phone("\"$nothing\"").phone)
+        assertEquals("a sign of two halves is a sign", "ok \ud83d\ude00", phone("\"ok \\ud83d\\ude00\"").phone)
+        assertEquals("the cut never leaves half of it", "x".repeat(118) + "\u2026", phone("\"${"x".repeat(118)}\\ud83d\\ude00yyy\"").phone)
         // a wish that is not as the protocol says is no wish and no refusal: nobody knows what the service means
         for ((old, new) in listOf(
             "\"after_ms\":400" to "\"after_ms\":-1", "\"after_ms\":400" to "\"after_ms\":5001", "\"after_ms\":400" to "\"after_ms\":\"400\"", "\"after_ms\":400," to "", "\"try\":1," to "", "\"try\":1" to "\"try\":0",

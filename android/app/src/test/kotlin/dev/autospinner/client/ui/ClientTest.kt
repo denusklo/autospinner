@@ -435,6 +435,54 @@ class ClientTest {
     }
 
     @Test
+    fun `Stop at rest - alive on the bar only while the user has a no rule, one tap takes it away, and nothing goes to the helper, the display of a move or the PC`() {
+        // Review 137, M1, through the whole app: the bar, `Client.tap` (which tells the helpers of a Stop that counts), the helper and the service
+        val rows = recorded("enemy_read") // start, the step of Auto, a plan that is refused with the question about the icon, the step with the answer of the user
+        val taps = ArrayList<String>()
+        var rest: Bar? = null
+        var mark = 0 // the size of the log at the tap on Stop
+        var between: List<String>? = null
+        var phone = 0
+        var second: List<Boolean>? = null
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else rows[i].answer) }) { bar, _ ->
+            fun tap(label: String) { // no assertion here: the machine would go on after it and wait for a tap that never comes
+                taps += label
+                if (!(if (label == "Enemy read") tap(bar.enemy!!.tap!!) else key(bar, label))) close().also { taps += "this tap did not count" }
+            }
+            when {
+                taps.size > 5 -> close() // the app does another thing: the test must not go on for ever
+                taps.lastOrNull() == "Stop" -> {
+                    last = bar
+                    between = log.toList().drop(mark)
+                    second = listOf(key(bar, "Stop"), tap(Tap.Stop)) // the key of the bar, and the tap itself past the bar
+                    close()
+                }
+                "No rule" in alive(bar) -> tap("No rule")
+                bar.status == "Wave 1. Enemy read: no rule" -> {
+                    rest = bar
+                    mark = log.size
+                    phone = lines.size
+                    tap("Stop")
+                }
+                bar.enemy != null -> tap("Enemy read")
+                bar.status == "Wave 1" -> {
+                    taps += "Stop without a word: ${key(bar, "Stop") || tap(Tap.Stop)}"
+                    tap("Auto")
+                }
+            }
+        }
+        service.use { c.run() }
+        assertEquals(listOf("Stop without a word: false", "Auto", "Enemy read", "No rule", "Stop"), taps)
+        assertEquals("the key is alive while the word is stored", listOf("Plan", "Auto", "Next wave", "Stop"), alive(rest!!))
+        assertEquals("the bar says that it stopped and that the word is gone, and nothing else came between: no hide, no capture, no window away, no touch", listOf("W1 | ${Presenter.UNREAD} Stopped"), between)
+        assertEquals(listOf(Tone.NORMAL, listOf("Plan", "Auto", "Next wave")), listOf(last!!.tone, alive(last!!)))
+        assertEquals("a second tap does nothing", listOf(false, false), second)
+        assertEquals("nothing for the PC: the last call before the end is the answer of the user", listOf("session/start", "session/wave", "plan", "session/wave", "session/stop"), service.calls)
+        assertEquals("the helper took the one picture of the plan, and no touch", listOf(1, 0), listOf(log.count { it == "capture" }, touches()))
+        assertEquals("the log of the phone has the phase of the new view, and no line of a move or a picture", listOf("IDLE wave 1  "), lines.toList().drop(phone).filter { !it.startsWith("CLOSED") })
+    }
+
+    @Test
     fun `a user who does nothing - after the Start of the overlay nothing begins by itself`() {
         val idle = CountDownLatch(1)
         val (c, _, service) = client({ i, _ -> Act.Answer(200, if (i == 0) rows[0].answer else "{}") }) { bar, _ -> if (bar.status == "Wave 1") idle.countDown() }

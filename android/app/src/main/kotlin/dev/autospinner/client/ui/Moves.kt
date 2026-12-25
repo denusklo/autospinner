@@ -5,6 +5,8 @@ import dev.autospinner.client.root.Timing
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Played
 import dev.autospinner.client.session.TouchPlayer
+import dev.autospinner.client.test.TestLog
+import java.io.File
 
 /**
  * The finger of the app: the one of the root helper, and around it what the app itself can do and know about a move. The worker thread only.
@@ -22,7 +24,7 @@ import dev.autospinner.client.session.TouchPlayer
  * blind for that move: then "hands off" is a rule that only the user can keep. A finger that was on the game before the move and stays there is never seen.
  *
  * The log also has one line for each move with the times that the helper measured ([times]), when the finger is one that measures ([Timed]: the helper of a game move). The test screen writes this line
- * itself, for its own finger.
+ * itself, for its own finger. The overlay also keeps this one line in the private log file of the app ([keep]): logcat is a ring, not a record.
  */
 class Moves(private val windows: Windows, private val fingers: Fingers, private val player: TouchPlayer, private val clock: Clock, private val noTouch: () -> Boolean, private val log: (String) -> Unit = {}) : TouchPlayer {
     private class Ready(val fromMs: Long, val why: String?, val mark: Long)
@@ -76,7 +78,7 @@ class Moves(private val windows: Windows, private val fingers: Fingers, private 
             val own = fingers.own()
             val touched = fingers.seen() != r.mark || own > 1
             log("move: the app saw ${if (touched) "a real finger" else "no real finger"} and $own DOWN of the helper" + if (own == 0 && played !is Played.NotSent) " (BLIND: it cannot see a finger during a move)" else "")
-            if (played !is Played.NotSent && player is Timed) log("move: helper: ${measured(player)?.let { times(it) } ?: "no times"}") // the helper was asked: its numbers are of this play
+            if (played !is Played.NotSent && player is Timed) log("$HELPER${measured(player)?.let { times(it) } ?: "no times"}") // the helper was asked: its numbers are of this play
             return said(if (played is Played.Sent && touched) Played.Uncertain("$TOUCHED: the app saw a real finger on the screen during the move. The whole list was played") else played, r)
         } finally {
             windows.unhide()
@@ -123,5 +125,26 @@ class Moves(private val windows: Windows, private val fingers: Fingers, private 
             "gaps ${ms(t.shortestUs)} to ${ms(t.longestUs)} ms, DOWN to UP ${t.upMs - t.downMs} ms"
 
         private fun ms(us: Long) = "${us / 1_000}.${(us % 1_000).toString().padStart(3, '0')}"
+
+        /** The first words of the line with the times of the helper. [play] writes it after the UP, and it is the only line that [keep] takes. */
+        const val HELPER = "move: helper: "
+
+        /**
+         * The overlay gives each line of its log to this function (review 137, M2). Only the line with the times of the helper for a game move ([HELPER]) goes to the private log file of the app
+         * (`files/test-screen.log`, with its size rule: [KeyRefused.write]), as `TIME game: move: helper: ...`. True: this line was written.
+         * - [play] writes this line after the UP. Each other line is refused here before the folder is asked, so no file is opened or written between MOVING and the UP: a write cannot delay a move.
+         * - A write that fails is lost: nothing is thrown, nothing is tried again, and nothing is kept for later. An exception here would come out of [play] and make a move that was sent "not sure".
+         *   logcat has the line all the same.
+         * - It has the times of the helper only: no text of the PC, no address, no token.
+         */
+        fun keep(folder: () -> File, line: String, clock: Clock): Boolean {
+            if (!line.startsWith(HELPER)) return false
+            return try {
+                KeyRefused.write(File(folder(), TestLog.NAME), "${clock.now()} game: $line")
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
     }
 }

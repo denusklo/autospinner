@@ -27,8 +27,8 @@ class PresenterTest {
 
     private fun view(
         phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false, read: WaveStep? = null, dropped: Boolean = false,
-        said: String? = null,
-    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped, said)
+        said: String? = null, word: Boolean = false,
+    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped, said, word)
 
     private fun bar(v: View) = presenter.bar(v, Form(noTouch = false))
     private fun alive(v: View) = bar(v).keys.filter { it.tap != null }.map { it.label }
@@ -40,6 +40,11 @@ class PresenterTest {
             Phase.READY to listOf("Go", "Re-plan", "Auto", "Next wave", "Stop"), Phase.ASKING to listOf("Yes", "No", "Stop"), Phase.CLOSED to emptyList(), Phase.MOVING to emptyList(),
         )
         for (phase in Phase.entries) assertEquals("$phase", table[phase] ?: listOf("Stop"), alive(view(phase)))
+        // Review 137, M1: at rest Stop is alive while the user has a "no rule" that counts, and only then. In each other phase the word changes no key
+        assertEquals(listOf("Plan", "Auto", "Next wave", "Stop"), alive(view(Phase.IDLE, word = true)))
+        assertEquals(Tap.Stop, bar(view(Phase.IDLE, word = true)).keys[5].tap)
+        assertNull("no word: Stop is dead at rest, as before", bar(view(Phase.IDLE)).keys[5].tap)
+        for (phase in Phase.entries - Phase.IDLE) assertEquals("$phase", alive(view(phase)), alive(view(phase, word = true)))
     }
 
     @Test
@@ -50,6 +55,12 @@ class PresenterTest {
     @Test
     fun `each tap is one that the state machine takes in this phase, and Go names the plan on the screen`() {
         for (phase in Phase.entries) for (key in bar(view(phase)).keys) key.tap?.let { assertTrue("${key.label} in $phase", it.button in phase.buttons) }
+        // with a word about the enemy: what `View.takes` says, which is what `Turns.tap` takes (TurnsTest, `Stop at rest ...`). The one key more is Stop in IDLE
+        for (phase in Phase.entries) {
+            val v = view(phase, word = true)
+            val more = bar(v).keys.mapNotNull { it.tap }.onEach { assertTrue("${it.button} in $phase", v.takes(it.button)) }.filter { it.button !in phase.buttons }
+            assertEquals("$phase", if (phase == Phase.IDLE) listOf<Tap>(Tap.Stop) else emptyList(), more)
+        }
         val keys = bar(view(Phase.READY)).keys.associateBy { it.label }
         assertEquals("p1", (keys["Go"]!!.tap as Tap.Go).plan)
         assertEquals("p1", (keys["Re-plan"]!!.tap as Tap.Replan).plan)
@@ -122,6 +133,24 @@ class PresenterTest {
         assertEquals("W2 | Look at the game. $gone Auto stopped: the enemy HP bar is ended", bar(view(Phase.IDLE, "Auto stopped: the enemy HP bar is ended", look = true, dropped = true)).status)
         assertEquals("W2 | $gone The wave has changed. x", bar(view(Phase.CHANGED, "The wave has changed. x", dropped = true)).status)
         assertFalse(gone in bar(view(Phase.IDLE, "Auto stopped: x", look = true)).status)
+    }
+
+    @Test
+    fun `the wave has changed - the bar says it in each view of that phase, also when the text of the service names another reason`() {
+        // Review 137, L5: the service names the first reason of its stop only. A touch that is not sure stands before the wave, and in CHANGED only Next wave is alive
+        val unsure = "The phone is not sure of the last touch. Look at the game."
+        assertEquals("The wave has changed.", Presenter.CHANGED)
+        assertEquals("W2 | The wave has changed. $unsure", bar(view(Phase.CHANGED, "The wave has changed. x", "touch_unsure", look = true, said = unsure)).status)
+        assertEquals("W2 | ${Presenter.UNREAD} The wave has changed. $unsure", bar(view(Phase.CHANGED, "The wave has changed. x", "touch_unsure", look = true, dropped = true, said = unsure)).status)
+        // a later text in this phase: a refusal of the step to the next wave (the table of the app), a Stop on the question
+        assertEquals("W2 | The wave has changed. The PC is still busy.", bar(view(Phase.CHANGED, "x", "busy")).status)
+        assertEquals("W2 | The wave has changed. Stopped", bar(view(Phase.CHANGED, "Stopped")).status)
+        // the codes whose text says it, and the text of the app that says it: not twice
+        val next = "The wave changed. Read the enemy, then tap Next wave."
+        for (code in listOf("wave_changed", "wave_step", "wave_banner")) assertEquals(code, "W2 | $next", bar(view(Phase.CHANGED, "x", code, said = next)).status)
+        assertEquals("W2 | The wave has changed. the enemy is another one", bar(view(Phase.CHANGED, "The wave has changed. the enemy is another one")).status)
+        // only in that phase
+        for (phase in Phase.entries - Phase.CHANGED) assertFalse("$phase", Presenter.CHANGED in bar(view(phase, "x", "touch_unsure", said = unsure)).status)
     }
 
     @Test

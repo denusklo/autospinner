@@ -27,9 +27,11 @@ import kotlin.concurrent.withLock
  * - What the service does not know about the enemy ([Enemy]) is only ever the word of the user too: "Enemy read", then the key with the answer. That step starts nothing, and no other tap makes a word:
  *   [Tap.Auto] and [Tap.Plan] carry nothing, and [Tap.Wave] cannot say "no rule".
  * - "No rule" ([icon]) is the word about ONE enemy in ONE phase (each HP bar is a phase). The app drops it at each sign that the enemy may be another one or in another phase ([doubt]): each result that
- *   is not "sure touch, settled, the same wave, the same HP bars, no stop" (a stop whose CODE is in [AFTER] says nothing about the enemy), each refusal and fault that is not in [KEPT], each UNSURE and
- *   CHANGED, the step to the next wave, a new session, and each Stop of the user (he can have played by hand after it). After that no step says the word again, and the service asks again. The service of
- *   today forgets the word at each wave step (`core.wave`), so the step of Auto or Plan must say again a word that still counts. No text of the service decides here: only its codes.
+ *   is not "sure touch, settled, the same wave, the same HP bars, no stop" (a stop whose CODE is in [AFTER] says nothing about the enemy; the list is empty today), each refusal and fault that is not in
+ *   [KEPT], each stop of auto in a plan or a wave step, each UNSURE and CHANGED, the step to the next wave, a new session, and each Stop of the user (he can have played by hand after it). After that no
+ *   step says the word again, and the service asks again. The service of today forgets the word at each wave step (`core.wave`), so the step of Auto or Plan must say again a word that still counts.
+ *   No text of the service decides here: only its codes.
+ * - Stop at rest (review 137, M1): in IDLE the tap counts only while the app has such a word. It takes the word away and shows that, and it does nothing else: no picture, no call, no touch.
  * - Auto: when the service refuses a live picture and asks for another one of the same screen (`again` beside `refused`), the app takes a new ticket and a new picture, inside the number of tries that the
  *   service names ([more]). The touch needs the GO for the newest picture, as each touch.
  * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
@@ -41,6 +43,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var phase = Phase.OFF
     private var open: String? = null // the ID of the plan on the screen
     private var asks = false // the app has an answer to the question of the service about the enemy: "Enemy read" counts
+    private var keeps = false // the view on the screen is IDLE, and the app has a "no rule" of the user that counts: Stop counts there, to take it away
     private var pending: Tap? = null
     private var stop = false
     private var end = false
@@ -76,7 +79,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     /** True when the tap counts. A tap that is not for this phase or not for this plan is dropped, never kept for later. */
     fun tap(tap: Tap): Boolean = lock.withLock {
-        val wrong = tap.button !in phase.buttons || (tap is Tap.Go && tap.plan != open) || (tap is Tap.Replan && tap.plan != open) || (tap == Tap.Enemy && !asks) ||
+        val rests = tap == Tap.Stop && phase == Phase.IDLE && keeps // the one tap that counts by more than the phase ([View.takes]). Without a word Stop stays dead at rest
+        val wrong = (tap.button !in phase.buttons && !rests) || (tap is Tap.Go && tap.plan != open) || (tap is Tap.Replan && tap.plan != open) || (tap == Tap.Enemy && !asks) ||
             (tap is Tap.Wave && ((phase == Phase.CHANGED && !tap.step.next) || tap.step.iconRead != null)) // "no rule" is said with Enemy read only
         when {
             wrong -> return false
@@ -147,7 +151,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         Tap.No -> if (plan != null) ready() else rest(if (unsure) "Look at the game: is it still wave $wave?" else "Wave $wave")
         Tap.Stop -> {
             doubt() // work order 137, decision 7: after Stop the user can play by hand, and the app does not see that
-            rest("Stopped")
+            rest("Stopped") // from IDLE (a Stop at rest, which counts only for this) there is nothing more to end: the word is gone, the view says so, and nothing is sent
         }
         Tap.End -> Unit
     }
@@ -279,7 +283,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         changed = false
         unsure = false
         if (!q.turns) return rest("Wave $wave" + (q.read?.let { ". Enemy read: $it" } ?: ""))
-        if (q.mode == AUTO && said.auto?.mayContinue != true) throw held(said.auto)
+        if (q.mode == AUTO && said.auto?.mayContinue != true) hold(said.auto)
         auto = q.mode == AUTO
         turns(Next(null))
     }
@@ -317,7 +321,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     private fun checked(p: Plan): Plan {
         if (p.wave != wave) throw otherSession()
-        if (auto && p.auto?.mayContinue != true) throw held(p.auto)
+        if (auto && p.auto?.mayContinue != true) hold(p.auto)
         if (!auto && p.auto != null) throw otherSession()
         // The service of today holds such a turn itself (`may_continue: false`, code `first_live_kind`), and its confirm would be refused. If it ever does not: auto still asks for no ticket.
         if (auto) p.firstLiveKind?.let { throw refusal("first_live_kind", "First live use ($it): auto does not play this board. Plan, look at the path and tap Go yourself") }
@@ -502,8 +506,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
                 owed = null
                 unsure = said.wave != "changed" && (!said.settled || said.wave != "same" || said.battleOver)
                 // The word about the enemy stays only after a move that the app is sure of and that the service judged whole: settled, the same wave, the same HP bars, no other enemy to read, and in
-                // auto its word to go on, or a stop whose CODE says nothing about the enemy ([AFTER]). The reason of a stop is a free text: the app does not read it, and a stop without a code
-                // or with a code that is not in the list takes the word away.
+                // auto its word to go on, or a stop whose CODE says nothing about the enemy ([AFTER]; no code is in that list today). The reason of a stop is a free text: the app does not read it,
+                // and a stop without a code or with a code that is not in the list takes the word away.
                 val autoStop = auto && said.auto?.mayContinue != true
                 if (report.touch != "sent" || !said.same || said.battleOver || said.readDefender || (autoStop && said.auto?.code !in AFTER)) doubt()
                 return said
@@ -573,6 +577,15 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     /** Auto: an answer of the service without its word to go on. The code and the short text of its stop go to the bar; a service that names no code gets the general one. */
     private fun held(auto: Auto?) = Fault(Fault.Kind.REFUSED, auto?.code ?: "auto_stopped", auto?.reason ?: "The PC does not permit auto", phone = auto?.phone)
 
+    /**
+     * Auto: a plan or a wave step without the word of the service to go on. The word about the enemy is gone, whatever the code of the stop is (review 137, L2). The service can put each of its refusal
+     * codes there (`_refused` in bridge/core.py), also one of [KEPT]: that list is for a refusal before a touch, and a stop of auto has reasons that the one code does not name.
+     */
+    private fun hold(auto: Auto?): Nothing {
+        doubt()
+        throw held(auto)
+    }
+
     /** The stop of auto in the answer after a move, for the bar: its code and its short text. Null: preview, no stop, or a service that sends no short text (then the bar has the text of the app). */
     private fun stopOf(auto: Auto?): Fault? = auto?.takeIf { !it.mayContinue && it.phone != null }?.let(::held)
     private fun otherSession(): Fault {
@@ -592,16 +605,21 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     /** [said]: the short text of the service for a busy phase (its wish for another capture). A [why] brings its own. */
     private fun show(next: Phase, text: String, why: Fault? = null, look: Boolean = false, said: String? = null) {
         val still = next == Phase.OFF || next == Phase.IDLE || next == Phase.UNSURE || next == Phase.CHANGED
-        val read = if (next == Phase.IDLE || next == Phase.READY) reading() else if (next == Phase.ASKING) question?.takeIf { it.read != null }?.step else null
-        val dropped = gone && next != Phase.OFF && (still || next == Phase.READY) // without a session there is nothing to read again
-        if (dropped) gone = false // one time
-        val view = View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone)
-        lock.withLock {
+        // One step under the lock, from the look at Stop to the new phase: a tap on Stop either came before it and is seen here, or it comes after it and is judged for the new phase.
+        val view = lock.withLock {
+            // Review 137, L1: a Stop that [tap] took in a busy phase, and that no part of the worker saw before this rest (the call was not cut, or its answer came first). It is a Stop of the
+            // user all the same: the word about the enemy is gone, as after each Stop. Before, the flag was only cleared here, and the word stayed behind a key that is dead at rest.
+            if (still && stop) doubt()
+            val read = if (next == Phase.IDLE || next == Phase.READY) reading() else if (next == Phase.ASKING) question?.takeIf { it.read != null }?.step else null
+            val dropped = gone && next != Phase.OFF && (still || next == Phase.READY) // without a session there is nothing to read again
+            if (dropped) gone = false // one time
             phase = next
             open = if (next == Phase.READY) plan?.id else null
             asks = read != null
+            keeps = next == Phase.IDLE && icon != null
             pending = null
             if (still) stop = false
+            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null)
         }
         try {
             screen.show(view)
@@ -630,9 +648,12 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         /**
          * The stops of auto AFTER a move (`auto.code` of a result, `phone_texts.STOPS` in bridge/) after which "no rule" still counts, when the service has judged the move whole (the touch is sure, settled,
          * the same wave, the same HP bars, no battle end, no read). Each other code takes the word away, also one that this app does not know, and also a stop without a code. STATES.md has the table.
-         * - `team_hp_low`: the HP of the team is below the floor. The service read it on the battle screen, and it says nothing about the enemy.
+         *
+         * The list is EMPTY today (review 137, L3). `team_hp_low` (the HP of the team is below the floor) was in it. But `auto.code` names only the FIRST reason of the service (`_text` in
+         * bridge/core.py: one `next(...)` over its list), and `team_hp_low` stands before `hard_hit` there: a turn with low HP and a hard hit comes as `team_hp_low`, and a hard hit takes the word
+         * away (the enemy can have used a skill). A code goes into this list only when the service sends ALL reasons of a stop, or when no reason behind it in that list doubts the enemy.
          */
-        val AFTER = setOf("team_hp_low")
+        val AFTER = emptySet<String>()
 
         /**
          * The reasons after which "no rule" still counts: nothing was played, and the reason says nothing about the enemy, the wave or the game. Each other code drops the word, also one that this app

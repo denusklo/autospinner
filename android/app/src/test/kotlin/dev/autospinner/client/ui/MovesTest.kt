@@ -6,6 +6,7 @@ import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Played
 import dev.autospinner.client.session.Tap
 import dev.autospinner.client.session.TouchPlayer
+import dev.autospinner.client.test.TestLog
 import dev.autospinner.client.test.Trial
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.util.TreeMap
 
 /** The finger of the app with fakes: a display, a helper, real fingers at chosen times. No Android. */
@@ -308,6 +310,62 @@ class MovesTest {
         assertEquals("a finger that does not measure (the test screen writes this line itself)", emptyList<String>(), helperLines(object : TouchPlayer {
             override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played = Played.Sent(clock.now(), clock.now())
         }))
+    }
+
+    // ---- the helper line in the private log file of the app (review 137, M2)
+
+    @Test
+    fun `the helper line of each game move goes to the private log file - no other line, nothing before the UP, and a write that fails changes no move and is not tried again`() {
+        val folder = File("build/tmp/moves-keep-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val file = File(folder, TestLog.NAME)
+            val times = Timing(START + 50, START + 850, 792, 800_400, 3_000, 700, 10_300, 5_700)
+            var to = folder // where the overlay writes
+            val wrote = ArrayList<Boolean>()
+            // the log of the overlay, as `OverlayService` makes it: logcat (here [lines]), then the keeper. [log] gets `folder` each time the keeper asks for the folder of the file
+            val game = Moves(windows, fingers, Measured(times) { log += "UP"; clock.pass(800); Played.Sent(START + 50, START + 850) }, clock, { false }) { line ->
+                lines += line
+                wrote += Moves.keep({ log += "folder"; to }, line, clock)
+            }
+            game.ready()
+            assertTrue(game.play(emptyList(), 77) is Played.Sent)
+            val helper = "move: helper: ${Moves.times(times)}"
+            assertEquals("one line, with the time of the phone clock, as each line of that file", listOf("${clock.now()} game: $helper"), file.readLines())
+            assertEquals("the file is asked for only after the UP: no write can delay the DOWN or an event of the move", listOf("away", "UP", "folder", "unhide"), log)
+            assertEquals("each other line of the log is refused before the file", listOf(helper), lines.filterIndexed { i, _ -> wrote[i] })
+            assertTrue("lines came before the play and after it", lines.indexOf(helper) in 2 until lines.size - 1)
+            // a second move: one line more
+            game.ready()
+            game.play(emptyList(), 77)
+            assertEquals(2, file.readLines().size)
+            // the file cannot be written (its folder is a file): the move is what it was, logcat has the line, nothing is thrown
+            to = file
+            lines.clear()
+            wrote.clear()
+            game.ready()
+            assertTrue("a failed write never makes a sent move not sure", game.play(emptyList(), 77) is Played.Sent)
+            assertNull(game.doubt)
+            assertEquals(listOf(helper), lines.filter { it.startsWith(Moves.HELPER) })
+            assertEquals("one try for the line, and it failed", listOf(false), wrote.filterIndexed { i, _ -> lines[i].startsWith(Moves.HELPER) })
+            assertEquals(2, file.readLines().size)
+            // the folder is good again: the next line is written, and the lost one does not come back
+            to = folder
+            clock.pass(1_000)
+            assertTrue(Moves.keep({ to }, "${Moves.HELPER}no times", clock))
+            assertEquals(listOf("${clock.now()} game: move: helper: no times"), file.readLines().drop(2))
+            // the keeper itself: only the helper line, one line for one call, and a folder that cannot be asked is a failed write too
+            var asked = 0
+            for (other in listOf("IDLE wave 1  no_damage", "move: sent, DOWN 0 ms after MOVING, DOWN to UP 800 ms", "move: not sent: x", "hide 0 ms", "", " ${Moves.HELPER}x")) {
+                assertFalse(other, Moves.keep({ asked++; to }, other, clock))
+            }
+            assertEquals("no other line asks for the folder, and none is written", listOf(0, 3), listOf(asked, file.readLines().size))
+            assertFalse(Moves.keep({ throw IllegalStateException("no folder") }, "${Moves.HELPER}x", clock))
+            assertTrue(Moves.keep({ to }, "${Moves.HELPER}two\nlines", clock))
+            assertEquals(listOf(4, "${clock.now()} game: move: helper: two lines"), file.readLines().let { listOf(it.size, it.last()) })
+            assertFalse("the size rule of the file is the one of the test screen", File(file.path + ".old").exists())
+        } finally {
+            folder.deleteRecursively()
+        }
     }
 
     // ---- the keys

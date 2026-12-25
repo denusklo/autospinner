@@ -107,6 +107,12 @@ internal object Answers {
     private val KINDS = Regex("[a-z][a-z_]{0,39}(\\+[a-z][a-z_]{0,39}){0,7}")
     private const val MAX_PHONE = 120 // the service promises 90 characters; the status line has two lines
 
+    /**
+     * What is no visible sign of a short text: white space, each separator (also the line and the paragraph separator, the blank that does not break), control characters, format characters (zero
+     * width, the marks that turn the direction of a text), and what is no character at all (half of a pair, not assigned, private use). A row of them is ONE blank (review 137, L4).
+     */
+    private val BLANKS = Regex("[\\s\\p{Z}\\p{C}]+")
+
     fun started(a: Fields): Started {
         if (a.text("mode") != "preview") throw Broken("the session is not in preview")
         return Started(id(a, "session"), a.int("wave"), positive(a.fields("limits"), "capture_age_ms"))
@@ -130,9 +136,9 @@ internal object Answers {
 
     /**
      * The short text of the service for the bar (`refused.phone`, `auto.phone`, `again.phone`, `need.phone`): one line, at most [MAX_PHONE] characters. Null: the answer has none (an older service),
-     * and the app shows its own text for the code.
+     * or one that shows nothing ([BLANKS] only), and the app shows its own text for the code.
      */
-    fun phone(a: Fields): String? = a.textOrNull("phone")?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.length <= MAX_PHONE) it else it.take(MAX_PHONE - 1) + "…" }
+    fun phone(a: Fields): String? = a.textOrNull("phone")?.replace(BLANKS, " ")?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.length <= MAX_PHONE) it else it.take(MAX_PHONE - 1).dropLastWhile(Char::isHighSurrogate) + "…" } // the cut never leaves half of a pair
 
     /** `again` of an answer: beside `refused` (a confirm in auto-wave) or beside `again_ms` (a result). Null: the service does not ask for another capture. */
     fun again(a: Fields): Again? = a.fieldsOrNull("again")?.let {

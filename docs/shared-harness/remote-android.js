@@ -3,11 +3,14 @@ Status: COMPLETE
 Purpose: Run the Android tests of ONE commit on the second machine (the Mac mini) and bring the result of every test back (work order 146, issue #124). No Gradle runs on this PC.
          The result is an EARLY check for work in android/. The merge check stays `harness-check.js --android` on the PC (docs/shared-harness/SECOND-MACHINE-ANDROID.md, section 1).
 Usage: node docs/shared-harness/remote-android.js [COMMIT] [--build] [--wait MIN] [--limit MIN] [--config FILE]
+       node docs/shared-harness/remote-android.js --owner-plays on|off|status [--config FILE]      the owner plays through that machine: no run (below)
   COMMIT    default HEAD of the worktree that you call it from (from outside of the repository: of the worktree of this file). Only what is committed runs: the first and the last line
             count the uncommitted files of the worktree of the named branch, else those of your worktree when its HEAD is the commit. For another commit (a trial merge) they say nothing:
             it can hold these files.
   --build   also the debug APK, as `harness-check.js --android` does. The APK is not sent back: another debug key signs it there, so it is never for the phone.
-  --wait    minutes to wait while another call runs there (default 10). --limit: minutes for the whole call (default 20; a run takes about 1).
+  --wait    minutes to wait while another call runs there (default 10).
+  --limit   minutes for the run itself, from its start there (default 5). The longest call so far took 99 s (beside a full test tier), the first one after the caches of Gradle were
+            deleted 71 s, a usual one 45 to 50 s.
 It starts itself as a watched job (watch-job.js), so the watchdog tells the commander when it ended. The job is `remote-android-NAME`: NAME comes from COMMIT, or from the branch of your
 worktree (wo/wo137 gives wo137). --direct leaves the job out.
 Local settings (this machine only, never tracked): JSON in <git common dir>/info/remote-run.json, or --config FILE, or env REMOTE_RUN_CONFIG: {"host": "SSH_ALIAS"}
@@ -26,9 +29,18 @@ What happens:
      Gradle folder there; with --build also the APK.
 A lost connection is INCOMPLETE, never a pass. A sign of life goes to the agent every 10 s. When its input ends or stays silent for 60 s, the agent ends its own Gradle processes (by
 process ID, from the parent IDs), removes the worktree and gives the lock back.
+A run never takes the machine away from the owner, who plays through it (work order 151, issue #128; bridge/PASSTHROUGH.md on its branch or on master):
+  - The sign: the file `owner-plays` in the folder of the tools there. While it is there no run starts, and nothing is sent. A run that is under way ends itself in some seconds.
+    `--owner-plays on` makes the file and waits until no test run is there (30 s at most), `off` removes it, `status` looks. Exit 0: the state is as asked, and with the sign the machine is
+    free. Exit 3: not free yet, or no answer.
+  - The ports: 20 times a second the agent reads the number of all TCP connections of that machine (`sysctl net.inet.tcp.pcbcount`, no sudo). It counts also the closed ones that still
+    hold a port (30 s). Above 3,000 the run ends itself, and the last line has the number and the test that ran. A usual run came to 1,289 at most. A loop opens 15,000 to 25,000
+    connections a second there, and half of the ports are 8,192: so the look is this often.
+  - The limit (--limit): the agent holds it too, and names the test that ran.
+  In each case the agent ends its own processes by process ID, first the one of the tests, and the call is INCOMPLETE.
 Exit codes: 0 PASS; 1 FAIL: a test failed, or Gradle failed in a task that is no test task (a compile error); 2 refused here (wrong use, no settings, no such commit, a test that cannot
   be counted, a list of permitted skips that is wrong or stale); 3 INCOMPLETE: no complete result (connection, limit, busy, fewer tests than planned, a skipped test that is not on the
-  list, a changed tree, something that is missing there). The last line says which.
+  list, a changed tree, something that is missing there, the owner plays, too many connections). The last line says which.
 NOT seen: a change of the tree that is taken back before the end of the run; WHY a test skipped (the result files of Gradle do not say it, so a test of the list can skip for another reason);
   a test that needs Windows (line ends, paths, times): only the merge check on the PC sees it.
 Tests: test-remote-android.js (a stand-in for ssh and for Gradle, no network).
@@ -43,8 +55,11 @@ const path = require('path');
 const zlib = require('zlib');
 const { spawn, spawnSync } = require('child_process');
 const MARK = '@@REMOTE-ANDROID';
+const SIGN = 'owner-plays';   // a file in the folder of the tools: while it is there, the owner plays through this machine
+const TESTER = /\bGradleWorkerMain\b/;   // the process of Gradle that runs the tests
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const say = (a, kind, data) => new Promise(resolve => process.stdout.write(`${MARK} ${a.nonce} ${kind} ${JSON.stringify(data)}\n`, resolve));
 /** The options and tasks of the wrapper: the same as in harness-check.js --android (a test compares them). */
 const gradleArgs = build => ['-p', 'android', '--offline', '--no-daemon', '--console=plain', 'testDebugUnitTest', ...(build ? ['assembleDebug'] : [])];
 
@@ -63,15 +78,46 @@ function familyOf(pid, table) {
   return family;
 }
 
-/** End our own child and its descendants by process ID. Gradle starts the build in a session of its own, so a signal to a process group would not reach it. */
+/** The processes that run the tests in our child, each with its own children. */
+const testersOf = (pid, table) => familyOf(pid, table).filter(p => TESTER.test(p.command)).flatMap(p => familyOf(p.pid, table));
+const send = (list, signal) => { for (const p of list) try { process.kill(p.pid, signal); } catch (_) { /* it has ended */ } };
+
+/** End our own child and its descendants by process ID. Gradle starts the build in a session of its own, so a signal to a process group would not reach it. The process of the tests goes at
+ *  once: it writes nothing that stays, and a loop in it would go on. The others can be in the middle of a write into the store, so they have 8 s to end by themselves. */
 async function endFamily(child) {
-  const family = familyOf(child.pid, processTable() || []);   // read before the first signal: a process whose parent ended has another parent ID
+  const table = processTable() || [];
+  const family = familyOf(child.pid, table);   // read before the first signal: a process whose parent ended has another parent ID
   const alive = () => { const now = processTable() || []; return family.filter(p => now.some(q => q.pid === p.pid && q.start === p.start)); };
-  const send = (list, signal) => { for (const p of list) try { process.kill(p.pid, signal); } catch (_) { /* it has ended */ } };
+  send(testersOf(child.pid, table), 'SIGKILL');
   send(family, 'SIGTERM');
   child.kill('SIGTERM');   // also when `ps` gave no table
-  for (let n = 0; n < 40 && alive().length; n++) await pause(500);
+  for (let n = 0; n < 32 && alive().length; n++) await pause(250);
   send(alive(), 'SIGKILL');
+}
+
+/** Since when the owner plays through this machine, '' when he does not. A sign that is there and cannot be read is a sign. */
+function ownerPlays(file = path.resolve(SIGN)) {
+  try { return fs.readFileSync(file, 'utf8').trim() || 'an unknown time'; } catch (error) { return error.code === 'ENOENT' ? '' : `an unknown time (${error.code})`; }
+}
+
+/** The TCP connections of the whole machine, with the closed ones that still hold a port (TIME_WAIT, half closed). null: no answer. It needs no sudo and takes 2 ms. */
+function connections() {
+  const done = spawnSync('sh', ['-c', 'sysctl -n net.inet.tcp.pcbcount'], { encoding: 'utf8' });
+  return done.status === 0 && /^\d+\s*$/.test(done.stdout) ? Number(done.stdout) : null;
+}
+
+/** Ask the process of the tests what it does, and end it. SIGQUIT is a question for a JVM: it stands still, prints a thread dump into the output of Gradle (0.1 s) and goes on. A loop goes on
+ *  too: so the process ends directly after its answer, and nobody waits for the answer when the machine has `most` connections, or longer than 5 s. `lines`: where the output goes from now on.
+ *  Returns how many processes were asked, null when `ps` gave no table. */
+async function askTests(child, lines, most) {
+  const table = processTable();
+  const testers = testersOf(child.pid, table || []);
+  const asked = testers.filter(p => TESTER.test(p.command));
+  const said = () => lines.some(line => /^JNI global ref/.test(line));   // the line behind the last thread
+  send(asked, 'SIGQUIT');
+  for (const until = Date.now() + 5000; asked.length && !said() && Date.now() < until && connections() < most;) await pause(5);
+  send(testers, 'SIGKILL');   // the numbers are still theirs: a number comes again only after some 99,000 other processes
+  return table && asked.length;
 }
 
 /** '' when the Gradle version of the tree is installed in the store, else its name. The wrapper does not know --offline: it would download a version that is not there.
@@ -99,41 +145,89 @@ function takeLock(file) {
   return 'another call takes the lock';
 }
 
+/** The living process that holds the lock, or ''. */
+function holder(file) {
+  let pid = 0;
+  try { pid = Number(fs.readFileSync(file, 'utf8')); process.kill(pid || process.pid, 0); } catch (error) { if (error.code !== 'EPERM') return ''; }
+  return `process ${pid || '(it starts now)'}`;
+}
+
+/** How many test tiers of run-tests.js run now. null when `ps` gives no answer. */
+const tiersIn = table => table && table.filter(p => /(^|[\\/\s])node(\.exe)?\s(.*[\\/\s])?(run-tests|py-report-ab)\.js(\s|$)/.test(p.command)).length;
+
+/** The call `--owner-plays`: set the sign, remove it, or only look. `on` waits until no test run is there any more, at most a.waitSec: a run that sees the sign ends by itself. */
+async function sign(a) {
+  const file = path.resolve(SIGN);
+  if (a.sign === 'on' && !ownerPlays()) {
+    const now = new Date();
+    fs.writeFileSync(`${file}.new`, new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' '));   // the time on the wall there
+    fs.renameSync(`${file}.new`, file);   // never half a sign
+  }
+  if (a.sign === 'off') fs.rmSync(file, { recursive: true, force: true });
+  let [run, tiers] = ['', null];
+  const free = () => { run = holder(path.resolve('lock')); tiers = tiersIn(processTable()); return !run && tiers === 0; };
+  for (const until = Date.now() + a.waitSec * 1000; !free() && a.sign === 'on' && Date.now() < until;) await pause(500);
+  await say(a, 'sign', { since: ownerPlays(), run, tiers, connections: connections() });
+  return 0;
+}
+
+const LOST = 'nobody listens';
 async function agent(a) {
-  const say = (kind, data) => new Promise(resolve => process.stdout.write(`${MARK} ${a.nonce} ${kind} ${JSON.stringify(data)}\n`, resolve));
-  const refuse = async why => { await say('refused', { why }); return 1; };
+  const refuse = async why => { await say(a, 'refused', { why }); return 1; };
   const git = (folder, ...args) => spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
   const [repo, run, lock] = [path.resolve('repo.git'), path.resolve('runs', a.nonce), path.resolve('lock')];
   const short = text => text.split(`${run}/`).join('').split(os.homedir()).join('~');   // the paths of the repository, and no user name
   const load = () => {
-    const table = processTable();
-    const tiers = table ? table.filter(p => /(^|[\\/\s])node(\.exe)?\s(.*[\\/\s])?(run-tests|py-report-ab)\.js(\s|$)/.test(p.command)).length : 'an unknown number of';
-    return `load ${os.loadavg()[0].toFixed(1)} on ${os.cpus().length} CPUs, ${tiers} test tier(s) beside it`;
+    const tiers = tiersIn(processTable());
+    return `load ${os.loadavg()[0].toFixed(1)} on ${os.cpus().length} CPUs, ${tiers === null ? 'an unknown number of' : tiers} test tier(s) beside it`;
   };
   const changes = () => { const status = git(run, 'status', '--porcelain', '--untracked-files=all'); return status.status === 0 ? status.stdout.split('\n').filter(Boolean) : ['git gave no answer']; };
-  let [heard, lost, child, locked, made] = [Date.now(), false, null, false, false];
-  let done;
+  let [heard, over, child, began, locked, made] = [Date.now(), null, null, 0, false, false];   // over: why the run ends before its time
+  const tcp = { start: 0, most: 0 };
+  let [read, done] = [0, null];   // read: when the last count came
   const ended = new Promise(resolve => { done = resolve; });
-  const lose = () => {   // nobody listens any more: end the run
-    if (lost) return;
-    lost = true;
+  const end = async (why, ask = false) => {
+    if (over) return;
+    over = { why, ask, lines: [] };
     const runs = child && child.exitCode === null && child.signalCode === null;   // the number of a child that has ended can belong to another process
-    (runs ? endFamily(child) : Promise.resolve()).then(() => done(null));
+    try { if (runs && ask) over.asked = await askTests(child, over.lines, a.most + 4000); } catch (_) { /* then without the name of the test */ }
+    try { if (runs) await endFamily(child); } catch (error) { console.error(error); }
+    done(null);
+  };
+  const leave = async () => {
+    const { why, ask, asked, lines } = over;
+    if (why !== LOST) await say(a, child ? 'ended' : 'refused', { why, ask, asked, seconds: child ? (Date.now() - began) / 1000 : 0, tcp, gz: zlib.gzipSync(lines.join('\n')).toString('base64') });
+    return 1;
+  };
+  /** Must the run end now? Asked 20 times a second: a loop opens 15,000 to 25,000 connections a second there, and the machine has 16,384 ports. */
+  const look = () => {
+    if (over) return undefined;
+    if (Date.now() - heard > a.silenceSec * 1000) return end(LOST);
+    const since = ownerPlays();
+    if (since) return end(`the owner plays through this machine since ${since}`);
+    if (!child) return undefined;
+    if (Date.now() - began > a.limitMin * 60000) return end(`a run has ${a.limitMin} minutes (--limit)`, true);
+    const now = connections();
+    if (now === null) return Date.now() - read > 2000 ? end('the number of TCP connections there cannot be read') : undefined;
+    read = Date.now();
+    tcp.most = Math.max(tcp.most, now);
+    return now > a.most ? end(`${now} TCP connections on that machine, the bound is ${a.most}`, true) : undefined;
   };
   process.stdin.on('data', () => { heard = Date.now(); });
-  for (const event of ['end', 'error', 'close']) process.stdin.on(event, lose);
-  process.stdout.on('error', lose);
-  const watch = setInterval(() => { if (Date.now() - heard > a.silenceSec * 1000) lose(); }, 1000);
+  for (const event of ['end', 'error', 'close']) process.stdin.on(event, () => end(LOST));
+  process.stdout.on('error', () => end(LOST));
+  const watch = setInterval(() => { try { look(); } catch (error) { end(`the watch there failed (${error.message})`); } }, a.lookMs);
   try {
-    for (let told = 0, until = Date.now() + a.waitMin * 60000; ;) {
+    look();
+    for (let told = 0, until = Date.now() + a.waitMin * 60000; !over;) {
       const other = takeLock(lock);
       locked = !other;
-      if (lost) return 1;
       if (locked) break;
       if (Date.now() >= until) return await refuse(`busy: ${other} (the file "lock" in the folder of the tools)`);
-      if (Date.now() - told > 60000) { told = Date.now(); await say('waiting', { why: other }); }
+      if (Date.now() - told > 60000) { told = Date.now(); await say(a, 'waiting', { why: other }); }
       await pause(Math.min(2000, Math.max(100, until - Date.now())));
     }
+    if (over) return await leave();
     const added = git(repo, 'worktree', 'add', '--quiet', '--detach', run, a.commit);
     if (added.status !== 0) return await refuse(`no worktree of the commit: ${short(String(added.stderr)).trim().split('\n').pop()}`);
     made = true;
@@ -143,19 +237,28 @@ async function agent(a) {
     const missing = gradleMissing(run, store);
     if (missing) return await refuse(`the Gradle version of the commit (${missing}) is not installed there, and the wrapper would download it: SECOND-MACHINE-ANDROID.md, section 6`);
     const own = ['gradle.properties', 'init.gradle', 'init.gradle.kts', 'init.d'].filter(name => fs.existsSync(path.join(store, name)));   // each of them can change what a build does
+    tcp.start = connections();
+    if (tcp.start === null) return await refuse('the number of TCP connections there cannot be read');
+    if (tcp.start > a.most) return await refuse(`${tcp.start} TCP connections on that machine before the start, the bound is ${a.most}: another program holds them. Run again in a minute`);
     const [started, before] = [Date.now(), load()];
-    await say('start', { platform: process.platform, jdk, load: before });
-    if (lost) return 1;
+    await say(a, 'start', { platform: process.platform, jdk, load: before });
+    look();
+    if (over) return await leave();
+    began = read = Date.now();
     child = spawn('sh', ['-c', 'exec sh android/gradlew "$@" 2>&1', 'sh', ...gradleArgs(a.build)], { cwd: run, stdio: ['ignore', 'pipe', 'inherit'] });   // one stream: the reason of an error stays in one piece
     let rest = '';
     child.stdout.setEncoding('utf8');
-    child.stdout.on('data', chunk => { const lines = (rest + chunk).split('\n'); rest = lines.pop(); for (const line of lines) process.stdout.write(`${short(line)}\n`); });   // whole lines, so that no line of ours is in the middle of one
-    child.stdout.on('end', () => { if (rest) process.stdout.write(`${short(rest)}\n`); });
+    child.stdout.on('data', chunk => {   // whole lines, so that no line of ours is in the middle of one
+      const lines = (rest + chunk).split('\n');
+      rest = lines.pop();
+      for (const line of lines) if (over) over.lines.push(short(line)); else process.stdout.write(`${short(line)}\n`);
+    });
+    child.stdout.on('end', () => { if (rest && !over) process.stdout.write(`${short(rest)}\n`); });
     child.on('error', () => done(null));
-    child.on('close', code => { if (!lost) done(code); });   // null: a signal ended it. After a lost connection the end of ALL its processes counts
+    child.on('close', code => { if (!over) done(code); });   // null: a signal ended it. When the run ends before its time, the end of ALL its processes counts
     const exit = await ended;
     const seconds = (Date.now() - started) / 1000;
-    if (lost) return 1;
+    if (over) return await leave();
     const xml = {};
     for (const part of fs.readdirSync(path.join(run, 'android'))) {   // app, recorder
       const folder = path.join(run, 'android', part, 'build', 'test-results', 'testDebugUnitTest');
@@ -163,8 +266,8 @@ async function agent(a) {
     }
     let apk = null;
     if (a.build) try { const bytes = fs.readFileSync(path.join(run, 'android/app/build/outputs/apk/debug/app-debug.apk')); apk = { bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }; } catch (_) { /* null: no APK */ }
-    const result = { exit, folder: `runs/${a.nonce}`, commit: git(run, 'rev-parse', 'HEAD').stdout.trim(), dirty: changes(), jdk, own, started, seconds, load: [before, load()], xml, apk };
-    await say('result', { gz: zlib.gzipSync(JSON.stringify(result)).toString('base64') });
+    const result = { exit, folder: `runs/${a.nonce}`, commit: git(run, 'rev-parse', 'HEAD').stdout.trim(), dirty: changes(), jdk, own, started, seconds, load: [before, load()], tcp, xml, apk };
+    await say(a, 'result', { gz: zlib.gzipSync(JSON.stringify(result)).toString('base64') });
     return 0;
   } finally {
     clearInterval(watch);
@@ -181,6 +284,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const FOLDER = '.autospinner-android';
 const SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
 const JDK_MAJOR = '17';   // android/README.md, "Toolchain"
+const MOST = 3000;   // TCP connections of the whole second machine: above it a run ends itself. A normal run came to 1,289 at most, and half of the ports is 8,192 (work order 151)
 const SKIPS = 'docs/shared-harness/android-skips.json';   // the permitted skips, for each `class :: test` a reason
 
 class Refused extends Error {}
@@ -352,6 +456,38 @@ function judge(asked, answer, output = '') {
   return verdict(0, `${passed} of ${asked.plan.length} planned tests passed, ${skipped.length} skipped${skipped.length ? ', each on the list of permitted skips' : ''}, ${Number(answer.seconds).toFixed(0)} s. An early check, NOT the merge check`);
 }
 
+// ---- a run that ended before its time ----------------------------------------------------------------------------------------------
+/** What a thread dump of the test process says: {tests: the planned tests that have a function on a stack, stack: the lines of the first thread with one}. */
+function testsInDump(dump, plan) {
+  const [tests, stack] = [new Set(), []];
+  for (const thread of dump.split(/\n(?=")/)) {
+    const calls = [...thread.matchAll(/^\s+at (.+)\.([^.\n]+)\([^()\n]*\)$/gm)].map(m => `${m[1]} :: ${m[2]}`).filter(key => plan.includes(key));
+    if (calls.length && !tests.size) stack.push(...thread.trim().split('\n'));
+    calls.forEach(key => tests.add(key));
+  }
+  return { tests: [...tests], stack };
+}
+
+/** The answer for the `ended` line of the agent: {problem, ended}. */
+function endedThere(data, plan) {
+  let dump = '';
+  try { dump = zlib.gunzipSync(Buffer.from(String(data.gz), 'base64')).toString(); } catch (_) { /* then the test is not known */ }
+  const { tests, stack } = testsInDump(dump, plan);
+  const ran = !data.ask ? '' : tests.length ? `; the test that ran: ${some(tests)}` : data.asked === 0 ? '; no test ran at that time' : '; the test that ran is not known';
+  return { problem: `the second machine ended the run after ${Math.round(data.seconds)} s: ${data.why}${ran}`, ended: { why: data.why, seconds: data.seconds, tcp: data.tcp, tests, stack } };
+}
+
+/** What `--owner-plays` says: {code, line}. Exit 0 needs the state that was asked for, and with the sign also a machine without a test run. */
+function judgeSign(asked, answer) {
+  if (!answer.sign) return { code: 3, line: `OWNER_PLAYS NOT KNOWN: ${answer.problem}` };
+  const { since, run, tiers } = answer.sign;
+  const busy = [run && `an Android run (${run})`, tiers === null ? 'an unknown number of test tiers' : tiers > 0 && `${tiers} test tier(s) of run-tests.js`].filter(Boolean).join(' and ');
+  const state = `${busy ? `There now: ${busy}, ` : ''}${answer.sign.connections} TCP connections`;
+  if (!since) return { code: asked === 'on' ? 3 : 0, line: `OWNER_PLAYS OFF: test runs can start there. ${state}` };
+  if (busy) return { code: 3, line: `OWNER_PLAYS ON since ${since}, but NOT FREE. ${state}. An older program does not look at the sign: wait for its end, then look again (--owner-plays status)` };
+  return { code: asked === 'off' ? 3 : 0, line: `OWNER_PLAYS ON since ${since}: no test run is there, and no Android test run starts. ${state}` };
+}
+
 // ---- the call --------------------------------------------------------------------------------------------------------------------
 /** The worktree of the caller: people start the program of another worktree too. From outside of this repository: the worktree of this file. */
 function callersFolder(from = process.cwd()) {
@@ -382,40 +518,55 @@ function readSettings(given, env = process.env) {
   return { host, android, ssh: [...ssh, ...SSH_OPTIONS] };
 }
 
-/** The command line for the second machine. The agent goes along compressed: a command line of Windows has at most 32,767 characters. */
+/** The command line for the second machine. The agent goes along compressed and without its comments: the ssh of Git for Windows cuts a command at 8,192 characters. OWNER_PLAYS: this program
+ *  looks at the sign by itself. env.sh there stops each older copy of it. */
 function commandThere(settings, asked) {
   const source = fs.readFileSync(__filename, 'utf8').replace(/\r\n/g, '\n');
-  const text = `${source.slice(source.indexOf('// <agent>'), source.indexOf('// </agent>'))}\nagent(${JSON.stringify(asked)}).then(code => process.exit(code), error => { console.error(error); process.exit(1); });`;
-  return `cd ${settings.android} && . ./env.sh && exec "$NODE" -e 'eval(require("zlib").gunzipSync(Buffer.from("${zlib.gzipSync(text).toString('base64')}", "base64")).toString())'`;
+  const agent = source.slice(source.indexOf('// <agent>'), source.indexOf('// </agent>')).replace(/^ *\/\*\*[\s\S]*?\*\/\n/gm, '').replace(/ {3}\/\/ .*$/gm, '');
+  const text = `${agent}\n${asked.sign ? 'sign' : 'agent'}(${JSON.stringify(asked)}).then(code => process.exit(code), error => { console.error(error); process.exit(1); });`;
+  const command = `cd ${settings.android} && OWNER_PLAYS=asked && . ./env.sh && exec "$NODE" -e 'eval(require("zlib").gunzipSync(Buffer.from("${zlib.gzipSync(text, { level: 9 }).toString('base64')}", "base64")).toString())'`;
+  if (command.length > 8000) throw new Refused(`the program for the second machine is too long for one command of ssh (${command.length} characters)`);
+  return command;
 }
 
-/** One call over ssh: {answer, output}. The answer is {problem: why} when no result of this call came. */
-function callAgent(settings, asked, options) {
+/** One call over ssh: {answer, output}. The answer is {problem: why} when no result of this call came. plan: the planned tests. */
+function callAgent(settings, asked, options, plan = []) {
   return new Promise(resolve => {
     const child = spawn(settings.ssh[0], [...settings.ssh.slice(1), settings.host, commandThere(settings, asked)], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const lines = [];
-    let [result, refused, late, rest] = [null, '', false, ''];
+    let [result, sign, ended, refused, late, rest] = [null, null, null, '', false, ''];
     const take = line => {
       const mine = line.startsWith(`${MARK} ${asked.nonce} `) && /^(\w+) (.*)$/.exec(line.slice(MARK.length + asked.nonce.length + 2));   // a line of another call is normal output
       if (!mine) { lines.push(line); console.log(line); return; }
       let data;
       try { data = JSON.parse(mine[2]); } catch (_) { return; }   // half a line is no answer
       if (mine[1] === 'result') result = data;
+      else if (mine[1] === 'sign') sign = data;
+      else if (mine[1] === 'ended') ended = data;
       else if (mine[1] === 'refused') refused = String(data.why);
       else if (mine[1] === 'waiting') console.log(`REMOTE_ANDROID waits: ${data.why}`);
-      else if (mine[1] === 'start') console.log(`REMOTE_ANDROID started there (${data.platform}, JDK ${data.jdk}, ${data.load}); connection: process ${child.pid} here`);
+      else if (mine[1] === 'start') {
+        console.log(`REMOTE_ANDROID started there (${data.platform}, JDK ${data.jdk}, ${data.load}); connection: process ${child.pid} here`);
+        endAfter(options.limitMin);
+      }
     };
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', chunk => { const parts = (rest + chunk).split(/\r?\n/); rest = parts.pop(); parts.forEach(take); });
     child.stderr.on('data', chunk => process.stderr.write(chunk));
     child.stdin.on('error', () => { /* the end of ssh tells */ });
     const beat = setInterval(() => child.stdin.write('.\n'), options.beatSec * 1000);
-    const limit = setTimeout(() => { late = true; clearInterval(beat); child.stdin.end(); setTimeout(() => child.kill(), 40000).unref(); }, options.limitMin * 60000);   // the end of the input stops the run there; then our own ssh, by its handle
+    // The agent holds the limit by itself and says which test ran. This is the second guard, a fifth later: the end of the input stops the run there; then our own ssh, by its handle
+    let limit = null;
+    const endAfter = minutes => {
+      clearTimeout(limit);
+      limit = setTimeout(() => { late = true; clearInterval(beat); child.stdin.end(); setTimeout(() => child.kill(), 40000).unref(); }, minutes * 1.2 * 60000);
+    };
+    endAfter(options.waitMin + options.limitMin);
     const finish = why => {
       clearInterval(beat); clearTimeout(limit);
       if (rest) take(rest);
       rest = '';
-      let answer = { problem: late ? `no result within ${options.limitMin} minutes (--limit)` : refused ? `the second machine refused: ${refused}` : `the connection ended before the result came (ssh: ${why})` };
+      let answer = sign ? { sign } : ended ? endedThere(ended, plan) : { problem: late ? `no result within ${options.limitMin} minutes (--limit)` : refused ? `the second machine refused: ${refused}` : `the connection ended before the result came (ssh: ${why})` };
       if (result) try { answer = JSON.parse(zlib.gunzipSync(Buffer.from(String(result.gz), 'base64'))); } catch (error) { answer = { problem: `the result is damaged (${error.message})` }; }   // gzip has its own check sum
       resolve({ answer, output: lines.join('\n') });
     };
@@ -425,12 +576,13 @@ function callAgent(settings, asked, options) {
 }
 
 function parse(argv) {
-  const o = { commit: '', build: false, config: '', waitMin: 10, limitMin: 20, beatSec: 10, silenceSec: 60, direct: false };
-  const numbers = { '--wait': 'waitMin', '--limit': 'limitMin', '--beat': 'beatSec', '--silence': 'silenceSec' };   // the last two: tests only
+  const o = { commit: '', build: false, config: '', sign: '', waitMin: 10, limitMin: 5, beatSec: 10, silenceSec: 60, lookMs: 50, most: MOST, direct: false };
+  const numbers = { '--wait': 'waitMin', '--limit': 'limitMin', '--beat': 'beatSec', '--silence': 'silenceSec', '--look': 'lookMs', '--most': 'most' };   // the last four: tests only
   for (let n = 0; n < argv.length; n++) {
     const arg = argv[n];
     if (arg === '--build') o.build = true;
     else if (arg === '--direct') o.direct = true;
+    else if (arg === '--owner-plays') o.sign = argv[++n] || 'nothing';
     else if (arg === '--config' || numbers[arg]) {
       const value = argv[++n];
       if (!value || value.startsWith('--') || (numbers[arg] && !/^\d+(\.\d+)?$/.test(value))) throw new Refused(`${arg} needs a ${numbers[arg] ? 'number' : 'file'}`);
@@ -438,12 +590,20 @@ function parse(argv) {
     } else if (arg.startsWith('-') || o.commit) throw new Refused(`unknown argument ${arg}`);
     else o.commit = arg;
   }
+  if (o.sign && (!['on', 'off', 'status'].includes(o.sign) || o.commit || o.build)) throw new Refused('--owner-plays needs on, off or status, and no commit');
+  if (o.most > MOST) throw new Refused(`--most: ${MOST} at most`);
   return o;
 }
 
 async function main(argv) {
   const o = parse(argv);
   const settings = readSettings(o.config);
+  const nonce = crypto.randomBytes(8).toString('hex');
+  if (o.sign) {
+    const { code, line } = judgeSign(o.sign, (await callAgent(settings, { nonce, sign: o.sign, waitSec: 30 }, o)).answer);
+    console.log(line);
+    return code;
+  }
   const folder = callersFolder();
   const commit = git(['-C', folder, 'rev-parse', '--verify', '--quiet', `${o.commit || 'HEAD'}^{commit}`]).stdout.trim();
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Refused(`${o.commit || 'HEAD'} is not a commit of this repository`);
@@ -454,15 +614,20 @@ async function main(argv) {
   asked.uncommitted = uncommittedFiles(o.commit, commit, folder);
   console.log(`REMOTE_ANDROID ${commit} (${name})${notInIt(asked)}: ${plan.length} tests planned, ${asked.skips.size} of them on the list of permitted skips ${asked.list}${o.build ? '; and the debug APK' : ''}`);
   const program = settings.ssh.map(word => `"${word.replace(/\\/g, '/')}"`).join(' ');
-  const sent = git(['push', '--quiet', `${settings.host}:${settings.android}/repo.git`, `+${commit}:refs/remote-android/${name}`], { env: { ...process.env, GIT_SSH_COMMAND: program, GIT_SSH_VARIANT: 'ssh', GIT_TERMINAL_PROMPT: '0' } });
-  const { answer, output } = sent.status === 0 ? await callAgent(settings, { nonce: crypto.randomBytes(8).toString('hex'), commit, build: o.build, waitMin: o.waitMin, silenceSec: o.silenceSec }, o)
-    : { answer: { problem: `the commit could not be sent (git push, exit ${sent.status}: ${String(sent.stderr).trim().split(/\r?\n/).pop()})` }, output: '' };
+  // nothing goes there while the owner plays: this look comes before the first byte of the commit. The agent looks again
+  const file = `${settings.android}/${SIGN}`;
+  const receive = `{ [ ! -e ${file} ] || { echo "the owner plays through this machine since $(cat ${file})" >&2; false; }; } && git-receive-pack`;
+  const sent = git(['push', '--quiet', `--receive-pack=${receive}`, `${settings.host}:${settings.android}/repo.git`, `+${commit}:refs/remote-android/${name}`], { env: { ...process.env, GIT_SSH_COMMAND: program, GIT_SSH_VARIANT: 'ssh', GIT_TERMINAL_PROMPT: '0' } });
+  const plays = sent.status !== 0 && /^the owner plays through this machine.*/m.exec(String(sent.stderr));
+  const { answer, output } = sent.status === 0 ? await callAgent(settings, { nonce, commit, build: o.build, waitMin: o.waitMin, limitMin: o.limitMin, silenceSec: o.silenceSec, lookMs: o.lookMs, most: o.most }, o, plan)
+    : { answer: { problem: plays ? `the second machine refused: ${plays[0].trim()}` : `the commit could not be sent (git push, exit ${sent.status}: ${String(sent.stderr).trim().split(/\r?\n/).pop()})` }, output: '' };
   const verdict = judge(asked, answer, output);
   const why = t => (t.status === 'skipped' ? asked.skips.get(t.key) || 'NOT on the list of permitted skips' : t.message);
   for (const t of verdict.tests) if (t.status !== 'passed') console.log(`${t.status.toUpperCase()} ${t.key}${why(t) ? `: ${why(t)}` : ''}`);
   if (verdict.tests.length) for (const key of verdict.lacking) console.log(`NO RESULT ${key}`);   // without any result this is the whole plan: the report has it
   for (const key of verdict.other) console.log(`NOT PLANNED ${key}`);
-  if (answer.load) console.log(`LOAD there: ${answer.load.join('; at the end ')}`);
+  if (answer.load) console.log(`LOAD there: ${answer.load.join('; at the end ')}; TCP connections at most ${answer.tcp.most} (above ${o.most} a run ends itself)`);
+  if (answer.ended) for (const line of answer.ended.stack.slice(0, 60)) console.log(`STACK ${line}`);
   if (answer.apk) console.log(`APK there: ${answer.apk.bytes} bytes, SHA-256 ${answer.apk.sha256} (signed with the debug key of that machine: never for the phone)`);
   const results = path.join(path.dirname(require('./watch-job.js').jobsDir()), 'results');
   const report = path.join(results, `remote-android-${commit.slice(0, 12)}-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '')}-${process.pid}.json`);
@@ -484,4 +649,4 @@ if (require.main === module) {
     });
   }
 }
-module.exports = { testsOf, planOf, plannedTests, readSkips, permittedSkips, readResults, judge, gradleArgs, gradleMissing, familyOf, takeLock, callersFolder, uncommittedFiles, readSettings, parse, commandThere, Refused, SKIPS };
+module.exports = { testsOf, planOf, plannedTests, readSkips, permittedSkips, readResults, judge, testsInDump, endedThere, judgeSign, gradleArgs, gradleMissing, familyOf, takeLock, holder, ownerPlays, callersFolder, uncommittedFiles, readSettings, parse, commandThere, Refused, SKIPS, SIGN, MOST };

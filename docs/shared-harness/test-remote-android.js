@@ -1,8 +1,9 @@
 /*
 Status: COMPLETE
-Purpose: Tests of remote-android.js (work order 146, issue #124). The main point: only a whole result of THIS run of THIS commit is a PASS. Everything else is FAIL or INCOMPLETE.
+Purpose: Tests of remote-android.js (work orders 146 and 151, issues #124 and #128). The main point: only a whole result of THIS run of THIS commit is a PASS. Everything else is FAIL or
+         INCOMPLETE. The second point: a run never takes the second machine away from the owner who plays through it (the sign, the bound of connections, the limit).
          The verdict is tested with made-up results. The whole way of a commit is tested with a stand-in for ssh, which runs the command in a folder of this machine that plays the
-         home folder there, and with a stand-in for the Gradle wrapper in the commit. No network, no Gradle, no phone.
+         home folder there, and with a stand-in for the Gradle wrapper in the commit. The number of TCP connections comes from a file (a stand-in for sysctl). No network, no Gradle, no phone.
          One test cannot run on Windows and prints `SKIP name :: reason` there: that the agent ends the Gradle processes after a lost connection (it reads `ps`).
 Usage: node docs/shared-harness/test-remote-android.js [TEXT]      TEXT: only the tests with this text in their name
 */
@@ -12,6 +13,8 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('vm');
+const zlib = require('zlib');
 const { spawn, spawnSync } = require('child_process');
 const remote = require('./remote-android.js');
 const runner = require('./run-tests.js');
@@ -138,6 +141,45 @@ test('a commit that does not build is FAIL with the task; an ended test process,
   assert.strictEqual(judge(good({ exit: null, xml: {} }), { output: wrong(':app:compileDebugKotlin', 'x') }).code, 3, 'a signal ended Gradle');
 });
 
+const DUMP = ['2026-12-25 21:21:57', 'Full thread dump OpenJDK 64-Bit Server VM (17.0.21 mixed mode, sharing):', '', '"Test worker" #1 prio=5 waiting on condition', '   java.lang.Thread.State: WAITING (parking)',
+  '\tat java.util.concurrent.FutureTask.get(java.base@17.0.21/FutureTask.java:203)', '\tat org.junit.runners.ParentRunner.run(ParentRunner.java:413)', '', '"Time-limited test" #7 daemon prio=5 runnable',
+  '\tat p.Bridge.post$default(Bridge.kt:160)', '\tat p.ATest.two$lambda$1(ATest.kt:9)', '\tat p.ATest.two(ATest.kt:8)', '\tat java.lang.Thread.run(java.base@17.0.21/Thread.java:840)', '', '"bridge" #8 daemon',
+  '\tat p.FakeService.serve(FakeService.kt:124)', '', 'JNI global refs: 15, weak refs: 0', '', 'Heap', ' garbage-first heap   total 264192K', ''].join('\n');
+test('a thread dump of the test process: the planned test on a stack and the lines of its thread; no name is made up', () => {
+  const { tests: ran, stack } = remote.testsInDump(DUMP, PLAN);
+  assert.deepStrictEqual(ran, ['p.ATest :: two']);
+  assert.deepStrictEqual([stack[0], stack.length], ['"Time-limited test" #7 daemon prio=5 runnable', 5]);
+  const odd = 'a (b) - c, "d"';
+  assert.deepStrictEqual(remote.testsInDump(DUMP.replace('p.ATest.two(ATest', `p.q.CTest$Inner.${odd}(ATest`), [...PLAN, `p.q.CTest$Inner :: ${odd}`]).tests, [`p.q.CTest$Inner :: ${odd}`]);
+  assert.deepStrictEqual(remote.testsInDump(`${DUMP}\n"worker" #9\n\tat p.LiveTest.plays(LiveTest.kt:4)\n`, PLAN).tests, ['p.ATest :: two', LIVE], 'a thread of an earlier test can still be there: both');
+  for (const text of ['', DUMP.replace('ATest.two(', 'ATest.twofold('), DUMP.replace(/\tat /g, '\t- '), DUMP.replace('p.ATest.two(', 'x.p.ATest.two(')]) assert.deepStrictEqual(remote.testsInDump(text, PLAN), { tests: [], stack: [] }, text);
+});
+
+test('a run that ended before its time: INCOMPLETE with the reason, and with the test that ran only when the test process was asked and said it', () => {
+  const zip = text => zlib.gzipSync(text).toString('base64');
+  const data = { why: '3104 TCP connections on that machine, the bound is 3000', ask: true, asked: 1, seconds: 31.4, tcp: { start: 44, most: 3104 }, gz: zip(DUMP) };
+  const { code, line } = judge(remote.endedThere(data, PLAN));
+  assert.deepStrictEqual([code, line], [3, 'REMOTE_ANDROID INCOMPLETE (tests, second machine) of aaaaaaaaaaaa: the second machine ended the run after 31 s: 3104 TCP connections on that machine, the bound is 3000; the test that ran: p.ATest :: two. Planned: 3 tests. Not a pass and not a failure']);
+  assert.deepStrictEqual(remote.endedThere(data, PLAN).ended, { why: data.why, seconds: 31.4, tcp: data.tcp, tests: ['p.ATest :: two'], stack: remote.testsInDump(DUMP, PLAN).stack });
+  for (const [change, words] of [[{ gz: zip('') }, /; the test that ran is not known$/], [{ gz: 'no gzip' }, /; the test that ran is not known$/], [{ gz: undefined, asked: null }, /; the test that ran is not known$/], [{ gz: zip(''), asked: 0 }, /; no test ran at that time$/], [{ ask: false }, /the bound is 3000$/]])
+    assert.match(remote.endedThere({ ...data, ...change }, PLAN).problem, words);
+});
+
+test('what --owner-plays says: exit 0 only for the state that was asked for, and with the sign only for a machine without a test run', () => {
+  const says = (asked, change = {}) => { const { code, line } = remote.judgeSign(asked, { sign: { since: '2026-12-25 21:00:00', run: '', tiers: 0, connections: 45, ...change } }); return [code, line]; };
+  assert.deepStrictEqual(says('on'), [0, 'OWNER_PLAYS ON since 2026-12-25 21:00:00: no test run is there, and no Android test run starts. 45 TCP connections']);
+  assert.deepStrictEqual(says('off', { since: '', tiers: 1 }), [0, 'OWNER_PLAYS OFF: test runs can start there. There now: 1 test tier(s) of run-tests.js, 45 TCP connections']);
+  assert.deepStrictEqual([says('status')[0], says('status', { since: '' })[0]], [0, 0]);
+  assert.deepStrictEqual([says('on', { since: '' })[0], says('off')[0]], [3, 3], 'the other state than the one that was asked for');
+  for (const asked of ['on', 'status']) for (const [change, words] of [[{ run: 'process 7' }, /There now: an Android run \(process 7\), 45/], [{ tiers: 2 }, /There now: 2 test tier\(s\)/], [{ tiers: null }, /There now: an unknown number of test tiers/]]) {
+    const [code, line] = says(asked, change);
+    assert.strictEqual(code, 3, line);
+    assert.match(line, /^OWNER_PLAYS ON since 2026-12-25 21:00:00, but NOT FREE\. /);
+    assert.match(line, words);
+  }
+  assert.deepStrictEqual(remote.judgeSign('on', { problem: 'the connection ended' }), { code: 3, line: 'OWNER_PLAYS NOT KNOWN: the connection ended' });
+});
+
 test('the names in a result file are read as text, and what a test printed is not read as a result', () => {
   const xml = suite('p.ATest', { 'a &lt;b&gt; &amp; &quot;c&quot; &#28779;': '', 'x > y': '' }).replace('<![CDATA[]]>', '<![CDATA[<testcase name="three" classname="p.ATest" time="0"/></testsuite>]]>');
   assert.deepStrictEqual(remote.readResults({ f: xml }, STARTED).map(t => t.key), ['p.ATest :: a <b> & "c" \u706b', 'p.ATest :: x > y']);
@@ -241,7 +283,20 @@ test('wrong settings and arguments are refused', () => {
   }
   fs.writeFileSync(file, '{"host": "a", "repo": "for/another/program"}');
   assert.deepStrictEqual([remote.readSettings(file).host, remote.readSettings(file).android], ['a', '.autospinner-android']);
-  for (const argv of [['--jobs', '3'], ['a', 'b'], ['--wait'], ['--wait', 'x'], ['--config', '--build']]) assert.throws(() => remote.parse(argv), remote.Refused, argv.join(' '));
+  for (const argv of [['--jobs', '3'], ['a', 'b'], ['--wait'], ['--wait', 'x'], ['--config', '--build'], ['--owner-plays'], ['--owner-plays', 'yes'], ['--owner-plays', 'on', 'wo/x'], ['--build', '--owner-plays', 'off'], ['--most', String(remote.MOST + 1)]])
+    assert.throws(() => remote.parse(argv), remote.Refused, argv.join(' '));
+  const usual = remote.parse([]);
+  assert.deepStrictEqual([usual.limitMin, usual.waitMin, usual.most, usual.lookMs, usual.sign], [5, 10, 3000, 50, ''], 'work order 151: the usual limits of a call');
+});
+
+test('the program for the second machine goes there whole: below the 8,192 characters at which the ssh of Git cuts a command, without its comments, and it can be read', () => {
+  const command = remote.commandThere({ android: `a/${'long/'.repeat(20)}folder` }, { nonce: 'n'.repeat(16), commit: COMMIT, build: true, waitMin: 10, limitMin: 5, silenceSec: 60, lookMs: 50, most: 3000 });
+  assert.ok(command.length < 7500, `${command.length} characters: near the refusal at 8,000`);
+  const text = zlib.gunzipSync(Buffer.from(/from\("([^"]+)"/.exec(command)[1], 'base64')).toString();
+  assert.doesNotThrow(() => new vm.Script(text));
+  for (const word of ['/**', '   // ']) assert.ok(!text.includes(word), word);
+  assert.ok(text.includes('async function endFamily(child)') && text.includes("process.kill(p.pid, signal)"));
+  assert.throws(() => remote.commandThere({ android: Array.from({ length: 700 }, (_, n) => `f${n}`).join('/') }, { nonce: 'n' }), /too long for one command of ssh/);
 });
 
 // ---- the whole way ---------------------------------------------------------------------------------------------------------------
@@ -258,6 +313,10 @@ const SIDE = path.join(SCRATCH, 'side');   // another worktree of the same repos
 const WATCH = path.join(SCRATCH, 'watch');
 const SETTINGS = path.join(SCRATCH, 'settings.json');
 const PIDS = path.join(SCRATCH, 'pids');
+const PAGE = fs.readFileSync(path.join(__dirname, 'SECOND-MACHINE-ANDROID.md'), 'utf8').replace(/\r\n/g, '\n');
+const COUNT = path.join(HOME, 'connections');   // what the stand-in for sysctl says. Without the file: 44
+const BLIND = path.join(HOME, 'blind');   // while it is there, sysctl gives no answer
+const TABLE = path.join(HOME, 'ps');   // more lines for the stand-in for ps
 
 // `ssh [-o X]... HOST COMMAND`. SSH_MODE: `down` never connects. `cut` ends in the middle of the tests (its pipes close, as when a connection breaks). `deaf` passes no sign of life on.
 // `damaged` and `mute` start nothing there: one gives half a result, the other no answer until its input ends.
@@ -282,7 +341,8 @@ else {
 }
 `;
 // The stand-in for Gradle in the commit. STUB: what goes wrong; it says "BUILD SUCCESSFUL" also then. `wait` has a child in a session of its own, as Gradle has. `exit1` writes every result
-// and ends with exit 1. `gaps` ends with exit 0, but one test is skipped, one has no result and one is unknown.
+// and ends with exit 1. `gaps` ends with exit 0, but one test is skipped, one has no result and one is unknown. `blind`: the number of connections cannot be read any more, else as `wait`.
+// `loop` has a child with the name of the test process of Gradle: the number of connections goes up, and it answers SIGQUIT with a thread dump, as a JVM. `mute` is a loop that does not answer.
 const STUB = `
 const fs = require('fs');
 const path = require('path');
@@ -291,7 +351,12 @@ const mode = process.env.STUB;
 const root = path.resolve(__dirname, '..');
 console.log('STUB ARGS ' + JSON.stringify(process.argv.slice(2)) + ' in ' + root + path.sep + 'android');
 const life = process.platform === 'win32' ? 2000 : 300000;   // elsewhere: longer than the test waits, so only the agent can end it in time
-if (mode === 'wait') {
+if (mode === 'blind') fs.writeFileSync(${JSON.stringify(BLIND)}, '');
+if (mode === 'loop' || mode === 'mute') {
+  const worker = spawn(process.execPath, [path.join(__dirname, 'worker.js'), 'worker.org.gradle.process.internal.worker.GradleWorkerMain'], { stdio: ['ignore', 'inherit', 'inherit'] });
+  fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.pid, worker.pid]));
+  setTimeout(() => {}, life);
+} else if (mode === 'wait' || mode === 'blind') {
   const daemon = spawn(process.execPath, ['-e', 'setTimeout(() => {}, ' + life + ')'], { detached: true, stdio: 'ignore' });
   fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.pid, daemon.pid]));
   console.log('@@REMOTE-ANDROID 0123456789abcdef result {"gz":"the result of another call"}');
@@ -312,9 +377,18 @@ if (mode === 'wait') {
   if (mode === 'exit1') process.exitCode = 1;
 }
 `;
+const WORKER = `
+const fs = require('fs');
+if (process.platform !== 'win32') process.on('SIGQUIT', () => { if (process.env.STUB === 'loop') console.log(${JSON.stringify(DUMP)}); });
+let n = 100;
+const grow = setInterval(() => { n += 100; fs.writeFileSync(${JSON.stringify(COUNT)}, n + '\\n'); if (process.platform === 'win32' && n > 6000) clearInterval(grow); }, 20);
+`;
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const git = (dir, ...args) => { const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8' }); assert.strictEqual(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
 const slashes = file => file.split(path.sep).join('/');
+
+/** The lines of env.sh that stop each older copy of the program while the owner plays, as the page gives them (section 5: a text that a shell writes, so `\\$` is `$`). */
+const ownerLines = () => /^# While the owner plays.*\nif .*; fi$/m.exec(PAGE)[0].replace(/\\\$/g, '$');
 
 /** This machine and the folder of the tools there. One pair for all tests below; the first of them makes it. HEAD~2 is a commit from before the list of permitted skips, the list of HEAD~1 is
  *  stale, the one of HEAD is right. Uncommitted: an edited list in HERE (it must never count), two files in SIDE. */
@@ -324,6 +398,7 @@ function makeWorld() {
   for (const name of ['remote-android.js', 'watch-job.js']) write(path.join(shared, name), fs.readFileSync(path.join(__dirname, name)));
   write(path.join(HERE, 'android', 'gradlew'), `exec "${slashes(process.execPath)}" "$(dirname "$0")/stub.js" "$@"\n`);
   write(path.join(HERE, 'android', 'stub.js'), STUB);
+  write(path.join(HERE, 'android', 'worker.js'), WORKER);
   write(path.join(HERE, 'android', '.gitignore'), 'build/\n');
   write(path.join(HERE, 'android', 'gradle', 'wrapper', 'gradle-wrapper.properties'), wrapperSettings());
   write(path.join(HERE, 'android', 'app', 'src', 'test', 'kotlin', 'ATest.kt'), 'package p\nimport org.junit.Test\nclass ATest {\n    @Test fun one() {}\n    @Test fun two() {}\n    @Test fun rests() {}\n}\n');
@@ -337,18 +412,34 @@ function makeWorld() {
   for (const name of ['new-1.txt', 'new-2.txt']) write(path.join(SIDE, name), 'x');
   write(path.join(THERE, 'gradle', KNOWN_GRADLE), '');
   write(path.join(THERE, 'jdk', 'release'), 'JAVA_VERSION="17.0.9"\n');
-  write(path.join(THERE, 'env.sh'), `export JAVA_HOME="${slashes(path.join(THERE, 'jdk'))}" GRADLE_USER_HOME="${slashes(path.join(THERE, 'gradle'))}"\nNODE="${slashes(process.execPath)}"\n`);
+  write(path.join(THERE, 'env.sh'), `A="${slashes(THERE)}"\nexport JAVA_HOME="$A/jdk" GRADLE_USER_HOME="$A/gradle" PATH="$PWD/bin:$PATH"\nNODE="${slashes(process.execPath)}"\n${ownerLines()}\n`);
+  write(path.join(THERE, 'bin', 'sysctl'), '#!/bin/sh\n[ ! -e "$HOME/blind" ] && { cat "$HOME/connections" 2>/dev/null || echo 44; }\n');
+  // `ps`: this file itself can run in a test tier, so the tiers of this machine are left out. On Windows there is no usable ps: one line, and no process of the run is in it
+  write(path.join(THERE, 'bin', 'ps'), `#!/bin/sh\ncat "$HOME/ps" 2>/dev/null\n${WINDOWS ? 'echo "1 0 Fri Dec 25 21:00:00 2026 /sbin/launchd"' : '/bin/ps "$@" | grep -vE "(run-tests|py-report-ab)[.]js"'}\n`);
+  for (const name of ['sysctl', 'ps']) fs.chmodSync(path.join(THERE, 'bin', name), 0o755);
   fs.mkdirSync(path.join(THERE, 'runs'));
   git(THERE, 'init', '-q', '--bare', 'repo.git');
   write(path.join(SCRATCH, 'fake-ssh.js'), FAKE_SSH);
   write(SETTINGS, JSON.stringify({ host: 'second', ssh: [process.execPath, path.join(SCRATCH, 'fake-ssh.js')] }));
 }
-/** The program of HERE, started in the folder `from`: {code, out}. */
-const call = (args = [], env = {}, from = HERE) => new Promise(resolve => {
-  const child = spawn(process.execPath, [path.join(HERE, 'docs', 'shared-harness', 'remote-android.js'), ...args, '--config', SETTINGS, '--beat', '0.3'], { cwd: from, env: { ...process.env, WATCHDOG_DIR: WATCH, SSH_MODE: '', STUB: '', ...env } });
+/** The program of HERE, started in the folder `from`: {out: its output until now, end: a promise of {code, out}}. A look at the machine there every 0.3 s: on Windows each one starts three programs. */
+function start(args = [], env = {}, from = HERE) {
+  const child = spawn(process.execPath, [path.join(HERE, 'docs', 'shared-harness', 'remote-android.js'), ...args, '--config', SETTINGS, '--beat', '0.3', '--look', WINDOWS ? '300' : '50'], { cwd: from, env: { ...process.env, WATCHDOG_DIR: WATCH, SSH_MODE: '', STUB: '', ...env } });
+  const run = { out: '' };
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { run.out += chunk; });
+  run.end = new Promise(resolve => child.on('close', code => resolve({ code, out: run.out })));
+  return run;
+}
+const call = (...args) => start(...args).end;
+/** `--owner-plays WHAT`: [exit code, output]. */
+const sign = async what => { const { code, out } = await call(['--owner-plays', what]); return [code, out.trim()]; };
+/** The agent alone, started there by hand, so without the look of the program on this side: its last answer as {kind, data}, and `out`. The commit must be there. */
+const agentSays = change => new Promise(resolve => {
+  const asked = { nonce: 'abcdef0123456789', commit: git(HERE, 'rev-parse', 'HEAD'), build: false, waitMin: 0, limitMin: 5, silenceSec: 600, lookMs: 300, most: 500, ...change };
+  const child = spawn(findBash(), ['-c', here().commandThere({ android: '.autospinner-android' }, asked)], { cwd: HOME, env: { ...process.env, HOME, STUB: '' }, stdio: ['pipe', 'pipe', 'inherit'] });
   let out = '';
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { out += chunk; });
-  child.on('close', code => resolve({ code, out }));
+  child.stdout.on('data', chunk => { out += chunk; });
+  child.on('close', () => { const [, kind, data] = /^@@REMOTE-ANDROID abcdef0123456789 (\w+) (.*)$/m.exec(out.trim().split(/\r?\n/).filter(line => line.startsWith('@@')).pop() || '') || []; resolve({ kind, data: data && JSON.parse(data), out }); });
 });
 /** The functions of the program of HERE: its repository is the made-up one. */
 const here = () => require(path.join(HERE, 'docs', 'shared-harness', 'remote-android.js'));
@@ -392,10 +483,11 @@ test('the caller: HEAD and the number of uncommitted files are those of the work
 });
 
 /** A call without a result that counts: exit 3 and its reason in the last line. Returns the output and the report. */
-async function incomplete(args, env, words, { direct = true } = {}) {
+async function incomplete(args, env, words, { direct = true, head = true } = {}) {
   const { code, out } = await call([...(direct ? ['--direct'] : []), ...args], env);
   assert.strictEqual(code, 3, out);
-  assert.match(lastLine(out), /^REMOTE_ANDROID INCOMPLETE \(tests, second machine\) of [0-9a-f]{12} \(1 uncommitted file\(s\) NOT in it\): .*Planned: 4 tests\. Not a pass and not a failure$/);
+  const note = head ? ' \\(1 uncommitted file\\(s\\) NOT in it\\)' : '';   // HEAD of HERE; a commit without a branch has no number
+  assert.match(lastLine(out), new RegExp(`^REMOTE_ANDROID INCOMPLETE \\(tests, second machine\\) of [0-9a-f]{12}${note}: .*Planned: 4 tests\\. Not a pass and not a failure$`));
   assert.match(lastLine(out), words);
   assert.doesNotMatch(out, /REMOTE_ANDROID (PASS|FAIL)/);
   return { out, report: reportOf(out) };
@@ -456,7 +548,109 @@ test('no connection, a damaged result and a call over its limit are INCOMPLETE',
   makeWorld();
   await incomplete([], { SSH_MODE: 'down' }, /the commit could not be sent \(git push, exit 128/);
   await incomplete([], { SSH_MODE: 'damaged' }, /the result is damaged/);
-  await incomplete(['--limit', '0.02'], { SSH_MODE: 'mute' }, /no result within 0\.02 minutes/);
+  await incomplete(['--wait', '0', '--limit', '0.02'], { SSH_MODE: 'mute' }, /no result within 0\.02 minutes/);
+});
+
+const SIGN = path.join(THERE, remote.SIGN);
+const refs = () => git(path.join(THERE, 'repo.git'), 'for-each-ref', '--format=%(refname) %(objectname)');
+test('the owner plays: the sign is made, seen and removed from this side. While it is there a call sends nothing and starts nothing, and an older copy of the program does not start either', async () => {
+  makeWorld();
+  assert.deepStrictEqual(await sign('status'), [0, 'OWNER_PLAYS OFF: test runs can start there. 44 TCP connections']);
+  const [code, line] = await sign('on');
+  assert.strictEqual(code, 0, line);
+  assert.match(line, /^OWNER_PLAYS ON since \d{4}-\d\d-\d\d \d\d:\d\d:\d\d: no test run is there, and no Android test run starts\. 44 TCP connections$/);
+  fs.writeFileSync(SIGN, '2026-12-25 21:00:00');
+  assert.match((await sign('on'))[1], /^OWNER_PLAYS ON since 2026-12-25 21:00:00: /, 'a second `on` keeps the first time');
+  const before = refs();
+  const { out } = await incomplete([git(HERE, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'a commit that was never there')], {}, /: the second machine refused: the owner plays through this machine since 2026-12-25 21:00:00\. /, { head: false });
+  assert.doesNotMatch(out, /started there|STUB ARGS/);
+  assert.strictEqual(refs(), before, 'no byte of the commit went there');
+  const older = env => spawnSync(findBash(), ['-c', 'cd .autospinner-android && . ./env.sh && echo STARTED'], { cwd: HOME, env: { ...process.env, HOME, ...env }, encoding: 'utf8' });
+  assert.deepStrictEqual([older({}).status, older({}).stdout, older({}).stderr.trim()], [3, '', 'the owner plays through this machine since 2026-12-25 21:00:00']);
+  assert.strictEqual(older({ OWNER_PLAYS: 'asked' }).stdout.trim(), 'STARTED', 'this program looks by itself, and `--owner-plays off` must come through');
+  assert.deepStrictEqual(await sign('off'), [0, 'OWNER_PLAYS OFF: test runs can start there. 44 TCP connections']);
+  assert.deepStrictEqual([fs.existsSync(SIGN), older({}).stdout.trim()], [false, 'STARTED']);
+  assert.match((await call(['--owner-plays', 'on'], { SSH_MODE: 'down' })).out, /^OWNER_PLAYS NOT KNOWN: the connection ended before the result came \(ssh: exit 255\)$/m);
+});
+
+test('the agent looks at the sign by itself: before the start, and while it waits for another call. A sign that cannot be read is a sign', async () => {
+  makeWorld();
+  git(HERE, 'push', '-q', path.join(THERE, 'repo.git'), 'HEAD:refs/remote-android/by-hand');
+  const lock = path.join(THERE, 'lock');
+  try {
+    fs.mkdirSync(SIGN);
+    let { kind, data, out } = await agentSays();
+    assert.deepStrictEqual([kind, data.why], ['refused', 'the owner plays through this machine since an unknown time (EISDIR)'], out);
+    fs.rmdirSync(SIGN);
+    fs.writeFileSync(lock, String(process.pid));
+    const waits = agentSays({ waitMin: 5 });
+    await pause(1500);
+    fs.writeFileSync(SIGN, '');
+    ({ kind, data, out } = await waits);
+    assert.deepStrictEqual([kind, data.why, out.includes('STUB ARGS')], ['refused', 'the owner plays through this machine since an unknown time', false], out);
+    assert.deepStrictEqual(left(), ['lock'], 'the lock of the other call stays');
+  } finally { for (const file of [SIGN, lock]) fs.rmSync(file, { recursive: true, force: true }); }
+});
+
+test('the sign comes while a run is under way: the run ends itself, INCOMPLETE with these words, and `--owner-plays on` says that the machine is free only after it', async () => {
+  makeWorld();
+  fs.rmSync(PIDS, { force: true });
+  const run = start(['--direct'], { STUB: 'wait' });
+  assert.ok(await until(() => fs.existsSync(PIDS)), run.out);
+  try {
+    const [code, line] = await sign('on');
+    assert.deepStrictEqual([code, left()], [0, []], line);
+  } finally { fs.rmSync(SIGN, { force: true }); }
+  const { code, out } = await run.end;
+  assert.strictEqual(code, 3, out);
+  assert.match(lastLine(out), /^REMOTE_ANDROID INCOMPLETE .*: the second machine ended the run after \d+ s: the owner plays through this machine since [\d :-]+\. Planned: 4 tests\. Not a pass and not a failure$/);
+  assert.strictEqual(reportOf(out).ended.why.slice(0, 36), 'the owner plays through this machine');
+  fs.writeFileSync(TABLE, '4242 1 Fri Dec 25 21:00:00 2026 node docs/shared-harness/run-tests.js --full\n');
+  try { assert.deepStrictEqual(await sign('status'), [0, 'OWNER_PLAYS OFF: test runs can start there. There now: 1 test tier(s) of run-tests.js, 44 TCP connections']); } finally { fs.unlinkSync(TABLE); }
+});
+
+const looped = new Map();
+/** One call whose test process opens connections without an end: `loop` answers the question what it does, `mute` does not. The two tests below share the calls. */
+function loopRun(mode) {
+  if (!looped.has(mode)) looped.set(mode, (async () => {
+    makeWorld();
+    const { out, report } = await incomplete(['--most', '500'], { STUB: mode }, /: the second machine ended the run after \d+ s: \d+ TCP connections on that machine, the bound is 500; /);
+    const pids = JSON.parse(fs.readFileSync(PIDS, 'utf8'));
+    assert.deepStrictEqual(left(), []);
+    await until(() => !pids.some(alive));   // on Windows the stand-in ends by itself
+    const count = Number(fs.readFileSync(COUNT, 'utf8'));
+    fs.unlinkSync(COUNT);
+    return { out, report, pids, count };
+  })());
+  return looped.get(mode);
+}
+test('too many TCP connections on that machine: the run ends itself, INCOMPLETE with the number, the bound and the test that ran; the stack is in the output', async () => {
+  const { out, report } = await loopRun('loop');
+  assert.match(lastLine(out), WINDOWS ? /the bound is 500; no test ran at that time\. / : /the bound is 500; the test that ran: p\.ATest :: two\. /);
+  assert.ok(report.ended.tcp.most > 500 && report.ended.tcp.start === 44, JSON.stringify(report.ended.tcp));
+  assert.doesNotMatch(out, /Full thread dump/, 'only the thread of the test');
+  if (!WINDOWS) for (const line of ['STACK "Time-limited test" #7 daemon prio=5 runnable', 'STACK \tat p.ATest.two(ATest.kt:8)']) assert.ok(out.split(/\r?\n/).includes(line), line);
+});
+
+test('no start with too many connections there or without their number, and a run ends when the number does not come any more', async () => {
+  makeWorld();
+  git(HERE, 'push', '-q', path.join(THERE, 'repo.git'), 'HEAD:refs/remote-android/by-hand');
+  try {
+    fs.writeFileSync(COUNT, '501\n');
+    let { kind, data, out } = await agentSays();
+    assert.deepStrictEqual([kind, data.why, out.includes('STUB ARGS')], ['refused', '501 TCP connections on that machine before the start, the bound is 500: another program holds them. Run again in a minute', false], out);
+    fs.writeFileSync(COUNT, 'many\n');
+    ({ kind, data, out } = await agentSays());
+    assert.deepStrictEqual([kind, data.why, out.includes('STUB ARGS')], ['refused', 'the number of TCP connections there cannot be read', false], out);
+    fs.unlinkSync(COUNT);
+    await incomplete([], { STUB: 'blind' }, /: the second machine ended the run after \d+ s: the number of TCP connections there cannot be read\. /);
+  } finally { for (const file of [COUNT, BLIND]) fs.rmSync(file, { force: true }); }
+});
+
+test('a run over its limit: the agent ends it by itself, also when nobody on this side does', async () => {
+  makeWorld();
+  await incomplete(['--limit', '0.03'], { STUB: 'wait' }, /: the second machine ended the run after \d+ s: a run has 0\.03 minutes \(--limit\); no test ran at that time\. /);
+  assert.deepStrictEqual(left(), []);
 });
 
 const lost = new Map();
@@ -480,8 +674,12 @@ test('a connection that breaks in the middle of the tests, and one that is silen
   }
 });
 
-test('after such an end no process of the run is left there', async () => {
+test('after such an end no process of the run is left there, and a loop that gives no answer ends as soon as many connections are there', async () => {
   for (const mode of ['cut', 'deaf']) for (const pid of await lostRun(mode)) assert.ok(await until(() => !alive(pid)), `${mode}: process ${pid} there has ended`);
+  for (const mode of ['loop', 'mute']) for (const pid of (await loopRun(mode)).pids) assert.ok(!alive(pid), `${mode}: process ${pid} there has ended`);
+  const { out, count } = await loopRun('mute');
+  assert.match(lastLine(out), /; the test that ran is not known\. /);
+  assert.ok(count >= 4500 && count < 15000, `${count}: nobody waits 5 s (25,000 connections) for the answer`);
 }, WINDOWS ? 'the agent finds the processes of the run with `ps`; on Windows the stand-in ends by itself, so the test would show nothing' : '');
 
 test('while another call holds the lock there: INCOMPLETE with its process, and nothing starts', async () => {

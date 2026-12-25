@@ -564,6 +564,35 @@ class Move(Folder):
         self.assertEqual((code, [word for word, _ in checks.values()]), (1, ['-', 'SENT', '-']))
         self.assertIn('This run sent nothing, but run 2 of 3 WAS SENT', checks['exit'][1])
 
+    def test_a_drag_that_no_spin_sh_made_is_a_run_of_its_own(self):
+        """A drag belongs to a spin.sh only while that one runs, is no dry run, and has this picture and this plan. Else a person sent the plan, and the answer must say so."""
+        for name, end, options, ref, word, words in (('e1', 1, '--combo-policy=auto', 'e1.ref.raw', '-', 'exit=1, it stopped before the touch'),      # it stopped before its drag
+                                                     ('e2', None, '--combo-policy=auto', 'new.raw', '?', 'exit=?, and drag.py wrote no line'),            # somebody ended it: the drag has another picture
+                                                     ('e3', None, '--dry', 'e3.ref.raw', '-', 'exit=?, a dry run')):                                      # a dry run that has no exit line
+            s = self.session
+            s.say(name, f'guarded spin {options} | {name}.log')
+            if end is not None:
+                s.say(name, f'guarded spin exit {end} | do not retry automatically')
+            s.plan(f'{name}.log')
+            s.drag(ref, f'{name}.log')
+            with self.subTest(name):
+                code, checks, out = s.look(name)
+                self.assertTrue(out.startswith(f'MOVE {name}, run 2 of 2 | drag.py {name}.log | '), out)
+                self.assertEqual((checks['run 1 of 2'][0], checks['run 1 of 2'][1].split(' | ')[-1]), (word, words))
+                self.assertEqual((code, checks['exit'][0]), (int(word == '?'), 'ok'))
+
+    def test_a_name_in_capital_letters_is_the_same_name(self):
+        """`q1.log` and `Q1.log` are one file on Windows, and drag.py writes the name as somebody typed it."""
+        s = self.session
+        for plan in ('q1.log', 'Q1.log'):
+            s.plan(plan)
+        s.refused('ref.raw', 'q1.log')
+        s.drag('ref2.raw', 'Q1.log')
+        for name in ('q1', 'Q1', 'q1#2'):
+            code, checks, out = s.look(name)
+            self.assertTrue(out.startswith('MOVE Q1, run 2 of 2 | drag.py Q1.log | '), out)
+            self.assertEqual((code, checks['run 1 of 2'][0], checks['exit'][0]), (0, '-', 'ok'))
+
     def test_the_status_line_belongs_to_the_move_of_spin_sh(self):
         """The same plan went out two times: by spin.sh, and then by hand. STATUS came before the second one and says nothing about it."""
         s = self.session

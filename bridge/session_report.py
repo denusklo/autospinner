@@ -15,7 +15,7 @@ One line for each event, in the order of time:
                             before a plan      the last picture that was judged, and the new planning picture
   GO                      the permission for one touch: `age_ms`, and which confirm of its plan it was
   result                  the judgement of a move: the touch, DOWN to UP against the event list, the wave and the HP bars
-  auto stop               why auto-wave stopped: the code, then the whole reason. A `confirm` that asks for another picture is no stop: nobody has to tap. It has its own count
+  auto stop               why auto-wave stopped: the code, then the whole reason. A `confirm` that asks for another picture has its own count, and it is a stop only when the app did not send that picture
   failed                  a request that was not valid, or a fault of the service (bridge.jsonl has no line for it)
 
 Under the table: the counts that the checklists of work orders 130 and 132 ask for. What both files say is counted in both, and a difference is said. `?` = the files do not say it. NOT SAVED = the service
@@ -270,19 +270,25 @@ class Session:
 
     @staticmethod
     def stop_of(row):
-        """(code, reason) when the answer says that auto-wave has stopped, else None. Three answers say `may_continue: false` and are no stop: after a GO the move is open (no reason), the wait for the next
-        picture of a move has the code of its wish, and a refused `confirm` can ask for one more live picture (`again`): that one can still get the GO. If it does not come, the next answer has the stop."""
+        """(code, reason) when the answer says that auto-wave has stopped, else None. Two answers say `may_continue: false` and are no stop: after a GO the move is open (no reason), and the wait for the next
+        picture of a move has the code of its wish."""
         auto = row.part('auto')
-        if auto.get('may_continue') is not False or auto.get('reason') is None or row.call == 'confirm' and row.part('again'):
+        if auto.get('may_continue') is not False or auto.get('reason') is None:
             return None
         if row.call == 'result' and row.answer.get('again_ms') is not None and auto.get('code') == row.part('again').get('code'):
             return None
         return auto.get('code') or '?', str(auto['reason'])
 
+    def _another_came(self, at):
+        """True when request AT is a refused `confirm` that asks for one more live picture, and the app sent it: the next request but a ticket is a `confirm` of the same plan. The stop in the answer is over
+        then, and nobody tapped (PROTOCOL.md: only the next live frame of the same plan can open auto-wave again; an app that does not send it stops)."""
+        row, after = self.rows[at], next((later for later in self.rows[at + 1:] if later.call != 'ticket'), None)
+        return bool(row.call == 'confirm' and row.part('again') and after and after.call == 'confirm' and after.request.get('plan') == row.request.get('plan'))
+
     def events(self):
         """[(clock, plan, word, text)]."""
         out, open_stop, tries, lists = [], None, Counter(), {}
-        for row in self.rows:
+        for at, row in enumerate(self.rows):
             for _, clock, name, text in row.before:
                 out += self._line_event(clock, name, text)
             notes, n = sum(text.startswith(NOTE) for *_, text in row.lines), 0
@@ -301,7 +307,7 @@ class Session:
             event = self._event(row, tries, lists)
             if event:
                 out.append((row.clock, row.name, *event))
-            stop = self.stop_of(row)
+            stop = None if self._another_came(at) else self.stop_of(row)
             if stop and stop != open_stop:   # each later answer repeats an open stop
                 out.append((row.clock, row.name, 'auto stop', f'{stop[0]}: {stop[1]}'))
             open_stop = stop

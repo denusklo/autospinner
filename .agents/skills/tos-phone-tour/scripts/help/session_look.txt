@@ -46,7 +46,7 @@ same-shots SESSION-FOLDER (step 1.3, record: the pictures of the ten plans must 
 
 move RUN NAME             (the table "Checks on each guarded move")
   $P $S/session_look.py move $RUN/2.3 f2
-  RUN is the folder. NAME is the name of a move of spin.sh, or the name of the plan file of drag.py without its ending (.log, .plan, .txt).
+  RUN is the folder. NAME is the name of a move of spin.sh, or the name of the plan file of drag.py without its ending (.log, .plan, .txt). Capital and small letters are the same.
   The answer is for the NEWEST run of this name, and the first words say so:
   MOVE m1, run 2 of 2 | drag.py m1.log | 2026-12-28T10:12:05
   Compare the time with your last command: a try that wrote no line into actions.log is not counted.

@@ -180,14 +180,14 @@ class Run:
 
 
 def runs_in(log):
-    """{name: [Run, ...]} of an actions.log: the oldest run of a name first, and the name with the newest run last. replay_session.parse_actions cannot give this. It keeps one gate and one typed drag for
-    each name of spin.sh, so a run can be missing there. A line that could hide a newer run is no answer."""
+    """{name in small letters: [Run, ...]} of an actions.log: the oldest run of a name first, and the name with the newest run last. replay_session.parse_actions cannot give this. It keeps one gate and one
+    typed drag for each name of spin.sh, so a run can be missing there. A line that could hide a newer run is no answer. Small letters: `m1.log` and `M1.log` are one file on Windows."""
     text, names, spins, gates = log.read_text(encoding='utf-8', errors='replace'), {}, {}, {}
     if text and not text.endswith('\n'):
         raise Wrong(f'{log}: the last line is cut (it has no line feed). It can be a newer run of this move')
 
     def add(name, run):
-        names[name] = [*names.pop(name, []), run]
+        names[name.casefold()] = [*names.pop(name.casefold(), []), run]
         return run
     for number, line in enumerate(text.split('\n'), 1):
         time, who, said = (line.split(' | ', 2) + ['', ''])[:3]
@@ -371,12 +371,14 @@ def move(a):
             raise Wrong(f'{folder}: {words}')
     if not log.is_file():
         raise Wrong(f'{log}: there is no such file')
-    names = runs_in(log)
-    name, _, number = (a.name, '', '') if a.name in names else a.name.partition('#')
-    if name not in names:
-        raise Wrong(f'{log}: it has no move `{a.name}`. ' + (f'The last moves in it: {", ".join([*names][-12:])}' if names else 'It has no move at all'))
-    runs = names[name]
+    names, asked = runs_in(log), a.name.casefold()
+    key, _, number = (asked, '', '') if asked in names else asked.partition('#')
+    if key not in names:
+        last = [Path(runs[-1].plan).stem for runs in names.values()][-12:]
+        raise Wrong(f'{log}: it has no move `{a.name}`. ' + (f'The last moves in it: {", ".join(last)}' if last else 'It has no move at all'))
+    runs = names[key]
     newest, of = runs[-1], len(runs)
+    name = Path(newest.plan).stem
     if number not in ('', str(of)):
         raise Wrong(f'{log}: the newest run of `{name}` is run {of}. `move` answers for the newest run only, not for run {number}')
     found = [(f'run {n} of {of}', dict(yes='SENT', no='-').get(touched(run), '?'), f'{run.tool} {run.plan} | {run.time} | {told(run)}') for n, run in enumerate(runs[:-1], 1)]

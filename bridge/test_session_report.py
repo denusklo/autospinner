@@ -271,26 +271,33 @@ class AutoWave(Folders):
                  again={'code': 'picture_moves', 'phone': 'x', 'after_ms': 400, 'try': 1, 'of': 5}, plan='aa', ticket='k')
         self.assertEqual(self.events('note', 'refused', 'auto stop'), [
             ('t001', 'note', 'coins: t001.ref.raw AND f2: NOT SAVED | wave unsure: ' + MOVED),
-            ('t001', 'refused', 'confirm wave_not_same: the enemy is not surely the one of the last frame | asks for another picture (1 of 5): picture_moves')])
+            ('t001', 'refused', 'confirm wave_not_same: the enemy is not surely the one of the last frame | asks for another picture (1 of 5): picture_moves'),
+            ('t001', 'auto stop', 'wave_not_same: confirm was refused: wave_not_same')])
 
-    def test_a_confirm_that_asks_for_another_picture_is_no_stop(self):
-        """Review 139, L7: the next picture gets the GO and nobody taps, so the count of the stops was higher than what the owner sees. The stop counts when it stays: the last try, or no other picture."""
-        late = stopped('capture_too_old', 'confirm was refused: capture_too_old')
-        for then, stops in (('go', '0'), ('last try', '1 (capture_too_old 1)'), ('no other picture', '1 (capture_too_old 1)')):
+    def test_a_confirm_that_asks_for_another_picture(self):
+        """Review 139, L7: when the app sends that picture, the GO can come and nobody taps. So this is no stop. An app that does not send it stops (the app of before work order 137), and then it is one."""
+        late, wish = stopped('capture_too_old', 'confirm was refused: capture_too_old'), {'code': 'too_old', 'phone': 'x', 'after_ms': 400, 'of': 3}
+        for then, asks, stops in (('go', 2, 0), ('last try', 2, 1), ('plan', 2, 1), ('wave step', 2, 1), ('nothing', 2, 1), ('another plan', 1, 1)):
             with self.subTest(then):
                 s = self.service = Service(self.tmp / then)
                 s.start('auto-wave')
                 s.plan('t001', 'aa', picture(1), auto=GOES)
-                for n in (1, 2):
-                    s.refuse('confirm', 'capture_too_old', 'x', picture(1 + n), name='t001', auto=late, again={'code': 'too_old', 'phone': 'x', 'after_ms': 400, 'try': n, 'of': 3}, plan='aa')
+                for n in range(1, asks + 1):
+                    s.row('ticket', dict(plan='aa'), dict(ticket=f'k{n}'))
+                    s.refuse('confirm', 'capture_too_old', 'x', picture(1 + n), name='t001', auto=late, again={**wish, 'try': n}, plan='aa', ticket=f'k{n}')
                 if then == 'go':
                     s.judged('aa', s.go('t001', 'aa', picture(4), auto=OPEN), picture(5))
-                elif then == 'last try':
+                elif then == 'last try':   # no wish any more
                     s.refuse('confirm', 'capture_too_old', 'x', picture(4), name='t001', auto=late, plan='aa')
-                else:
+                elif then == 'plan':       # it repeats the stop: one line
                     s.refuse('plan', 'auto_stopped', 'auto-wave has stopped', picture(4), auto=late, device={})
+                elif then == 'wave step':  # the user looked at the enemy and tapped
+                    s.step()
+                elif then == 'another plan':
+                    s.refuse('confirm', 'plan_gone', 'x', picture(4), auto=late, plan='bb')
                 counts = self.counts()
-                self.assertEqual((counts['asks for another picture'], counts['auto stop'], len(self.events('auto stop'))), ('2 (too_old 2)', stops, int(stops[0])))
+                self.assertEqual((counts['asks for another picture'], counts['auto stop']), (f'{asks} (too_old {asks})', f'{stops} (capture_too_old {stops})' if stops else '0'))
+                self.assertEqual(self.events('auto stop'), [('t001', 'auto stop', 'capture_too_old: confirm was refused: capture_too_old')] * stops)
 
     def test_a_note_before_a_plan_has_the_last_judged_picture(self):
         s = self.service
@@ -686,25 +693,22 @@ class RealService(unittest.TestCase):
         said = [text.partition(' | ')[0].partition(': ')[2].split(' AND ') for _, _, word, text in session_report.Session(folder).events() if word == 'note']
         return true, [tuple('NOT SAVED' if text.endswith('NOT SAVED') else text.partition(' (')[0] for text in pair) for pair in said]
 
-    def test_the_two_pictures_after_a_move(self):
-        """Review 139, M1: the report named the planning picture, and the service had compared the live one."""
-        look, rig = dict(count=(1, 250)), self.rig
-        plan = rig.move(80, **look)
-        self.assertEqual(rig.judged(plan, rig.shot(60, self.real.other_board(), art=200, **look))['auto']['code'], 'picture_moved')
-        true, said = self.names()
-        self.assertEqual((len(true), said), (1, true))
-        self.assertRegex(' '.join(true[0]), r'^(drag-gate-\d{19})\.raw \1\.post\.raw$')
-
-    def test_the_two_pictures_before_a_touch_and_before_a_plan(self):
+    def test_the_two_pictures_of_each_kind_of_note(self):
+        """Review 139, M1: for a note after a move the report named the planning picture, and the service had compared the live one."""
         look, rig = dict(count=(1, 250)), self.rig
         rig.auto(rig.shot(80, **look))
         plan = rig.app.plan(rig.shot(80, **look))['plan']
-        self.assertEqual(rig.app.confirm(plan, lambda: rig.shot(80, sky=230, **look))['refused']['code'], 'wave_not_same')
-        self.assertEqual(self.names(), ([('t001.ref.raw', 'NOT SAVED')],) * 2)
+        self.assertEqual(rig.app.confirm(plan, lambda: rig.shot(80, art=200, **look))['again']['code'], 'picture_moves')   # before the touch: the plan stays open
+        self.assertTrue(rig.app.confirm(plan, lambda: rig.shot(80, **look))['go'])
+        self.assertEqual(rig.judged(plan, rig.shot(60, self.real.other_board(), art=200, **look))['auto']['code'], 'picture_moved')   # after the move
+        true, said = self.names()
+        self.assertEqual((len(true), said), (2, true))
+        self.assertEqual(true[0], ('t001.ref.raw', 'NOT SAVED'))
+        self.assertRegex(' '.join(true[1]), r'^(drag-gate-\d{19})\.raw \1\.post\.raw$')
         self.noted.clear()
         plan = rig.move(80, **look)
         self.assertTrue(rig.after(plan, rig.shot(60, self.real.other_board(), **look))['auto']['may_continue'])
-        self.assertEqual(rig.app.plan(rig.shot(60, self.real.other_board(), art=200, **look))['need']['code'], 'picture_moves')
+        self.assertEqual(rig.app.plan(rig.shot(60, self.real.other_board(), art=200, **look))['need']['code'], 'picture_moves')   # before the next plan
         true, said = self.names()
         self.assertEqual((len(true), said), (1, true))
         self.assertRegex(' '.join(true[0]), r'^drag-gate-\d{19}\.post\.raw NOT SAVED$')

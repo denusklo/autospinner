@@ -1574,6 +1574,20 @@ class Icons(Http):
         self.assertEqual((refused['code'], refused['icon']['code']), ('enemy_rule', 'icon_stops'), refused)
         self.assertIn('the entry is not about it', refused['text'])
 
+    def test_an_entry_about_another_icon_does_not_close_the_question(self):
+        """Review 138, L2, its case over HTTP (recorded: arena-1209/dry6): the icon reads `five_colour`, and the read names `tsukuyomi` with its own rule `--first-wave-no=d`. The entry is about
+        another icon (`first_no:*`), so it speaks against no demand of this one. Before: a plan with `may_continue: true` and a GO."""
+        shot = lambda: self.shot('shield5_a', arena=True)   # noqa: E731
+        self.app.start(mode='auto-wave')
+        read = self.app.read(shot(), defender='tsukuyomi', flags={'--first-wave-no': 'd'})
+        self.assertEqual((read['read']['icon'], read['read']['defender'], read['icon']['code'], [c['defender'] for c in read['choices']]), ('five_colour', 'tsukuyomi', 'icon_uncovered', ['n-colour-shield']), read)
+        answer = self.app.plan(shot())
+        self.assertEqual(self.open(answer), ('enemy_rule', 'icon_uncovered'), answer)
+        self.assertIn('--first-wave-have=w,f,g,l,d', answer['refused']['text'])
+        self.assertNotIn('search', answer)
+        read = self.app.read(shot(), defender='n-colour-shield', flags={'--first-wave-have': 'w,f,g,l,d'})   # the entry that fits the icon, with its rule: nothing is open
+        self.assertIsNone(read['icon']['code'], read)
+
     def test_a_choice_is_no_new_way_in(self):
         """Negative, point 3: a choice is a `defender` and `flags` that `session/wave` took before. The name alone records nothing, a name that is not in the list is refused, and the read of a
         named entry is recorded on a settled battle screen only."""

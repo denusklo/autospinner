@@ -17,6 +17,8 @@ const platform = require('./platform.js');
 const { discover, plan: planLoud, loadTiers } = require('./run-tests.js');
 
 const REPO = path.resolve(__dirname, '..', '..');
+let walked = null;
+const FILES = () => walked || (walked = discover());   // one walk of the repository for the whole file (on a busy Windows machine a walk takes seconds); loadSkips() makes its own once
 const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'platform-')));
 process.on('exit', () => { try { fs.rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js goes with the run */ } });
 const tests = [];
@@ -36,7 +38,7 @@ const problems = (...entries) => platform.skipProblems(entries, [PY, JS], file =
 test('the tracked list is valid: every entry names a file and a test that exist, on every platform', () => {
   const entries = platform.loadSkips();
   assert.ok(entries.length > 0);
-  assert.deepStrictEqual(platform.skipProblems(entries, [...discover(), ...platform.HARNESS_STEPS]), []);
+  assert.deepStrictEqual(platform.skipProblems(entries, [...FILES(), ...platform.HARNESS_STEPS]), []);
   for (const entry of entries) assert.ok(entry.runsOn.includes('win32'), `${entry.file} :: ${entry.test}: every test runs on the PC`);
 });
 
@@ -48,7 +50,7 @@ const REVIEW_H1 = [
 ];
 
 test('review 135 H1: an entry that would leave a file, a test or a step out on Windows is refused by the list check', () => {
-  const found = platform.skipProblems(REVIEW_H1, [...discover(), ...platform.HARNESS_STEPS]);
+  const found = platform.skipProblems(REVIEW_H1, [...FILES(), ...platform.HARNESS_STEPS]);
   assert.strictEqual(found.length, 5, found.join(' | '));
   for (const name of ['validate-shared-harness\\.js', 'check_test_classes\\.py', 'test_privacy\\.py']) assert.ok(found.some(text => new RegExp(`${name}\\): runsOn must hold win32: the PC is the merge machine and leaves nothing out`).test(text)), name);
   for (const name of ['validate-shared-harness\\.js', 'check_test_classes\\.py']) assert.ok(found.some(text => new RegExp(`${name}\\): no such test file or validator`).test(text)), `${name} is no step that an entry may name`);
@@ -69,7 +71,7 @@ test('review 135 H1: on Windows nothing is left out, also by entries that passed
   assert.deepStrictEqual(platform.stepsLeftOut([{ file: platform.HARNESS_STEPS[0], test: platform.WHOLE_FILE, runsOn: ['darwin'], reason: 'x' }], 'win32'), []);
   assert.strictEqual(platform.platformSkip(path.join(REPO, 'x', 'test_a.py'), 'Win.test_paths', 'win32', windowsOnly), null);
   // the planner of run-tests.js: before the fix test_privacy.py was not planned on win32 with these entries (it stood in notRun) and the last line stayed PASS
-  const files = discover();
+  const files = FILES();
   const tiers = loadTiers();
   const [left, without] = [[], []];
   const plan = (...args) => { const log = console.log; console.log = () => {}; try { return planLoud(...args); } finally { console.log = log; } };   // in a worktree the planner prints a line for each file that needs the main folder
@@ -86,9 +88,9 @@ test('review 135 H1: on Windows nothing is left out, also by entries that passed
 test('review 135 H1: the list has ONE reader, and it checks: a made-up list with a skip on Windows is refused, never given out', () => {
   const file = path.join(SCRATCH, 'made-up.json');
   fs.writeFileSync(file, JSON.stringify({ skips: REVIEW_H1 }));
-  assert.throws(() => platform.loadSkips({ file }), error => /platform-skips\.json:\n/.test(error.message) && /runsOn must hold win32/.test(error.message) && /no such test file or validator/.test(error.message));
+  assert.throws(() => platform.loadSkips({ file, files: FILES() }), error => /platform-skips\.json:\n/.test(error.message) && /runsOn must hold win32/.test(error.message) && /no such test file or validator/.test(error.message));
   fs.writeFileSync(file, JSON.stringify({ skips: [{ ...REVIEW_H1[2], runsOn: ['win32'] }] }));
-  assert.strictEqual(platform.loadSkips({ file }).length, 1, 'the same entry with win32 in runsOn is a good entry');
+  assert.strictEqual(platform.loadSkips({ file, files: FILES() }).length, 1, 'the same entry with win32 in runsOn is a good entry');
   assert.strictEqual(platform.readSkips, undefined, 'the raw reader is not exported: no program can use the list without the check');
   const users = ['run-tests.js', 'harness-check.js', 'py-report-ab.js', 'remote-run.js', 'compare-results.js', 'per-test.js', 'worktree.js', 'validate-shared-harness.js'];
   for (const name of users) {

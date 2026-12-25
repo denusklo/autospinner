@@ -3,6 +3,7 @@ package dev.autospinner.client.ui
 import dev.autospinner.client.net.Cell
 import dev.autospinner.client.net.Plan
 import dev.autospinner.client.net.WaveStep
+import dev.autospinner.client.session.Button
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Phase
 import dev.autospinner.client.session.Tap
@@ -27,8 +28,8 @@ class PresenterTest {
 
     private fun view(
         phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false, read: WaveStep? = null, dropped: Boolean = false,
-        said: String? = null, word: Boolean = false,
-    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped, said, word)
+        said: String? = null, word: Boolean = false, folded: Boolean = false,
+    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped, said, word, folded)
 
     private fun bar(v: View) = presenter.bar(v, Form(noTouch = false))
     private fun alive(v: View) = bar(v).keys.filter { it.tap != null }.map { it.label }
@@ -209,8 +210,59 @@ class PresenterTest {
         assertEquals("First live use (sticky+lock_glow): look at the path before Go", held.caution)
         assertNull(plan.caution)
         val again = View(Phase.READY, "x", "capture_too_old", emptyList(), false, 2, false, held, said = "The picture was too old. Capturing again.")
-        assertEquals("W2 | First live use (sticky+lock_glow): look at the path before Go. The picture was too old. Capturing again. 7 combos, first 5", presenter.bar(again, Form(noTouch = false)).status)
-        assertEquals("W2 | The picture was too old. Capturing again. 7 combos, first 5", bar(view(Phase.READY, "x", "capture_too_old")).status)
+        // Work order 150, point 4: in preview nothing captures again by itself. The path waits for another Go, and the bar says so in the place of "Capturing again."
+        assertEquals("W2 | First live use (sticky+lock_glow): look at the path before Go. The picture was too old. Tap Go again. 7 combos, first 5", presenter.bar(again, Form(noTouch = false)).status)
+        assertEquals("W2 | The picture was too old. Tap Go again. 7 combos, first 5", bar(view(Phase.READY, "x", "capture_too_old")).status)
+    }
+
+    // ---- work order 150
+
+    @Test
+    fun `Capturing again - the bar says it only where the app takes another picture by itself, and at rest it names the key`() {
+        // Each short text of the table of the app that promises a picture, from the answer (`said`) and from the table (an answer without a short text)
+        val promise = Words.TABLE.filterValues { it.endsWith(Presenter.CAPTURING) }
+        assertEquals(setOf("capture_too_old", "old_frame", "bad_frame", "base_gone", "ticket"), promise.keys)
+        for ((code, text) in promise) for (said in listOf(text, null)) {
+            val first = text.removeSuffix(" Capturing again.")
+            assertEquals("$code READY", "W2 | $first Tap Go again. 7 combos, first 5", bar(view(Phase.READY, "x", code, said = said)).status)
+            assertEquals("$code IDLE", "W2 | $first Tap Plan or Auto again.", bar(view(Phase.IDLE, "x", code, said = said)).status)
+            assertEquals("$code UNSURE", "W2 | Look at the game. $first", bar(view(Phase.UNSURE, "x", code, look = true, said = said)).status) // Plan and Auto only ask "Still wave N?" there
+            assertEquals("$code CHANGED", "W2 | The wave has changed. $first", bar(view(Phase.CHANGED, "x", code, said = said)).status)
+            assertEquals("$code OFF", first, bar(view(Phase.OFF, "x", code, said = said)).status)
+            // no view at rest says that a picture comes
+            for (phase in listOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING)) assertFalse("$code $phase", "Capturing" in bar(view(phase, "x", code, said = said)).status)
+            // a busy phase is not changed: there the app takes the next picture by itself
+            for (phase in listOf(Phase.STARTING, Phase.CHECKING, Phase.WATCHING, Phase.STEPPING)) assertEquals("$code $phase", if (phase == Phase.STARTING) "W2 | Starting. Allow root when the phone asks" else "W2 | $text", bar(view(phase, "x", said = text)).status)
+        }
+        assertEquals("W2 | The picture was too old. Capturing again.", bar(view(Phase.PLANNING, "x", said = "The picture was too old. Capturing again.")).status)
+        // with the word about the enemy gone (a Stop at rest keeps the reason of the stop, point 6): one line
+        assertEquals("W2 | ${Presenter.UNREAD} The picture was too old. Tap Plan or Auto again.", bar(view(Phase.IDLE, "x", "capture_too_old", dropped = true, said = "The picture was too old. Capturing again.")).status)
+        // each other text stays: the words in the middle of a text, and a text of the app with these words in it
+        assertEquals("W2 | Capturing again. Then wait.", bar(view(Phase.IDLE, "x", "busy", said = "Capturing again. Then wait.")).status)
+        assertEquals("W2 | The board changed. Plan again.", bar(view(Phase.IDLE, "x", "board_changed")).status)
+    }
+
+    @Test
+    fun `the key Fold - alive only while the app rests without a path and without a question, and never on a folded bar`() {
+        for (phase in Phase.entries) for (word in listOf(false, true)) {
+            val fold = bar(view(phase, word = word)).fold!!
+            assertEquals("Fold", fold.label)
+            assertEquals("$phase", if (phase in setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED)) Tap.Fold else null, fold.tap)
+            assertFalse("$phase: the bar is on the screen", bar(view(phase, word = word)).folded)
+        }
+    }
+
+    @Test
+    fun `a folded bar - no key is alive, nothing is above the board, and the switch for the speed is not free`() {
+        for (phase in Phase.entries) for (word in listOf(false, true)) {
+            val v = view(phase, cells = listOf(Cell(3, 2)), word = word, read = noRule, folded = true)
+            val bar = bar(v)
+            assertTrue("$phase", bar.folded)
+            assertEquals("$phase: no key of the bar takes a tap", emptyList<String>(), bar.keys.filter { it.tap != null }.map { it.label })
+            assertEquals("$phase", listOf(null, null, false), listOf(bar.fold!!.tap, bar.enemy?.tap, bar.speedFree))
+            assertNull("$phase: no path and no red cell above the board", Presenter.drawing(v))
+            assertTrue("$phase", v.takes(Button.UNFOLD) && !v.takes(Button.FOLD))
+        }
     }
 
     @Test

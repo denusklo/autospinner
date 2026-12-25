@@ -92,6 +92,9 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
 
     /** Called for each view before the next tap of the list. */
     var onView: (View) -> Unit = {}
+
+    /** Called for each view that waits for the user, directly after the tap of the list for it: that tap still waits for the worker (work order 150). */
+    var afterTap: (View) -> Unit = {}
     private var taps = ArrayDeque<(View) -> Tap>()
     val turns: Turns = Turns(service.bridge(limits), frames, player, clock) { view -> fails { show(view) } }
 
@@ -99,7 +102,10 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         views += view
         onView(view)
         // one tap of the list for each view that waits for the user; End when the list is empty
-        if (view.phase in WAITING) taps.removeFirstOrNull().let { tap -> tap?.invoke(view)?.let { turnsTap(it) } ?: turnsTap(Tap.End) }
+        if (view.phase in WAITING) {
+            taps.removeFirstOrNull().let { tap -> tap?.invoke(view)?.let { turnsTap(it) } ?: turnsTap(Tap.End) }
+            afterTap(view)
+        }
     }
 
     /** [Turns] goes on after everything that a part throws. So a failed check in a part is kept here, and it ends the run. */

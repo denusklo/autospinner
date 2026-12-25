@@ -62,7 +62,7 @@ class ClientTest {
         @Volatile var closed = false
         override fun show(bar: Bar, drawing: Drawing?) {
             if (closed) throw IllegalStateException("closed")
-            log += bar.status + (if (drawing != null) " +path" else "")
+            log += (if (bar.folded) "HANDLE" else bar.status) + (if (drawing != null) " +path" else "") // a folded bar is not on the screen: only its handle
             user(bar, drawing)
         }
 
@@ -126,6 +126,57 @@ class ClientTest {
         assertTrue("the time from MOVING to the DOWN is in the log", lines.any { it.startsWith("move: sent, DOWN 0 ms after MOVING, DOWN to UP ") })
         assertEquals("work order 137: one line with the times of the helper for the one move of the game", listOf("move: helper: ${Moves.times(times)}"), lines.filter { it.startsWith("move: helper") })
         assertFalse(lines.any { "xxxx" in it || "127.0" in it })
+    }
+
+    @Test
+    fun `the fold through the whole app - the key of the bar, the handle, and between them no picture, no window away, no touch, no call to the PC and no key that counts`() {
+        // Work order 150. The user folds the bar at rest, walks through the game, and unfolds it on the board. Then Plan works as before.
+        val taps = ArrayList<String>()
+        var step = 0
+        var mark = 0
+        var between: List<String>? = null
+        var refused: List<Any?>? = null
+        var rest: Bar? = null
+        var back: Bar? = null
+        var callsAtFold = -1
+        lateinit var seen: FakeService
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else rows[if (r.call == "plan") 1 else i].answer) }) { bar, drawing -> // no assertion here: the machine would go on after it
+            when {
+                bar.folded -> {
+                    step = 2
+                    // each key that the bar had, the taps themselves past the bar, and the switch for the speed
+                    refused = listOf(drawing, key(bar, "Plan"), key(bar, "Auto"), key(bar, "Stop"), tap(Tap.Plan), tap(Tap.Auto), tap(Tap.Stop), tap(Tap.Fold), speed(), bar.fold!!.tap, bar.speedFree)
+                    taps += "Unfold: ${tap(Tap.Unfold)}"
+                }
+                bar.status == "Wave 1" && step == 0 -> {
+                    step = 1
+                    rest = bar
+                    mark = log.size
+                    callsAtFold = seen.calls.size
+                    taps += "Fold: ${bar.fold!!.tap?.let { tap(it) }}"
+                }
+                bar.status == "Wave 1" && step == 2 -> {
+                    step = 3
+                    back = bar
+                    between = log.toList().drop(mark)
+                    taps += "calls between: ${seen.calls.size - callsAtFold}"
+                    taps += "Plan: ${key(bar, "Plan")}"
+                }
+                bar.keys[1].tap is Tap.Go -> close()
+                step > 0 && alive(bar).any { it != "Stop" } -> close().also { taps += "not expected: ${bar.status}" }
+            }
+        }
+        seen = service
+        service.use { c.run() }
+        assertEquals(listOf("Fold: true", "Unfold: true", "calls between: 0", "Plan: true"), taps)
+        assertEquals("the key Fold is alive at rest", Tap.Fold, rest!!.fold!!.tap)
+        assertEquals("folded: nothing above the board, no key of the bar counts, no tap past the bar counts, and the switch for the speed is dead", listOf<Any?>(null, false, false, false, false, false, false, false, null, null, false), refused)
+        assertEquals("between the fold and the bar that came back: the handle, and nothing else (no hide, no capture, no away, no touch)", listOf("HANDLE", "Wave 1"), between)
+        assertEquals("the bar is back as it was", listOf(rest!!.status, rest!!.tone, alive(rest!!)), listOf(back!!.status, back!!.tone, alive(back!!)))
+        assertEquals(listOf("session/start", "plan", "session/stop"), service.calls)
+        assertEquals("the picture of the plan after the unfold is taken as each picture: the bar hides, and the handle is not there", listOf("hide", "capture", "unhide"), log.toList().let { all -> all.subList(all.indexOf("capture") - 1, all.indexOf("capture") + 2) })
+        assertEquals(0, touches())
+        assertEquals("the log of the phone has the fold", 1, lines.count { it.startsWith("IDLE wave 1") && it.endsWith(" FOLDED") })
     }
 
     @Test

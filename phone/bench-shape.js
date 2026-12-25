@@ -6,20 +6,25 @@ It reads recordings and prints rows. It writes no file, it starts no adb, and it
   node phone/bench-shape.js boards [--board A,B]                  the boards: the runes of each type, the shape, and the recorded plan played again
   node phone/bench-shape.js new    [--board A,B] [--type T]       table 1: the shape first, then more combos (the order of the design), for Any and for each type that has enough runes
   node phone/bench-shape.js old    [--board A,B] [--type T]       table 2: the order of today (puzzle-mode.js: the ladder that steps down) on the same number of states
-  node phone/bench-shape.js floors [--board A,B] [--type T]       each floor alone with each of the two beams: the raw numbers behind table 1
+  node phone/bench-shape.js floors [--board A,B] [--type T]       each floor alone with each beam: the raw numbers behind table 1
   node phone/bench-shape.js border [--board A,B | --sweep DIR]    table 3: the border reader on the native picture and on the frame of the recorder size
   node phone/bench-shape.js cells  [--board A,B | --sweep DIR]    table 4: what the cell reader says about the 30 cells (autospin.js --turn-frame --outline-ignored)
+  node phone/bench-shape.js keep   [--board A,B] [--states N,M]   table 5: the glass-shield rules of the ordinary solver on boards with shielded runes (keep_one, keep:3, clear_none against no rule)
+  node phone/bench-shape.js named  [--board A,B] [--states N]     table 6: one plain rune that must stay on the board: what the options of today do with it
   node phone/bench-shape.js rate                                  how long one state takes on this machine now
-Options: --seconds 2,8 (the budgets), --us 20 (how many microseconds one state stands for), --limit 120 (route limit in cells), --beams T,S (the beams of the floors), --part I/N (every Nth case, for runs
-under 3 minutes), --shots DIR (the recordings; default: TOS_SHOTS, else phone/screenshots of the main folder), --json (one JSON object for each row).
+Options: --seconds 2,8 (the budgets), --us 10 (how many microseconds one state stands for), --limit 120 (route limit in cells), --beams T,S (the beams of the floors; M4: the experiment, see SCORE), --part I/N (every
+Nth case, for runs under 3 minutes), --shots DIR (the recordings; default: TOS_SHOTS, else phone/screenshots of the main folder), --name REGEX (the files of a sweep), --json (each row also as a JSON line on stderr).
 
 What a number means:
   state     one state that a beam opens: one read of performance.now() in puzzle-route.js. A budget is a number of states, so a plan does not depend on the machine or on its load.
   work ms   states / 100: the work clock of work order 60 (0.01 ms for each read), the unit of bench-70/report-final.md.
   ms        real time of this run. The load beside it is the share of all logical CPUs that was busy during that time, this process included. The process has below-normal priority.
-  budget    N seconds stand for N / (--us) states. `rate` measures what one state costs.
+  states of tables 5 and 6: the work budget of autospin.js (--search-states, no time limit), another unit: child states that its 15 workers score. The time limit of the tools (8 s) is not used, because
+            the plan would then depend on the load.
+  budget    N seconds stand for N / (--us) states: with 10 the work clock of order 60, so 2 s = 200,000 states. `rate` measures what one state costs on this machine.
   first     the combos of the first batch. total: the combos of all batches, without skyfall (BoardSimulator.resolve). Every plan is replayed by verifyPuzzle and by resolve.
-The beams are the code of puzzle-route.js itself (its text with one more export), so no copy can go out of step with it.
+The beams are the code of puzzle-route.js itself (its text with one more export), so no copy can go out of step with it. T: the targeted beam (its score is the distance of the runes to the shape). S: the
+scored beam (its score counts the runes in the shape and the combos). Both have been there since the first puzzle order; the ladder of today tries S before T for each floor above the shape alone.
 */
 const fs = require('node:fs');
 const os = require('node:os');
@@ -27,7 +32,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const Module = require('node:module');
 const { spawnSync } = require('node:child_process');
-const { Board, BoardSimulator } = require('../algorithm.js');
+const { Board, BoardSimulator, DoraSolver, SHIELD_BASE, CURSE_BASE } = require('../algorithm.js');
 const { detectOutline, detectBrackets } = require('./puzzle-outline');
 const { runPuzzle } = require('./puzzle-mode');
 const { STEP_MS } = require('./work-clock');
@@ -37,13 +42,22 @@ const RUNGS = [[700, 30], [1200, 45], [2000, 60]];   // PUZZLE_LADDER of puzzle-
 const FIRST_FLOOR = 3;                               // after the shape alone (1 or 2 combos by chance) the first floor of the design is 3+
 const MAX_FLOOR = 10;                                // 30 runes: 10 groups at most
 
+// The experiment (beam `M4`): the score of the targeted beam plus 4 points for each combo on the board, up to the floor. puzzle-route.js has no such beam; its text gets it here, in memory only.
+const SCORE = 'const score = targeted ? -distanceCost(occupied, mask, boundary) :';
+const MIXED = "const score = typeof targeted === 'number' ? -distanceCost(occupied, mask, boundary) + targeted * Math.min(BoardSimulator.findComboGroups(toBoard(flat)).length, minCombos) : targeted ? -distanceCost(occupied, mask, boundary) :";
+
+/** The exports of puzzle-route.js with the functions inside it, from the text of the file. */
 function innerOf(file) {
-  const module = new Module(file, null);
+  const module = new Module(file, null), text = fs.readFileSync(file, 'utf8');
+  if (text.split(SCORE).length !== 2) throw Error('puzzle-route.js has changed: the line of the score is not there one time');
   module.filename = file;
   module.paths = Module._nodeModulePaths(path.dirname(file));
-  module._compile(`${fs.readFileSync(file, 'utf8')}\nmodule.exports.inner = { searchType, maskBoundary, validMatchShape };`, file);
+  module._compile(`${text.replace(SCORE, MIXED)}\nmodule.exports.inner = { searchType, maskBoundary, validMatchShape };`, file);
   return module.exports;
 }
+/** The argument `targeted` of searchType for a beam: T = true, S = false, M4 = 4 (the experiment). */
+const targetOf = beam => (beam === 'T' ? true : beam === 'S' ? false : Number(beam.slice(1)));
+const beamName = beam => ({ T: 'targeted', S: 'scored' })[beam] ?? `experiment ${beam}`;
 const { verifyPuzzle, runeCounts, inner } = innerOf(path.join(__dirname, 'puzzle-route.js'));
 
 // ---- the clock ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -127,8 +141,7 @@ const isBetter = (a, b) => b === null || better(a, b) > 0;
 
 // ---- table 1: the shape first, then more combos ----------------------------------------------------------------------------------------------------------------------------------------------
 /**
- * The order of the design (section 2.2) on the beams of today. CANDIDATES: the types in their order. BEAMS: 'T' (targeted: the score is the distance of the runes to the shape) and 'S' (scored: the score counts
- * runes in the shape and combos), in the order in which a floor tries them. BUDGET: states.
+ * The order of the design (section 2.2) on the beams of today. CANDIDATES: the types in their order. BEAMS: the beams that a floor tries, in their order. BUDGET: states.
  *   phase A  the shape alone with the targeted beam: each type in its order, first at the small rung, then at the wider ones, until one route is there;
  *   phase B  the next floor (3+, or one above the best plan) at one rung: each type, each beam. A plan raises the floor at the same rung; a floor that nothing meets goes to the next rung; after the last rung it ends.
  * Returns { alone, best, events, states, end }: `alone` = the first plan, `events` = each better plan with the states and the ms at which it came. A bigger budget only adds events at the end.
@@ -139,21 +152,21 @@ function stepUp(types, mask, { candidates, beams = ['T', 'S'], limit = 120, budg
   return withStates(clock => {
     const events = [];
     let best = null;
-    const search = (type, floor, [beam, moves], targeted) => {
-      const found = inner.searchType(types, mask, set, boundary, type, floor, moves, beam, targeted, budget, budget);
+    const search = (type, floor, [width, moves], beam) => {
+      const found = inner.searchType(types, mask, set, boundary, type, floor, moves, width, targetOf(beam), budget, budget);
       if (!found) return false;
       const plan = { ...judge(types, mask, found.path, type), path: found.path };
       if (plan.first < floor) throw Error('the search returned a plan below its floor');
-      if (isBetter(plan, best)) { best = plan; events.push({ ...plan, states: clock.states, ...watch(), beam: targeted ? 'T' : 'S', rung: beam }); }
+      if (isBetter(plan, best)) { best = plan; events.push({ ...plan, states: clock.states, ...watch(), beam, rung: width }); }
       return true;
     };
-    phaseA: for (const rung of rungs) for (const type of candidates) if (search(type, 1, rung, true)) break phaseA;
+    phaseA: for (const rung of rungs) for (const type of candidates) if (search(type, 1, rung, 'T')) break phaseA;
     const alone = events[0] ?? null;
     if (best) {
       let floor = Math.max(FIRST_FLOOR, best.first + 1);
       for (const rung of rungs) {
         for (let met = true; met && floor <= MAX_FLOOR;) {
-          met = candidates.some(type => beams.some(beam => search(type, floor, rung, beam === 'T')));
+          met = candidates.some(type => beams.some(beam => search(type, floor, rung, beam)));
           if (met) floor = best.first + 1;
         }
       }
@@ -271,9 +284,44 @@ function cellsOf(text) {
   return { labels, plain: pick('plain'), badge: pick('badge'), unsure: pick('unsure'), other: pick('other'), stop: line('ABORT') ?? null };
 }
 
+// ---- tables 5 and 6: runes that must stay on the board ------------------------------------------------------------------------------------------------------------------------------------------
+// The ordinary solver (autospin.js --board --dry with the options that spin.sh gives it) in a process of its own. Its board file exists in the memory of that process only.
+const SHELL = "const fs=require('fs'),read=fs.readFileSync,{file,board,args}=JSON.parse(read(0,'utf8'));fs.readFileSync=(name,...more)=>name==='bench-board'?board:read(name,...more);process.argv=[process.execPath,file,...args];require(file);";
+/** ROWS: five rows of tokens as in a board file (`d+` = a shielded Dark). Returns { plan: { first, total, moves, route } or null, states, why, rule, ms, load }. */
+function ordinary(rows, args) {
+  const watch = stopWatch();
+  const input = JSON.stringify({ file: path.join(__dirname, 'autospin.js'), board: rows.join('\n'), args: ['--board', 'bench-board', '--dry', '--raw-board-log', '--work-log', ...args] });
+  const run = spawnSync(process.execPath, ['-e', SHELL], { input, encoding: 'utf8', maxBuffer: 1 << 24 }), text = run.stdout + run.stderr, find = pattern => pattern.exec(text);
+  const solve = find(/^\[TOS\] SOLVE ms=\d+ .* moves=(\d+) first=(\d+) .* combos=(\d+)/m), route = find(/^\[TOS\] PATH=(.+)$/m), stop = find(/^\[TOS\] ((?:ABORT|ERROR)=.{0,120})/m);
+  const plan = solve && route && !stop && /^\[TOS\] DRY_RUN=1/m.test(text) ? { first: +solve[2], total: +solve[3], moves: +solve[1], route: pathOf(route[1]) } : null;
+  return { plan, states: +(find(/^\[TOS\] SEARCH_WORK states=(\d+)/m) || [])[1] || null, why: plan ? '' : stop ? stop[1] : `no plan (exit ${run.status})`, rule: (find(/^\[TOS\] SHIELD_RESULT=(.*)$/m) || [])[1] ?? '', ...watch() };
+}
+/** What is on the board after the move, without skyfall: { shields, left, stays, first, total }. NAMED: the index of a cell; `stays` says if ITS rune (which the drag can move) is in no group of any batch. */
+function staying(rows, route, named = null) {
+  const tokens = rows.flatMap(row => row.trim().split(/\s+/)), flat = tokens.map((token, i) => (i === named ? CURSE_BASE : token.includes('+') ? SHIELD_BASE : 0) + LETTERS.indexOf(token[0]));
+  const board = new Board(6, 5), after = replayed(flat, route);
+  board.fromArray([0, 1, 2, 3, 4].map(y => after.slice(y * 6, y * 6 + 6)));
+  const sim = BoardSimulator.resolve(board, { shieldRule: null });
+  return { shields: sim.shieldTotalAll, left: sim.shieldTotalAll - sim.shieldCleared, stays: named === null ? null : !sim.curseViolated, first: sim.firstCombos, total: sim.totalCombos };
+}
+/** The five rows of a plan log (its BOARD_ROW lines) as tokens of a board file. */
+function rowsOf(log) {
+  const rows = [0, 1, 2, 3, 4].map(y => (new RegExp(`BOARD_ROW${y}=(.*)$`, 'm').exec(log) || [])[1]);
+  if (rows.includes(undefined)) throw Error('the log has no board');
+  return rows.map(row => row.trim().split(',').map(name => { const m = /^(\w+)(\+?)$/.exec(name), type = m ? NAMES.indexOf(m[1]) : -1; if (type < 0) throw Error(`the log has the cell ${name}`); return LETTERS[type] + m[2]; }).join(' '));
+}
+const SHIELDED = [   // recorded boards with glass shields (加護), as the tools read them on that day
+  { name: 'yz-w1f', log: 'yz-1217/w1f.log', note: 'shielded Fire, played with keep_one' },
+  { name: 'yz-b3', log: 'yz-1217/b3.plan', note: 'shielded Wood and Dark, played with keep_one' },
+  { name: 's4-m1', log: 'preset-run/s4/b/m1.log', note: 'shielded Light, played with clear_none' },
+  { name: 'gods-m311', log: 'gods-night/b/m311.plan', note: 'shielded Water, played with clear_all' },
+  { name: 'gods-m144d', log: 'gods-night/b/m144d.plan', note: 'shielded Heart and Dark, played with clear_none' }
+];
+const PLAIN_BOARDS = ['b1w3', 'dark-t1', 'x1', 'b3w2', 'b7w1'];
+
 // ---- the recorded boards ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // frame: the planning capture (recorder size). picture: a native picture of the same board. plan: the file with the recorded route. cells: the shape, where no file of the run has it as PUZZLE_MASK.
-// wants: the type of the recorded plan, or the type that the enemy text asks for. rows, mask: the typed fixture.
+// wants: the type of the recorded plan, or the type that the enemy text asks for. typed: the fixture with the rows and the mask. more: not in the list of the order; tables 1 and 2 have Any and `wants` only.
 const DARK_T = require('./fixtures/puzzle-route/dark-t.json');
 const TEAM = 'the team ignored the shape';
 const BOARDS = [
@@ -294,6 +342,15 @@ const BOARDS = [
   { name: 'b8w1', dir: 'arena-1215', frame: 'cmd/b8w1.ref.raw', picture: 'b8/w1-ref.png', rows: 'cmd/b8w1.board', wants: 'g', note: `strict text, ${TEAM}` },
   { name: 'b9w1', dir: 'arena-1215', frame: 'cmd/b9w1.ref.raw', picture: 'b9/w1-ref.png', rows: 'cmd/b9w1.board', wants: 'g', note: `strict text, ${TEAM}` },
   { name: 'b10w1', dir: 'arena-1215', frame: 'cmd/b10w1.ref.raw', picture: 'b10/w1-ref.png', rows: 'cmd/b10w1.board', wants: 'g', note: `strict text, ${TEAM}` },
+  // Not in the list of the order: plates whose shape was played too (one move each, and the wave ended).
+  { name: 'dec-b2w4', dir: 'arena-dec07-0052/b2', frame: 't4-ref.png', plan: 't4-plan.txt', wants: 'd', more: true, note: 'cross, played' },
+  { name: 'dec-b3w4', dir: 'arena-dec07-0052/b3', frame: 't4-ref.png', plan: 't4-plan.txt', wants: 'd', more: true, note: 'row of 6, played' },
+  { name: 'dec-b4w4', dir: 'arena-dec07-0052/b4', frame: 't4-ref.png', plan: 't4-plan.txt', wants: 'l', more: true, note: 'L, played' },
+  { name: 'dec-b5w4', dir: 'arena-dec07-0052/b5', frame: 't4-ref.png', plan: 't4-plan.txt', wants: 'h', more: true, note: 'T upside down, played' },
+  { name: 'sat-b1w3', dir: 'sat-1212/b1', frame: 'w3-ref.raw', picture: 'w3-full.png', plan: 'w3-plan.txt', wants: 'h', more: true, note: 'L, played with 5 combos' },
+  { name: 'sat-b2w4', dir: 'sat-1212/b2', frame: 'w4-ref.raw', picture: 'w4-full.png', plan: 'w4-plan.txt', wants: 'd', more: true, note: 'two rows of 3, played with 4 combos' },
+  { name: 'sat-b4w5', dir: 'sat-1212/b4', frame: 'w5-ref.raw', picture: 'w5-full.png', plan: 'w5-plan.txt', wants: 'w', more: true, note: 'row of 6, played with 4 combos' },
+  { name: 'enota4', dir: 'enota4-20261203-001504', picture: 'pz.png', plan: 'pz5-water.log', wants: 'w', more: true, note: 'T on its side, played with 5 combos' },
   { name: '360-3', dir: 'sat-1212/relic', frame: 'b2t1.ref.raw', picture: '360-3.png', rows: 'w6b2.board', marks: { start: '2,0', end: '0,4' }, note: `with GO and END, ${TEAM}: a refusal is the right answer` }
 ];
 
@@ -318,6 +375,7 @@ function loadBoard(spec, shots) {
 
 // ---- the commands --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 const planText = plan => (plan ? `${plan.first} / ${plan.total} / ${plan.moves}` : 'none');
+const planOf = (plan, type) => planText(plan) + (plan && type === null ? `, ${NAMES[plan.type]}` : '');   // Any: with the type that the plan took
 const typeText = plan => (plan ? NAMES[plan.type] : '');
 const timeText = r => `${r.ms}${r.load === null ? '' : ` (${r.load} %)`}`;
 
@@ -325,7 +383,7 @@ function cases(boards, opt) {   // one case for each board and type: null = Any
   const out = boards.flatMap(board => {
     const { feasible } = byCount(board.types, board.mask);
     if (board.marks) return [{ board, type: null, candidates: [], refused: `GO ${board.marks.start} and END ${board.marks.end}: not planned (kind F of the design)` }];
-    const types = opt.type === undefined ? [null, ...[0, 1, 2, 3, 4, 5].filter(t => feasible.includes(t) || t === board.wanted)] : opt.type === 'any' ? [null] : [LETTERS.indexOf(opt.type)];
+    const types = opt.type === undefined ? [null, ...[0, 1, 2, 3, 4, 5].filter(t => t === board.wanted || (feasible.includes(t) && !board.more))] : opt.type === 'any' ? [null] : [LETTERS.indexOf(opt.type)];
     return types.map(type => {
       const candidates = type === null ? anyOrder(board.types, board.mask, feasible) : feasible.filter(t => t === type);
       const refused = candidates.length ? '' : type === null ? 'no type has enough runes' : byCount(board.types, board.mask).refused.find(([t]) => t === type)[1];
@@ -347,24 +405,24 @@ const COMMANDS = {
   },
   new(boards, opt, row) {
     const budgets = opt.seconds.map(s => Math.round(s * 1e6 / opt.us));
-    row.head('board', 'type', 'runes', 'shape alone: states', 'work ms', 'ms (load)', 'moves', ...opt.seconds.flatMap(s => [`${s} s: first / total / moves`, 'type, at state']), 'states used', 'ms (load)');
+    row.head('board', 'type', 'runes', 'shape alone: states', 'work ms', 'ms (load)', 'moves', ...opt.seconds.map(s => `${s} s: first / total / moves`), 'first-batch combos at thousand states', 'states used', 'ms (load)');
     for (const c of cases(boards, opt)) {
       if (c.refused) { row(...caseText(c), `refused: ${c.refused}`); continue; }
       const r = stepUp(c.board.types, c.board.mask, { candidates: c.candidates, beams: opt.beams, limit: opt.limit, budget: Math.max(...budgets) });
       const a = r.alone;
       row(...caseText(c), ...(a ? [a.states, Math.round(a.states * STEP_MS), timeText(a), a.moves] : ['none', '', '', '']),
-        ...budgets.flatMap(b => { const e = bestAt(r.events, b); return [planText(e), e ? `${typeText(e)}, ${e.states}` : '']; }), r.end === 'budget' ? `${r.states} (budget)` : r.states, timeText(r));
+        ...budgets.map(b => planOf(bestAt(r.events, b), c.type)), r.events.map(e => `${e.first} at ${Math.round(e.states / 1000)}`).join(', '), r.end === 'budget' ? `${r.states} (budget)` : r.states, timeText(r));
       row.data({ board: c.board.name, type: c.type === null ? 'any' : LETTERS[c.type], beams: opt.beams.join(''), limit: opt.limit, alone: a, events: r.events, states: r.states, end: r.end, ms: r.ms, load: r.load });
     }
   },
   async old(boards, opt, row) {
-    row.head('board', 'type', 'runes', ...opt.seconds.flatMap(s => [`${s} s: first / total / moves`, 'type, floor, at state', 'states used, ms (load)']));
+    row.head('board', 'type', 'runes', ...opt.seconds.flatMap(s => [`${s} s: first / total / moves`, 'states, ms (load)']));
     for (const c of cases(boards, opt)) {
       if (c.refused) { row(...caseText(c), `refused: ${c.refused}`); continue; }
       const out = [];
       for (const seconds of opt.seconds) {
         const r = await stepDown(c.board.types, c.board.mask, { type: c.type, limit: opt.limit, seconds, us: opt.us });
-        out.push(planText(r.plan), r.plan ? `${typeText(r.plan)}, ${r.rungs[r.rungs.length - 1].floor}+, ${r.states}` : '', `${r.states}, ${timeText(r)}`);
+        out.push(planOf(r.plan, c.type), `${r.states}, ${timeText(r)}`);
         row.data({ board: c.board.name, type: c.type === null ? 'any' : LETTERS[c.type], seconds, limit: opt.limit, plan: r.plan, states: r.states, rungs: r.rungs, reason: r.reason, ms: r.ms, load: r.load });
       }
       row(...caseText(c), ...out);
@@ -379,11 +437,11 @@ const COMMANDS = {
         const watch = stopWatch();
         for (const [width, moves] of RUNGS) {
           rung = width;
-          found = withStates(clock => { const r = inner.searchType(types, mask, set, boundary, c.type, floor, Math.min(moves, opt.limit), width, beam === 'T', Infinity, Infinity); states += clock.states; return r; });
+          found = withStates(clock => { const r = inner.searchType(types, mask, set, boundary, c.type, floor, Math.min(moves, opt.limit), width, targetOf(beam), Infinity, Infinity); states += clock.states; return r; });
           if (found) break;
         }
         const plan = found && judge(types, mask, found.path, c.type), time = watch();
-        row(c.board.name, NAMES[c.type] + (c.type === c.board.wanted ? ' *' : ''), floor === 1 ? 'shape alone' : `${floor}+`, beam === 'T' ? 'targeted' : 'scored', planText(plan), plan ? rung : '', states, timeText(time));
+        row(c.board.name, NAMES[c.type] + (c.type === c.board.wanted ? ' *' : ''), floor === 1 ? 'shape alone' : `${floor}+`, beamName(beam), planText(plan), plan ? rung : '', states, timeText(time));
         row.data({ board: c.board.name, type: LETTERS[c.type], floor, beam, plan, rung: plan ? rung : null, states, ...time });
       }
     }
@@ -425,6 +483,38 @@ const COMMANDS = {
       row.data({ board: b.name, size, labels: r.labels, stop: r.stop });
     }
   },
+  keep(boards, opt, row) {
+    row.head('board', 'shielded runes', 'rule', ...opt.states.flatMap(s => [`${s} states: first / total / moves`, 'shielded runes left', 'ms (load)']));
+    for (const { name, log, note } of SHIELDED.filter(b => !opt.board || opt.board.includes(b.name))) {
+      const rows = rowsOf(fs.readFileSync(path.join(opt.shots, log), 'utf8')), shields = (rows.join('').match(/\+/g) || []).length;
+      const rules = [['no rule (the runes without their shield)', rows.map(r => r.replace(/\+/g, '')), []], ['no --shield-rule (the old floor)', rows, []], ...['keep_one', ...(shields > 3 ? ['keep:3'] : []), 'clear_none'].map(rule => [rule, rows, [`--shield-rule=${rule}`]])];
+      for (const [rule, board, args] of rules) {
+        const out = [], data = {};
+        for (const states of opt.states) {
+          const r = ordinary(board, ['--combo-policy=auto', `--max-moves=${opt.limit}`, '--search-ms=0', `--search-states=${states}`, ...args]), kept = r.plan && staying(rows, r.plan.route);
+          if (kept && (kept.first !== r.plan.first || kept.total !== r.plan.total)) throw Error(`${name} ${rule}: the replay counts ${kept.first} / ${kept.total}, the solver ${r.plan.first} / ${r.plan.total}`);
+          out.push(r.plan ? planText(r.plan) : r.why, kept ? `${kept.left} of ${kept.shields}` : '', timeText(r));
+          data[states] = { plan: r.plan, left: kept?.left ?? null, rule: r.rule, why: r.why, states: r.states, ms: r.ms, load: r.load };
+        }
+        row(name, `${shields}: ${note}`, rule, ...out);
+        row.data({ board: name, shields, rule, runs: data });
+      }
+    }
+  },
+  named(boards, opt, row) {
+    row.head('board', 'the named rune', 'options', 'first / total / moves', 'the named rune is still there', 'ms (load)');
+    for (const b of boards) {
+      const rows = [0, 1, 2, 3, 4].map(y => b.types.slice(y * 6, y * 6 + 6).map(t => LETTERS[t]).join(' ')), states = opt.states[0];
+      const run = (board, args) => ordinary(board, ['--combo-policy=auto', `--max-moves=${opt.limit}`, '--search-ms=0', `--search-states=${states}`, ...args]);
+      const free = run(rows, []), cell = b.types.findIndex((_, i) => !staying(rows, free.plan.route, i).stays), at0 = at(cell);   // the first rune that the plan without a rule clears
+      const shielded = rows.map((r, y) => (y === Math.floor(cell / 6) ? r.split(' ').map((t, x) => (x === cell % 6 ? `${t}+` : t)).join(' ') : r));
+      for (const [words, r] of [['no option', free], [`--stop-cell and --no-end-cell (the finger never enters the cell)`, run(rows, [`--stop-cell=${at0}`, `--no-end-cell=${at0}`])],
+        ['the rune typed as a shielded one, --shield-rule=clear_none', run(shielded, ['--shield-rule=clear_none'])]]) {
+        row(b.name, `${NAMES[b.types[cell]]} at ${at0}`, words, r.plan ? planText(r.plan) : r.why, r.plan ? (staying(rows, r.plan.route, cell).stays ? 'yes' : 'NO') : '', timeText(r));
+        row.data({ board: b.name, cell: at0, options: words, budget: states, plan: r.plan, stays: r.plan && staying(rows, r.plan.route, cell).stays, why: r.why, states: r.states, ms: r.ms, load: r.load });
+      }
+    }
+  },
   rate(boards, opt, row) {
     const fixtures = [[DARK_T[0], 4], [{ rows: ['dhhwld', 'hglgwg', 'fwfwdf', 'gwlwlh', 'lgffdf'], mask: [9, 10, 11, 17, 23] }, 0]];
     row.head('beam', 'floor', 'rung', 'states', 'ms (load)', 'microseconds for each state');
@@ -458,7 +548,7 @@ function sweep(opt, row, head, look) {
 }
 
 function options(argv) {
-  const opt = { seconds: [2, 8], us: 20, limit: 120, beams: ['T', 'S'], rounds: 3, name: /\.ref\.raw$/i };
+  const opt = { seconds: [2, 8], us: 1000 * STEP_MS, limit: 120, beams: ['T', 'S'], rounds: 3, name: /\.ref\.raw$/i, states: [300000, 1200000] };
   const number = (key, value, min, max) => { if (!/^\d+(\.\d+)?$/.test(value) || +value < min || +value > max) throw Error(`${key}: a number from ${min} to ${max}`); return +value; };
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i];
@@ -468,10 +558,11 @@ function options(argv) {
     if (key === '--board') opt.board = value.split(',');
     else if (key === '--type') { if (value !== 'any' && !(value.length === 1 && LETTERS.includes(value))) throw Error('--type: any, w, f, g, l, d or h'); opt.type = value; }
     else if (key === '--seconds') opt.seconds = value.split(',').map(v => number(key, v, 0.1, 60));
+    else if (key === '--states') opt.states = value.split(',').map(v => Math.floor(number(key, v, 1000, 1e8)));
     else if (key === '--us') opt.us = number(key, value, 1, 1000);
     else if (key === '--limit') opt.limit = Math.floor(number(key, value, 1, 200));
     else if (key === '--rounds') opt.rounds = Math.floor(number(key, value, 1, 50));
-    else if (key === '--beams') { opt.beams = value.split(','); if (!opt.beams.every(b => b === 'T' || b === 'S') || new Set(opt.beams).size !== opt.beams.length) throw Error('--beams: T, S, T,S or S,T'); }
+    else if (key === '--beams') { opt.beams = value.split(','); if (!opt.beams.every(b => /^(T|S|M\d{1,2})$/.test(b)) || new Set(opt.beams).size !== opt.beams.length) throw Error('--beams: T, S and M1 to M99, each one time'); }
     else if (key === '--part') { const m = /^(\d+)\/(\d+)$/.exec(value); if (!m || +m[1] >= +m[2]) throw Error('--part: I/N with I from 0 to N - 1'); opt.part = [+m[1], +m[2]]; }
     else if (key === '--sweep') opt.sweep = value.split(',');
     else if (key === '--name') opt.name = new RegExp(value, 'i');
@@ -481,14 +572,15 @@ function options(argv) {
   return opt;
 }
 
-/** ROW(...cells) prints a line of a Markdown table, ROW.data(object) a JSON line; --json selects which of the two is printed. */
-function printer(json, print = text => process.stdout.write(`${text}\n`)) {
+/** ROW(...cells) prints a line of a Markdown table on stdout; with --json ROW.data(object) prints the same result as a JSON line on stderr, so one run gives both. */
+function printer(json, print = text => process.stdout.write(`${text}\n`), printData = text => process.stderr.write(`${text}\n`)) {
   const line = cells => print(`| ${cells.map(c => String(c ?? '')).join(' | ')} |`);
   let width = 0;
-  const row = (...cells) => { if (!json) line([...cells, ...Array(Math.max(0, width - cells.length)).fill('')]); };
-  row.head = (...cells) => { width = cells.length; if (!json) { line(cells); line(cells.map(() => '---')); } };
-  row.data = object => { if (json) print(JSON.stringify(object)); };
-  row.note = text => { if (!json) print(`\n${text}`); };
+  const row = (...cells) => { row.count++; line([...cells, ...Array(Math.max(0, width - cells.length)).fill('')]); };
+  row.count = 0;
+  row.head = (...cells) => { width = cells.length; line(cells); line(cells.map(() => '---')); };
+  row.data = object => { if (json) printData(JSON.stringify(object)); };
+  row.note = text => print(`\n${text}`);
   return row;
 }
 
@@ -498,11 +590,14 @@ async function main(argv) {
   const opt = options(argv.slice(1));
   os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
   opt.shots = shotsOf(opt.shots);
-  const wanted = opt.board ?? BOARDS.map(b => b.name), unknown = wanted.filter(name => !BOARDS.some(b => b.name === name));
+  const row = printer(opt.json);
+  if (argv[0] === 'keep') { const names = SHIELDED.map(b => b.name), other = (opt.board ?? []).filter(n => !names.includes(n)); if (other.length) throw Error(`no board ${other.join(', ')}; there are: ${names.join(', ')}`); await command([], opt, row); row.note(`complete: ${row.count} rows`); return; }
+  const wanted = opt.board ?? (argv[0] === 'named' ? PLAIN_BOARDS : BOARDS.map(b => b.name)), unknown = wanted.filter(name => !BOARDS.some(b => b.name === name));
   if (unknown.length) throw Error(`no board ${unknown.join(', ')}; there are: ${BOARDS.map(b => b.name).join(', ')}`);
   const boards = argv[0] === 'rate' || opt.sweep ? [] : BOARDS.filter(b => wanted.includes(b.name)).map(b => loadBoard(b, opt.shots));
-  await command(boards, opt, printer(opt.json));
+  await command(boards, opt, row);
+  row.note(`complete: ${row.count} rows`);   // a run that was cut has no such line
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(`bench-shape: ${error.message}`); process.exitCode = 1; });
-module.exports = { BOARDS, COMMANDS, RUNGS, anyOrder, bestAt, borderOf, byCount, cellsOf, cellsText, half, judge, loadBoard, maskOf, native, options, pathOf, picture, png, printer, readerLines, stepDown, stepUp, typesOf, whyNot, withStates };
+module.exports = { BOARDS, COMMANDS, RUNGS, SHIELDED, anyOrder, bestAt, borderOf, byCount, cellsOf, cellsText, half, innerOf, judge, loadBoard, maskOf, native, options, ordinary, pathOf, picture, png, printer, readerLines, rowsOf, staying, stepDown, stepUp, typesOf, whyNot, withStates };

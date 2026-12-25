@@ -92,11 +92,29 @@ test('a budget is a number of states: the same plans again, a small budget is th
   assert.equal(bench.bestAt(big.events, 100), null);
 });
 
-test('the beams are those of puzzle-route.js: the shape alone is the plan of planPuzzle at the small rung', () => {
-  const r = bench.stepUp(darkT.types, darkT.mask, { candidates: [DARK], budget: 15000 });
-  const plan = bench.withStates(() => planPuzzle(darkT.types, darkT.mask, { type: DARK, beam: 700, maxMoves: 30, timeLimitMs: 60000 }));   // both beams: the second one only takes over with a shorter route
-  assert.equal(plan.path.length - 1, r.alone.moves);
-  assert.deepEqual(plan.path, r.alone.path);
+test('the beams are those of puzzle-route.js: the same routes as planPuzzle of the file itself', () => {
+  const real = (board, type, minCombos) => bench.withStates(() => planPuzzle(board.types, board.mask, { type, minCombos, beam: 700, maxMoves: 30, timeLimitMs: 60000 })).path;   // both beams: the later one only takes over with a shorter route
+  assert.deepEqual(bench.stepUp(darkT.types, darkT.mask, { candidates: [DARK], budget: 15000 }).alone.path, real(darkT, DARK, 1), 'targeted, the shape alone');
+  const b2w3 = { types: bench.typesOf('hhfwwl glfgff hwgfdl fwlgwg hfldfh'), mask: bench.maskOf('4,1;2,2;3,2;4,2;4,3') };   // arena-1209 battle 2 wave 3
+  const scored = bench.stepUp(b2w3.types, b2w3.mask, { candidates: [WATER], beams: ['S'], budget: 40000 });
+  assert.deepEqual(scored.events.map(e => [e.first, e.moves, e.beam]), [[2, 17, 'T'], [3, 22, 'S'], [4, 28, 'S']]);
+  assert.deepEqual(scored.best.path, real(b2w3, WATER, 4), 'scored, 4+ (the targeted beam finds nothing at this rung)');
+});
+
+test('the experiment: its beam is another one, its plans hold too, and a changed puzzle-route.js is refused', () => {
+  const run = beams => bench.stepUp(b1w3.types, b1w3.mask, { candidates: [WATER], beams, budget: 95000 });
+  const mixed = run(['M4']), plain = run(['T', 'S']);
+  assert.deepEqual([mixed.best.first, plain.best.first], [4, 3], '95,000 states');
+  mixed.events.slice(1).forEach(e => { assert.equal(e.beam, 'M4'); assert.deepEqual(facts(e), ownJudge(b1w3.types, b1w3.mask, e.path)); });
+  assert.throws(() => bench.innerOf(path.join(__dirname, 'mech-search.js')), /has changed/);
+});
+
+test('why a recorded route is not taken: a rune of the type beside the shape, or no shape', () => {
+  const types = bench.typesOf('fgdwgf hhlwwh hhfddg wwfhgf ldhgfh'), mask = bench.maskOf('0,1;1,1;2,1;1,2;1,3');   // story-1217: the upright Heart T of 2026-12-17, 16:37
+  const route = bench.pathOf('3,3 2,3 2,4 1,4 1,3 2,3 2,2 2,1');
+  assert.equal(bench.judge(types, mask, route), null);
+  assert.match(bench.whyNot(types, mask, route), /^Heart: the shape clears as one group, and a Heart rune lies beside it at 0,2 \(7 moves\)/);
+  assert.equal(bench.whyNot(types, mask, route.slice(0, 5)), 'the route does not make the shape');
 });
 
 test('the route limit cuts every rung', () => {
@@ -231,19 +249,83 @@ test('the lines of the cell reader: each cell has one kind, an unknown cell is n
   assert.throws(() => bench.cellsOf('[TOS] ABORT=puzzle_outline cells=1\n'), /0 cells/);
 });
 
+// ---- runes that must stay on the board ---------------------------------------------------------------------------------------------------------------------------------------------------------
+// An own judge that follows each rune: ROWS are tokens of a board file. Returns the names (`c,r` of the start cell) of the runes that are on the board after the move and all its batches.
+function ownStaying(rows, route) {
+  const board = rows.flatMap(r => r.split(' ')).map((token, i) => ({ type: LETTERS.indexOf(token[0]), shield: token.endsWith('+'), from: `${i % W},${Math.floor(i / W)}` }));
+  for (let i = 1; i < route.length; i++) { const a = route[i - 1].y * W + route[i - 1].x, b = route[i].y * W + route[i].x; [board[a], board[b]] = [board[b], board[a]]; }
+  let combos = 0;
+  for (;;) {
+    const found = groups(board.map(r => r && r.type));
+    if (!found.length) return { left: board.filter(Boolean), combos };
+    combos += found.length;
+    found.flat().forEach(i => { board[i] = null; });
+    for (let x = 0; x < W; x++) { const column = [4, 3, 2, 1, 0].map(y => board[y * W + x]).filter(Boolean); for (let y = 4; y >= 0; y--) board[y * W + x] = column[4 - y] ?? null; }
+  }
+}
+// yz-1217, wave 1, third move of 2026-12-17 (played with --shield-rule=keep_one): five shielded Fire runes, three of them clear
+const W1C = {
+  rows: ['h g d g w f+', 'l d h l w f+', 'w h l w f+ d', 'g g h w w g', 'f+ f+ w l w g'],
+  route: bench.pathOf('5,2 4,2 3,2 2,2 2,3 3,3 3,4 4,4 4,3 5,3 5,4 4,4 3,4 2,4 2,3 2,2 1,2 0,2 0,1 0,0 1,0 1,1 0,1 0,2 0,3 1,3 1,2 1,1 0,1 0,0')
+};
+
+test('which runes stay: the count of the shielded runes and the fate of one named rune, against a judge that follows each rune', () => {
+  const played = bench.staying(W1C.rows, W1C.route), own = ownStaying(W1C.rows, W1C.route);
+  assert.deepEqual([played.shields, played.left, played.first, played.total], [5, 2, 7, 8], 'the log of that move: cleared 3 of 5, first 7, combos 8');
+  assert.deepEqual([own.left.filter(r => r.shield).length, own.combos], [2, 8]);
+  const there = new Set(own.left.map(r => r.from));
+  let gone = 0;
+  for (let cell = 0; cell < 30; cell++) { const stays = bench.staying(W1C.rows, W1C.route, cell).stays; assert.equal(stays, there.has(`${cell % 6},${Math.floor(cell / 6)}`), `the rune of ${cell % 6},${Math.floor(cell / 6)}`); if (!stays) gone++; }
+  assert(gone >= 18 && gone < 30, 'some clear and some stay');
+});
+
+test('the board of a plan log: shields stay, another mark is refused', () => {
+  const log = rows => rows.map((r, y) => `[TOS] BOARD_ROW${y}=${r}`).join('\n');
+  const plain = Array(5).fill('Water,Fire+,Wood,Light,Dark+,Heart');
+  assert.deepEqual(bench.rowsOf(log(plain)), Array(5).fill('w f+ g l d+ h'));
+  assert.throws(() => bench.rowsOf(log([...plain.slice(1), 'Water^,Fire,Wood,Light,Dark,Heart'])), /Water\^/);
+  assert.throws(() => bench.rowsOf(log(plain.slice(1))), /no board/);
+});
+
+test('the ordinary solver with a board that is no file: the rule of the shields holds in its plan, and a refusal is no plan', () => {
+  const small = ['--search-ms=0', '--search-states=4000', '--workers=2', '--max-moves=30'];
+  const free = bench.ordinary(W1C.rows.map(r => r.replace(/\+/g, '')), small), keep = bench.ordinary(W1C.rows, [...small, '--shield-rule=clear_none']);
+  assert(free.plan && keep.plan, `${free.why} ${keep.why}`);
+  assert.equal(ownStaying(W1C.rows, keep.plan.route).left.filter(r => r.shield).length, 5, 'clear_none: all five are still there');
+  assert.equal(ownStaying(W1C.rows, free.plan.route).combos, free.plan.total);
+  assert.match(keep.rule, /^cleared 0 of 5 .* clear_none ok/);
+  const refused = bench.ordinary(W1C.rows, [...small, '--shield-rule=keep:9']);
+  assert.equal(refused.plan, null);
+  assert.match(refused.why, /^ABORT=shield-rule-keep-impossible/);
+  assert(!fs.existsSync('bench-board') && !fs.existsSync(path.join(__dirname, 'bench-board')));
+});
+
 // ---- the command line ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 test('the options: what is not known is refused', () => {
   const o = bench.options(['--board', 'b1w3,w9', '--seconds', '2,8', '--us', '25', '--beams', 'S', '--part', '1/4', '--type', 'any', '--json']);
   assert.deepEqual([o.board, o.seconds, o.us, o.beams, o.part, o.type, o.json, o.limit], [['b1w3', 'w9'], [2, 8], 25, ['S'], [1, 4], 'any', true, 120]);
-  for (const bad of [['--us'], ['--us', '0'], ['--us', '1e3'], ['--type', 'x'], ['--type', 'wf'], ['--beams', 'X'], ['--beams', 'T,T'], ['--part', '4/4'], ['--seconds', '2,'], ['--file', 'x'], ['--board', '--json'], ['--limit', '201']]) {
+  for (const bad of [['--us'], ['--us', '0'], ['--us', '1e3'], ['--type', 'x'], ['--type', 'wf'], ['--beams', 'X'], ['--beams', 'T,T'], ['--beams', 'M'], ['--beams', 'M4x'], ['--part', '4/4'], ['--seconds', '2,'], ['--file', 'x'], ['--board', '--json'], ['--limit', '201']]) {
     assert.throws(() => bench.options(bad), Error, bad.join(' '));
   }
+});
+
+test('the output: a table on one side, the same results as JSON lines on the other', () => {
+  const table = [], data = [];
+  const row = bench.printer(true, text => table.push(text), text => data.push(text));
+  row.head('a', 'b', 'c');
+  row('x', null);
+  row.data({ x: 1 });
+  row.note('words');
+  assert.deepEqual([table, data], [['| a | b | c |', '| --- | --- | --- |', '| x |  |  |', '\nwords'], ['{"x":1}']]);
+  bench.printer(false, () => {}, text => data.push(text)).data({ x: 2 });
+  assert.equal(data.length, 1);
 });
 
 test('the bench writes no file and reaches no device: its text has no such call', () => {
   const text = fs.readFileSync(path.join(__dirname, 'bench-shape.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   assert(!/writeFile|appendFile|createWriteStream|openSync|mkdir|rmSync|unlink|rename|copyFile|\badb\b|createServer|\.connect\(|https?:/.test(text));
-  assert.deepEqual([...text.matchAll(/spawnSync\(([^,]+),/g)].map(m => m[1]), ['process.execPath', "'git'"]);
+  assert.deepEqual([...text.matchAll(/spawnSync\(([^,]+),/g)].map(m => m[1]).sort(), ["'git'", 'process.execPath', 'process.execPath']);
+  assert.equal([...text.matchAll(/'--dry'/g)].length, 3, 'each start of the solver or of the reader is dry');
   assert(!/8765/.test(text));
 });
 

@@ -87,6 +87,11 @@ class Store(unittest.TestCase):
     """A private review folder with a 6 x 5 frame whose 30 cells all look different."""
 
     PNG = None
+    # Work order 148: the cells of this synthetic frame are flat colours, no rune pictures, and the user of these tests has confirmed no clean rune. The mark guard
+    # (mark_guard.py) refuses every provisional `normal` or `enhanced` answer on such a store (test_mark_guard.SyntheticStore pins that). The tests that build on this class
+    # are about the policy, the store, the uses and the identity rule, so the guard is taken out for them. test_mark_guard.Board sets GUARD = True: the same gate path with
+    # recorded rune pictures and the real guard.
+    GUARD = False
 
     @classmethod
     def setUpClass(cls):
@@ -106,6 +111,12 @@ class Store(unittest.TestCase):
         gettemp = patch.object(tempfile, 'gettempdir', return_value=str(self.tmp))
         gettemp.start()
         self.addCleanup(gettemp.stop)
+        if not self.GUARD:
+            import mark_guard
+            for guard in (patch.object(mark_guard, 'verdict', lambda review, record, clean_of: (True, '')),
+                          patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None: (True, ''))):   # round 2: the live part of the guard (rule b)
+                guard.start()
+                self.addCleanup(guard.stop)
         self.review = self.tmp / 'review'
         self.run = self.tmp / 'run'
         self.run.mkdir()

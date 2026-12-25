@@ -304,7 +304,9 @@ function judgeText(result, mode) {
     `Stored as provisional (review item ${String(result.key).slice(0, 12)}). It does not train the classifier. The user confirms it later (ask_user with cell 'confirm'). Do not tell the user that they answered.`,
   ];
   if (modeInfo && modeInfo.line) lines.push(`${modeInfo.line}.`);
-  if (policy.counts) lines.push(`Policy (device class ${policy.device_class}): it counts like a user answer in the pre-touch checks. Every use is printed and logged.`);
+  // Work order 148 round 2 (review 148, M3): `counts` is the verdict of judge_store.decide, which asks the mark guard too. It is a verdict about the picture of THIS
+  // question: at the turn the guard compares the live cell with that picture again (and asks the reader), so the sentence does not promise more.
+  if (policy.counts) lines.push(`Policy (device class ${policy.device_class}): it counts like a user answer in the pre-touch checks, for the picture of this question (the policy and the mark guard said yes; the turn compares the live cell with that picture again and stops when it differs). Every use is printed and logged.`);
   else lines.push(`Policy (device class ${policy.device_class || 'unknown'}): it does NOT count (${policy.reason || 'no reason given'}). The pre-touch checks still refuse the cell: wait for the user's answer, or stop.`);
   return lines.join('\n');
 }

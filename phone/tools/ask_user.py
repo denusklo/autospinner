@@ -352,7 +352,9 @@ def confirm_main(argv, out, stdin, runner=None):
     the terminal asks, with the crop drawn in block characters. Correct exists ONLY in the terminal dialog, and only when stdin is a real
     terminal (work order 76 round 2: no command line turns a judge answer into the user's answer; an agent never runs this command itself).
     Correct becomes a user answer and trains now (the normal learn path); wrong stops the answer at once and lists the moves that used it
-    (judge_store.mark_wrong, provisional-flagged.jsonl)."""
+    (judge_store.mark_wrong, provisional-flagged.jsonl).
+    Work order 145: the list also holds the answers that the user gave in the phone app (source app: no judge model, no confidence). Each such answer is
+    shown as an answer of the app, with its session folder, frame and cell, and is settled by the same keys."""
     import blocks
     import judge_store
     import pane_answer
@@ -361,7 +363,7 @@ def confirm_main(argv, out, stdin, runner=None):
     p.add_argument('--list', action='store_true')
     p.add_argument('--key')
     p.add_argument('--verdict', choices=('wrong', 'skip'))
-    p.add_argument('--stamp', help='the time of the judge record that the user saw (--list); needed for wrong')
+    p.add_argument('--stamp', help='the time of the record (judge or app) that the user saw (--list); needed for wrong')
     p.add_argument('--base')
     p.add_argument('--states', help='the own states of the user for a wrong answer, separated by commas')
     p.add_argument('--handling')
@@ -395,7 +397,10 @@ def confirm_main(argv, out, stdin, runner=None):
         if not shown:
             print('No provisional judge answers wait for you.', file=out)
             return 0
-        print(f'{len(shown)} provisional judge answer(s). [c] correct (becomes your answer and trains), [w] wrong (you answer), [s] skip, [q] quit.', file=out)
+        from_app = sum(1 for item_ in shown if item_.get('source') == 'app')
+        counted = (f'{len(shown)} provisional judge answer(s).' if not from_app else
+                   f'{len(shown)} provisional answer(s): {len(shown) - from_app} of the judge model, {from_app} of the phone app (your own answers there, not confirmed yet).')
+        print(f'{counted} [c] correct (becomes your answer and trains), [w] wrong (you answer), [s] skip, [q] quit.', file=out)
         counts = dict(correct=0, wrong=0, skip=0)
         for n, item_ in enumerate(shown, 1):
             print(f'\n--- {n} of {len(shown)}: column {item_["col"]}, row {item_["row"]}   frame {item_["frame"]}', file=out)
@@ -403,9 +408,14 @@ def confirm_main(argv, out, stdin, runner=None):
                 print('\n'.join(blocks.render(item_['crop'], a.cols, max(4, a.cols // 2), color=not a.plain)), file=out)
             except (OSError, ValueError) as error:
                 print(f'(the crop cannot be drawn: {error}; open {item_["crop"]})', file=out)
-            print(f'judge {item_["model"]} says: type {item_["base"]}; states {", ".join(item_["states"])}; handling {item_["handling"]}', file=out)
-            print(f'confidence {item_["confidence"]:.2f}; reason: {item_["reason"]}; moves that used it so far: {item_["uses"]}', file=out)
-            print('the judge was told: ' + (item_.get('enemy_skill') or '(only the pictures and the fixed rules; no enemy skill text)'), file=out)
+            of_app = item_.get('source') == 'app'
+            if of_app:   # work order 145: the user's own answer from the phone app: no judge model, no confidence, nothing that a judge was told
+                print(f'app says (your answer in the phone app, not a judge): type {item_["base"]}; states {", ".join(item_["states"])}; handling {item_["handling"]}', file=out)
+                print(f'{item_["origin"]}; moves that used it so far: {item_["uses"]}', file=out)
+            else:
+                print(f'judge {item_["model"]} says: type {item_["base"]}; states {", ".join(item_["states"])}; handling {item_["handling"]}', file=out)
+                print(f'confidence {item_["confidence"]:.2f}; reason: {item_["reason"]}; moves that used it so far: {item_["uses"]}', file=out)
+                print('the judge was told: ' + (item_.get('enemy_skill') or '(only the pictures and the fixed rules; no enemy skill text)'), file=out)
             while True:
                 print('[c]orrect / [w]rong / [s]kip / [q]uit > ', end='', file=out, flush=True)
                 line = stdin.readline()
@@ -413,7 +423,8 @@ def confirm_main(argv, out, stdin, runner=None):
                     line = 'q'
                 choice = line.strip().lower()[:1]
                 if choice == 'c' and not stdin.isatty():
-                    print('Correct turns the judge answer into YOUR answer: it needs a real terminal and you at the keyboard. Not accepted here.', file=out)
+                    print(('Correct makes the answer of the app YOUR confirmed answer (it trains then)' if of_app else 'Correct turns the judge answer into YOUR answer')
+                          + ': it needs a real terminal and you at the keyboard. Not accepted here.', file=out)
                     continue
                 if choice in ('c', 'w', 's', 'q'):
                     break

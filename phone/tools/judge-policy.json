@@ -9,5 +9,16 @@
     "fake": {"use": true, "mode": "first"},
     "emulator": {"use": true, "mode": "first"},
     "phone": {"use": true, "states": ["normal"], "mode": "after:90", "reader_colour": true}
+  },
+  "sources": {
+    "app": {
+      "open": false,
+      "closed": "2026-12-25, decision of the commander after work order 136 (ED-0, the replay table): with an answer \"normal\" from the phone, 4 of the 19 recorded frames that such an answer opens show a rune that is NOT normal (weathered runes, Light under a no-entry sign, a burning glow) and still got a GO of the check before the touch, because after the answer nothing sees a mark that no reader knows. While open is false an answer of the app counts for NOTHING at the gate on any device class: it is stored for the confirm on the PC only. A later order sets open to true, after a guard for marks that no reader knows exists and after the owner has heard this finding. The approval below is the owner's text as he gave it: it is what counts once the entry is open.",
+      "classes": ["phone"],
+      "states": ["normal", "enhanced"],
+      "handling": "normal (no special rule)",
+      "scope": "cell and board of the answer",
+      "approval": {"date": "2026-12-25", "text": "editor: all recommended"}
+    }
   }
 }

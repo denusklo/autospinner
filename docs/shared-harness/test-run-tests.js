@@ -86,7 +86,7 @@ test('work order 102: a slow-tier job without a recorded time is named; recorded
   assert.match(source, /console\.log\(`WARNING \$\{gaps\.length\} slow-tier file/);
 });
 
-function tempDir(prefix) { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)); }
+function tempDir(prefix) { return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix))); }   // the real path: the runner gives a child the real path of its temp folder (macOS: /var is a link)
 
 test('timeout classes: busy machine = SLOW (green), real hang = TIME, error exit = FAIL', async () => {
   const dir = tempDir('rt-timeout-');
@@ -376,7 +376,8 @@ test('part D: the runner stops with exit 2 and names file and line when a test c
   const dir = tempDir('rt-classes-');
   const shared = path.join(dir, 'docs', 'shared-harness');
   fs.mkdirSync(shared, { recursive: true });
-  for (const name of ['run-tests.js', 'check_test_classes.py']) fs.copyFileSync(path.join(__dirname, name), path.join(shared, name));
+  for (const name of ['run-tests.js', 'check_test_classes.py', 'platform.js', 'per-test.js']) fs.copyFileSync(path.join(__dirname, name), path.join(shared, name));
+  fs.writeFileSync(path.join(shared, 'platform-skips.json'), '{"skips": []}');   // work order 135: the list of this repository names files that the copy does not have
   const late = 'import unittest\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        pass\n\nif __name__ == "__main__":\n    unittest.main()\n\nclass B(unittest.TestCase):\n    def test_b(self):\n        pass\n';
   const ok = 'import unittest\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        pass\n\nif __name__ == "__main__":\n    unittest.main()\n';
   try {
@@ -645,7 +646,8 @@ test('work order 106: an interrupted runner ends its own children AND their desc
 
 test('work order 106: main() wires the temp roots: the env of every child, one temp line after the table, one more try before it, no kept roots', () => {
   const source = fs.readFileSync(path.join(__dirname, 'run-tests.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
-  assert.match(source, /env: testEnv\(root\)/);
+  assert.match(source, /const env = testEnv\(root\);/);
+  assert.match(source, /spawn\(spawnJob\.command, spawnJob\.args, \{ cwd: ROOT, env, detached/);
   assert.match(source, /env\.TEMP = tempRoot; env\.TMP = tempRoot; env\.TMPDIR = tempRoot/);
   assert.match(source, /await retryPending\(\);[\s\S]*warnStuck\(item, 'is still there after the end of the run'\);\s*console\.log\(tempLine\(\)\)/);
   const env = runner.testEnv('X:\\somewhere\\run-tests-abc');
@@ -849,7 +851,8 @@ test('work order 121: the discovery does not enter the output folders of Gradle'
 
 test('review M1: the runner, the tiers file and the CPU wrapper are global triggers', () => {
   const dir = makeRepo();
-  for (const file of ['docs/shared-harness/run-tests.js', 'docs/shared-harness/test-tiers.json', 'docs/shared-harness/cpu_run.py', 'requirements.txt']) {
+  for (const file of ['docs/shared-harness/run-tests.js', 'docs/shared-harness/test-tiers.json', 'docs/shared-harness/cpu_run.py', 'requirements.txt', 'docs/shared-harness/py_report.py',
+    'docs/shared-harness/per-test.js', 'docs/shared-harness/platform.js', 'docs/shared-harness/platform-skips.json']) {
     assert.ok(runner.GLOBAL_TRIGGERS.includes(file), file);
     assert.deepStrictEqual(picked(dir, [file]), TESTS.slice().sort(), file);
   }

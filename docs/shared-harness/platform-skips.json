@@ -1,0 +1,35 @@
+{
+  "note": "Tests that run on some platforms only (work order 135, issue #86; rules: platform.js). Exact names, no patterns; run-tests.js counts and prints them. A test that only needs a small change to run everywhere does not belong here.",
+  "skips": [
+    {
+      "file": ".agents/skills/tos-phone-tour/scripts/test_fake_session.py",
+      "test": "Round2.test_the_unset_lines_take_the_fake_phone_out_of_the_shell",
+      "runsOn": ["win32", "linux"],
+      "reason": "needs bash 4 or later, macOS has 3.2: there the PATH line that fake_session.py prints removes nothing (single quotes inside ${PATH//'DIR':/} are literal); the tool would have to change"
+    },
+    {
+      "file": ".codex/hooks/test-hooks.js",
+      "test": "(whole file)",
+      "runsOn": ["win32"],
+      "reason": "the guard under test allows writes below the fixed root of the Windows PC only (drive paths); on another machine every allowed sample is refused"
+    },
+    {
+      "file": ".codex/hooks/validate-harness.js",
+      "test": "(whole file)",
+      "runsOn": ["win32"],
+      "reason": "this step of harness-check.js compares its own folder with the fixed root of the Windows PC"
+    },
+    {
+      "file": ".pi/extensions/wait-for-file/test-logic.js",
+      "test": "path normalisation: slashes, case, Git Bash drive paths, absolute vs relative",
+      "runsOn": ["win32"],
+      "reason": "drive paths: logic.js resolves them with the path module of the machine, and only the one of Windows knows a drive letter"
+    },
+    {
+      "file": ".pi/extensions/wait-for-file/test-logic.js",
+      "test": "Windows path forms with real path.win32 (only on Windows)",
+      "runsOn": ["win32"],
+      "reason": "drive paths with the path module of Windows; before order 135 the test returned at once elsewhere and counted as passed"
+    }
+  ]
+}

@@ -9,11 +9,14 @@ Exit code 0 only when all tests of the shard passed (skips are fine).
 Work order 98 (review round 1): a test module may define SHARD_GROUPS, a list of COUNT lists. An entry is a test class name (`Shape`: all its tests, so that a class with an expensive setUpClass is paid
 once) or `Class.test_method`. A test that no group lists goes round-robin (by its position) to a shard, so a test that is added later is never lost; a name in a group that matches no test is an error
 (a typo would drop a test). Without SHARD_GROUPS the split is the one by position, as before.
+Work order 135: under run-tests.js the shard writes the result of every test to a report (py_report.install; without RUN_TESTS_REPORT nothing changes).
 """
 import importlib
 import sys
 import unittest
 from pathlib import Path
+
+import py_report   # this folder is sys.path[0]
 
 
 def flatten(suite):
@@ -54,6 +57,7 @@ def main(argv):
     file, index, count = Path(argv[1]).resolve(), int(argv[2]), int(argv[3])
     if not 0 <= index < count:
         raise SystemExit('INDEX must be 0 <= INDEX < COUNT')
+    py_report.install()
     sys.path.insert(0, str(file.parent))
     module = importlib.import_module(file.stem)
     tests = list(flatten(unittest.defaultTestLoader.loadTestsFromModule(module)))

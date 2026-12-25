@@ -1,7 +1,7 @@
 /*
 Status: COMPLETE
 Purpose: Discover every test file, run them in parallel with a per-file timeout, print a timing table, exit non-zero on any failure.
-Usage: node docs/shared-harness/run-tests.js [--fast | --full | --changed [REF]] [--jobs N] [--timeout SEC] [--only SUBSTRING] [--list] [--cpu] [--normal-priority] [--record-timings] [--help]
+Usage: node docs/shared-harness/run-tests.js [--fast | --full | --changed [REF]] [--jobs N] [--timeout SEC] [--only SUBSTRING] [--skipped-on PLATFORM] [--json PATH] [--list] [--cpu] [--normal-priority] [--record-timings] [--help]
   --fast     (default) every test file not listed as slow in test-tiers.json, plus `verify.js` without its heavy solver searches. About 40 s wall on the 8-core development machine (work order 60).
   --full     everything, including the slow files and `verify.js --full`. This is the check before a merge (harness-check.js --full uses it).
   --changed [REF]  day-to-day run (work order 78): only the test files whose dependency closure contains a file changed against REF (default master: committed changes since the
@@ -22,7 +22,7 @@ again: `TIME` (a real failure, a hang). In --full (the merge check) a SLOW file 
 Scheduling (work order 60): the longest files start first (longest-processing-time order from docs/shared-harness/test-timings.json,
 seconds per file on an idle machine; unknown files count as 5 s). Without it the last alphabetical file (test_turn.py) started last and
 set the wall time. --record-timings rewrites the file from this run (do it on an idle machine, after a green run).
-Timeout cleanup (work order 99, issue #69): on a timeout the runner ends the process tree of ITS OWN child only: the child that it started and that child's descendants, by process ID (Windows: `taskkill /PID n /T /F`; elsewhere the child leads its own process group and the group is ended). It prints one `TIMEOUT file: ...` line that says so. When the child has already ended at the limit (a descendant may hold the output pipe), it sends NO kill to that number (it may belong to another process now), closes its ends of the pipes and says so. It never ends a process by image name or by a pattern, and neither should an agent: a hung test waits for its own time limit (AGENTS.md, "Builders work in a separate copy").
+Timeout cleanup (work order 99, issue #69): on a timeout the runner ends the process tree of ITS OWN child only: the child that it started and that child's descendants, by process ID (Windows: `taskkill /PID n /T /F`; elsewhere the child leads its own process group: the group and every descendant of the child, found by the parent IDs that `ps` shows, are ended by process ID: work order 135). It prints one `TIMEOUT file: ...` line that says so. When the child has already ended at the limit (a descendant may hold the output pipe), it sends NO kill to that number (it may belong to another process now), closes its ends of the pipes and says so. It never ends a process by image name or by a pattern, and neither should an agent: a hung test waits for its own time limit (AGENTS.md, "Builders work in a separate copy").
 Test classes (work order 99): before any run the runner checks every test_*.py file with docs/shared-harness/check_test_classes.py. A test class that starts after the module-level call of unittest.main() never runs: the run stops with exit 2, `RUN_TESTS ERROR: ...` and the file and line.
 Gap warning (work order 102, issue #71): a job of the slow tier (test-tiers.json "slow", with its shards) that has no recorded time in test-timings.json is named in one `WARNING` line before the run (not a failure): it would get the 180 s default limit, which a busy machine can exceed. Record the time by hand (a run alone, `--only FILE --jobs 1`).
 Temp roots (work order 106, issue #74): every test child (every file, every shard, every retry run) gets its OWN temp root: a new folder `run-tests-XXXXXX` under the temp folder of the runner, and TEMP, TMP and TMPDIR of the child point to it. Why per child and not per run: a leak is attributed to its file, the disk never holds the leaks of the whole run at once (the root goes when its file ends), and parallel files cannot touch each other's folders. The runner removes the root when the child has ended: after a pass, a failure, a timeout (after killTree: the process tree of its own child has ended first) and when the run is interrupted (SIGINT, SIGTERM, SIGHUP: it ends the process trees of its own children by PID, then removes the roots; a last 'exit' hook removes what is left). It removes ONLY the roots it created itself (it keeps the list; a path is never built by a pattern, never a folder that is not a direct `run-tests-` child of the temp folder). The removal is BOUNDED (review 106): `rm` itself never retries (maxRetries 0, its retries nest per folder level) and the runner makes 3 tries 300 ms apart per root, so a held root costs about 1 s however deep the held file lies. A root that cannot be removed (a process still holds something below it) gets a `WARNING temp root NAME of FILE ...` line at once, is kept in a list, gets one more bounded round at the end of the run (a second WARNING if it stays), and is named in the last temp line. After a HARD end of the runner itself (taskkill of the runner, a crash without the exit hook) the roots of the running children stay in the temp folder with no record: remove such `run-tests-XXXXXX` folders by their exact name, only when no run is active. Before the removal it counts the entries (top level, and all files and folders) and the bytes. The run prints ONE line: `TEMP: tests left N entries (M files and folders, S MB) in their temp roots, removed by the runner; ten largest: file n (size), ...; TEMP LEFT BEHIND: 0` (or the names of the roots that could not be removed). A leaking test is seen by that line. Env RUN_TESTS_KEEP_TEMP is not offered: the roots always go.
@@ -31,6 +31,15 @@ Every run ends with the 10 slowest files and one line about the machine load. Wo
 TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and phone/datasets/cells (read only). The test processes run with
 FREEZE_CACHE=strict: a stale subprocess cache FAILS with a clear message instead of starting the real solver (slow, and a wall-clock search
 budget that fails under load). Regenerate with `node docs/shared-harness/regen-test-caches.js`.
+Single tests (work order 135, issue #86): every Python file runs through py_report.py, which writes the result of each test; the lines of a JavaScript file are read from its output (per-test.js).
+  - `SKIPPED TESTS` lines after the table: how many tests did NOT run, by reason, on every machine (a missing recording is a skip with a count, never a silent pass). A file whose tests were all
+    skipped shows SKIP, not PASS, and the last line gives the number. The exit code does not change.
+  - platform-skips.json names the tests that cannot run on this platform (platform.js: exact names, a reason, no patterns). They are left out, counted and printed (`PLATFORM SKIP`). The list is
+    checked at the start of every run, on every platform: an entry without its file or test stops the run (exit 2); a name that its file did not report as skipped is a failure.
+  - `RECORDINGS` line: tests that passed although they looked for a recording that is not on this machine (py_report.py, `missing`); the JSON names them.
+  --json PATH (or env RUN_TESTS_JSON, which harness-check.js passes on): the result of every test, the commit and the state of the working tree as JSON. PATH is a new file, or a folder
+    (then the name is made from the commit, the tier, the platform and the time). compare-results.js compares two of them; remote-run.js brings one from the second machine.
+  --skipped-on PLATFORM (win32, darwin, linux): only the files that hold a test which platform-skips.json leaves out on that platform (what the second machine cannot show).
 Tier data: docs/shared-harness/test-tiers.json ({"slow": [relative paths], "skip": [files that match the name pattern but are not tests], "shards": {relative path of a unittest file: number of parallel shards}, "needsMainFolder": [files that cannot pass in a builder worktree], "smoke": [files that --changed always runs]}). A file that is not listed is fast; keep each fast file under about 5 s.
 Discovery: test_*.py, test-*.js under the repository (not .git, node_modules, .venv, phone/screenshots, build, .gradle, *.bak*), plus verify.js.
 The phone app (work order 121, issue #82): the Gradle tests of android/ are in NO tier here (they need the Android SDK and a filled Gradle cache). Run them with `node docs/shared-harness/harness-check.js --android`.
@@ -43,6 +52,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const platformList = require('./platform.js');
+const perTest = require('./per-test.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.venv', 'screenshots', '__pycache__', 'portfolio-assets', 'build', '.gradle']);   // build, .gradle: outputs of the Gradle project in android/ (work order 121)
@@ -69,7 +80,13 @@ function loadTiers() {
 
 // Repository venv when intact, else the python on PATH (python3 here can be an embedded build).
 // A builder worktree has no .venv and no local data: use the main folder's venv, read-only (see worktree mode below).
+// The answer does not change during a run, and `plan` asks once for each Python file (a git process each time: 168 of them before work order 135).
+let mainMemo = '';
 function mainFolder() {
+  if (!mainMemo) mainMemo = findMainFolder();
+  return mainMemo;
+}
+function findMainFolder() {
   const r = spawnSync('git', ['-C', ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' });
   if (r.status !== 0) return ROOT;
   const main = path.dirname(path.resolve(r.stdout.trim()));
@@ -80,8 +97,9 @@ function mainFolder() {
 function pythonCommand() {
   let venv = path.join(ROOT, '.venv');
   if (!fs.existsSync(path.join(venv, 'pyvenv.cfg'))) venv = path.join(mainFolder(), '.venv');
-  const exe = path.join(venv, 'Scripts', 'python.exe');
-  if (fs.existsSync(exe) && fs.existsSync(path.join(venv, 'pyvenv.cfg'))) return exe;
+  for (const exe of [path.join(venv, 'Scripts', 'python.exe'), path.join(venv, 'bin', 'python')]) {   // Windows, elsewhere
+    if (fs.existsSync(exe) && fs.existsSync(path.join(venv, 'pyvenv.cfg'))) return exe;
+  }
   return process.platform === 'win32' ? 'python' : 'python3';
 }
 
@@ -97,14 +115,23 @@ function schedule(jobs, timings) {
   return jobs.slice().sort((a, b) => weight(b) - weight(a) || a.file.localeCompare(b.file));
 }
 
-function plan(files, tiers, full) {
+// `entries`: platform-skips.json. `notRun` (work order 135) collects the files that this run leaves out as a whole: {file, why, reason}.
+function plan(files, tiers, full, entries = [], notRun = []) {
   const slow = new Set(tiers.slow || []);
   const skip = new Set(tiers.skip || []);
   // Files that only work in the main folder (their rule names the main folder's path, e.g. the hook tests). A builder worktree skips them
   // and says so; they run in the main folder after the merge.
   const main = new Set(mainFolder() === ROOT ? [] : tiers.needsMainFolder || []);
-  for (const file of files) if (main.has(file)) console.log(`SKIP (needs the main folder, worktree run): ${file}`);
-  const selected = files.filter(file => !skip.has(file) && !main.has(file) && (full || !slow.has(file)));
+  const platform = new Map(files.map(file => [file, platformList.skipsOf(entries, file).whole]).filter(([, reason]) => reason));
+  for (const file of files) {
+    if (skip.has(file) || (!full && slow.has(file))) continue;
+    if (platform.has(file)) notRun.push({ file, why: 'platform', reason: platform.get(file) });
+    else if (main.has(file)) {
+      console.log(`SKIP (needs the main folder, worktree run): ${file}`);
+      notRun.push({ file, why: 'main folder', reason: 'needs the main folder (test-tiers.json)' });
+    }
+  }
+  const selected = files.filter(file => !skip.has(file) && !main.has(file) && !platform.has(file) && (full || !slow.has(file)));
   const shards = tiers.shards || {};
   const jobs = [];
   for (const file of selected) {
@@ -113,7 +140,7 @@ function plan(files, tiers, full) {
       for (let index = 0; index < count; index++) {
         jobs.push({ file: `${file}#${index + 1}/${count}`, base: file, command: pythonCommand(), args: ['-B', 'docs/shared-harness/shard_unittest.py', file, String(index), String(count)] });
       }
-    } else if (file.endsWith('.py')) jobs.push({ file, base: file, command: pythonCommand(), args: ['-B', file] });
+    } else if (file.endsWith('.py')) jobs.push({ file, base: file, command: pythonCommand(), args: ['-B', 'docs/shared-harness/py_report.py', file] });
     else if (file === 'verify.js' && full && Number(tiers.verifyShards) > 1) {   // the slow blocks of verify.js run as parallel shards
       for (let index = 0; index < tiers.verifyShards; index++) jobs.push({ file: `verify.js#${index + 1}/${tiers.verifyShards}`, base: file, command: process.execPath, args: [file, '--full', `--shard=${index}/${tiers.verifyShards}`] });
     } else jobs.push({ file, base: file, command: process.execPath, args: file === 'verify.js' && full ? [file, '--full'] : [file] });
@@ -127,7 +154,10 @@ function plan(files, tiers, full) {
 function testEnv(tempRoot) {
   const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
   if (tempRoot) { env.TEMP = tempRoot; env.TMP = tempRoot; env.TMPDIR = tempRoot; }   // work order 106: the temp root of this child
+  for (const name of ['RUN_TESTS_JSON', 'RUN_TESTS_REPORT', 'RUN_TESTS_SKIPS']) delete env[name];   // work order 135: they belong to one runner and one child, not to what a test starts
   if (!env.FREEZE_CACHE) env.FREEZE_CACHE = 'strict';
+  // Work order 135: the shell tools of the phone skill call the GNU program `timeout`, which macOS does not have. The stand-in stands at the END of the PATH: a real one wins.
+  if (process.platform !== 'win32') env.PATH = `${env.PATH || ''}${path.delimiter}${path.join(__dirname, 'posix-bin')}`;
   env.TOS_EVAL_SANDBOX = '1';   // tests never write the real review store (review_queue.store refuses it)
   for (const name of ['OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS']) if (!env[name]) env[name] = '1';
   const main = mainFolder();
@@ -177,6 +207,8 @@ function missingTimings(jobs, tiers, timings) {
 // ---- Work order 106 (issue #74): a temp root for every test child, removed by the runner ------------------------------------------------------
 const TEMP_PREFIX = 'run-tests-';
 const CPU_REPORT_NAME = 'run-tests-cpu-report.json';   // written by cpu_run.py into the root of the child: not counted as a leak
+// The files at the top of a root that no test left: the two reports of the runner, and `.ses`, the 51-byte session file that onnxruntime writes on macOS in every process that loads it.
+const NOT_A_LEAK = new Set([CPU_REPORT_NAME, perTest.REPORT_NAME, '.ses']);
 // State of the run: roots that exist now (the interrupt handler ends their children and removes them), roots that could not be removed, one record per ended child.
 const tempState = { active: new Set(), pending: [], log: [], late: [] };
 
@@ -185,6 +217,10 @@ function resetTempState() { tempState.active.clear(); tempState.pending.length =
 function makeTempRoot(base = os.tmpdir()) {
   return fs.mkdtempSync(path.join(base, TEMP_PREFIX));
 }
+
+// Work order 135: outside Windows the temp folder can be a link (macOS: /var is a link to /private/var). A test that compares a path of its own with a resolved one then sees two spellings
+// of one folder, so the child gets the real path.
+const realBase = base => (process.platform === 'win32' ? path.resolve(base) : fs.realpathSync(path.resolve(base)));
 
 // The only path that this code ever removes: a folder that makeTempRoot made (it is in the list of the run) and that is a direct child of its base with the prefix.
 // Never a path from a pattern, never the temp folder itself.
@@ -200,7 +236,7 @@ function measureTree(root) {
     let entries = [];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
     for (const entry of entries) {
-      if (depth === 0 && entry.name === CPU_REPORT_NAME) continue;
+      if (depth === 0 && NOT_A_LEAK.has(entry.name)) continue;
       if (depth === 0) stats.top++;
       stats.total++;
       const full = path.join(dir, entry.name);
@@ -345,9 +381,9 @@ function runOne(job, timeoutMs, options = {}) {
   return new Promise(resolve => {
     const started = Date.now();
     // Work order 106: this child's own temp root (TEMP, TMP, TMPDIR), made under the temp folder of the runner (options.tempBase: tests of the runner).
-    const base = path.resolve(options.tempBase || os.tmpdir());   // resolved once: a relative TEMP of the runner must not give a relative TEMP to the child
+    let base = String(options.tempBase || os.tmpdir());
     let root;
-    try { root = makeTempRoot(base); } catch (error) { resolve({ ...job, code: 127, ms: Date.now() - started, output: `RUN_TESTS: cannot make a temp root under ${base}: ${error.message}` }); return; }
+    try { base = realBase(base); root = makeTempRoot(base); } catch (error) { resolve({ ...job, code: 127, ms: Date.now() - started, output: `RUN_TESTS: cannot make a temp root under ${base}: ${error.message}` }); return; }
     const item = { root, base, file: job.file, child: null };
     tempState.active.add(item);
     // Ends the life of the root: counts what the child left, removes it (after the child and its tree have ended), records a root that stays.
@@ -367,7 +403,14 @@ function runOne(job, timeoutMs, options = {}) {
       spawnJob = cpuWrap(job, reportFile);
     }
     // Outside Windows the child leads its own process group, so that a timeout can end the group (its descendants) by the group ID, never by name.
-    const child = spawn(spawnJob.command, spawnJob.args, { cwd: ROOT, env: testEnv(root), detached: process.platform !== 'win32' });
+    const env = testEnv(root);
+    const isPython = String(job.base || job.file).endsWith('.py');
+    const report = path.join(root, perTest.REPORT_NAME);
+    if (isPython) {   // work order 135: py_report.py and shard_unittest.py read these two and remove them before the test starts
+      env.RUN_TESTS_REPORT = report;
+      env.RUN_TESTS_SKIPS = JSON.stringify(Object.fromEntries(job.skips || []));
+    }
+    const child = spawn(spawnJob.command, spawnJob.args, { cwd: ROOT, env, detached: process.platform !== 'win32' });
     item.child = child;
     setPriority(child.pid, options.priority);
     let output = '';
@@ -411,7 +454,8 @@ function runOne(job, timeoutMs, options = {}) {
       clearTimeout(timer);
       if (killNote) output += `\nRUN_TESTS: ${killNote}\n`;
       const cpu = cpuSeconds();
-      closeRoot().then(temp => resolve({ ...job, code: timedOut ? 124 : code, ms: Date.now() - started, output, timedOut, killNote, cpu, temp }));
+      const single = perTest.collect(isPython ? report : '', output);   // work order 135: before the root goes
+      closeRoot().then(temp => resolve({ ...job, code: timedOut ? 124 : code, ms: Date.now() - started, output, timedOut, killNote, cpu, temp, ...single }));
     });
   });
 }
@@ -452,13 +496,17 @@ function killTree(child, deps = {}) {
       return `taskkill could not run (${error.message}); ended only its own child PID ${pid} through its process handle; no process was ended by image name`;
     }
   }
-  try {
-    process.kill(-pid, 'SIGKILL');   // the child leads its own process group (spawn detached): the group ID is the child's PID
-    return `ended the process group of its own child (group ${pid}, its descendants included, by process ID); no process was ended by name`;
-  } catch (_) {
-    try { child.kill('SIGKILL'); } catch (_) { /* gone */ }
-    return `ended only its own child PID ${pid} (its process group could not be ended); no process was ended by name`;
-  }
+  // Work order 135: a descendant that was started detached leads a group of its own, so the end of the child's group does not reach it (Windows finds it by its parent ID). The table is
+  // read while the child still runs: once a parent has ended, its children belong to init and the link is gone. Not reached: a process that starts between the reading and the end.
+  const tree = platformList.descendantsOf(pid, platformList.processTable());
+  let group = true;
+  try { process.kill(-pid, 'SIGKILL'); }   // the child leads its own process group (spawn detached): the group ID is the child's PID
+  catch (_) { group = false; try { child.kill('SIGKILL'); } catch (_) { /* gone */ } }
+  // What is left of the tree has a group of its own: ended by its process ID, when that number still is the process that was read (the same start time).
+  const now = tree.length ? platformList.processTable() : [];
+  const left = tree.filter(p => now.some(q => q.pid === p.pid && q.start === p.start));
+  for (const p of left) { try { process.kill(p.pid, 'SIGKILL'); } catch (_) { /* gone */ } }
+  return `ended the process tree of its own child (PID ${pid}, ${group ? 'its process group' : 'its process group could not be ended'}, ${left.length} descendant(s) outside the group), by process ID; no process was ended by name`;
 }
 
 async function runAll(jobs, concurrency, limitOf, options = {}) {
@@ -514,7 +562,7 @@ function machineTimes() {
 }
 
 function statusOf(r) {
-  return r.slow ? 'SLOW' : r.code === 0 ? 'PASS' : r.timedOut ? 'TIME' : 'FAIL';
+  return r.slow ? 'SLOW' : r.code === 0 ? (perTest.allSkipped(r) ? 'SKIP' : 'PASS') : r.timedOut ? 'TIME' : 'FAIL';   // SKIP (work order 135): no test of the file ran; not a failure and not a pass
 }
 
 function table(results, wallMs, extra = {}) {
@@ -549,7 +597,8 @@ const CODE_FILE = /\.(js|mjs|cjs|py|sh)$/;
 const TEST_FILE = /(^|\/)(test[_-][^/]*\.(py|js)|verify\.js)$/;
 const QUOTED = /(["'`])((?:\\.|(?!\1)[^\\\r\n]){1,240})\1/g;
 // A change here can change every test file (the runner sets the environment of every test, test-tiers.json decides what runs and how it is sharded).
-const GLOBAL_TRIGGERS = ['requirements.txt', 'docs/shared-harness/shard_unittest.py', 'docs/shared-harness/run-tests.js', 'docs/shared-harness/test-tiers.json', 'docs/shared-harness/cpu_run.py'];
+const GLOBAL_TRIGGERS = ['requirements.txt', 'docs/shared-harness/shard_unittest.py', 'docs/shared-harness/run-tests.js', 'docs/shared-harness/test-tiers.json', 'docs/shared-harness/cpu_run.py',
+  'docs/shared-harness/py_report.py', 'docs/shared-harness/per-test.js', 'docs/shared-harness/platform.js', 'docs/shared-harness/platform-skips.json'];
 const ANDROID_ONLY = /^android\//;   // work order 121: the Gradle project; its own tests run with harness-check.js --android, not in these tiers
 const INERT = /\.md$/i;   // prose: a changed file of this kind that no test reaches selects nothing; any other unreached file selects the full tier
 
@@ -751,6 +800,8 @@ function finalVerdict(results, { full, changedMode, changedNote = '' }) {
   const failed = results.filter(r => r.code !== 0);
   const slow = results.filter(r => r.slow);
   const names = slow.map(r => r.file).join(', ');
+  const left = results.reduce((sum, r) => sum + (r.tests || []).filter(row => perTest.DID_NOT_RUN.has(row[1])).length, 0);
+  changedNote += left ? `, ${left} test${left === 1 ? '' : 's'} did not run` : '';   // work order 135: named in the SKIPPED TESTS and PLATFORM SKIP lines
   if (failed.length) return { code: 1, line: `RUN_TESTS FAIL (${tier}${changedNote})${slow.length ? `, ${slow.length} SLOW: ${names}` : ''}` };
   if (slow.length && full && !changedMode) {
     return { code: 3, line: `RUN_TESTS INCOMPLETE: ${slow.length} files slow, machine busy: run again (${names})` };
@@ -772,21 +823,44 @@ async function main() {
   const full = argv.includes('--full') || (changedMode && !argv.includes('--fast'));
   const files = discover();
   const tiers = loadTiers();
-  let jobs = plan(files, tiers, full);
+  let entries;
+  try { entries = platformList.readSkips(); } catch (error) { console.error(`RUN_TESTS ERROR: ${error.message}`); return 2; }
+  const problems = platformList.skipProblems(entries, [...files, ...platformList.HARNESS_STEPS]);
+  if (problems.length) { console.error(`RUN_TESTS ERROR: ${platformList.LIST_NAME}:\n  ${problems.join('\n  ')}`); return 2; }
+  const target = arg('--json') || process.env.RUN_TESTS_JSON || '';
+  const targetProblem = target ? perTest.targetProblem(target) : '';
+  if (targetProblem) { console.error(`RUN_TESTS ERROR: --json: ${targetProblem}`); return 2; }
+  const notRun = [];
+  let jobs = plan(files, tiers, full, entries, notRun);
+  for (const job of jobs) job.skips = [...platformList.skipsOf(entries, job.base).tests];
   let changedNote = '';
   if (changedMode) {
     const next = arg('--changed');
     const ref = next && !next.startsWith('--') ? next : 'master';
     let changed;
     try { changed = changedFiles(ROOT, ref); } catch (error) { console.error(`RUN_TESTS ERROR: ${error.message}`); return 2; }
-    const bases = [...new Set(jobs.map(job => job.base))];
+    const left = new Set(notRun.map(s => s.file));   // work order 135: a file that this machine leaves out is judged too, so that the run can say when the change needs it
+    const bases = [...new Set(jobs.map(job => job.base)), ...left];
     const result = selectChanged(ROOT, bases, changed, { smoke: tiers.smoke || [] });
-    printChanged(changed, ref, result, bases.length);
     const keep = new Set(result.selected.map(s => s.file));
+    result.selected = result.selected.filter(s => !left.has(s.file));
+    result.skipped = result.skipped.filter(s => !left.has(s.file));
+    printChanged(changed, ref, result, bases.length - left.size);
     jobs = jobs.filter(job => keep.has(job.base));
-    changedNote = `, changed mode: ${keep.size} of ${bases.length} files, NOT the merge check`;
+    notRun.splice(0, notRun.length, ...notRun.filter(s => keep.has(s.file)));
+    changedNote = `, changed mode: ${result.selected.length} of ${bases.length - left.size} files, NOT the merge check`;
   }
-  if (arg('--only')) jobs = jobs.filter(job => job.file.includes(arg('--only')));
+  if (arg('--only')) {
+    jobs = jobs.filter(job => job.file.includes(arg('--only')));
+    notRun.splice(0, notRun.length, ...notRun.filter(s => s.file.includes(arg('--only'))));
+  }
+  const other = arg('--skipped-on');
+  if (argv.includes('--skipped-on')) {
+    if (!platformList.PLATFORMS.includes(other)) { console.error(`RUN_TESTS ERROR: --skipped-on needs one of ${platformList.PLATFORMS.join(', ')}`); return 2; }
+    const named = file => entries.some(entry => entry.file === file && !entry.runsOn.includes(other));
+    jobs = jobs.filter(job => named(job.base));
+    notRun.splice(0, notRun.length, ...notRun.filter(s => named(s.file)));
+  }
   if (argv.includes('--list')) { console.log(jobs.map(job => job.file).join('\n')); return 0; }
   const concurrency = defaultJobs(os.cpus().length, process.env, arg('--jobs'));
   const fixed = Number(arg('--timeout')) || 0;
@@ -799,12 +873,19 @@ async function main() {
   const options = { priority, cpu: argv.includes('--cpu') };
   resetTempState();
   installInterruptCleanup();
+  const git = target ? perTest.gitState(ROOT) : null;
   const started = Date.now();
   const before = machineTimes();
   const results = await runAll(schedule(jobs, timings), concurrency, limitOf, options);
   await retryTimeouts(results, limitOf, options);
   const wall = Date.now() - started;
+  const silent = perTest.applyPlatformRows(results, file => platformList.skipsOf(entries, file)).filter(({ file }) => results.every(r => r.base !== file || r.code === 0));
+  if (silent.length && !arg('--only')) {   // a file that failed is red already; with --only a shard can be missing
+    const text = silent.map(({ file, name }) => `${file} :: ${name}: named in ${platformList.LIST_NAME} for this platform, but the file did not report it as skipped`).join('\n');
+    results.push({ file: platformList.LIST_NAME, base: platformList.LIST_NAME, code: 1, ms: 0, output: text, kind: 'lines', tests: [], missing: [] });
+  }
   console.log(table(results, wall, { load: loadLine(before, machineTimes(), wall, concurrency, priority) }));
+  for (const line of perTest.skipLines(results, notRun)) console.log(line);
   if (tempState.pending.length) await new Promise(resolve => setTimeout(resolve, 1500));   // a root with a file that was still open: one more try at the end
   await retryPending();
   await recheckRoots();   // work order 109: a root that a late process made again
@@ -815,11 +896,19 @@ async function main() {
   if (argv.includes('--record-timings')) {
     // Only files that passed are recorded (a failing file can stop early and look fast); a full run replaces the whole table (no stale keys).
     // A file that needed the retry is not recorded (its time is a busy-machine time).
-    const timingsNow = Object.fromEntries(results.filter(r => r.code === 0 && !r.slow).sort((a, b) => a.file.localeCompare(b.file)).map(r => [r.file, Math.round(r.ms / 100) / 10]));
+    const timingsNow = Object.fromEntries(results.filter(r => statusOf(r) === 'PASS').sort((a, b) => a.file.localeCompare(b.file)).map(r => [r.file, Math.round(r.ms / 100) / 10]));
     fs.writeFileSync(TIMINGS_FILE, JSON.stringify({ ...(full && !changedMode ? {} : loadTimings()), ...timingsNow }, null, 1) + '\n');
     console.log(`timings of ${Object.keys(timingsNow).length} passed files recorded in ${path.relative(ROOT, TIMINGS_FILE)}`);
   }
   const verdict = finalVerdict(results, { full, changedMode, changedNote });
+  if (target) {
+    const report = perTest.buildReport({
+      before: git, after: perTest.gitState(ROOT), tier: changedMode ? 'changed' : full ? 'full' : 'fast', filter: arg('--only') || (other ? `--skipped-on ${other}` : ''),
+      started: new Date(started).toISOString(), wallMs: wall, jobs: concurrency, verdict, planned: jobs.map(job => job.file), notRun, results, statusOf,
+    });
+    try { console.log(`JSON: ${perTest.writeReport(target, report)}`); }
+    catch (error) { console.error(`RUN_TESTS ERROR: --json: ${error.message}`); console.log(verdict.line); return verdict.code || 2; }
+  }
   console.log(verdict.line);
   return verdict.code;
 }

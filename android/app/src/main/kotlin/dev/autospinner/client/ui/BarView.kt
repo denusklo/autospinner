@@ -13,20 +13,22 @@ import dev.autospinner.client.session.Tap
 
 /**
  * The bar: the lamp and the status line, and below them the keys. All sizes are pixels of the one screen, 1080x2340. It tells [fingers] each touch that its window gets.
+ * The row has eight places of 135 pixels (work order 153; [Bar.places]): the six keys, Rules, and Enemy read. Each key has its place in each view; a place without a key is grey and
+ * empty. The bar has no key for the speed any more.
  * At the right end of the status line: the key Fold (work order 150), when the bar has one. [rest] is the half second of each key; `Panes` begins it again after an unfold, and takes each key away while the window is only the shield of its place (the half second after the tap on Fold).
  */
-class BarView(context: Context, private val fingers: Fingers, private val rest: KeyRest, private val onTap: (Tap) -> Unit, private val onSpeed: () -> Unit) : FrameLayout(context) {
+class BarView(context: Context, private val fingers: Fingers, private val rest: KeyRest, private val onTap: (Tap) -> Unit) : FrameLayout(context) {
     val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val status = text(0f).apply {
         gravity = Gravity.CENTER_VERTICAL
         maxLines = 2
         setAutoSizeTextTypeUniformWithConfiguration(20, 36, 1, TypedValue.COMPLEX_UNIT_PX)
     }
-    private val keys = List(KEYS + 1) {
+    private val keys = List(PLACES) {
         text(0f).apply {
             gravity = Gravity.CENTER
             maxLines = 1
-            setAutoSizeTextTypeUniformWithConfiguration(20, 28, 1, TypedValue.COMPLEX_UNIT_PX) // "Enemy read" fills its key: a font that is wider must not cut it
+            setAutoSizeTextTypeUniformWithConfiguration(20, 28, 1, TypedValue.COMPLEX_UNIT_PX) // "Enemy read" and "Next wave" fill a key of 135 pixels: a font that is wider must not cut them
         }
     }
     private val fold = text(0f).apply {
@@ -52,11 +54,10 @@ class BarView(context: Context, private val fingers: Fingers, private val rest: 
         content.setBackgroundColor(when (bar.tone) { Tone.NORMAL -> 0xFF101820.toInt(); Tone.LOOK -> 0xFF7A3E00.toInt(); Tone.MOVING -> 0xFF8E0000.toInt() })
         status.text = bar.status
         row.visibility = if (bar.keys.isEmpty()) View.INVISIBLE else View.VISIBLE // a bar without keys (the test screen, work order 129): only the status line. The overlay always gives six keys
-        val all = bar.keys + listOfNotNull(bar.enemy) // the seventh place: the key "Enemy read", or the switch for the speed
+        val all = bar.places.take(PLACES) // the eight places: the six keys, Rules, Enemy read. A place without a key is dead and has no label
         val first = listOfNotNull(bar.fold) // the key Fold has the first place of the list, so that the place of each other key in it never changes
         rest.set(first + all)
         all.forEachIndexed { i, key -> set(keys[i], key.label, key.tap?.let { tap -> { if (rest.takes(first.size + i)) onTap(tap) } }) }
-        if (bar.enemy == null) set(keys[KEYS], if (bar.fast) "Fast" else "Full", if (bar.speedFree) ({ if (rest.awake()) onSpeed() }) else null) // after an unfold the switch waits its half second too
         // A bar without the key (the test screen) keeps the whole line for its text.
         val wide = bar.fold == null
         fold.visibility = if (wide) View.GONE else View.VISIBLE
@@ -89,7 +90,7 @@ class BarView(context: Context, private val fingers: Fingers, private val rest: 
     }
 
     private companion object {
-        const val KEYS = 6
+        const val PLACES = 8
         const val STATUS_HEIGHT = 77
         const val FOLD_WIDTH = 120
     }

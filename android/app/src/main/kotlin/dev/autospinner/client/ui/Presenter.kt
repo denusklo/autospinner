@@ -1,6 +1,7 @@
 package dev.autospinner.client.ui
 
 import dev.autospinner.client.net.Cell
+import dev.autospinner.client.net.Draft
 import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Phase
@@ -15,11 +16,47 @@ enum class Tone { NORMAL, LOOK, MOVING }
 class Key(val label: String, val tap: Tap?)
 
 /**
- * What the control bar shows: one status line, six keys in fixed places, and the switch for the speed. [enemy]: the key "Enemy read", in the place of the switch, only while the app has an answer to give.
+ * What the control bar shows: one status line and eight key places in a row (work order 153): the six [keys], then [rules], then [enemy].
+ * [rules]: the key Rules, in the seventh place; null: the service of this session has no list of options, and the place is empty.
+ * [enemy]: the key "Enemy read", in the eighth place, only while the app has an answer to give; at each other time the place is empty.
  * [fold]: the key at the end of the status line that folds the bar to its handle (work order 150); null: this bar has no such key (the test screen).
  * [folded]: the bar is NOT on the screen. Only its handle is, and nothing of the app is above the board ([Handle], `Panes`).
+ * [panel]: the panel of the rules, above the team and the board; null in each phase but RULES.
+ * [fast], [speedFree]: without a meaning since work order 153. The key Fast / Full left the bar: the speed is a choice of the settings screen. The two values stay only because the
+ * test screen (`test/Trial.kt`, not a file of that order) names them.
  */
-class Bar(val status: String, val tone: Tone, val keys: List<Key>, val fast: Boolean, val speedFree: Boolean, val enemy: Key? = null, val fold: Key? = null, val folded: Boolean = false)
+class Bar(
+    val status: String, val tone: Tone, val keys: List<Key>, val fast: Boolean = false, val speedFree: Boolean = false, val enemy: Key? = null, val fold: Key? = null, val folded: Boolean = false,
+    val rules: Key? = null, val panel: Panel? = null,
+) {
+    /**
+     * The eight places of the row of keys, in their order: the six [keys], Rules, Enemy read. A place without a key is a dead key without a label, so each key keeps its place and its
+     * number for the half second (`KeyRest`). Empty for a bar without keys (the test screen).
+     */
+    val places: List<Key> get() = if (keys.isEmpty()) emptyList() else keys + listOf(rules ?: NONE, enemy ?: NONE)
+
+    private companion object {
+        val NONE = Key("", null)
+    }
+}
+
+/** One value of the panel. [tap] null: grey, it cannot go with a marked value. [on]: it has a mark. */
+class PanelKey(val label: String, val tap: Tap?, val on: Boolean)
+
+/** One line of keys of a row. [part]: the word in front of it ("at least", "exactly"), or null. */
+class PanelLine(val part: String?, val keys: List<PanelKey>)
+
+/** One rule: its title and its lines of keys. */
+class PanelRow(val title: String, val lines: List<PanelLine>)
+
+/**
+ * The panel of the rules as the overlay draws it (work order 153): one row for each entry of the list of the service, in its order, with the texts of the service. [head]: whose rules
+ * these are and which rules count now (the line of the service). [note]: what the user must know before Use, or null.
+ */
+class Panel(val head: String, val note: String?, val rows: List<PanelRow>) {
+    /** Each key in the order of the panel: the place of a key in this list is its number for the half second (`KeyRest`). */
+    val keys: List<PanelKey> get() = rows.flatMap { row -> row.lines.flatMap { it.keys } }
+}
 
 /** What is above the board: the route that waits for Go, and the cells that a refusal names. */
 class Drawing(val route: List<Cell>, val red: List<Cell>)
@@ -39,19 +76,41 @@ class Presenter(private val clock: Clock) {
             Phase.READY, Phase.CHECKING -> began?.let { planMs = clock.now() - it }.also { began = null }
             else -> began = null
         }
-        val tone = if (view.phase == Phase.MOVING) Tone.MOVING else if (view.look) Tone.LOOK else Tone.NORMAL
+        // Brown also while the rules of the wave are to check or not known: the user looks at them before the next tap (DESIGN-OPTIONS, section 3.4).
+        val tone = if (view.phase == Phase.MOVING) Tone.MOVING else if (view.look || (view.listed && (view.unknown || view.rules?.open == true))) Tone.LOOK else Tone.NORMAL
         // The key Fold is alive only when the state machine takes its tap: while the app rests without a path and without a question. Folded, no key of the bar is alive ([View.takes]).
         val fold = Key(FOLD, Tap.Fold.takeIf { view.takes(it.button) })
-        return Bar((if (form.noTouch) "NO TOUCH | " else "") + status(view, doubt), tone, keys(view, form), form.fast, speedFree(view), enemy(view), fold, view.folded)
+        // The key Rules exists only with a list of the service, and it is alive only when the state machine takes its tap: at rest with a known wave.
+        val rules = if (view.listed) Key(RULES, Tap.Rules.takeIf { view.phase != Phase.MOVING && view.takes(it.button) }) else null
+        return Bar(status(view, doubt, form.noTouch), tone, keys(view, form), enemy = enemy(view), fold = fold, folded = view.folded, rules = rules, panel = panel(view, form))
+    }
+
+    /** The eighth place is empty but for this key. In the question about the enemy it is empty again: a second tap there answers nothing. */
+    private fun enemy(v: View): Key? = if (v.read != null && v.takes(Tap.Enemy.button)) Key("Enemy read", Tap.Enemy) else null
+
+    /**
+     * The panel, in RULES only: each entry of the list in its order, each choice with the label of the service. No name of an option is in this code. A value that cannot go with a
+     * marked one has no tap. The head names the rules that COUNT (the line of the service); the marks are only marks until Use.
+     */
+    private fun panel(v: View, form: Form): Panel? {
+        val draft = v.panel?.takeIf { v.phase == Phase.RULES && !v.folded } ?: return null
+        val rows = draft.options.wave.map { entry ->
+            PanelRow(entry.title, entry.lines.map { line -> PanelLine(line.first().part, line.map { c -> PanelKey(c.label, Tap.Mark(entry.id, c.value).takeIf { draft.takes(entry.id, c.value) }, draft.marked(entry.id, c.value)) }) })
+        }
+        val counts = v.rules?.let { (if (it.open) "$CHECK " else "") + it.line } ?: "?"
+        val head = "Rules of wave ${v.wave} | counts now: $counts | search: ${if (form.fast) "Fast" else "Full"}" + if (form.team.isEmpty()) "" else ", team ${form.team}"
+        val note = draft.conflict?.let { it.phone ?: APART } ?: draft.unlisted.size.takeIf { it > 0 }?.let { "$it of the rules that count ${if (it == 1) "is" else "are"} not in this list: Use takes ${if (it == 1) "it" else "them"} away." }
+        return Panel(head, note, rows)
     }
 
     /**
-     * The switch for the speed is dead in a session, so its place is free. In the question about the enemy this place shows the speed again: a second tap there answers nothing.
+     * The status line: the wave, then the rules of the wave as the LAST answer of the service said them ([View.rules]; never a mark of the panel), then the text of the view.
+     * Without a list of the service the line is the one of before work order 153. The whole line has [STATUS_MOST] characters at most: a longer one loses the end of its text, with a
+     * mark, and never its front, the word about the touch or the plan time.
      */
-    private fun enemy(v: View): Key? = if (v.read != null && v.takes(Tap.Enemy.button)) Key("Enemy read", Tap.Enemy) else null
-
-    private fun status(v: View, doubt: String?): String {
-        if (v.phase == Phase.MOVING) return "MOVING: hands off"
+    private fun status(v: View, doubt: String?, noTouch: Boolean): String {
+        val no = if (noTouch) "NO TOUCH | " else ""
+        if (v.phase == Phase.MOVING) return no + "MOVING: hands off"
         // The short text that the answer of the service had (`refused.phone`, `auto.phone`, `again.phone`). The table of the app is only for a code that came without one (an older service).
         val short = (v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }
         var text = when {
@@ -65,14 +124,32 @@ class Presenter(private val clock: Clock) {
             v.code != null -> "${v.text} [${v.code}]"
             else -> v.text
         }
+        // With the rules in front ("W2 · plain") the text of a rest does not name the wave a second time.
+        val head = head(v)
+        if (head != null) text = text.removePrefix("Wave ${v.wave}").let { if (it.isEmpty() || it.startsWith(". ")) it.removePrefix(". ") else text }
         // Review 137, L5: in CHANGED only Next wave is alive, and the bar must say why in each of its views. The service names the FIRST reason of its stop only (a touch that is not sure stands
         // before the wave), and a later text in this phase (the PC is busy, Stopped) says nothing about the wave. The text of the app for the change itself begins with these words already.
         if (v.phase == Phase.CHANGED && v.code !in WAVE && !text.startsWith(CHANGED)) text = "$CHANGED $text"
         if (v.dropped) text = "$UNREAD $text" // in front: the end of a long text can be cut
         if (v.look && !text.contains("look at the game", ignoreCase = true)) text = "Look at the game. $text"
-        if (v.look && doubt != null) text += " (touch: $doubt)"
-        val time = planMs?.takeIf { v.phase == Phase.READY || v.phase == Phase.CHECKING }?.let { " | %d.%d s".format(it / 1000, it % 1000 / 100) }.orEmpty()
-        return (if (v.wave > 0 && v.phase != Phase.OFF && !text.startsWith("Wave ")) "W${v.wave} | " else "") + text + time
+        text = text.trim()
+        val tail = (if (v.look && doubt != null) " (touch: $doubt)" else "") + planMs?.takeIf { v.phase == Phase.READY || v.phase == Phase.CHECKING }?.let { " | %d.%d s".format(it / 1000, it % 1000 / 100) }.orEmpty()
+        val front = no + when {
+            head != null -> "W${v.wave} \u00B7 $head" + if (text.isEmpty()) "" else " | "
+            v.wave > 0 && v.phase != Phase.OFF && !text.startsWith("Wave ") -> "W${v.wave} | "
+            else -> ""
+        }
+        val room = STATUS_MOST - front.length - tail.length
+        return front + (if (text.length <= room) text else text.take(room - 1).dropLastWhile(Char::isHighSurrogate) + "\u2026") + tail
+    }
+
+    /** The rules of the wave for the status line, in the words of the last answer of the service; null: the service has no list, there is no session, or no wave. */
+    private fun head(v: View): String? = when {
+        !v.listed || v.wave <= 0 || v.phase == Phase.OFF -> null
+        v.unknown -> UNKNOWN
+        v.rules == null -> null
+        v.rules.open -> "$CHECK ${v.rules.line}"
+        else -> v.rules.line
     }
 
     /**
@@ -97,6 +174,13 @@ class Presenter(private val clock: Clock) {
     private fun keys(v: View, form: Form): List<Key> {
         val asking = v.phase == Phase.ASKING
         fun key(label: String, tap: Tap?) = Key(label, tap?.takeIf { v.phase != Phase.MOVING && v.takes(it.button) })
+        // The panel of the rules: Use and Clear in the places of Go and Re-plan, Back in the place of Stop, and each other place empty (the place of Auto is for Save, a later order).
+        // No key of the panel is in the place of Plan, Auto, Next wave or Rules: a second tap on the key that opened the panel does nothing. Use is dead while the list itself forbids
+        // the marked set (two rules of the service that cannot go together), and Clear while there is no mark.
+        if (v.phase == Phase.RULES) {
+            val draft = v.panel
+            return listOf(Key("", null), key(USE, draft?.takeIf { it.conflict == null }?.let { Tap.Use(it.flags()) }), key(CLEAR, Tap.Clear.takeIf { draft?.empty == false }), Key("", null), Key("", null), key(BACK, Tap.Back))
+        }
         return listOf(
             if (v.phase == Phase.OFF) key("Start", Tap.Start(form.settings())) else key("Plan", Tap.Plan),
             // Yes and No are not in the places of Plan, Auto and Next wave: a second tap there must not answer the question.
@@ -128,19 +212,36 @@ class Presenter(private val clock: Clock) {
         /** The label of the key that folds the bar. */
         const val FOLD = "Fold"
 
+        /** The key of the panel of the rules, and the keys of the bar while the panel is open (work order 153). */
+        const val RULES = "Rules"
+        const val USE = "Use"
+        const val CLEAR = "Clear"
+        const val BACK = "Back"
+
+        /** In the status line, in front of the line of the rules: they are to check ([dev.autospinner.client.net.Rules.open]). */
+        const val CHECK = "rules?"
+
+        /** In the status line, in the place of the line of the rules, after a lost answer of `session/rules` ([View.unknown]). */
+        const val UNKNOWN = "rules not known: tap Rules"
+
+        /** The note of the panel for two marked rules that the list forbids together, when the service sent no words for the pair. */
+        const val APART = "Two of the marked rules cannot go together."
+
+        /**
+         * The longest status line, in characters. The line has 905 pixels (1080 less the lamp and the key Fold) and two lines of text at 20 pixels or more. With an upper bound for the width
+         * of each class of character (a model of the usual font of Android: the font of the phone is not measured), each text of the table of the service and of this order fits in two
+         * lines at this length, with each front and each end that the bar can add (`PresenterTest`, `the status line with the longest texts ...`: 5,632 lines, the widest one has 1,765 of
+         * the 1,810 pixels of two lines).
+         */
+        const val STATUS_MOST = 170
+
         /** The last words of a short text that promise a picture ([atRest]), and what the bar says in their place while the app rests. */
         const val CAPTURING = "Capturing again."
         const val GO_AGAIN = "Tap Go again."
         const val PLAN_AGAIN = "Tap Plan or Auto again."
 
         /** The phases in which the worker waits for a tap: nothing captures by itself. */
-        private val RESTS = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING)
-
-        /**
-         * The service takes the speed only with a new session, and a new session counts from wave 1. So the switch is free only while there is no session; in a session the key shows the speed.
-         * Folded, the bar is not on the screen: the switch is not free.
-         */
-        fun speedFree(v: View) = v.phase == Phase.OFF && !v.folded
+        private val RESTS = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING, Phase.RULES)
 
         /** Null: nothing of the app may be above the board. The red cells stay only while the app rests. Folded: nothing, in each phase. */
         fun drawing(v: View): Drawing? {

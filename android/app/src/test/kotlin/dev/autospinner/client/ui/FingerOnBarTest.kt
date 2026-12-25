@@ -201,7 +201,7 @@ class FingerOnBarTest {
 
     @Test
     fun `the display of these tests makes the calls of Overlay to Panes`() {
-        // `PaneRig.Screen` is written for this list: open; close; show: fold or bar; hide: picture; unhide: back; away: away; the path: off and on
-        assertEquals(listOf("open", "close", "fold", "bar", "picture", "back", "away", "path", "path"), PaneRig.overlayCalls())
+        // `PaneRig.Screen` is written for this list: open; close; show: fold, or bar and the panel of the rules (work order 153); hide: picture; unhide: back; away: away; the path: off and on
+        assertEquals(listOf("open", "close", "fold", "bar", "rules", "picture", "back", "away", "path", "path"), PaneRig.overlayCalls())
     }
 }

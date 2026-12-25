@@ -540,21 +540,26 @@ class TurnsTest {
     fun `the taps that count in each phase`() {
         val busy = setOf(Button.STOP, Button.END)
         val table = mapOf(
-            Phase.OFF to setOf(Button.START, Button.FOLD, Button.END), Phase.IDLE to setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.FOLD, Button.END),
+            Phase.OFF to setOf(Button.START, Button.FOLD, Button.END), Phase.IDLE to setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.FOLD, Button.RULES, Button.END),
             Phase.CHANGED to setOf(Button.START, Button.WAVE, Button.FOLD, Button.END), Phase.UNSURE to setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.FOLD, Button.END),
-            Phase.READY to setOf(Button.GO, Button.REPLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.STOP, Button.END), Phase.ASKING to setOf(Button.YES, Button.NO, Button.STOP, Button.END), Phase.CLOSED to emptySet(),
+            Phase.READY to setOf(Button.GO, Button.REPLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.STOP, Button.RULES, Button.END), Phase.ASKING to setOf(Button.YES, Button.NO, Button.STOP, Button.END), Phase.CLOSED to emptySet(),
             Phase.STARTING to busy, Phase.PLANNING to busy, Phase.CHECKING to busy, Phase.MOVING to busy, Phase.WATCHING to busy, Phase.STEPPING to busy,
+            // work order 153: the panel of the rules has its own taps and no other one (no Stop, no Fold, no Auto, no Plan), and the call of `session/rules` is a busy phase
+            Phase.RULES to setOf(Button.MARK, Button.USE, Button.CLEAR, Button.BACK, Button.END), Phase.SENDING to busy,
         )
         assertEquals(Phase.entries.toSet(), table.keys)
         assertEquals(table, Phase.entries.associateWith { it.buttons })
         // Review 137, M1: ONE tap more counts, by the view: Stop at rest (IDLE) while the user has a "no rule". In each other phase the word changes nothing, and without it nothing changes at rest
-        for (phase in Phase.entries) for (word in listOf(false, true)) {
-            val view = View(phase, "x", null, emptyList(), false, 1, false, null, word = word)
+        // Work order 153: Rules counts by the view too. It is in the list of IDLE and READY, and the view takes it only in a session whose service gave its list of options
+        assertEquals(setOf(Phase.IDLE, Phase.READY), Phase.entries.filter { Button.RULES in it.buttons }.toSet())
+        for (phase in Phase.entries) for (word in listOf(false, true)) for (listed in listOf(false, true)) {
+            val view = View(phase, "x", null, emptyList(), false, 1, false, null, word = word, listed = listed)
             val taken = Button.entries.filter { view.takes(it) }.toSet()
-            assertEquals("$phase, a word: $word", if (phase == Phase.IDLE && word) table.getValue(phase) + Button.STOP else table.getValue(phase), taken)
+            val counts = (if (phase == Phase.IDLE && word) table.getValue(phase) + Button.STOP else table.getValue(phase)) - if (listed) emptySet() else setOf(Button.RULES)
+            assertEquals("$phase, a word: $word, a list: $listed", counts, taken)
             // Work order 150: a folded bar takes the tap on its handle and the end of the overlay, and nothing else, whatever the phase and the word are. Unfold counts only then
             assertFalse("$phase: no handle, no Unfold", view.takes(Button.UNFOLD))
-            val folded = View(phase, "x", null, emptyList(), false, 1, false, null, word = word, folded = true)
+            val folded = View(phase, "x", null, emptyList(), false, 1, false, null, word = word, folded = true, listed = listed)
             assertEquals("$phase folded, a word: $word", setOf(Button.UNFOLD, Button.END), Button.entries.filter { folded.takes(it) }.toSet())
         }
         // Fold counts where the app rests without a path and without a question, and in no busy phase: auto and a move are never folded
@@ -565,7 +570,8 @@ class TurnsTest {
     fun `a tap at the wrong time is dropped and changes nothing`() {
         val all = { v: View ->
             listOf(Tap.Start(Settings()), Tap.Plan, Tap.Go(v.plan?.id ?: ""), Tap.Go("old"), Tap.Replan(v.plan?.id ?: ""), Tap.Replan("old"), Tap.Auto, Tap.Wave(WaveStep(true)), Tap.Wave(WaveStep(false)), Tap.Enemy, Tap.Yes, Tap.No, Tap.Stop,
-                Tap.Fold, Tap.Unfold) // work order 150: no Fold in a busy phase (the turns of auto, a move), with a path or with a question; no Unfold without a fold
+                Tap.Fold, Tap.Unfold, // work order 150: no Fold in a busy phase (the turns of auto, a move), with a path or with a question; no Unfold without a fold
+                Tap.Rules, Tap.Mark("--first-wave-no", "f"), Tap.Use(emptyMap()), Tap.Clear, Tap.Back) // work order 153: the service of this conversation has no list, so no tap of the rules counts in any phase
         }
         play("auto", start(emptyMap()), plan, *auto, next, yes, plan) {
             onView = { v ->
@@ -1611,6 +1617,7 @@ class TurnsTest {
     /** Each tap that a key of the bar can send, and a Fold. */
     private fun everyTap(v: View) = listOf(
         Tap.Start(Settings()), Tap.Plan, Tap.Go(v.plan?.id ?: ""), Tap.Replan(v.plan?.id ?: ""), Tap.Auto, Tap.Wave(WaveStep(true)), Tap.Wave(WaveStep(false)), Tap.Enemy, Tap.Yes, Tap.No, Tap.Stop, Tap.Fold,
+        Tap.Rules, Tap.Mark("--first-wave-no", "f"), Tap.Use(emptyMap()), Tap.Clear, Tap.Back, // work order 153
     )
 
     private fun Rig.counts() = listOf(service.calls.size, captures, plays.size)

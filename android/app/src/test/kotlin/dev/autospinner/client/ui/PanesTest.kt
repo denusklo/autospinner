@@ -17,7 +17,11 @@ class PanesTest {
     private val fingers = Fingers(clock)
     private val keys = KeyRest(clock)
     private val grip = KeyRest(clock)
+    private val marks = KeyRest(clock)
     private val log = ArrayList<String>()
+
+    /** The windows that the window manager cannot remove (work order 153): `remove` throws for them, and they stay. */
+    private val stuck = HashSet<Pane>()
     private val glass = object : Glass {
         val on = LinkedHashSet<Pane>()
         val blank = LinkedHashSet<Pane>()
@@ -27,7 +31,9 @@ class PanesTest {
         }
 
         override fun remove(pane: Pane) {
-            assertTrue("$pane is removed, and it is not there", on.remove(pane))
+            assertTrue("$pane is removed, and it is not there", pane in on)
+            if (pane in stuck) throw IllegalArgumentException("$pane cannot be removed")
+            on.remove(pane)
             log += "-$pane"
         }
 
@@ -37,7 +43,7 @@ class PanesTest {
 
         override fun later(ms: Long, then: () -> Unit) = clock.at(ms, then) // the main looper
     }
-    private val panes = Panes(glass, fingers, keys, grip)
+    private val panes = Panes(glass, fingers, keys, grip, marks)
 
     private fun on() = glass.on.toSet().also { assertEquals("the class knows what the screen has", it, panes.on) }
 
@@ -110,6 +116,8 @@ class PanesTest {
         val calls = listOf<Pair<String, () -> Any>>(
             "fold" to { panes.fold() }, "bar" to { panes.bar() }, "path on" to { panes.path(true) }, "path off" to { panes.path(false) }, "picture" to { panes.picture() }, "away" to { panes.away() }, "back" to { panes.back() },
             "200 ms" to { clock.pass(200) }, "half a second" to { clock.pass(KeyRest.DEAD_MS) },
+            // work order 153: the panel of the rules comes and goes with a view. Its keys are set after it came, as `Overlay.show` does it
+            "rules on" to { panes.rules(true).also { marks.set(listOf(Key("a value", Tap.Mark("a row", "a value")))) } }, "rules off" to { panes.rules(false) },
         )
         // The rules: the watcher from open to close; never two windows that take a tap for the app; folded, no path and no bar but the shield; only the watcher after `away`; no handle
         // on a picture; a shield draws nothing (the bar) and takes no tap; and review 150, H1, for the finger.
@@ -139,6 +147,12 @@ class PanesTest {
                 assertEquals("$way: the shield of the bar draws nothing, and nothing else is blank", shields - Pane.HANDLE, glass.blank)
                 if (Pane.BAR in shields) assertEquals("$way: no key of the shield of the bar takes a tap, also not Stop", listOf(false, false, false), listOf(keys.takes(0), keys.takes(1), keys.awake()))
                 if (Pane.HANDLE in shields) assertFalse("$way: the shield of the handle takes no tap", grip.takes(0))
+                // Work order 153: the panel of the rules. Never while the bar is folded; as a shield it takes no tap; after the call that brings it, it is there, and after the call that
+                // sends it away it shows nothing. For a picture and for a move it has left the screen (the rows of `away` and `picture` below say that nothing else is there).
+                if (panes.folded) assertFalse("$way: a panel of the rules beside the handle", Pane.RULES in now)
+                if (Pane.RULES in shields) assertFalse("$way: the shield of the panel takes no tap", marks.takes(0))
+                if (calls[i].first == "rules on") assertEquals(way, !panes.folded, Pane.RULES in now - shields)
+                if (calls[i].first == "rules off") assertFalse(way, Pane.RULES in now - shields)
                 when (calls[i].first) {
                     "away" -> assertEquals(way, setOf(Pane.WATCHER), now)
                     "fold" -> assertTrue(way, now - Pane.BAR == setOf(Pane.WATCHER, Pane.HANDLE))
@@ -152,7 +166,7 @@ class PanesTest {
             }
         }
         walk(4, emptyList())
-        assertEquals(9 + 81 + 729 + 6561, walked)
+        assertEquals(11 + 121 + 1331 + 14641, walked)
     }
 
     // ---- a real finger and the windows (review 150, H1)
@@ -455,10 +469,10 @@ class PanesTest {
         assertEquals(listOf(0, 2145, 1080, 195), Pane.BAR.let { listOf(it.left, it.top, it.width, it.height) })
         assertEquals(listOf(0, 1240, 1080, 900), Pane.PATH.let { listOf(it.left, it.top, it.width, it.height) })
         assertEquals("the first column outside the right edge", listOf(1080, 0, 1, 1), Pane.WATCHER.let { listOf(it.left, it.top, it.width, it.height) })
-        assertEquals(listOf("autospinner watcher", "autospinner bar", "autospinner path", "autospinner handle"), Pane.entries.map { it.title })
-        // what takes a touch: the bar and the handle, inside their frames. The path and the watcher take none. The path does not ask for the touches of other windows
-        assertEquals(listOf(false, true, false, true), Pane.entries.map { it.touch })
-        assertEquals(listOf(true, true, false, true), Pane.entries.map { it.watch })
+        assertEquals(listOf("autospinner watcher", "autospinner bar", "autospinner path", "autospinner handle", "autospinner rules"), Pane.entries.map { it.title })
+        // what takes a touch: the bar, the handle and the panel of the rules, inside their frames. The path and the watcher take none. The path and the panel do not ask for the touches of other windows
+        assertEquals(listOf(false, true, false, true, true), Pane.entries.map { it.touch })
+        assertEquals(listOf(true, true, false, true, false), Pane.entries.map { it.watch })
         val screen = Box(0, 0, 1080, 2340)
         for (pane in Pane.entries - Pane.WATCHER) box(pane).let { assertTrue("$pane", it.left >= 0 && it.top >= 0 && it.right <= screen.right && it.bottom <= screen.bottom) }
         assertFalse(box(Pane.WATCHER).meets(screen))
@@ -477,14 +491,16 @@ class PanesTest {
         assertTrue("the handle has the square of the lamp colour at the place of `Lamp.HANDLE`", "addView(View(context).apply { setBackgroundColor(Lamp.COLOR) }, LayoutParams(Lamp.SIZE, Lamp.SIZE).apply { leftMargin = Lamp.HANDLE.x - Handle.LEFT; topMargin = Lamp.HANDLE.y - Handle.TOP })" in handle)
         assertTrue("a tap on the handle counts only after its half second", "setOnClickListener { if (rest.takes(0)) onTap() }" in handle)
         // each of the two windows tells `Fingers` its own touches, by its own name (review 150: the two are counted apart)
-        for ((text, pane) in listOf(handle to "HANDLE", source("BarView.kt") to "BAR")) {
+        for ((text, pane) in listOf(handle to "HANDLE", source("BarView.kt") to "BAR", source("RulesView.kt") to "RULES")) {
             assertTrue("the DOWN of $pane", "MotionEvent.ACTION_DOWN -> fingers.down(Pane.$pane)" in text)
             assertTrue("the UP of $pane", "MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fingers.up(Pane.$pane)" in text)
             assertEquals("no other call says that a finger is down or up", listOf(1, 1), listOf(Regex("""fingers\.down\(""").findAll(text).count(), Regex("""fingers\.up\(""").findAll(text).count()))
         }
-        // the keys of the bar ask the half second: Fold has the first place of the list, each other key the place after it, and the switch for the speed asks after an unfold
+        // the keys of the bar ask the half second: Fold has the first place of the list, each other key the place after it. The eight places of the row are those of `Bar.places`
+        // (work order 153), and no key of the bar is a switch for the speed any more
         val bar = source("BarView.kt")
-        for (line in listOf("rest.set(first + all)", "if (rest.takes(first.size + i)) onTap(tap)", "bar.fold?.let { key -> set(fold, key.label, key.tap?.let { tap -> { if (rest.takes(0)) onTap(tap) } }) }", "({ if (rest.awake()) onSpeed() })")) assertTrue(line, line in bar)
+        for (line in listOf("val all = bar.places.take(PLACES)", "rest.set(first + all)", "if (rest.takes(first.size + i)) onTap(tap)", "bar.fold?.let { key -> set(fold, key.label, key.tap?.let { tap -> { if (rest.takes(0)) onTap(tap) } }) }", "const val PLACES = 8")) assertTrue(line, line in bar)
+        assertFalse("the bar has no switch for the speed", "onSpeed" in bar || "Fast" in bar)
         // an unfold begins the half second of each key before the keys of the new view are set
         val show = overlay.substringAfter("override fun show(").substringBefore("override fun")
         assertTrue("the half second begins before the keys are set", show.indexOf("panes.bar()") in 0 until show.indexOf("this.bar.set(bar)"))
@@ -494,15 +510,138 @@ class PanesTest {
         // Review 150, M1: the shield. The time of `Panes` is a delayed post of the main looper (never sooner), the shield of the bar draws nothing and the handle is not asked to, and the bar
         // that comes back after a picture does not make a shield draw again
         assertTrue("the end of a shield comes from the main looper", Regex("""override fun later\(ms: Long, then: \(\) -> Unit\) \{\r?\n\s+main\.postDelayed\(then, ms\)""").containsMatchIn(overlay))
-        assertTrue("only the bar draws nothing as a shield", "if (pane == Pane.BAR) bar.content.alpha = if (on) 0f else 1f" in overlay)
+        assertTrue("the bar draws nothing as a shield", "if (pane == Pane.BAR) bar.content.alpha = if (on) 0f else 1f" in overlay)
+        assertTrue("the panel of the rules draws nothing as a shield", "if (pane == Pane.RULES) rules.alpha = if (on) 0f else 1f" in overlay)
+        assertEquals("the handle is never asked to draw nothing: two lines set what a shield draws", 2, Regex("""alpha = if \(on\) 0f else 1f""").findAll(overlay).count())
         assertTrue("`unhide` leaves a shield blank", "if (Pane.BAR !in panes.shields) bar.content.alpha = 1f" in overlay.substringAfter("override fun unhide()").substringBefore("override fun"))
         assertEquals("the three places that set what the bar draws: the shield, a picture, the bar after it", 3, Regex("""bar\.content\.alpha = """).findAll(overlay).count())
         // `Fingers.gone` has one caller, in `Panes`, behind the check that the window was on the screen (review 150, H1)
         val panesSource = source("Panes.kt")
-        assertEquals("one place tells `Fingers` that a window has gone", 1, listOf("Panes.kt", "Overlay.kt", "BarView.kt", "HandleView.kt", "Moves.kt", "Client.kt").sumOf { Regex("""fingers\.gone\(""").findAll(source(it)).count() })
+        assertEquals("one place tells `Fingers` that a window has gone", 1, listOf("Panes.kt", "Overlay.kt", "BarView.kt", "HandleView.kt", "RulesView.kt", "Moves.kt", "Client.kt").sumOf { Regex("""fingers\.gone\(""").findAll(source(it)).count() })
         val take = panesSource.substringAfter("private fun take(pane: Pane) {").substringBefore("\n    }")
         assertTrue("a window that is not on the screen ends `take` before anything else", take.trimStart().startsWith("if (pane !in there) return"))
         assertTrue("`gone` comes after the removal", take.indexOf("glass.remove(pane)") in 0 until take.indexOf("fingers.gone(pane)"))
+    }
+
+    // ---- work order 153: the panel of the rules
+
+    private val value = listOf(Key("a value", Tap.Mark("a row", "a value")))
+
+    @Test
+    fun `the panel of the rules - it comes with a view, its keys wait their half second each time it comes, and it leaves as the shield of its place`() {
+        panes.open()
+        panes.rules(false) // a view without a panel: nothing comes, and nothing leaves
+        assertEquals(listOf(setOf(Pane.WATCHER, Pane.BAR), emptySet<Pane>()), listOf(on(), panes.shields))
+        panes.rules(true)
+        marks.set(value)
+        assertEquals("the panel is beside the bar, which has the keys that close it", setOf(Pane.WATCHER, Pane.BAR, Pane.RULES), on())
+        assertFalse("no tap on a value in the first half second", marks.takes(0))
+        clock.pass(KeyRest.DEAD_MS - 1)
+        assertFalse(marks.takes(0))
+        clock.pass(1)
+        assertTrue(marks.takes(0))
+        panes.rules(true) // the next view of the panel (another mark): the window stays, and its keys stay alive
+        marks.set(value)
+        assertEquals(listOf(true, listOf("+WATCHER", "+BAR", "+RULES")), listOf(marks.takes(0), log))
+        // a view without the panel (Back, Use): the window stays for half a second as the shield of its place. It draws nothing, and no key of it takes a tap
+        panes.rules(false)
+        assertEquals(listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES), setOf(Pane.RULES), setOf(Pane.RULES), false), listOf(on(), panes.shields, glass.blank.toSet(), marks.takes(0)))
+        panes.rules(false) // each later view without a panel: the shield keeps its time
+        clock.pass(KeyRest.DEAD_MS - 1)
+        assertEquals("499 ms", listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES), false), listOf(on(), marks.takes(0)))
+        clock.pass(1)
+        assertEquals("500 ms: the place belongs to the game again", listOf(setOf(Pane.WATCHER, Pane.BAR), emptySet<Pane>(), emptySet<Pane>()), listOf(on(), panes.shields, glass.blank.toSet()))
+        assertEquals(listOf("+WATCHER", "+BAR", "+RULES", "-RULES"), log)
+        // a panel that comes back inside the half second is the same window: it shows again, its keys wait again, and the timer of the shield removes nothing
+        panes.rules(true)
+        marks.set(value)
+        clock.pass(KeyRest.DEAD_MS)
+        panes.rules(false)
+        clock.pass(200)
+        log.clear()
+        panes.rules(true)
+        marks.set(value)
+        assertEquals(listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES), emptySet<Pane>(), emptySet<Pane>(), false, emptyList<String>()), listOf(on(), panes.shields, glass.blank.toSet(), marks.takes(0), log))
+        clock.pass(300) // the end of the old shield
+        assertEquals(listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES), false), listOf(on(), marks.takes(0)))
+        clock.pass(200)
+        assertTrue(marks.takes(0))
+        // never beside the handle: a fold removes the panel at once, and no panel comes while the bar is folded
+        panes.fold()
+        assertEquals(setOf(Pane.WATCHER, Pane.BAR, Pane.HANDLE), on())
+        panes.rules(true)
+        assertFalse(Pane.RULES in on())
+        panes.bar()
+        panes.rules(true)
+        panes.close()
+        assertEquals(emptySet<Pane>(), on())
+        panes.rules(true) // a closed overlay: nothing comes
+        assertEquals(emptySet<Pane>(), on())
+    }
+
+    @Test
+    fun `the panel of the rules is never on a picture and never there during a move - and a panel that cannot be removed ends the call with an exception`() {
+        panes.open()
+        // the panel itself, and its shield: a picture removes the window first, whatever its time says, and the panel does not come back by itself after it
+        for (shield in listOf(false, true)) {
+            panes.rules(true)
+            if (shield) panes.rules(false)
+            log.clear()
+            assertTrue("a picture is permitted", panes.picture())
+            assertEquals("shield: $shield", listOf(setOf(Pane.WATCHER, Pane.BAR), listOf("-RULES"), emptySet<Pane>(), emptySet<Pane>()), listOf(on(), log, panes.shields, glass.blank.toSet()))
+            panes.back()
+            clock.pass(KeyRest.DEAD_MS) // the timer of the shield that the picture removed
+            assertEquals(setOf(Pane.WATCHER, Pane.BAR), on())
+        }
+        // a move: every window but the watcher leaves, the panel too
+        for (shield in listOf(false, true)) {
+            panes.rules(true)
+            if (shield) panes.rules(false)
+            panes.path(true)
+            assertTrue("the move is permitted", panes.away())
+            assertEquals("shield: $shield", listOf(setOf(Pane.WATCHER), emptySet<Pane>()), listOf(on(), panes.shields))
+            panes.back()
+            assertEquals("after the move the bar is back, and no panel", setOf(Pane.WATCHER, Pane.BAR), on())
+        }
+        // a finger that is down on the panel is known until the window of the panel has left the screen
+        panes.rules(true)
+        fingers.down(Pane.RULES)
+        clock.pass(Fingers.QUIET_MS)
+        panes.bar()
+        panes.rules(true)
+        assertTrue("each view of the panel: the finger stays known", fingerIsDown())
+        panes.rules(false)
+        assertTrue("the shield is the same window: the finger stays known", fingerIsDown())
+        clock.pass(KeyRest.DEAD_MS)
+        assertFalse("the window left: the UP of that finger never comes", fingerIsDown())
+        // a window that the window manager cannot remove: no picture and no move. The exception comes before anything else has changed
+        panes.rules(true)
+        panes.path(true)
+        stuck += Pane.RULES
+        log.clear()
+        for (call in listOf<() -> Any>({ panes.picture() }, { panes.away() })) {
+            assertEquals("RULES cannot be removed", org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { call() }.message)
+            assertEquals("the panel is still on the screen, and so is each other window", listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES, Pane.PATH), emptyList<String>()), listOf(on(), log))
+        }
+        stuck.clear()
+        assertTrue(panes.away())
+    }
+
+    @Test
+    fun `the frame of the panel - from above the team row down to the bar, over the whole board, and beside no key of the enemy above row 970`() {
+        assertEquals(listOf(0, 970, 1080, 1175), Pane.RULES.let { listOf(it.left, it.top, it.width, it.height) })
+        assertEquals(listOf(Place.RULES_TOP, Place.RULES_HEIGHT), listOf(Pane.RULES.top, Pane.RULES.height))
+        assertEquals("no row between the panel and the bar: a slip beside a key lands on a window of the app", Pane.BAR.top, Pane.RULES.top + Pane.RULES.height)
+        assertFalse(box(Pane.RULES).meets(box(Pane.BAR)) || box(Pane.RULES).meets(box(Pane.HANDLE)))
+        val panel = box(Pane.RULES)
+        fun inside(b: Box) = b.left >= panel.left && b.top >= panel.top && b.right <= panel.right && b.bottom <= panel.bottom
+        val battle = gameKeys.filter { it.screen == "battle" }.associateBy { it.name }
+        assertTrue("the team row and the board are under the panel, whole", inside(battle.getValue("team").box) && inside(battle.getValue("board").box))
+        assertTrue("the path window is inside it too", inside(box(Pane.PATH)))
+        assertEquals("of the other keys of the battle screen only the lowest rows of the enemy are under it", listOf("enemy"), (battle.values - battle.getValue("team") - battle.getValue("board")).filter { it.box.meets(panel) }.map { it.name })
+        assertEquals("the enemy from its first row to row 970 stays free", 330, battle.getValue("enemy").box.top)
+        // the portraits begin at row 1008 and their round marks at row 980 (the builder of order 153 read them on recorded frames): the panel begins above both
+        assertTrue(Place.RULES_TOP < 980)
     }
 
     /** One key of the game on a recorded screen, as the builder read it from the capture (pixels of the screen, about 10 pixels exact). */

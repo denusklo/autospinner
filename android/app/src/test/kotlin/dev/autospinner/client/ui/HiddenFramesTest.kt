@@ -135,6 +135,63 @@ class HiddenFramesTest {
         assertEquals("the bar is still on it", assertThrows(IOException::class.java) { hidden(Fake(), source { bar }).capture() }.message)
     }
 
+    // ---- work order 153: the panel of the rules
+
+    /** A frame with these colours at the four points of the square of the panel, and grey everywhere else. */
+    private fun withPanelPoints(levels: List<Int>): Frame {
+        val bytes = ByteArray(540 * 1170 * 3) { 40 }
+        Lamp.points(Lamp.RULES).forEachIndexed { n, (x, y) -> for (i in 0..2) bytes[(y * 540 + x) * 3 + i] = levels[n * 3 + i].toByte() }
+        return Frame(bytes, 1, device, Format.RECORDER)
+    }
+
+    @Test
+    fun `a picture with the panel of the rules on it is thrown away - its own square, at its own place inside the panel`() {
+        val panel = picture(lamp = true, mark = Lamp.RULES)
+        assertEquals("the panel of the rules is still on it", assertThrows(IOException::class.java) { hidden(Fake(), source { panel }).capture() }.message)
+        assertEquals("the windows come back after a picture that is thrown away", listOf("hide", "capture", "unhide"), log)
+        // each square is seen for itself: the panel is not the bar and not the handle
+        assertEquals(listOf(true, false, false), listOf(Lamp.isOn(panel, Lamp.RULES), Lamp.isOn(panel), Lamp.isOn(panel, Lamp.HANDLE)))
+        assertFalse(Lamp.isOn(picture(lamp = true), Lamp.RULES) || Lamp.isOn(picture(lamp = true, mark = Lamp.HANDLE), Lamp.RULES) || Lamp.isOn(picture(), Lamp.RULES))
+        assertFalse(Lamp.isOn(picture(lamp = true, format = null, mark = Lamp.RULES), Lamp.RULES))
+        for ((x, y) in Lamp.points(Lamp.RULES)) { // each of the four points must have the colour: one other point is a thing of the game
+            val one = picture(lamp = true, mark = Lamp.RULES).also { it.bytes[(y * 540 + x) * 3 + 1] = 100 }
+            assertFalse("$x,$y", Lamp.isOn(one, Lamp.RULES))
+        }
+        // the square is inside the window of the panel, and each point that the check reads is inside the square
+        val mark = Lamp.RULES
+        assertTrue(mark.x >= Pane.RULES.left && mark.y >= Pane.RULES.top && mark.x + Lamp.SIZE <= Pane.RULES.left + Pane.RULES.width && mark.y + Lamp.SIZE <= Pane.RULES.top + Pane.RULES.height)
+        for ((x, y) in Lamp.points(mark)) assertTrue("$x,$y", 2 * x in mark.x + 2 until mark.x + Lamp.SIZE - 2 && 2 * y in mark.y + 2 until mark.y + Lamp.SIZE - 2)
+        assertEquals("the points of the fixture `lamp/panel.txt`", listOf(7 to 605, 13 to 605, 7 to 611, 13 to 611), Lamp.points(mark))
+        // the view of the panel draws the square where the check looks, above its rows, and no row is under it
+        val view = PaneRig.source("RulesView.kt")
+        val square = "addView(View(context).apply { setBackgroundColor(Lamp.COLOR) }, LayoutParams(Lamp.SIZE, Lamp.SIZE).apply { leftMargin = Lamp.RULES.x; topMargin = Lamp.RULES.y - Place.RULES_TOP })"
+        assertTrue("the panel has the square of the lamp colour at the place of `Lamp.RULES`", square in view)
+        assertTrue("the square is added after the rows: it is drawn above them", view.indexOf("addView(content") in 0 until view.indexOf(square))
+        assertTrue("the rows keep clear of the column of the square", "leftMargin = Lamp.X + Lamp.SIZE + 12" in view && mark.x == Lamp.X)
+        // and the check itself is the last thing before a picture leaves `HiddenFrames`
+        assertTrue("if (Lamp.isOn(frame, Lamp.RULES)) throw IOException(\"the panel of the rules is still on it\")" in PaneRig.source("HiddenFrames.kt"))
+    }
+
+    @Test
+    fun `the recorded frames of the game - the square of the panel is on none of them, and none comes near`() {
+        // The values of the four points in each recorded raw frame (3,115 frames, 65 distinct sets): the real check must accept each of them.
+        val rows = javaClass.getResource("/lamp/panel.txt")!!.readText().lines().filter { it.isNotBlank() && !it.startsWith("#") }.map { line -> line.trim().split(' ').map { it.toInt() } }
+        assertEquals(65, rows.size)
+        for (row in rows) {
+            assertEquals(12, row.size)
+            val frame = withPanelPoints(row)
+            assertFalse("$row", Lamp.isOn(frame, Lamp.RULES))
+            hidden(Fake(), source { frame }).capture() // the whole guard takes it
+        }
+        // The check wants ALL four points inside 60 levels of the lamp colour in each channel. How far the recorded frames are from that: in the nearest frame the worst of the four
+        // points is 204 levels away in its worst channel, and the nearest single point of all frames is 121 levels away.
+        fun far(point: List<Int>) = maxOf(255 - point[0], point[1], 255 - point[2])
+        assertEquals(204, rows.minOf { row -> row.chunked(3).maxOf(::far) })
+        assertEquals(121, rows.minOf { row -> row.chunked(3).minOf(::far) })
+        // No picture of the panel on a phone exists yet: the first one comes from the phone session (android/README.md). With the square at each point the picture is refused.
+        assertTrue(Lamp.isOn(withPanelPoints(List(4) { listOf(255, 0, 255) }.flatten()), Lamp.RULES))
+    }
+
     // ---- the helper process
 
     private inner class Helper(val name: String, var dead: Boolean = false, var played: Played = Played.Sent(1, 2)) {

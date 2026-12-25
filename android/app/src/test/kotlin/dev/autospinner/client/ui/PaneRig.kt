@@ -26,7 +26,7 @@ import java.util.Collections
  *
  * One thread: the worker of [run] makes each call, also the taps of [user], which is called inside `show` as the user who sees the bar.
  */
-class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
+class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String) -> Act = FakeService.OLD) {
     /** A clock that only the test moves. [at]: what happens at a later time, while somebody waits ([sleep]). */
     class Ticks : Clock {
         @Volatile private var time = 1_000_000L
@@ -55,6 +55,10 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
     val fingers = Fingers(clock)
     val keys = KeyRest(clock)
     val grip = KeyRest(clock)
+    val marks = KeyRest(clock)
+
+    /** The windows that the window manager cannot remove (a test sets it): `remove` throws for them, and they stay on the screen. */
+    val stuck = HashSet<Pane>()
 
     /** In their order: each window that came (`+BAR`) or left (`-BAR`), each bar that was shown (its status line, or `HANDLE`), `capture`, `UP`, and what a test writes. */
     val log: MutableList<String> = Collections.synchronizedList(ArrayList())
@@ -77,7 +81,9 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
         }
 
         override fun remove(pane: Pane) {
-            check(on.remove(pane)) { "$pane is removed, and it is not there" }
+            check(pane in on) { "$pane is removed, and it is not there" }
+            if (pane in stuck) throw IllegalArgumentException("$pane cannot be removed")
+            on.remove(pane)
             log += "-$pane"
             left += pane to clock.now()
         }
@@ -88,7 +94,7 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
 
         override fun later(ms: Long, then: () -> Unit) = clock.at(ms, then) // the main looper: here it runs when the clock of the test passes that time
     }
-    val panes = Panes(glass, fingers, keys, grip)
+    val panes = Panes(glass, fingers, keys, grip, marks)
 
     /** The calls of `Overlay` to `Panes` (see [overlayCalls]). */
     private inner class Screen : Windows {
@@ -98,10 +104,12 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
                 panes.fold()
             } else {
                 panes.bar()
-                keys.set(listOfNotNull(bar.fold) + bar.keys + listOfNotNull(bar.enemy)) // as `BarView.set`: Fold has the first place of the list
+                keys.set(listOfNotNull(bar.fold) + bar.places) // as `BarView.set`: Fold has the first place of the list, then the eight places of the row
+                panes.rules(bar.panel != null)
+                bar.panel?.let { panel -> marks.set(panel.keys.map { Key(it.label, it.tap) }) } // as `RulesView.set`
                 panes.path(drawing != null)
             }
-            log += if (bar.folded) "HANDLE" else bar.status
+            log += if (bar.folded) "HANDLE" else bar.status + if (bar.panel != null) " +panel" else ""
             views++
             user(bar)
         }
@@ -119,10 +127,13 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
         }
     }
 
+    /** Called for each picture, with its number, directly after the helper took it: the windows are still hidden. */
+    var onCapture: (Int) -> Unit = {}
     private var number = 0
     private val hand = Hand(object : FrameSource {
         override fun capture(): Frame {
             log += "capture"
+            onCapture(number + 1)
             return Frame(byteArrayOf(9, (++number).toByte()), clock.now(), device(), Format.RECORDER).also { clock.pass(100) }
         }
 
@@ -137,7 +148,7 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
         }
     }) { log += "helper closed" }
 
-    val service = FakeService(act = act)
+    val service = FakeService(get = get, act = act)
     private val client = Client(service.bridge(), Form("127.0.0.1", "1", "x".repeat(24), noTouch = noTouch), Screen(), Helpers { hand }, clock, fingers) { lines += it }
 
     /** The user: called for each bar that the display shows, on the thread of the worker. */
@@ -167,10 +178,18 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false) {
      * the list of the keys, each other key behind it. True: the state machine took the tap.
      */
     fun press(bar: Bar, label: String): Boolean {
-        val all = listOfNotNull(bar.fold) + bar.keys + listOfNotNull(bar.enemy)
+        val all = listOfNotNull(bar.fold) + bar.places
         val i = all.indexOfFirst { it.label == label }
         val tap = all[i].tap ?: return false
         return keys.takes(i) && client.tap(tap)
+    }
+
+    /** A click on the value [label] of the row [title] of the panel, as `RulesView` passes it on: only when the half second of that key is over, and only when the key is alive. */
+    fun mark(bar: Bar, title: String, label: String): Boolean {
+        val panel = bar.panel ?: return false
+        val key = panel.rows.single { it.title == title }.lines.flatMap { it.keys }.single { it.label == label }
+        val tap = key.tap ?: return false
+        return marks.takes(panel.keys.indexOf(key)) && client.tap(tap)
     }
 
     /** A click on the handle, as `HandleView` passes it on: only when its half second is over. */

@@ -6,6 +6,7 @@ cell check and the gate are the real ones. No recordings of the phone, no saved 
   Copy        the copy of the saved answers: the real ones are refused, and no writer of the tools can reach them
   Opened      an answer for the named cell and the plan again: which stops it opens, and which it does not
   Learned     point 5 of the order: what a CONFIRMED answer changes for the cell check (turn.ordinary) of another board
+  Saved       the saved answers of the user beside the reader
   Tables      the counts, and the one file that the time table changes
 """
 import contextlib
@@ -78,10 +79,10 @@ def store(folder):
     return review
 
 
-def told_by_user(review, path, cell, base, state, handling=NORMAL):
+def told_by_user(review, path, cell, base, state, handling=NORMAL, **ask):
     """A saved answer of the user, by the one writer of the tools. Returns its ID."""
     import ask_user
-    _, (key,) = ask_user.ask(path.parent, [cell], image=path.name, review=review, reask=True)
+    _, (key,) = ask_user.ask(path.parent, [cell], image=path.name, review=review, reask=True, **ask)
     review_queue.human_label(review, key, dict(base=base, state=[state], handling=handling))
     return key
 
@@ -247,7 +248,7 @@ class Opened(unittest.TestCase):
         store(cls.tmp)
         cls.enterClassContext(patch.object(enhanced, 'resolve', lambda *_, **__: {}))
         cls.review = cls.enterClassContext(et.answers_from(cls.tmp))
-        cls.desk = cls.enterClassContext(et.Desk(cls.shots, cls.review, runs))
+        cls.desk = cls.enterClassContext(et.Desk(cls.shots, cls.review, runs, states=3000))   # any path is enough here
         cls.answers = et.Answers(cls.review, cls.tmp / 'shots' / 'run')
 
     def case(self, name, live=None):
@@ -258,24 +259,25 @@ class Opened(unittest.TestCase):
         self.assertIn(start['code'], et.ASKED, start)
         return start
 
-    def chain(self, name, start, state, answers=None, colour=lambda label: (et.colours_of(label) or et.COLOURS)[0]):
+    def chain(self, name, start, state, answers=None, colour=lambda label: (et.colours_of(label) or et.COLOURS)[0], most=et.MOST):
         """The rounds of answers after START, the stop of the frame NAME (the last frame that was asked)."""
-        return et.chain(self.desk, answers or self.answers, et.pixels(self.shots / 'run' / f'{name}.ref.raw'), start, colour, state)
+        return et.chain(self.desk, answers or self.answers, et.pixels(self.shots / 'run' / f'{name}.ref.raw'), start, colour, state, most=most)
 
     def test_a_rune_that_the_cell_check_does_not_know(self):
         """The whole row of the table: either answer opens the stop, with the colour of the reader only; the check before the touch passes on another capture; and the copy is as it was."""
         before = content(self.review)
         case = et.first(self.desk, self.case('spot', live='run/live.raw'))
         self.assertEqual((case['code'], case['check'], case['cells'], case['planned'], case['flagged']), ('unknown_rune', 'cell check', [('2,2', 'Water')], True, []), case)
-        rows = list(et.tried(self.desk, self.answers, case, et.CHAINS))
-        self.assertEqual([one['chain'] for one in rows], list(et.CHAINS))
+        rows = list(et.tried(self.desk, self.answers, case, ('normal', 'enhanced', 'wrong normal')))
         row = {one['chain']: one['rounds'] for one in rows}
+        self.assertEqual(list(row), ['normal', 'enhanced', 'wrong normal'])
         for state in ('normal', 'enhanced'):
             self.assertEqual([r['came'] for r in row[state]], ['path'], row[state])
             self.assertEqual([(one['cell'], one['colour'], one['refused']) for one in row[state][0]['answers']], [('2,2', 'water', '')])
             self.assertEqual(row[state][0]['doors'], [f'it names Water/{state} for cell 2,2'])   # rule b of the cell check, and nothing else
+            self.assertEqual(row[state][0]['then']['by_answer'], dict(solver=[], check=['2,2'], gate=[]))
             self.assertEqual((row[state][0]['then']['confirm']['code'], row[state][0]['then']['confirm']['live']), ('go', 'the recorded live capture'))
-            self.assertEqual([r['came'] for r in row[f'wrong {state}']], ['same cell'])   # Fire: rule b compares the colour
+        self.assertEqual([(r['came'], r['answers'][0]['colour']) for r in row['wrong normal']], [('same cell', 'fire')])   # rule b compares the colour
         self.assertEqual(row['normal'][0]['answers'][0]['today'], '')   # the policy of today counts it: normal, and the colour that the reader sees
         self.assertIn('enhanced is not in the list of states', row['enhanced'][0]['answers'][0]['today'])
         self.assertEqual(content(self.review), before)
@@ -285,6 +287,7 @@ class Opened(unittest.TestCase):
         rounds = self.chain('two', start, 'normal')
         self.assertEqual(start['cells'], [('2,2', 'Water')])
         self.assertEqual([(r['came'], [one['cell'] for one in r['answers']]) for r in rounds], [('next cell', ['2,2']), ('path', ['4,3'])])
+        self.assertEqual([r['came'] for r in self.chain('two', start, 'normal', most=1)], ['next cell'])   # --most: a board can ask for 30 cells
 
     def test_a_glow_needs_the_answer_enhanced_and_the_gate_reads_the_record_too(self):
         start = self.start('glow')
@@ -293,6 +296,7 @@ class Opened(unittest.TestCase):
         rounds = self.chain('glow', start, 'enhanced')
         self.assertEqual([r['came'] for r in rounds], ['path'], rounds)
         self.assertEqual(rounds[0]['doors'], ['it covers an unknown or special cell', 'it names Water/enhanced for cell 3,0'])   # two rules: rule b, and KnownStates.covered in the gate
+        self.assertEqual(rounds[0]['then']['by_answer'], dict(solver=['3,0'], check=['3,0'], gate=['3,0']))
         rounds = self.chain('glow', start, 'enhanced', colour=lambda _label: 'heart')   # the reader said Water: rule b takes any colour for a glow, and the solver plays it
         self.assertEqual([r['came'] for r in rounds], ['path'], rounds)
         self.assertEqual(rounds[0]['then']['letters'][0][3], 'h')
@@ -369,6 +373,30 @@ class Learned(unittest.TestCase):
         self.assertEqual(examples(), [])
 
 
+class Saved(unittest.TestCase):
+    def test_the_answers_of_the_user_beside_the_reader(self):
+        """The sheet: the newest answer for a cell, on the frame of the question, and a picture that changed is not read. The planning frames: another capture of a board that has an answer."""
+        with tempfile.TemporaryDirectory() as tmp:
+            shots, review = Path(tmp), store(tmp)
+            path, gone = picture(shots / 'run', 'asked', holding('kinds-62/w8-board.png', (0, 0), 0, 0)), picture(shots / 'run', 'gone', tb.PLAIN)
+            for cell, base, state in (('2,2', 'water', 'normal'), ('3,2', 'light', 'normal'), ('0,0', 'light', 'normal')):   # right; the rune is Fire; a thorn on a Heart
+                told_by_user(review, path, cell, base, state)
+            told_by_user(review, gone, '1,1', 'wood', 'normal')
+            told_by_user(review, path, '3,2', 'light', 'normal', deferred=True)   # the same cell in a second question: the newest answer counts
+            told_by_user(review, path, '3,2', 'light', 'normal')
+            told_by_user(review, path, '2,2', 'fire', 'normal', deferred=True)
+            told_by_user(review, path, '2,2', 'water', 'normal')
+            gone.write_bytes(path.read_bytes())
+            rows = {(row['frame'], row['cell']): row for row in et.saved(review)}
+            (shots / 'run' / 'again.raw').write_bytes(tb.frame(holding('kinds-62/w8-board.png', (0, 0), 0, 0)))
+            (shots / 'run' / 'other.raw').write_bytes(tb.frame(tb.other_board()))
+            force = {name: et.in_force(shots, review, dict(name=name, file=f'run/{name}.raw', board='b')) for name in ('again', 'other')}
+        said = {cell: (row['says'], row.get('reader'), row.get('sure')) for (_, cell), row in rows.items()}
+        self.assertEqual(said, {'2,2': ('same', 'Water', True), '3,2': ('other colour', 'Fire', True), '0,0': ('other colour', 'Heart*', False), '1,1': ('not read', None, None)})
+        self.assertEqual({row['cell']: (row['says'], row['sure']) for row in force['again']}, {'2,2': ('same', True), '3,2': ('other colour', True), '0,0': ('other colour', False)})
+        self.assertEqual(force['other'], [])
+
+
 class Tables(unittest.TestCase):
     def printed(self, rows):
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -425,6 +453,30 @@ class Tables(unittest.TestCase):
         self.assertEqual([row['what'] for row in rows], ['the answers in memory', 'after a change of provisional.jsonl alone', 'the next plan'])
         self.assertEqual({name for name in seen[0] | seen[1] if seen[0].get(name) != seen[1].get(name)}, {'provisional.jsonl'})
         self.assertEqual(seen[1], seen[2])
+
+    def test_the_time_table_with_answers(self):
+        """Two cells are asked, one after the other; the first check before the touch comes too late. Each step is one row, and at the end the copy has no answer of the run."""
+        with tempfile.TemporaryDirectory() as tmp:
+            review, path = store(tmp), picture(tmp, 'asked', tb.PLAIN)
+            et.Answers(review, Path(tmp)).give(path, '5,4', 'water', 'normal')   # an old record of the copy
+            (Path(tmp) / 'run.raw').write_bytes(tb.frame())
+            late = iter(['capture_too_old', 'go', 'go'])
+
+            def planned():
+                stops = [cell for cell in ('2,2', '4,3') if not any(review_queue.item(review, key)['col'] == int(cell[0]) and review_queue.item(review, key)['row'] == int(cell[2]) for key in judge_store.load(review))]
+                return dict(code='unknown_rune', check='cell check', cells=[(stops[0], 'Water')]) if stops else dict(code='path', plan='p')
+
+            class Desk:
+                shots = Path(tmp)
+                ask = staticmethod(lambda case, rules: planned())
+                again = staticmethod(planned)
+                another = staticmethod(lambda raw: raw)
+                confirm = staticmethod(lambda plan, live: dict(code=next(late), text='', age_ms=1, ms={}))
+            before = content(review)
+            rows = list(et.timed(Desk, et.Answers(review, Path(tmp)), dict(name='run', file='run.raw', code='unknown_rune'), 1))
+            self.assertEqual(content(review), before)
+        self.assertEqual([(row['what'].split(',')[0], row['code']) for row in rows[3:]], [('the record of one answer (item and store)', None), ('the first plan after an answer', 'unknown_rune'), ('the record of one answer (item and store)', None),
+                         ('the first plan after an answer', 'path'), ('the next plan with the answers', 'path'), ('the check before the touch', 'capture_too_old'), ('the check before the touch', 'go'), ('the next plan with the answers', 'path'), ('the check before the touch', 'go')])
 
 
 if __name__ == '__main__':

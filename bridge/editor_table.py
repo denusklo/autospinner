@@ -511,24 +511,28 @@ def timed(desk, answers, case, rounds):
         yield one('the next plan', desk.again)[0]
         if start['code'] not in ASKED:
             continue
+        plan, given = start, set()
         with patch.object(judge_store, 'decide', app_rule):   # as `Answers.count`, but each use is written as the tools write it
-            (cell, label), state = start['cells'][0], 'normal' if start['check'] == 'cell check' else 'enhanced'
-            yield one('the record of the answer (item and store)', lambda: answers.give(answers.picture(raw), cell, colours_of(label)[0], state))[0]
-            for what in ('the first plan with the answer', 'the next plan with the answer'):
-                row, plan = one(what, desk.again)
+            while plan['code'] in ASKED and (new := [(cell, label) for cell, label in plan['cells'] if cell not in given]):
+                for cell, label in new:
+                    given.add(cell)
+                    state = 'normal' if plan['check'] == 'cell check' else 'enhanced'
+                    yield one('the record of one answer (item and store)', lambda: answers.give(answers.picture(raw), cell, colours_of(label)[0], state))[0]   # noqa: B023  called at once
+                row, plan = one('the first plan after an answer', desk.again)
                 yield row
-            if plan['code'] == 'path':
-                for attempt in (1, 2, 3):   # the app captures again when the frame was too old
-                    row, live = one(f'the check before the touch, try {attempt}', lambda: desk.confirm(plan['plan'], desk.another(raw)))
-                    yield dict(row, text=live['text'], age_ms=live['age_ms'])
-                    if live['code'] != 'capture_too_old':
-                        break
-        with answers.count():
+            row, plan = one('the next plan with the answers, no file changed by hand', desk.again)
+            yield row
+            for attempt in (1, 2, 3) if plan['code'] == 'path' else ():   # the app captures again when the frame was too old
+                row, live = one(f'the check before the touch, try {attempt}', lambda: desk.confirm(plan['plan'], desk.another(raw)))   # noqa: B023
+                yield dict(row, text=live['text'], age_ms=live['age_ms'])
+                if live['code'] != 'capture_too_old':
+                    break
+        with answers.count():   # the same with the uses kept in memory
             desk.again()
-            row, plan = one('the next plan with the answer, its uses not written', desk.again)
+            row, plan = one('the next plan with the answers, their uses not written', desk.again)
             yield row
             if plan['code'] == 'path':
-                row, live = one('the check before the touch, its uses not written', lambda: desk.confirm(plan['plan'], desk.another(raw)))
+                row, live = one('the check before the touch, their uses not written', lambda: desk.confirm(plan['plan'], desk.another(raw)))   # noqa: B023
                 yield dict(row, text=live['text'], age_ms=live['age_ms'])
     answers.clear()
 

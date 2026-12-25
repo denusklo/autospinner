@@ -871,7 +871,7 @@ class Looks(Http):
             answer = self.app.result(plan, self.hidden())
         self.assertEqual(seen, [(1, 3), (2, 3), (3, 3)])
         self.assertEqual((answer['settled'], answer['wave'], answer['sub_wave'], answer['auto']['code']), (True, 'unknown', 'unknown', 'bar_unreadable'), answer)
-        self.assertEqual(self.app.plan(self.shot(60, other_board()))['refused']['code'], 'auto_stopped')
+        self.assertEqual(self.app.plan(self.shot(60, other_board()))['refused']['code'], 'wave_unsure')   # review 138, M1: the question about the enemy, before the stop of auto-wave (as `hp_bar_ended`)
 
     def test_a_real_change_behind_a_hidden_capture_still_stops(self):
         for after, wave, sub, code in ((lambda: frame(other_board(), bars='one_a100', art=200), 'changed', 'ended', 'wave_changed'), (lambda: self.shot(99, other_board()), 'unknown', 'ended', 'bar_ended'),
@@ -1128,7 +1128,7 @@ class Looks(Http):
         self.assertEqual((answer['wave'], answer['sub_wave'], answer.get('again')), ('unknown', 'same', None), answer)
         self.assertEqual(answer['auto'], dict(may_continue=False, reason=answer['auto']['reason'], code='count_scene', phone=phone_texts.STOPS['count_scene']), answer)
         self.assertIn('a reading that decides nothing: `counter`', self.log())
-        self.assertEqual(self.app.plan(self.shot(60, other_board(), **still))['refused']['code'], 'auto_stopped')
+        self.assertEqual(self.app.plan(self.shot(60, other_board(), **still))['refused']['code'], 'wave_unsure')
 
     def test_a_real_step_of_a_count_stops(self):
         """gods-night/b p1: the next wave had the same two enemies with full bars at the same places. Only the coin count told the two waves apart."""
@@ -1153,7 +1153,7 @@ class Looks(Http):
                 answer = self.judged(plan, self.shot(60, other_board(), **after))
                 self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']['may_continue'], answer['auto']['code']), ('unknown', 'same', False, 'picture_moved'), answer)
                 self.assertEqual('a reading that decides nothing: `coins`' in self.log(), note)
-                self.assertEqual(self.app.plan(self.shot(60, other_board(), **look))['refused']['code'], 'auto_stopped')
+                self.assertEqual(self.app.plan(self.shot(60, other_board(), **look))['refused']['code'], 'wave_unsure')
         plan = self.move(80, **look)   # a bar that is full again ends a sub-wave, whatever the counts say
         answer = self.judged(plan, self.shot(100, other_board(), art=200, **look))
         self.assertEqual((answer['auto']['may_continue'], answer['sub_wave']), (False, 'ended'), answer)

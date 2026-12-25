@@ -1687,6 +1687,17 @@ class Word(Http):
         self.assertEqual(self.app.plan(self.shot(60, other_board()))['refused']['code'], 'auto_stopped')   # the reading beside the next plan: the team HP is low
         type(self).screen = {}
         self.assertEqual(self.then(self.shot(60, other_board())), 'dropped')
+        self.app.start()   # preview has no stop: the reading beside the next plan is a warning, and it takes the word away all the same
+        self.app.post('session/wave', dict(step='same', icon_read='unknown'))
+        plan = self.go(self.shot(), self.shot())
+        type(self).screen = dict(hp=(300, 1000))
+        answer = self.after(plan, self.shot(60, other_board()))
+        self.assertEqual((answer['wave'], answer['sub_wave'], self.session.icon), ('same', 'same', 'unknown'), answer)
+        warned = self.app.plan(frame=answer['frame_ids'][-1])
+        self.assertTrue(any('below 35 percent' in text for text in warned['warnings']), warned)
+        self.assertIsNone(self.session.icon)
+        type(self).screen = {}
+        self.assertEqual(self.app.plan(self.shot(60, other_board()))['icon']['code'], 'icon_unnamed')
 
     def test_the_steps_that_drop_the_word(self):
         for name, step in (('next', dict(step='next')), ('other flags', dict(flags={'--first-combos': '3+'})), ('the empty text', dict(icon_read=''))):

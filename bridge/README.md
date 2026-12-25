@@ -35,6 +35,7 @@ It needs only the packages of `requirements.txt`. The server is `http.server` of
 | `first_live.py` | the kinds of board that no live wave has proven (work order 127 round 2): the plan answer names them, auto-wave stops for such a turn. ONE list; an entry leaves it only after its live proof |
 | `answers.py` | the saved answers of the user, read again only when a file changed |
 | `nodepool.py`, `warm_node.js` | `phone/autospin.js` in node processes that are ready before the request |
+| `session_report.py` | what happened in one session, as one table: each GO with its `age_ms`, each refusal, look again and stop of auto-wave (`python bridge/session_report.py FOLDER`, also while the service runs) |
 | `replay_client.py` | the recorded sends and arena battles against the service, the two searches, the time table |
 | `auto_stops.py`, `golden/auto-moves.json` | how often auto-wave stops on the recorded battles and why; the recorded moves with what really happened after each |
 | `golden_events.py`, `golden/touch-events.json` | the event lists against the packets of `drag.py`; the file for the tests of the app |

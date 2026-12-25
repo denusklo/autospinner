@@ -16,8 +16,13 @@ import kotlin.concurrent.thread
 /**
  * Why there is no touch: every failure is one of these. The message is the text for the status line.
  * [again] is the hint of the service: `fresh_frame`, `new_plan` or `look`. [enemy]: the service refused because it wants to hear something about the enemy.
+ * [phone]: the short text of the service for the bar (`refused.phone`, or `auto.phone` of a stop); null: the answer had none, or the reason is one of the app. [text] is then for the log only: the text of the
+ * service comes from the tools of the PC and can name their commands.
+ * [retry]: `again` beside `refused` (bridge/PROTOCOL.md, "Another capture"): the service keeps the plan open and asks for one more live frame of the same screen.
  */
-class Fault(val kind: Kind, val code: String, val text: String, val again: String = "look", val cells: List<Cell> = emptyList(), val enemy: Enemy? = null) : Exception(text) {
+class Fault(
+    val kind: Kind, val code: String, val text: String, val again: String = "look", val cells: List<Cell> = emptyList(), val enemy: Enemy? = null, val phone: String? = null, val retry: Again? = null,
+) : Exception(text) {
     enum class Kind {
         /** The service judged and said no. */
         REFUSED,
@@ -198,7 +203,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             }
             a.fieldsOrNull("refused")?.let { r ->
                 val text = r.text("text")
-                throw Fault(Fault.Kind.REFUSED, r.text("code"), short(text), r.text("again"), r.texts("cells").map(Cell::of), Answers.enemy(r.text("code"), text))
+                throw Fault(Fault.Kind.REFUSED, r.text("code"), short(text), r.text("again"), r.texts("cells").map(Cell::of), Answers.enemy(r.text("code"), text), Answers.phone(r), Answers.again(a))
             }
             return read(a)
         } catch (e: Broken) {

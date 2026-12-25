@@ -8,7 +8,7 @@ Status: COMPLETE. The Mac mini of the user runs the Gradle tests of `android/` f
 - **The merge check stays on the PC:** `node docs/shared-harness/harness-check.js --android`. A PASS of the second machine never replaces it. A FAIL there is a reason to look.
 - `INCOMPLETE` (exit 3) is neither a pass nor a failure. Read the cause in the last line, remove it, and run again.
 - **An APK from the second machine is never for the phone.** Another debug key signs it. Android refuses it as an update, and to uninstall the app deletes its settings. The command does not send the APK back. (Its content is right: for commit `494f686` each byte outside of the signature was equal to a clean build on the PC.)
-- Not in the check: a test that is right on macOS and wrong on Windows (line ends, paths), the emulator tests of `android/recorder/`, and `LiveServiceTest` (it skips on the PC too).
+- Not in the check: a test that is right on macOS and wrong on Windows (line ends, paths), the emulator tests of `android/recorder/`, and each test on the list of permitted skips (section 2).
 
 ## 2. The command (on the PC)
 
@@ -16,13 +16,37 @@ Status: COMPLETE. The Mac mini of the user runs the Gradle tests of `android/` f
 node docs/shared-harness/remote-android.js [COMMIT] [--build]
 ```
 
-- Without COMMIT it takes `HEAD`. Only committed files run. `--build` also makes the debug APK and prints its size and SHA-256.
+- Without COMMIT it takes the `HEAD` of the worktree in which you start it. `--build` also makes the debug APK and prints its size and SHA-256.
+- Only committed files run. If the worktree of the commit has uncommitted files, the first and the last line say `NOT in it: N uncommitted file(s)`.
 - It is a watched job (`remote-android-ORDER`). The result of every test is in a JSON file. The line `REPORT:` names it.
 - Exit 0 PASS, 1 FAIL (a test failed, or the commit does not build), 2 refused here, 3 INCOMPLETE. The header of the file has the full rules.
 - One call at a time runs there. A second call waits (`--wait`). A test tier of `run-tests.js` can run beside it. The output names the load.
-- The PC counts the tests of the commit by itself, by name. A test without a result, a result of another test, a skipped test that runs on the PC, another commit, a changed tree, settings of its own in the Gradle folder there (`gradle.properties`, `init.d`) and a lost connection are never a PASS.
+- The PC counts the tests of the commit by itself, by name. These are never a PASS: a test without a result, a result of another test, a skipped test that is not on the list (below), another commit, a changed tree, settings of its own in the Gradle folder there (`gradle.properties`, `init.d`) and a lost connection.
+- The last line has the first three names of each gap. The output has one line for each name (`SKIPPED`, `NO RESULT`, `NOT PLANNED`, `FAILED`), and the JSON file has all of them.
 
 It needs one local file on the PC, `<main folder>/.git/info/remote-run.json`. All worktrees see it, and Git cannot track it: `{"host": "SSH_ALIAS"}`. `host` is an entry of the ssh configuration of the user with a key that needs no password. Other keys in this file belong to other programs.
+
+### The permitted skips
+
+`docs/shared-harness/android-skips.json` names each test that can skip there, as `CLASS :: TEST`, with the reason. There are no patterns. Today these are the four tests of `LiveServiceTest`: a person runs them by hand against the real service.
+
+- A skipped test that is not on the list makes the call INCOMPLETE, with its name. The last line of a pass says how many tests skipped, and that each one is on the list.
+- An entry without its test in the commit is an error: `REFUSED`, exit 2, and nothing runs. If a test gets another name, change the entry in the same commit.
+- The list of the commit counts, not the file in your folder. A commit from before this list has none. Then the list in the `HEAD` of the worktree of the program counts. The first line says which list it is.
+- The list excuses only a skip. A test on the list that fails is a FAIL, and one without a result is INCOMPLETE.
+- The program cannot see why a test skipped: the result files of Gradle do not say it.
+
+A branch from before the merge of order 137 does not have all four tests, so the call refuses it. Merge master into the branch, or send a trial merge. This is a commit without a branch:
+
+```
+T=$(git merge-tree --write-tree HEAD master) && node docs/shared-harness/remote-android.js $(git commit-tree "$T" -p HEAD -p master -m "trial merge")
+```
+
+To add a test to the list:
+
+1. Make sure that the test cannot run without a person or a program that is not there. If a small change lets it run, change the test.
+2. Add `{"test": "PACKAGE.CLASS :: NAME", "reason": "..."}` in the commit that adds the test. The reason has 20 characters or more.
+3. Tell the reviewer of the order about the new entry.
 
 ## 3. What is installed there
 
@@ -77,7 +101,11 @@ Both `ANDROID_` folders of the state are necessary. With only one of them, `sdkm
 
 ## 6. A first build, and new versions
 
-The calls run Gradle with `--offline`. A commit that needs a new library, plugin or Gradle version ends INCOMPLETE with `No cached version of ... available for offline mode`. Then one build with the network is necessary. From the PC, `COMMIT` is that commit:
+The calls run Gradle with `--offline`. A commit that needs a new library or plugin ends INCOMPLETE with `No cached version of ... available for offline mode`.
+
+The Gradle wrapper does not know `--offline`. It would download another Gradle version without a question. So the call looks for the version of the commit first. If it is not there, the call ends INCOMPLETE before the wrapper starts (`the Gradle version of the commit (gradle-X-bin.zip) is not installed there`).
+
+In both cases one build with the network is necessary. From the PC, `COMMIT` is that commit:
 
 ```
 git push SSH_ALIAS:.autospinner-android/repo.git COMMIT:refs/remote-android/first
@@ -93,6 +121,7 @@ cd ~/.autospinner-android && git -C repo.git worktree remove ../runs/first
 
 - `runs/ID` stays when a run changed the tree (the last line names it). Look at it, then `git -C ~/.autospinner-android/repo.git worktree remove --force ~/.autospinner-android/runs/ID`.
 - `lock` holds the process ID of the call that runs. The next call takes it when this process has ended. If another program has this number now, delete the file.
+- `repo.git` keeps one ref for each different COMMIT text, `refs/remote-android/NAME`. A ref does no harm. To delete one: `git -C ~/.autospinner-android/repo.git update-ref -d refs/remote-android/NAME`.
 
 ## 8. An emulator there (not installed, a later order)
 

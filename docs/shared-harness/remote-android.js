@@ -3,27 +3,33 @@ Status: COMPLETE
 Purpose: Run the Android tests of ONE commit on the second machine (the Mac mini) and bring the result of every test back (work order 146, issue #124). No Gradle runs on this PC.
          The result is an EARLY check for work in android/. The merge check stays `harness-check.js --android` on the PC (docs/shared-harness/SECOND-MACHINE-ANDROID.md, section 1).
 Usage: node docs/shared-harness/remote-android.js [COMMIT] [--build] [--wait MIN] [--limit MIN] [--config FILE]
-  COMMIT    default HEAD. Only what is committed runs: a NOTE counts the uncommitted files of this folder.
+  COMMIT    default HEAD of the worktree that you call it from (from outside of the repository: of the worktree of this file). Only what is committed runs: the first and the last line
+            count the uncommitted files of the worktree of the named branch, else those of your worktree when its HEAD is in the commit.
   --build   also the debug APK, as `harness-check.js --android` does. The APK is not sent back: another debug key signs it there, so it is never for the phone.
   --wait    minutes to wait while another call runs there (default 10). --limit: minutes for the whole call (default 20; a run takes about 1).
-It starts itself as a watched job (watch-job.js), so the watchdog tells the commander when it ended. The job is `remote-android-NAME`: NAME comes from COMMIT, or from the branch here
-(wo/wo137 gives wo137). --direct leaves the job out.
+It starts itself as a watched job (watch-job.js), so the watchdog tells the commander when it ended. The job is `remote-android-NAME`: NAME comes from COMMIT, or from the branch of your
+worktree (wo/wo137 gives wo137). --direct leaves the job out.
 Local settings (this machine only, never tracked): JSON in <git common dir>/info/remote-run.json, or --config FILE, or env REMOTE_RUN_CONFIG: {"host": "SSH_ALIAS"}
   host      an entry of the ssh configuration of the user. An address, a host name or a user name belongs in this file only.
   android   optional: the folder with the tools there, counted from the home folder (default .autospinner-android). Other keys belong to other programs.
 What happens:
-  1. This side reads the names of the planned tests from git: each @Test in the test sources (src/test...) of the modules in android/.
+  1. This side reads the names of the planned tests from git: each @Test in the test sources (src/test...) of the modules in android/. It reads the list of the permitted skips too:
+     android-skips.json beside this file, `class :: test` and a reason for each, no patterns. The list of the commit counts, because tests and list change together. A commit from before
+     order 146 has no list: then the one of HEAD beside this file counts. An entry whose test is not in the commit is an error (exit 2), so a stale list is never silent.
   2. `git push` of the commit over ssh into the bare repository there, to refs/remote-android/NAME. Nothing goes to GitHub.
   3. The agent (the text between <agent> and </agent> below) goes with the call and runs there. It makes a NEW worktree for this run, so no result of another run can be in it. It starts
      the Gradle wrapper of the commit with the options and tasks of `harness-check.js --android`, sends the result files of Gradle back and removes the worktree. A tree with a change stays.
+     It refuses a commit with a Gradle version that is not installed there: the wrapper does not know --offline and would download it.
   4. This side judges. PASS needs ALL of these: exit 0 of Gradle; the tree there at the asked commit and without a change after the run; one result of this run for each planned
-     test, and no other result; no failed test; no skipped test outside of SKIPPED_ON_THE_PC_TOO; the JDK version of android/README.md; no settings of its own in the Gradle folder there;
-     with --build also the APK.
+     test, and no other result; no failed test; each skipped test by its exact name in the list of the permitted skips; the JDK version of android/README.md; no settings of its own in the
+     Gradle folder there; with --build also the APK.
 A lost connection is INCOMPLETE, never a pass. A sign of life goes to the agent every 10 s. When its input ends or stays silent for 60 s, the agent ends its own Gradle processes (by
 process ID, from the parent IDs), removes the worktree and gives the lock back.
 Exit codes: 0 PASS; 1 FAIL: a test failed, or Gradle failed in a task that is no test task (a compile error); 2 refused here (wrong use, no settings, no such commit, a test that cannot
-  be counted); 3 INCOMPLETE: no complete result (connection, limit, busy, fewer tests than planned, a changed tree, something that is missing there). The last line says which.
-NOT seen: a change of the tree that is taken back before the end of the run; a test that needs Windows (line ends, paths, times): only the merge check on the PC sees it.
+  be counted, a list of permitted skips that is wrong or stale); 3 INCOMPLETE: no complete result (connection, limit, busy, fewer tests than planned, a skipped test that is not on the
+  list, a changed tree, something that is missing there). The last line says which.
+NOT seen: a change of the tree that is taken back before the end of the run; WHY a test skipped (the result files of Gradle do not say it, so a test of the list can skip for another reason);
+  a test that needs Windows (line ends, paths, times): only the merge check on the PC sees it.
 Tests: test-remote-android.js (a stand-in for ssh and for Gradle, no network).
 */
 'use strict';
@@ -65,6 +71,18 @@ async function endFamily(child) {
   child.kill('SIGTERM');   // also when `ps` gave no table
   for (let n = 0; n < 40 && alive().length; n++) await pause(500);
   send(alive(), 'SIGKILL');
+}
+
+/** '' when the Gradle version of the tree is installed in the store, else its name. The wrapper does not know --offline: a version that is not there it would download without a question.
+ *  Its folder for an address has the MD5 of the address in base 36 as its name, and `ZIP.ok` in it when the version is whole. Another form of the settings than the usual one: not installed. */
+function gradleMissing(tree, store) {
+  let own = {};
+  try { own = Object.fromEntries(fs.readFileSync(path.join(tree, 'android', 'gradle', 'wrapper', 'gradle-wrapper.properties'), 'utf8').split(/\r?\n/).map(line => line.split(/=(.*)/))); } catch (_) { /* no file: no version */ }
+  const url = String(own.distributionUrl || '').replace(/\\/g, '');
+  const zip = url.split('/').pop();
+  const hash = BigInt(`0x${crypto.createHash('md5').update(url).digest('hex')}`).toString(36);
+  const usual = own.distributionBase === 'GRADLE_USER_HOME' && own.zipStoreBase === 'GRADLE_USER_HOME' && own.distributionPath === 'wrapper/dists' && own.zipStorePath === 'wrapper/dists';
+  return usual && fs.existsSync(path.join(store, 'wrapper', 'dists', zip.replace(/\.zip$/, ''), hash, `${zip}.ok`)) ? '' : zip || 'no address of a version';
 }
 
 /** One Android run at a time there. '' when the lock is ours, else who has it. This saves load only: the result does not depend on it, because each run has its own worktree. */
@@ -121,6 +139,8 @@ async function agent(a) {
     let jdk = '';
     try { jdk = (/^JAVA_VERSION="([^"]+)"/m.exec(fs.readFileSync(path.join(process.env.JAVA_HOME || '', 'release'), 'utf8')) || [])[1] || ''; } catch (_) { /* the other side refuses a result without it */ }
     const store = process.env.GRADLE_USER_HOME || path.join(os.homedir(), '.gradle');
+    const missing = gradleMissing(run, store);
+    if (missing) return await refuse(`the Gradle version of the commit (${missing}) is not installed there, and the wrapper would download it: SECOND-MACHINE-ANDROID.md, section 6`);
     const own = ['gradle.properties', 'init.gradle', 'init.gradle.kts', 'init.d'].filter(name => fs.existsSync(path.join(store, name)));   // each of them can change what a build does
     const [started, before] = [Date.now(), load()];
     await say('start', { platform: process.platform, jdk, load: before });
@@ -160,12 +180,12 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const FOLDER = '.autospinner-android';
 const SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
 const JDK_MAJOR = '17';   // android/README.md, "Toolchain"
-/** The test classes that skip in `harness-check.js --android` on the PC too (android/README.md, "Tests"): whole names. Another skipped test makes the result INCOMPLETE. */
-const SKIPPED_ON_THE_PC_TOO = ['dev.autospinner.client.session.LiveServiceTest'];
+const SKIPS = 'docs/shared-harness/android-skips.json';   // the permitted skips, for each `class :: test` a reason
 
 class Refused extends Error {}
 const git = (args, options = {}) => spawnSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, ...options });
 const some = (list, max = 3) => `${list.slice(0, max).join(', ')}${list.length > max ? ` and ${list.length - max} more` : ''}`;
+const notInIt = asked => (asked.uncommitted ? ` (NOT in it: ${asked.uncommitted} uncommitted file(s))` : '');   // behind the commit, in the first and in the last line
 
 // ---- the planned tests -----------------------------------------------------------------------------------------------------------
 /** Kotlin source without its texts and comments. A `${...}` in a text is code that can hold texts again, so the open texts are kept in a list, the inner one last. */
@@ -241,6 +261,34 @@ function plannedTests(commit) {
   return planOf(sources);
 }
 
+// ---- the permitted skips ----------------------------------------------------------------------------------------------------------
+/** The text of a list as Map(test -> reason). Throws when it is not whole, or when it names a test that is not planned: a stale entry is an error, never silent. */
+function readSkips(text, plan, list, advice) {
+  const wrong = why => new Refused(`the list of permitted skips ${list} (${SKIPS}): ${why}`);
+  let entries = null;
+  try { entries = JSON.parse(text).skips; } catch (error) { throw wrong(error.message); }
+  if (!Array.isArray(entries)) throw wrong('there is no list "skips"');
+  const skips = new Map();
+  for (const { test, reason } of entries.map(entry => entry || {})) {
+    if (typeof test !== 'string' || typeof reason !== 'string' || reason.trim().length < 20) throw wrong(`each entry needs a "test" and a "reason" of 20 characters or more (${test})`);
+    if (skips.has(test)) throw wrong(`${test} is there two times`);
+    skips.set(test, reason);
+  }
+  const stale = [...skips.keys()].filter(test => !plan.includes(test));
+  if (stale.length) throw wrong(`${stale.length} of its entries have no test in the commit: ${some(stale)}. ${advice}`);
+  return skips;
+}
+
+/** The permitted skips of a commit: {skips, list: which list it is}. Both places are read from git, so a list that is edited and not committed never counts. */
+function permittedSkips(commit, plan) {
+  const places = [[commit, 'of the commit', 'Correct the list'], ['HEAD', 'beside this program (the commit has none)', 'The commit is older than the list: merge master into its branch']];
+  for (const [ref, list, advice] of places) {
+    const shown = git(['show', `${ref}:${SKIPS}`]);
+    if (shown.status === 0) return { skips: readSkips(shown.stdout, plan, list, advice), list };
+  }
+  throw new Refused(`there is no list of permitted skips (${SKIPS}) in the commit and none beside this program`);
+}
+
 // ---- the results -----------------------------------------------------------------------------------------------------------------
 const plain = text => text.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(lt|gt|amp|quot|apos));/gi, (all, dec, hex, name) => (name ? { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }[name.toLowerCase()] : String.fromCodePoint(dec ? Number(dec) : parseInt(hex, 16))));
 const attribute = (tag, name) => { const m = new RegExp(`\\s${name}="([^"]*)"`).exec(tag); return m ? plain(m[1]) : ''; };
@@ -262,13 +310,15 @@ function readResults(xml, started) {
 }
 
 /**
- * The verdict: {code, line, tests}. asked: {commit, build, plan}. answer: {problem} when there is no result, else the result of the agent. output: what Gradle printed.
+ * The verdict: {code, line, tests, lacking, other}. asked: {commit, build, plan, skips, uncommitted}. answer: {problem} when there is no result, else the result of the agent. output: what
+ * Gradle printed. lacking: planned tests without a result. other: results without a planned test.
  * Another commit or a changed tree says nothing about the asked commit, so it is INCOMPLETE also when a test failed.
  */
 function judge(asked, answer, output = '') {
-  const verdict = (code, text) => ({ code, tests, line: `REMOTE_ANDROID ${['PASS', 'FAIL', '', 'INCOMPLETE'][code]} (${asked.build ? 'tests and debug APK' : 'tests'}, second machine) of ${asked.commit.slice(0, 12)}: ${text}` });
+  const what = `(${asked.build ? 'tests and debug APK' : 'tests'}, second machine) of ${asked.commit.slice(0, 12)}${notInIt(asked)}`;
+  const verdict = (code, text) => ({ code, tests, lacking, other, line: `REMOTE_ANDROID ${['PASS', 'FAIL', '', 'INCOMPLETE'][code]} ${what}: ${text}` });
   const incomplete = why => verdict(3, `${why}. Planned: ${asked.plan.length} tests. Not a pass and not a failure`);
-  let tests = [];
+  let [tests, lacking, other] = [[], asked.plan, []];
   if (answer.problem) return incomplete(answer.problem);
   if (answer.commit !== asked.commit) return incomplete(`the tree there was at another commit (${answer.commit || 'none'})`);
   if (!Array.isArray(answer.dirty) || answer.dirty.length) return incomplete(`the tree there has changes, so it is not the commit (${some(answer.dirty || ['git gave no answer'])}); it stays there for a look (${answer.folder} in the folder of the tools)`);
@@ -276,13 +326,14 @@ function judge(asked, answer, output = '') {
   const keys = tests.map(t => t.key);
   const of = status => tests.filter(t => t.status === status);
   const [passed, failed] = [of('passed').length, of('failed').map(t => t.key)];
-  const skipped = of('skipped').filter(t => !SKIPPED_ON_THE_PC_TOO.includes(t.className)).map(t => t.key);
-  const lacking = asked.plan.filter(key => !keys.includes(key));
-  const other = keys.filter((key, n) => !asked.plan.includes(key) || keys.indexOf(key) !== n);
+  const skipped = of('skipped').map(t => t.key);
+  const unlisted = skipped.filter(key => !asked.skips.has(key));
+  lacking = asked.plan.filter(key => !keys.includes(key));
+  other = keys.filter((key, n) => !asked.plan.includes(key) || keys.indexOf(key) !== n);
   const gaps = [];
   if (lacking.length) gaps.push(`${lacking.length} planned tests have no result: ${some(lacking)}`);
   if (other.length) gaps.push(`${other.length} results are for tests that this side does not find in the commit, or are there two times: ${some(other)}`);
-  if (skipped.length) gaps.push(`${skipped.length} tests were skipped there and run on the PC: ${some(skipped)}`);
+  if (unlisted.length) gaps.push(`${unlisted.length} tests were skipped there and are NOT on the list of permitted skips (${SKIPS}): ${some(unlisted)}`);
   if (!passed) gaps.push('no test passed');
   if (String(answer.jdk).split('.')[0] !== JDK_MAJOR) gaps.push(`the JDK there is ${answer.jdk || 'not known'}, android/README.md says ${JDK_MAJOR}`);
   if (!Array.isArray(answer.own) || answer.own.length) gaps.push(`Gradle there has settings of its own that the PC does not have (${some(answer.own || ['not known'])})`);
@@ -297,10 +348,27 @@ function judge(asked, answer, output = '') {
     return Number.isInteger(answer.exit) && task && !/:test\w*$/.test(task) && !/offline mode/.test(output) ? verdict(1, text) : incomplete(text);
   }
   if (gaps.length) return incomplete(gaps.join('; '));
-  return verdict(0, `${passed} of ${asked.plan.length} planned tests passed, ${of('skipped').length} skipped as on the PC, ${Number(answer.seconds).toFixed(0)} s. An early check, NOT the merge check`);
+  return verdict(0, `${passed} of ${asked.plan.length} planned tests passed, ${skipped.length} skipped${skipped.length ? ', each on the list of permitted skips' : ''}, ${Number(answer.seconds).toFixed(0)} s. An early check, NOT the merge check`);
 }
 
 // ---- the call --------------------------------------------------------------------------------------------------------------------
+/** The worktree of the caller: people start the program of another worktree too. From outside of this repository: the worktree of this file. */
+function callersFolder(from = process.cwd()) {
+  const at = folder => git(['-C', folder, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']).stdout.trim().split('\n');
+  const [top, common] = at(from);
+  return common && common === at(ROOT)[1] ? top : ROOT;
+}
+
+/** How many uncommitted files are not in the run: those of the worktree of the named branch, else those of the caller when its HEAD is in the commit (also below a trial merge). */
+function uncommittedFiles(name, commit, folder) {
+  const branch = `branch refs/heads/${name.replace(/^refs\/heads\//, '')}`;
+  const named = git(['worktree', 'list', '--porcelain']).stdout.split('\n\n').map(text => text.split('\n')).find(lines => lines.includes(branch));
+  const tree = named ? named[0].replace(/^worktree /, '') : git(['-C', folder, 'merge-base', '--is-ancestor', 'HEAD', commit]).status === 0 ? folder : '';
+  if (!tree) return 0;
+  const status = git(['-C', tree, '--no-optional-locks', 'status', '--porcelain']);   // no lock: it can be the folder of another agent
+  return status.status === 0 ? status.stdout.split('\n').filter(Boolean).length : 'an unknown number of';
+}
+
 function readSettings(given, env = process.env) {
   const file = given || env.REMOTE_RUN_CONFIG || path.join(git(['rev-parse', '--path-format=absolute', '--git-common-dir']).stdout.trim(), 'info', 'remote-run.json');
   let data;
@@ -374,29 +442,35 @@ function parse(argv) {
 async function main(argv) {
   const o = parse(argv);
   const settings = readSettings(o.config);
-  const commit = git(['rev-parse', '--verify', '--quiet', `${o.commit || 'HEAD'}^{commit}`]).stdout.trim();
+  const folder = callersFolder();
+  const commit = git(['-C', folder, 'rev-parse', '--verify', '--quiet', `${o.commit || 'HEAD'}^{commit}`]).stdout.trim();
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Refused(`${o.commit || 'HEAD'} is not a commit of this repository`);
-  const asked = { commit, build: o.build, plan: plannedTests(commit) };
-  const name = (o.commit && o.commit !== 'HEAD' ? o.commit : git(['branch', '--show-current']).stdout.trim()).replace(/^(refs\/heads\/)?(wo\/)?/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'run';
+  const plan = plannedTests(commit);
+  const asked = { commit, build: o.build, plan, ...permittedSkips(commit, plan) };
+  const name = (o.commit && o.commit !== 'HEAD' ? o.commit : git(['-C', folder, 'branch', '--show-current']).stdout.trim()).replace(/^(refs\/heads\/)?(wo\/)?/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'run';
   if (!o.direct) return spawnSync(process.execPath, [path.join(__dirname, 'watch-job.js'), `remote-android-${name}`, '--', process.execPath, __filename, ...argv, '--direct'], { stdio: 'inherit' }).status ?? 3;
-  const dirty = git(['status', '--porcelain']).stdout.split('\n').filter(Boolean).length;
-  console.log(`REMOTE_ANDROID ${commit} (${name}): ${asked.plan.length} tests planned${o.build ? ', and the debug APK' : ''}${dirty ? `; NOTE: ${dirty} uncommitted file(s) of this folder are not part of it` : ''}`);
+  asked.uncommitted = uncommittedFiles(o.commit, commit, folder);
+  console.log(`REMOTE_ANDROID ${commit}${notInIt(asked)}, job name ${name}: ${plan.length} tests planned, ${asked.skips.size} of them on the list of permitted skips ${asked.list}${o.build ? '; and the debug APK' : ''}`);
   const program = settings.ssh.map(word => `"${word.replace(/\\/g, '/')}"`).join(' ');
   const sent = git(['push', '--quiet', `${settings.host}:${settings.android}/repo.git`, `+${commit}:refs/remote-android/${name}`], { env: { ...process.env, GIT_SSH_COMMAND: program, GIT_SSH_VARIANT: 'ssh', GIT_TERMINAL_PROMPT: '0' } });
   const { answer, output } = sent.status === 0 ? await callAgent(settings, { nonce: crypto.randomBytes(8).toString('hex'), commit, build: o.build, waitMin: o.waitMin, silenceSec: o.silenceSec }, o)
     : { answer: { problem: `the commit could not be sent (git push, exit ${sent.status}: ${String(sent.stderr).trim().split(/\r?\n/).pop()})` }, output: '' };
   const verdict = judge(asked, answer, output);
-  for (const t of verdict.tests) if (t.status !== 'passed') console.log(`${t.status.toUpperCase()} ${t.key}${t.message ? `: ${t.message}` : ''}`);
+  const why = t => (t.status === 'skipped' ? asked.skips.get(t.key) || 'NOT on the list of permitted skips' : t.message);
+  for (const t of verdict.tests) if (t.status !== 'passed') console.log(`${t.status.toUpperCase()} ${t.key}${why(t) ? `: ${why(t)}` : ''}`);
+  if (verdict.tests.length) for (const key of verdict.lacking) console.log(`NO RESULT ${key}`);   // without any result this is the whole plan: the report has it
+  for (const key of verdict.other) console.log(`NOT PLANNED ${key}`);
   if (answer.load) console.log(`LOAD there: ${answer.load.join('; at the end ')}`);
   if (answer.apk) console.log(`APK there: ${answer.apk.bytes} bytes, SHA-256 ${answer.apk.sha256} (signed with the debug key of that machine: never for the phone)`);
-  const folder = path.join(path.dirname(require('./watch-job.js').jobsDir()), 'results');
-  const report = path.join(folder, `remote-android-${commit.slice(0, 12)}-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '')}-${process.pid}.json`);
+  const results = path.join(path.dirname(require('./watch-job.js').jobsDir()), 'results');
+  const report = path.join(results, `remote-android-${commit.slice(0, 12)}-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '')}-${process.pid}.json`);
   const { xml, ...rest } = answer;
-  fs.mkdirSync(folder, { recursive: true });
-  fs.writeFileSync(report, JSON.stringify({ schema: 1, asked: { ...asked, plan: asked.plan.length }, code: verdict.code, line: verdict.line, ...rest, tests: verdict.tests }, null, 1));
+  fs.mkdirSync(results, { recursive: true });
+  const { code, line, tests, lacking, other } = verdict;
+  fs.writeFileSync(report, JSON.stringify({ schema: 1, asked: { ...asked, plan: plan.length, skips: Object.fromEntries(asked.skips) }, code, line, ...rest, tests, lacking, other }, null, 1));
   console.log(`REPORT: ${report}`);
-  console.log(verdict.line);
-  return verdict.code;
+  console.log(line);
+  return code;
 }
 
 if (require.main === module) {
@@ -408,4 +482,4 @@ if (require.main === module) {
     });
   }
 }
-module.exports = { testsOf, planOf, plannedTests, readResults, judge, gradleArgs, familyOf, takeLock, readSettings, parse, commandThere, Refused, SKIPPED_ON_THE_PC_TOO };
+module.exports = { testsOf, planOf, plannedTests, readSkips, permittedSkips, readResults, judge, gradleArgs, gradleMissing, familyOf, takeLock, callersFolder, uncommittedFiles, readSettings, parse, commandThere, Refused, SKIPS };

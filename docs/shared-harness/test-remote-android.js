@@ -3,7 +3,7 @@ Status: COMPLETE
 Purpose: Tests of remote-android.js (work order 146, issue #124). The main point: only a whole result of THIS run of THIS commit is a PASS. Everything else is FAIL or INCOMPLETE.
          The verdict is tested with made-up results. The whole way of a commit is tested with a stand-in for ssh, which runs the command in a folder of this machine that plays the
          home folder there, and with a stand-in for the Gradle wrapper in the commit. No network, no Gradle, no phone.
-         NOT tested on Windows: that the agent ends the Gradle processes after a lost connection (it reads `ps`). There the stand-in ends by itself; elsewhere only the agent can end it.
+         One test cannot run on Windows and prints `SKIP name :: reason` there: that the agent ends the Gradle processes after a lost connection (it reads `ps`).
 Usage: node docs/shared-harness/test-remote-android.js [TEXT]      TEXT: only the tests with this text in their name
 */
 'use strict';
@@ -14,6 +14,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const remote = require('./remote-android.js');
+const runner = require('./run-tests.js');
 const { androidStep } = require('./harness-check.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -21,14 +22,16 @@ const WINDOWS = process.platform === 'win32';
 const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'remote-android-')));
 process.on('exit', () => { try { fs.rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js goes with the run */ } });
 const tests = [];
-const test = (name, fn) => tests.push([name, fn]);
+/** `skip`: why the test cannot run on this machine ('' when it can). */
+const test = (name, fn, skip = '') => tests.push([name, fn, skip]);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const lastLine = out => out.trim().split(/\r?\n/).pop();
 
 // ---- the verdict -----------------------------------------------------------------------------------------------------------------
 const COMMIT = 'a'.repeat(40);
-const LIVE = `${remote.SKIPPED_ON_THE_PC_TOO[0]} :: plays`;
+const LIVE = 'p.LiveTest :: plays';
 const PLAN = ['p.ATest :: one', 'p.ATest :: two', LIVE];
+const PERMITTED = new Map([[LIVE, 'it needs a service that does not run here']]);
 const STARTED = Date.parse('2026-12-25T10:00:00.000Z');
 /** A result file of Gradle: suite('p.ATest', {one: '', two: '<skipped/>'}). */
 function suite(name, cases, { count = Object.keys(cases).length, at = '2026-12-25T10:00:05.123Z' } = {}) {
@@ -36,17 +39,35 @@ function suite(name, cases, { count = Object.keys(cases).length, at = '2026-12-2
   return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="${name}" tests="${count}" skipped="0" failures="0" errors="0" timestamp="${at}" time="1.0">\n  <properties/>\n${rows.join('\n')}\n  <system-out><![CDATA[]]></system-out>\n</testsuite>\n`;
 }
 const FAILURE = '<failure message="java.lang.AssertionError: expected:&lt;1&gt; but was:&lt;2&gt;" type="java.lang.AssertionError">trace</failure>';
-const live = suite(remote.SKIPPED_ON_THE_PC_TOO[0], { plays: '<skipped/>' });
+const live = suite('p.LiveTest', { plays: '<skipped/>' });
 const good = (change = {}) => ({ exit: 0, folder: 'runs/x', commit: COMMIT, dirty: [], jdk: '17.0.12', own: [], started: STARTED, seconds: 44, load: [], apk: null, xml: { 'app/a.xml': suite('p.ATest', { one: '', two: '' }), 'app/l.xml': live }, ...change });
-const judge = (answer, { build = false, plan = PLAN, output = '' } = {}) => remote.judge({ commit: COMMIT, build, plan }, answer, output);
+const judge = (answer, { build = false, plan = PLAN, output = '', skips = PERMITTED, uncommitted = 0 } = {}) => remote.judge({ commit: COMMIT, build, plan, skips, uncommitted }, answer, output);
 const wrong = (task, last) => `> Task ${task} FAILED\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task '${task}'.\n> A worker had a problem\n   > ${last}\n\n* Try:\n> Run with --scan\n`;
 
 test('PASS: every planned test has its result; the line names the second machine, the count and that this is no merge check', () => {
   const { code, line, tests: rows } = judge(good());
   assert.strictEqual(code, 0);
-  assert.strictEqual(line, 'REMOTE_ANDROID PASS (tests, second machine) of aaaaaaaaaaaa: 2 of 3 planned tests passed, 1 skipped as on the PC, 44 s. An early check, NOT the merge check');
+  assert.strictEqual(line, 'REMOTE_ANDROID PASS (tests, second machine) of aaaaaaaaaaaa: 2 of 3 planned tests passed, 1 skipped, each on the list of permitted skips, 44 s. An early check, NOT the merge check');
   assert.deepStrictEqual(rows.map(t => [t.key, t.status, t.seconds]), [['p.ATest :: one', 'passed', 0.5], ['p.ATest :: two', 'passed', 0.5], [LIVE, 'skipped', 0.5]]);
   assert.match(judge(good({ apk: { bytes: 5, sha256: 'x' } }), { build: true }).line, /^REMOTE_ANDROID PASS \(tests and debug APK, second machine\)/);
+  assert.match(judge(good({ xml: { a: good().xml['app/a.xml'] } }), { plan: PLAN.slice(0, 2), skips: new Map(), uncommitted: 3 }).line, / of aaaaaaaaaaaa \(NOT in it: 3 uncommitted file\(s\)\): 2 of 2 planned tests passed, 0 skipped, 44 s\. /);
+});
+
+test('the list excuses one thing: a skip of the test with this whole name. Not another test of the same class, not a longer name, not a failure, not a lost result', () => {
+  const xml = (name, cases) => good({ xml: { ...good().xml, 'app/l.xml': suite(name, cases) } });
+  for (const [name, cases, plan, words] of [
+    ['p.LiveTest', { plays: '<skipped/>', new: '<skipped/>' }, [...PLAN, 'p.LiveTest :: new'], /: 1 tests were skipped there and are NOT on the list of permitted skips \(docs\/shared-harness\/android-skips\.json\): p\.LiveTest :: new\. Planned: 4 tests/],
+    ['p.LiveTest2', { plays: '<skipped/>' }, ['p.ATest :: one', 'p.ATest :: two', 'p.LiveTest2 :: plays'], /NOT on the list .*: p\.LiveTest2 :: plays\./],
+    ['p.LiveTest', { 'plays again': '<skipped/>' }, ['p.ATest :: one', 'p.ATest :: two', 'p.LiveTest :: plays again'], /NOT on the list .*: p\.LiveTest :: plays again\./],
+  ]) {
+    const { code, line } = judge(xml(name, cases), { plan });
+    assert.strictEqual(code, 3, line);
+    assert.match(line, words);
+  }
+  assert.match(judge(good(), { skips: new Map() }).line, /^REMOTE_ANDROID INCOMPLETE .*: 1 tests were skipped there and are NOT on the list .*: p\.LiveTest :: plays\./);
+  assert.match(judge(xml('p.LiveTest', { plays: FAILURE })).line, /^REMOTE_ANDROID FAIL .*: 1 of 3 planned tests failed: p\.LiveTest :: plays$/);
+  assert.match(judge(good({ xml: { a: good().xml['app/a.xml'] } })).line, /^REMOTE_ANDROID INCOMPLETE .*: 1 planned tests have no result: p\.LiveTest :: plays\./);
+  assert.match(judge(good({ xml: { a: suite('p.ATest', { one: '', two: FAILURE }), l: suite('p.LiveTest', { plays: '<skipped/>', new: '<skipped/>' }) }, exit: 1 }), { plan: [...PLAN, 'p.LiveTest :: new'] }).line, /FAIL .*: p\.ATest :: two; and not complete: 1 tests were skipped there and are NOT on the list .*: p\.LiveTest :: new$/);
 });
 
 test('never PASS: each gap of a result is INCOMPLETE and has its own words, also when Gradle said "successful" (exit 0)', () => {
@@ -62,7 +83,7 @@ test('never PASS: each gap of a result is INCOMPLETE and has its own words, also
     [good({ xml: undefined }), /: 3 planned tests have no result/],
     [good(a({ one: '', two: '', three: '' })), /1 results are for tests that this side does not find in the commit, or are there two times: p\.ATest :: three/],
     [good({ xml: { ...good().xml, 'recorder/a.xml': suite('p.ATest', { one: '' }) } }), /or are there two times: p\.ATest :: one/],
-    [good(a({ one: '', two: '<skipped/>' })), /1 tests were skipped there and run on the PC: p\.ATest :: two/],
+    [good(a({ one: '', two: '<skipped/>' })), /1 tests were skipped there and are NOT on the list of permitted skips \(.*\): p\.ATest :: two/],
     [good({ xml: { 'app/a.xml': suite('p.ATest', { one: '', two: '' }, { count: 3 }), 'app/l.xml': live } }), /the result file app\/a\.xml is not whole/],
     [good({ xml: { 'app/a.xml': good().xml['app/a.xml'].slice(0, -20), 'app/l.xml': live } }), /the result file app\/a\.xml is not whole/],
     [good({ xml: { 'app/a.xml': suite('p.ATest', { one: '', two: '' }, { at: '2026-12-25T09:59:59.999Z' }), 'app/l.xml': live } }), /the result file app\/a\.xml is not of this run/],
@@ -82,6 +103,9 @@ test('never PASS: each gap of a result is INCOMPLETE and has its own words, also
     assert.match(line, /^REMOTE_ANDROID INCOMPLETE \(tests, second machine\) of aaaaaaaaaaaa: /);
     assert.match(line, words);
   }
+  const gap = judge(good(a({ one: '', three: '', four: '' })));
+  assert.deepStrictEqual([gap.lacking, gap.other], [['p.ATest :: two'], ['p.ATest :: three', 'p.ATest :: four']], 'all names, not only the three of the line');
+  assert.deepStrictEqual(judge({ problem: 'x' }).lacking, PLAN);
   assert.match(judge(good(), { plan: [LIVE] }).line, /INCOMPLETE.*does not find in the commit/);
   assert.match(judge(good({ xml: { l: live } }), { plan: [LIVE] }).line, /INCOMPLETE.*: no test passed\./, 'as in harness-check.js: a run without a test is no pass');
   for (const apk of [null, undefined, { bytes: 0 }]) assert.match(judge(good({ apk }), { build: true }).line, /INCOMPLETE \(tests and debug APK, second machine\).*there is no debug APK/);
@@ -89,6 +113,7 @@ test('never PASS: each gap of a result is INCOMPLETE and has its own words, also
 
 test('a failed test is FAIL, whatever Gradle said; not on another commit or in a changed tree', () => {
   const xml = { 'app/a.xml': suite('p.ATest', { one: '', two: FAILURE }), 'app/l.xml': live };
+  assert.strictEqual(judge(good({ xml: { ...xml, 'app/a.xml': xml['app/a.xml'].replace(/failure/g, 'error') } })).code, 1, 'the other word of JUnit for it');
   for (const exit of [1, 0]) {
     const { code, line, tests: rows } = judge(good({ xml, exit }));
     assert.deepStrictEqual([code, line], [1, 'REMOTE_ANDROID FAIL (tests, second machine) of aaaaaaaaaaaa: 1 of 3 planned tests failed: p.ATest :: two']);
@@ -140,20 +165,56 @@ test('a test that cannot be named is refused: the number of planned tests is nev
   assert.throws(() => remote.planOf({}), /the commit has no Android test/);
 });
 
-test('the real test sources of this commit: every @Test has a name, and the class that may skip is one of them', () => {
+test('the list of permitted skips: a test and a reason for each; an entry that is not whole, is there two times or has no test in the commit is refused', () => {
+  const read = skips => remote.readSkips(JSON.stringify({ skips }), PLAN, 'of X', 'Do Y');
+  const why = 'it needs a service that does not run here';
+  assert.deepStrictEqual([...read([{ test: LIVE, reason: why }])], [[LIVE, why]]);
+  assert.deepStrictEqual([...read([])], []);
+  assert.throws(() => read([{ test: LIVE, reason: why }, { test: 'p.LiveTest :: gone', reason: why }, { test: 'p.LiveTest', reason: why }]),
+    error => error instanceof remote.Refused && error.message === 'the list of permitted skips of X (docs/shared-harness/android-skips.json): 2 of its entries have no test in the commit: p.LiveTest :: gone, p.LiveTest. Do Y');
+  for (const [skips, words] of [[[{ test: LIVE }], /a "reason" of 20 characters/], [[{ test: LIVE, reason: 'flaky' }], /a "reason" of 20 characters/], [[{ reason: why }], /needs a "test"/], [[null], /needs a "test"/], [[LIVE], /needs a "test"/],
+    [[{ test: LIVE, reason: why }, { test: LIVE, reason: why }], /p\.LiveTest :: plays is there two times/], [undefined, /no list "skips"/], [{ [LIVE]: why }, /no list "skips"/]]) assert.throws(() => read(skips), words, JSON.stringify(skips));
+  for (const text of ['', 'null', '{"skips": [']) assert.throws(() => remote.readSkips(text, PLAN, 'of X', ''), remote.Refused, text);
+});
+
+test('the real test sources and the real list of this commit: every @Test has a name, and every permitted skip is one of them', () => {
   const plan = remote.plannedTests('HEAD');
-  const lines = spawnSync('git', ['-C', ROOT, 'grep', '-hE', '^[[:space:]]*@Test([^[:alnum:]_]|$)', 'HEAD', '--', 'android/*/src/test*'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).length;
-  assert.strictEqual(plan.length, lines);
-  assert.ok(plan.length >= 259, 'the number on master when this test was written');
-  for (const name of remote.SKIPPED_ON_THE_PC_TOO) assert.ok(plan.some(key => key.startsWith(`${name} :: `)), name);
+  // the first folder is there by its whole name, so that `run-tests.js --changed` runs this file for a change of the Kotlin tests
+  const lines = spawnSync('git', ['-C', ROOT, 'grep', '-hE', '@(org[.]junit[.])?Test([^[:alnum:]_]|$)', 'HEAD', '--', 'android/app/src/test/kotlin', 'android/*/src/test*'], { encoding: 'utf8' }).stdout.split('\n');
+  const code = lines.map(line => line.replace(/"(\\.|[^"\\])*"|\/\/.*/g, '')).filter(line => !/^\s*\/?\*/.test(line)).join('\n');   // without texts and comments; more than one @Test can be in a line
+  assert.strictEqual(plan.length, code.match(/@(org\.junit\.)?Test\b/g).length);
+  assert.strictEqual(remote.permittedSkips('HEAD', plan).list, 'of the commit');
+});
+
+test('a change of the Kotlin tests or of the list selects this file in `run-tests.js --changed`', () => {
+  const me = 'docs/shared-harness/test-remote-android.js';
+  for (const changed of ['android/app/src/test/kotlin/dev/autospinner/client/net/JsonTest.kt', remote.SKIPS]) assert.deepStrictEqual(runner.selectChanged(ROOT, [me], [changed]).selected.map(s => s.file), [me], changed);
 });
 
 // ---- the parts -------------------------------------------------------------------------------------------------------------------
+const KNOWN_GRADLE = path.join('wrapper', 'dists', 'gradle-8.13-bin', '5xuhj0ry160q40clulazy9h7d', 'gradle-8.13-bin.zip.ok');   // what the real wrapper made on the second machine
+/** The wrapper settings of this repository, with the address of that version. */
+const wrapperSettings = () => fs.readFileSync(path.join(ROOT, 'android', 'gradle', 'wrapper', 'gradle-wrapper.properties'), 'utf8').replace(/gradle-[\d.]+-bin/, 'gradle-8.13-bin');
 test('the wrapper gets the options and tasks of harness-check.js --android, and the JDK is the one of android/README.md', () => {
   const step = androidStep({ JAVA_HOME: 'jdk' })[2];
   assert.deepStrictEqual(remote.gradleArgs(true), step.slice(step.indexOf('org.gradle.wrapper.GradleWrapperMain') + 1));
   assert.deepStrictEqual(remote.gradleArgs(false), remote.gradleArgs(true).filter(word => word !== 'assembleDebug'));
   assert.match(fs.readFileSync(path.join(ROOT, 'android', 'README.md'), 'utf8'), /^\| JDK \| 17 \|/m);
+});
+
+test('the Gradle version of the commit must be there: another version, another address, a download that did not end and other places are not', () => {
+  const [tree, store, known] = [path.join(SCRATCH, 'tree'), path.join(SCRATCH, 'store'), wrapperSettings()];
+  const missing = text => { write(path.join(tree, 'android', 'gradle', 'wrapper', 'gradle-wrapper.properties'), text); return remote.gradleMissing(tree, store); };
+  assert.strictEqual(remote.gradleMissing(tree, store), 'no address of a version', 'a commit without the settings of the wrapper');
+  write(path.join(store, KNOWN_GRADLE.replace(/ok$/, 'part')), '');
+  assert.strictEqual(missing(known), 'gradle-8.13-bin.zip');
+  write(path.join(store, KNOWN_GRADLE), '');
+  for (const text of [known, known.replace(/\r?\n/g, '\n'), known.replace(/\r?\n/g, '\r\n')]) assert.strictEqual(missing(text), '');
+  for (const [from, to] of [['gradle-8.13-bin', 'gradle-8.14-bin'], ['services.gradle.org', 'example.com'], ['distributionPath=wrapper/dists', 'distributionPath=other'], ['distributionBase=GRADLE_USER_HOME', 'distributionBase=PROJECT'], ['zipStoreBase=GRADLE_USER_HOME', ''], ['zipStorePath=wrapper/dists', 'zipStorePath=other'], ['distributionUrl=', 'distributionUrl =']]) {
+    assert.ok(known.includes(from), from);
+    assert.notStrictEqual(missing(known.replace(from, to)), '', to);
+  }
+  assert.strictEqual(missing(`${known}\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-9.0-bin.zip\n`), 'gradle-9.0-bin.zip', 'the last line counts, as for the wrapper');
 });
 
 test('the processes that end with a run: the child and all its descendants, no other process', () => {
@@ -192,7 +253,8 @@ function findBash() {
 }
 const HOME = path.join(SCRATCH, 'home');
 const THERE = path.join(HOME, '.autospinner-android');
-const HERE = path.join(SCRATCH, 'here');
+const HERE = path.join(SCRATCH, 'here');   // the worktree of the program, on the branch wo/t1
+const SIDE = path.join(SCRATCH, 'side');   // another worktree of the same repository, on the branch wo/t2
 const WATCH = path.join(SCRATCH, 'watch');
 const SETTINGS = path.join(SCRATCH, 'settings.json');
 const PIDS = path.join(SCRATCH, 'pids');
@@ -219,7 +281,8 @@ else {
   child.on('close', code => process.exit(code === null ? 255 : code));
 }
 `;
-// The stand-in for Gradle in the commit. STUB: what goes wrong. `wait` has a child in a session of its own, as Gradle has.
+// The stand-in for Gradle in the commit. STUB: what goes wrong; it says "BUILD SUCCESSFUL" also then. `wait` has a child in a session of its own, as Gradle has. `exit1` writes every result
+// and ends with exit 1. `gaps` ends with exit 0, but one test is skipped, one has no result and one is unknown.
 const STUB = `
 const fs = require('fs');
 const path = require('path');
@@ -235,19 +298,26 @@ if (mode === 'wait') {
   console.log('IN THE MIDDLE');
   setTimeout(() => {}, life);
 } else {
-  const folder = path.join(root, 'android', 'app', 'build', 'test-results', 'testDebugUnitTest');
-  fs.mkdirSync(folder, { recursive: true });
-  fs.writeFileSync(path.join(folder, 'TEST-a.xml'), '<testsuite name="p.ATest" tests="1" timestamp="' + new Date().toISOString() + '" hostname="secret-host"><testcase name="one" classname="p.ATest" time="0.1"/></testsuite>');
+  const results = (part, name, cases) => {
+    const folder = path.join(root, 'android', part, 'build', 'test-results', 'testDebugUnitTest');
+    const rows = Object.entries(cases).map(([test, body]) => '<testcase name="' + test + '" classname="' + name + '" time="0.1">' + body + '</testcase>');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'TEST-' + name + '.xml'), '<testsuite name="' + name + '" tests="' + rows.length + '" timestamp="' + new Date().toISOString() + '" hostname="secret-host">' + rows.join('') + '</testsuite>');
+  };
+  results('app', 'p.ATest', mode === 'gaps' ? { one: '', two: '<skipped/>', more: '' } : { one: '', two: '', rests: '<skipped/>' });
+  results('recorder', 'p.BTest', { other: '' });
   if (process.argv.includes('assembleDebug')) { const out = path.join(root, 'android/app/build/outputs/apk/debug'); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, 'app-debug.apk'), 'apk'); }
   if (mode === 'changed') { fs.writeFileSync(path.join(root, 'left.txt'), 'x'); spawnSync('git', ['-C', root, 'checkout', '--quiet', '--detach', 'HEAD~1']); }
   console.log('BUILD SUCCESSFUL');
+  if (mode === 'exit1') process.exitCode = 1;
 }
 `;
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const git = (dir, ...args) => { const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8' }); assert.strictEqual(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
 const slashes = file => file.split(path.sep).join('/');
 
-/** This machine (HERE, two commits on the branch wo/t1) and the folder of the tools there. One pair for all tests below; the first of them makes it. */
+/** This machine and the folder of the tools there. One pair for all tests below; the first of them makes it. HEAD~2 is a commit from before the list of permitted skips, the list of HEAD~1 is
+ *  stale, the one of HEAD is right. Uncommitted: an edited list in HERE (it must never count), two files in SIDE. */
 function makeWorld() {
   if (fs.existsSync(HERE)) return;
   const shared = path.join(HERE, 'docs', 'shared-harness');
@@ -255,9 +325,17 @@ function makeWorld() {
   write(path.join(HERE, 'android', 'gradlew'), `exec "${slashes(process.execPath)}" "$(dirname "$0")/stub.js" "$@"\n`);
   write(path.join(HERE, 'android', 'stub.js'), STUB);
   write(path.join(HERE, 'android', '.gitignore'), 'build/\n');
-  write(path.join(HERE, 'android', 'app', 'src', 'test', 'kotlin', 'ATest.kt'), 'package p\nimport org.junit.Test\nclass ATest { @Test fun one() {} }\n');
+  write(path.join(HERE, 'android', 'gradle', 'wrapper', 'gradle-wrapper.properties'), wrapperSettings());
+  write(path.join(HERE, 'android', 'app', 'src', 'test', 'kotlin', 'ATest.kt'), 'package p\nimport org.junit.Test\nclass ATest {\n    @Test fun one() {}\n    @Test fun two() {}\n    @Test fun rests() {}\n}\n');
+  write(path.join(HERE, 'android', 'recorder', 'src', 'test', 'kotlin', 'BTest.kt'), 'package p\nimport org.junit.Test\nclass BTest { @Test fun other() {} }\n');
+  const permit = (...names) => write(path.join(HERE, remote.SKIPS), JSON.stringify({ skips: names.map(name => ({ test: `p.ATest :: ${name}`, reason: 'it needs a service that does not run here' })) }));
   git(HERE, 'init', '-q', '-b', 'wo/t1');
-  for (const n of [1, 2]) { write(path.join(HERE, 'work.txt'), String(n)); git(HERE, 'add', '-A'); git(HERE, 'commit', '-q', '-m', `work ${n}`); }
+  for (const change of [() => {}, () => permit('rests', 'gone'), () => permit('rests')]) { change(); git(HERE, 'add', '-A'); git(HERE, 'commit', '-q', '--allow-empty', '-m', 'work'); }
+  git(HERE, 'worktree', 'add', '-q', '-b', 'wo/t2', SIDE);
+  git(SIDE, 'commit', '-q', '--allow-empty', '-m', 'work on the other branch');
+  permit('rests', 'two');
+  for (const name of ['new-1.txt', 'new-2.txt']) write(path.join(SIDE, name), 'x');
+  write(path.join(THERE, 'gradle', KNOWN_GRADLE), '');
   write(path.join(THERE, 'jdk', 'release'), 'JAVA_VERSION="17.0.9"\n');
   write(path.join(THERE, 'env.sh'), `export JAVA_HOME="${slashes(path.join(THERE, 'jdk'))}" GRADLE_USER_HOME="${slashes(path.join(THERE, 'gradle'))}"\nNODE="${slashes(process.execPath)}"\n`);
   fs.mkdirSync(path.join(THERE, 'runs'));
@@ -265,50 +343,109 @@ function makeWorld() {
   write(path.join(SCRATCH, 'fake-ssh.js'), FAKE_SSH);
   write(SETTINGS, JSON.stringify({ host: 'second', ssh: [process.execPath, path.join(SCRATCH, 'fake-ssh.js')] }));
 }
-/** One call: {code, out}. */
-const call = (args = [], env = {}) => new Promise(resolve => {
-  const child = spawn(process.execPath, [path.join(HERE, 'docs', 'shared-harness', 'remote-android.js'), ...args, '--config', SETTINGS, '--beat', '0.3'], { cwd: HERE, env: { ...process.env, WATCHDOG_DIR: WATCH, SSH_MODE: '', STUB: '', ...env } });
+/** The program of HERE, started in the folder `from`: {code, out}. */
+const call = (args = [], env = {}, from = HERE) => new Promise(resolve => {
+  const child = spawn(process.execPath, [path.join(HERE, 'docs', 'shared-harness', 'remote-android.js'), ...args, '--config', SETTINGS, '--beat', '0.3'], { cwd: from, env: { ...process.env, WATCHDOG_DIR: WATCH, SSH_MODE: '', STUB: '', ...env } });
   let out = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { out += chunk; });
   child.on('close', code => resolve({ code, out }));
 });
+/** The functions of the program of HERE: its repository is the made-up one. */
+const here = () => require(path.join(HERE, 'docs', 'shared-harness', 'remote-android.js'));
+const jobOf = name => { try { return JSON.parse(fs.readFileSync(path.join(WATCH, 'jobs', `remote-android-${name}.json`), 'utf8')); } catch (_) { return null; } };
+const reportOf = out => JSON.parse(fs.readFileSync(/^REPORT: (.*)$/m.exec(out)[1].trim(), 'utf8'));
 const left = () => [...fs.readdirSync(path.join(THERE, 'runs')), ...(fs.existsSync(path.join(THERE, 'lock')) ? ['lock'] : [])];
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
 async function until(fn, seconds = 120) { for (const end = Date.now() + seconds * 1000; Date.now() < end && !fn();) await pause(100); return fn(); }
 
-test('a whole call: a watched job, the commit without GitHub and without a branch there, the results here, nothing left there', async () => {
+test('a whole call from another worktree than the one of the program: a watched job, the HEAD of the caller without GitHub and without a branch there, the results here, nothing left there', async () => {
   makeWorld();
-  const commit = git(HERE, 'rev-parse', 'HEAD');
-  const { code, out } = await call(['HEAD', '--build']);
+  const commit = git(SIDE, 'rev-parse', 'HEAD');
+  const { code, out } = await call(['--build'], {}, SIDE);
   assert.strictEqual(code, 0, out);
-  assert.match(lastLine(out), new RegExp(`^REMOTE_ANDROID PASS \\(tests and debug APK, second machine\\) of ${commit.slice(0, 12)}: 1 of 1 planned tests passed, 0 skipped as on the PC, \\d+ s\\. An early check, NOT the merge check$`));
+  assert.match(lastLine(out), new RegExp(`^REMOTE_ANDROID PASS \\(tests and debug APK, second machine\\) of ${commit.slice(0, 12)} \\(NOT in it: 2 uncommitted file\\(s\\)\\): 3 of 4 planned tests passed, 1 skipped, each on the list of permitted skips, \\d+ s\\. An early check, NOT the merge check$`));
+  assert.ok(out.split(/\r?\n/).includes(`REMOTE_ANDROID ${commit} (NOT in it: 2 uncommitted file(s)), job name t2: 4 tests planned, 1 of them on the list of permitted skips of the commit; and the debug APK`), out);
+  assert.match(out, /^SKIPPED p\.ATest :: rests: it needs a service that does not run here$/m);
   assert.ok(out.includes(`STUB ARGS ${JSON.stringify(remote.gradleArgs(true))}`), out);
   if (!WINDOWS) assert.match(out, / in android$/m, 'the output has paths of the repository, without the folder there');
-  assert.strictEqual(git(path.join(THERE, 'repo.git'), 'for-each-ref', '--format=%(refname) %(objectname)'), `refs/remote-android/t1 ${commit}`);
+  assert.strictEqual(git(path.join(THERE, 'repo.git'), 'for-each-ref', '--format=%(refname) %(objectname)'), `refs/remote-android/t2 ${commit}`);
   assert.deepStrictEqual(left(), []);
-  const job = JSON.parse(fs.readFileSync(path.join(WATCH, 'jobs', 'remote-android-t1.json'), 'utf8'));
+  const job = jobOf('t2');
   assert.deepStrictEqual([job.status, job.exit, job.last_line === lastLine(out)], ['ended', 0, true]);
-  const text = fs.readFileSync(/^REPORT: (.*)$/m.exec(out)[1].trim(), 'utf8');
-  const report = JSON.parse(text);
-  assert.deepStrictEqual([report.code, report.commit, report.apk.bytes, report.tests], [0, commit, 3, [{ key: 'p.ATest :: one', className: 'p.ATest', seconds: 0.1, status: 'passed', message: '' }]]);
-  assert.ok(!(text + out).includes('secret-host'), 'the host name in the result files of Gradle stays there');
+  const report = reportOf(out);
+  assert.deepStrictEqual([report.code, report.commit, report.apk.bytes, report.asked.plan, report.lacking, report.other], [0, commit, 3, 4, [], []]);
+  assert.deepStrictEqual(report.tests.map(t => `${t.status} ${t.key}`), ['passed p.ATest :: one', 'passed p.ATest :: two', 'skipped p.ATest :: rests', 'passed p.BTest :: other']);
+  assert.deepStrictEqual(report.tests[0], { key: 'p.ATest :: one', className: 'p.ATest', seconds: 0.1, status: 'passed', message: '' });
+  assert.ok(!(JSON.stringify(report) + out).includes('secret-host'), 'the host name in the result files of Gradle stays there');
 });
 
-/** A call without a result that counts: exit 3 and its reason in the last line. Returns the report. */
-async function incomplete(args, env, words) {
-  const { code, out } = await call(['--direct', ...args], env);
+test('the caller: HEAD and the number of uncommitted files are those of the worktree where the call starts, for a named branch those of the worktree that has it', () => {
+  makeWorld();
+  for (const [from, folder] of [[SIDE, SIDE], [path.join(SIDE, 'android'), SIDE], [HERE, HERE], [os.homedir(), HERE], [ROOT, HERE]]) assert.strictEqual(path.resolve(here().callersFolder(from)), folder, from);
+  const [t1, t2] = [HERE, SIDE].map(folder => git(folder, 'rev-parse', 'HEAD'));
+  const trial = git(HERE, 'commit-tree', `${t2}^{tree}`, '-p', t2, '-m', 'a trial merge without a branch');
+  for (const [name, commit, folder, number] of [['wo/t2', t2, HERE, 2], ['refs/heads/wo/t2', t2, HERE, 2], ['wo/t1', t1, SIDE, 1], ['', t1, HERE, 1], [t2, t2, SIDE, 2], [trial, trial, SIDE, 2], [t1, t1, SIDE, 0]])
+    assert.strictEqual(here().uncommittedFiles(name, commit, folder), number, `${name || 'HEAD'} from ${path.basename(folder)}`);
+  git(HERE, 'worktree', 'add', '-q', '-b', 'wo/t3', path.join(SCRATCH, 'gone'));
+  fs.rmSync(path.join(SCRATCH, 'gone'), { recursive: true, force: true });
+  assert.strictEqual(here().uncommittedFiles('wo/t3', t1, HERE), 'an unknown number of');
+});
+
+/** A call without a result that counts: exit 3 and its reason in the last line. Returns the output and the report. */
+async function incomplete(args, env, words, { direct = true } = {}) {
+  const { code, out } = await call([...(direct ? ['--direct'] : []), ...args], env);
   assert.strictEqual(code, 3, out);
-  assert.match(lastLine(out), /^REMOTE_ANDROID INCOMPLETE \(tests, second machine\) of [0-9a-f]{12}: .*Planned: 1 tests\. Not a pass and not a failure$/);
+  assert.match(lastLine(out), /^REMOTE_ANDROID INCOMPLETE \(tests, second machine\) of [0-9a-f]{12} \(NOT in it: 1 uncommitted file\(s\)\): .*Planned: 4 tests\. Not a pass and not a failure$/);
   assert.match(lastLine(out), words);
   assert.doesNotMatch(out, /REMOTE_ANDROID (PASS|FAIL)/);
-  return JSON.parse(fs.readFileSync(/^REPORT: (.*)$/m.exec(out)[1].trim(), 'utf8'));
+  return { out, report: reportOf(out) };
 }
+
+test('Gradle ends with exit 1 after it wrote every result: INCOMPLETE with exit 3, also as a watched job (the usual call)', async () => {
+  makeWorld();
+  for (const direct of [true, false]) {
+    const { report } = await incomplete([], { STUB: 'exit1' }, /: Gradle ended with exit 1 \(no reason in its output\), 3 of 4 planned tests passed\. /, { direct });
+    assert.deepStrictEqual([report.code, report.exit, report.lacking], [3, 1, []]);
+  }
+  assert.deepStrictEqual([jobOf('t1').status, jobOf('t1').exit], ['ended', 3]);
+});
+
+test('a skipped test that is not on the list, one without a result and an unknown one: INCOMPLETE after exit 0, each by its name in the output and in the report', async () => {
+  makeWorld();
+  const { out, report } = await incomplete([], { STUB: 'gaps' }, /: 1 planned tests have no result: p\.ATest :: rests; 1 results are for tests .*: p\.ATest :: more; 1 tests were skipped there and are NOT on the list of permitted skips \(docs\/shared-harness\/android-skips\.json\): p\.ATest :: two\. /);
+  for (const line of ['SKIPPED p.ATest :: two: NOT on the list of permitted skips', 'NO RESULT p.ATest :: rests', 'NOT PLANNED p.ATest :: more']) assert.ok(out.split(/\r?\n/).includes(line), line);
+  assert.deepStrictEqual([report.exit, report.lacking, report.other], [0, ['p.ATest :: rests'], ['p.ATest :: more']]);
+});
+
+test('the list of the commit counts, for a commit without one the list of HEAD beside the program; a stale entry is refused with its name: exit 2, and no job starts', async () => {
+  makeWorld();
+  const plan = here().plannedTests('HEAD');
+  for (const [commit, list] of [['HEAD', 'of the commit'], ['HEAD~2', 'beside this program (the commit has none)']]) {
+    const found = here().permittedSkips(commit, plan);
+    assert.deepStrictEqual([found.list, ...found.skips.keys()], [list, 'p.ATest :: rests'], 'the edited list that nobody committed does not count');
+  }
+  assert.throws(() => here().permittedSkips('HEAD~2', ['p.ATest :: one']), error => error.message === 'the list of permitted skips beside this program (the commit has none) (docs/shared-harness/android-skips.json): 1 of its entries have no test in the commit: p.ATest :: rests. The commit is older than the list: merge master into its branch');
+  const { code, out } = await call(['HEAD~1']);
+  assert.deepStrictEqual([code, out.trim()], [2, 'REMOTE_ANDROID REFUSED the list of permitted skips of the commit (docs/shared-harness/android-skips.json): 1 of its entries have no test in the commit: p.ATest :: gone. Correct the list']);
+  assert.strictEqual(jobOf('HEAD-1'), null);
+});
+
+test('a commit with a Gradle version that is not there is refused before the wrapper starts: nothing is downloaded', async () => {
+  makeWorld();
+  const version = path.join(THERE, 'gradle', KNOWN_GRADLE);
+  fs.renameSync(version, `${version}.x`);
+  try {
+    const { out } = await incomplete([], {}, /: the second machine refused: the Gradle version of the commit \(gradle-8\.13-bin\.zip\) is not installed there, and the wrapper would download it: SECOND-MACHINE-ANDROID\.md, section 6\. /);
+    assert.doesNotMatch(out, /STUB ARGS/);
+    assert.deepStrictEqual(left(), []);
+  } finally { fs.renameSync(`${version}.x`, version); }
+});
 
 test('a tree that changed there and another commit there: INCOMPLETE after "BUILD SUCCESSFUL", and the changed tree stays for a look', async () => {
   makeWorld();
   const settings = path.join(THERE, 'gradle', 'gradle.properties');
   write(settings, 'org.gradle.caching=true\n');
-  const report = await incomplete([], { STUB: 'changed' }, /the tree there was at another commit/);
+  const { report } = await incomplete([], { STUB: 'changed' }, /the tree there was at another commit/);
   fs.unlinkSync(settings);
   assert.deepStrictEqual([report.exit, report.commit, report.dirty, report.own], [0, git(HERE, 'rev-parse', 'HEAD~1'), ['?? left.txt'], ['gradle.properties']]);
   assert.deepStrictEqual(left(), [path.basename(report.folder)]);
@@ -322,15 +459,30 @@ test('no connection, a damaged result and a call over its limit are INCOMPLETE',
   await incomplete(['--limit', '0.02'], { SSH_MODE: 'mute' }, /no result within 0\.02 minutes/);
 });
 
-test('a connection that breaks in the middle of the tests, and one that is silent: INCOMPLETE, and the run there ends with all its processes', async () => {
-  makeWorld();
-  for (const [args, mode] of [[['--silence', '600'], 'cut'], [['--silence', '1', '--limit', '3'], 'deaf']]) {
+const lost = new Map();
+/** One call that loses its connection in the middle of the tests (`cut`), or that gives no sign of life there (`deaf`): the process IDs of the run there. The two tests below share the calls. */
+function lostRun(mode) {
+  if (!lost.has(mode)) lost.set(mode, (async () => {
+    makeWorld();
     fs.rmSync(PIDS, { force: true });
-    await incomplete(args, { STUB: 'wait', SSH_MODE: mode }, /the connection ended before the result came \(ssh: exit (255|1)\)/);
-    if (fs.existsSync(PIDS)) for (const pid of JSON.parse(fs.readFileSync(PIDS, 'utf8'))) assert.ok(await until(() => !alive(pid)), `process ${pid} there has ended`);
+    await incomplete(mode === 'cut' ? ['--silence', '600'] : ['--silence', '1', '--limit', '3'], { STUB: 'wait', SSH_MODE: mode }, /the connection ended before the result came \(ssh: exit (255|1)\)/);
+    const pids = fs.existsSync(PIDS) ? JSON.parse(fs.readFileSync(PIDS, 'utf8')) : [];
+    assert.ok(pids.length === 2 || mode === 'deaf', 'the run had started');   // a silent call can end before that on a slow machine
+    return pids;
+  })());
+  return lost.get(mode);
+}
+
+test('a connection that breaks in the middle of the tests, and one that is silent: INCOMPLETE, and the lock and the worktree there go', async () => {
+  for (const mode of ['cut', 'deaf']) {
+    await lostRun(mode);
     assert.ok(await until(() => !left().length), `lock and worktree are gone: ${left()}`);
   }
 });
+
+test('after such an end no process of the run is left there', async () => {
+  for (const mode of ['cut', 'deaf']) for (const pid of await lostRun(mode)) assert.ok(await until(() => !alive(pid)), `${mode}: process ${pid} there has ended`);
+}, WINDOWS ? 'the agent finds the processes of the run with `ps`; on Windows the stand-in ends by itself, so the test would show nothing' : '');
 
 test('while another call holds the lock there: INCOMPLETE with its process, and nothing starts', async () => {
   makeWorld();
@@ -348,12 +500,14 @@ test('an unknown commit is refused here: exit 2, and no job starts', async () =>
 });
 
 (async () => {
-  let failed = 0;
+  let [passed, failed] = [0, 0];
   const wanted = tests.filter(([name]) => name.includes(process.argv[2] || ''));
-  for (const [name, fn] of wanted) {
-    try { await fn(); console.log(`ok   ${name}`); } catch (error) { failed++; console.log(`FAIL ${name}\n${error.stack}`); }
+  for (const [name, fn, skip] of wanted) {
+    if (skip) { console.log(`SKIP ${name} :: ${skip}`); continue; }
+    try { await fn(); passed++; console.log(`ok   ${name}`); } catch (error) { failed++; console.log(`FAIL ${name}\n${error.stack}`); }
   }
-  const good = wanted.length > 0 && !failed;
-  console.log(`REMOTE_ANDROID_TEST ${good ? 'PASS' : 'FAIL'} ${wanted.length - failed}/${wanted.length}${wanted.length < tests.length ? ` (of ${tests.length})` : ''}`);
+  const good = passed > 0 && !failed;
+  const skipped = wanted.length - passed - failed;
+  console.log(`REMOTE_ANDROID_TEST ${good ? 'PASS' : 'FAIL'} ${passed}/${wanted.length}${skipped ? `, ${skipped} skipped` : ''}${wanted.length < tests.length ? ` (of ${tests.length})` : ''}`);
   process.exitCode = good ? 0 : 1;
 })();

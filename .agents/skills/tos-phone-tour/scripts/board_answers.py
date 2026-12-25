@@ -15,6 +15,10 @@ newest one) count as no answer.
 Work order 76: a PROVISIONAL judge answer (judge_store.py) counts like a user answer here only when judge-policy.json lets it count on
 this device class (on a real phone only a plain normal rune whose colour the reader confirms), only for a cell without any user answer, and never teaches. The answer dict then carries
 `provisional` (the record); match() prints one line and logs the use (run folder, turn) and says so in its note.
+
+Work order 148 (issue #125): a provisional answer is judged by the mark guard before it counts here (phone/tools/mark_guard.py: the picture of the cell saved with the
+question must look like a clean rune of that colour and state that the USER confirmed; the marks with a pixel mask of rule a are taken out). A refused record is not in
+the list of recent(); the list carries `guard` = {(col, row): reason} so that turn.ordinary can name the guard in its stop. A user answer is never judged.
 """
 from datetime import datetime, timedelta, timezone
 import os
@@ -30,6 +34,14 @@ sys.path.insert(0, str(HERE.parents[3] / 'phone' / 'tools'))
 WINDOW_MINUTES = 10
 COLOURS = dict(water='Water', fire='Fire', wood='Wood', light='Light', dark='Dark', heart='Heart')
 OK_STATES = {'normal', 'enhanced'}
+
+
+class Answers(list):
+    """The list of recent(), with `guard` = {(col, row): why the mark guard refused the provisional answer for that cell of this board} (work order 148)."""
+
+    def __init__(self, rows=(), guard=None):
+        super().__init__(rows)
+        self.guard = dict(guard or {})
 
 
 def review_dir(review=None):
@@ -123,6 +135,7 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
     for sample, stamp, meta, base, states, handling, pixels, crop, prov in rows:
         history.setdefault(sample, {}).setdefault(stamp, []).append((meta, base, states, handling, pixels, crop, prov))
     found, same = [], {}
+    refused, clean = {}, None   # work order 148: the cells whose provisional answer the mark guard refused; the user's clean runes (read once, only when a record is judged)
     for sample, versions in history.items():
         if sample in blocked:
             continue
@@ -138,13 +151,29 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
             continue
         if handling != ORDINARY or base not in COLOURS or len(states) != 1 or states[0] not in OK_STATES:
             continue
+        if prov:
+            # Work order 148 (issue #125): the mark guard decides if this provisional answer may count at all. It is asked last (after the window or the unchanged-board
+            # test), so only a record for THIS board is judged and named. It does not ask who wrote the record. No answer of the guard is a refusal.
+            try:
+                import mark_guard
+                clean = clean or mark_guard.Clean(review)
+                fine, why = mark_guard.verdict(review, prov, clean)
+            except Exception as error:   # the guard itself cannot run: the record does not count
+                fine, why = False, f'mark guard: it cannot run ({type(error).__name__}: {str(error)[:120]})'
+            if not fine:
+                refused[(meta['col'], meta['row'])] = why
+                try:
+                    print(mark_guard.line(prov, why, (meta['col'], meta['row'])), file=sys.stderr)
+                except Exception:
+                    print(f'PROVISIONAL answer for cell {meta["col"]},{meta["row"]} REFUSED: {why}', file=sys.stderr)
+                continue
         found.append(dict(col=meta['col'], row=meta['row'], colour=COLOURS[base], state=states[0], time=stamp, crop=crop,
                           provisional=prov, review=review, device_class=klass))
     # Two answers for one cell with another colour or state: no answer.
     cells_ = {}
     for a in found:
         cells_.setdefault((a['col'], a['row']), []).append(a)
-    out = []
+    out = Answers(guard=refused)
     for group in cells_.values():
         users = [a for a in group if not a['provisional']]
         if users and len(users) < len(group):

@@ -167,7 +167,9 @@ class KnownStates:
         normal answer with the colour that the reader confirms); None or [] reads none; a list of (record, row) is used as given (tests). Such an answer opens a rule like a user
         answer, never teaches (no exemplar), and every use prints one line and is logged (judge_store.log_use) with CONTEXT (run, turn);
         NOTIFY(line) receives the line too. SERIAL: the serial of the device that gets the input (None: TOS_SERIAL), for the device class.
-        A provisional answer never changes what the user answers say (work order 76 round 2): it is added only where it does not conflict."""
+        A provisional answer never changes what the user answers say (work order 76 round 2): it is added only where it does not conflict.
+        Work order 148: a provisional answer `normal` or `enhanced` is judged by the mark guard first (mark_guard.verdict: the picture of the cell must look like a clean rune
+        of that colour and state that the USER confirmed). A refused record counts nowhere in this object: no cover, no kind, no lookup. `guard_refused` has the reasons."""
         review = Path(review)
         self.review = review
         self.by_state = defaultdict(set)
@@ -179,6 +181,8 @@ class KnownStates:
         self.provisional_notes = []   # one line per provisional answer that was used
         self._context, self._notify, self._noted = context, notify, set()
         self._prov_crops, self._prov_keys, self._user_crops, self._user_keys = {}, defaultdict(list), set(), set()
+        self._crop_handlings = defaultdict(set)   # work order 148: pixel hash -> the handlings of the user's own answers for these pixels (clean_exemplars)
+        self.guard_refused = {}                   # work order 148: pixel hash -> why the mark guard refused the provisional answer for these pixels
         if provisional == 'auto':
             try:
                 import judge_store
@@ -217,12 +221,28 @@ class KnownStates:
             for pixels, key, handling in latest:
                 self.by_crop[pixels].add(key)
                 self.by_state[key].add(handling)
+                self._crop_handlings[pixels].add(handling)
                 if len(latest) > 1:
                     self.conflicts.add(key)
         for keys in self.by_crop.values():
             if len(keys) > 1:
                 self.conflicts.update(keys)
         for stamp, pixels, key, handling, record in sorted(extra, key=lambda e: (e[0], e[4]['key'])):
+            # Work order 148 (issue #125): the mark guard, before anything else. It does not ask who wrote the record. It reads the user's clean runes of THIS object
+            # (the loops above are done: every user answer is in by_crop; no provisional answer is in _crops). No answer of the guard is a refusal.
+            try:
+                import mark_guard
+                fine, why = mark_guard.verdict(review, record, self.clean_exemplars)
+            except Exception as error:   # the guard itself cannot run: the record does not count
+                fine, why = False, f'mark guard: it cannot run ({type(error).__name__}: {str(error)[:120]})'
+            if not fine:
+                line = (f'PROVISIONAL answer {record["key"][:12]} ({label_of(record)} by {record.get("who")}) REFUSED: {why}. It counts nowhere; the cell is asked as an unknown rune')
+                print(line, file=sys.stderr)
+                self.provisional_notes.append(line)
+                if self._notify:
+                    self._notify(line)
+                self.guard_refused[pixels] = why
+                continue
             # Work order 76 round 2: the user's answers decide first. A provisional answer that disagrees with them (the same pixels with another
             # type or states, or the same type and states with another handling), or with an earlier provisional one, is dropped with one line.
             clash = (pixels in self.by_crop and self.by_crop[pixels] != {key}) or (key in self.by_state and self.by_state[key] != {handling}) or key in self.conflicts
@@ -300,6 +320,22 @@ class KnownStates:
                         out.append((base, crop))
         return out
 
+    def clean_exemplars(self, state):
+        """[(base, BGR 180x180 crop)] of the CLEAN runes of STATE for the mark guard (work order 148): the user's own answers whose state set is exactly {STATE}, for a rune
+        colour, whose own handling is the normal one (an answer `normal / unknown` or `normal / do not touch` is no clean example), without a conflict. Never a provisional
+        answer: _crops holds the pixels of user answers only."""
+        out = []
+        for pixels, keys in self.by_crop.items():
+            if len(keys) != 1 or pixels not in self._crops or self._crop_handlings.get(pixels) != {ORDINARY}:
+                continue
+            (base, states), = keys
+            if states != (state,) or base not in COLORS or (base, states) in self.conflicts:
+                continue
+            crop = cv2.imdecode(np.frombuffer(self._crops[pixels], np.uint8), cv2.IMREAD_COLOR)
+            if crop is not None and crop.shape == (180, 180, 3):
+                out.append((base, crop))
+        return out
+
     def exemplars(self, state):
         """[BGR 180x180 crop] of the answered cells of STATE (see exemplars_with_base)."""
         return [crop for _, crop in self.exemplars_with_base(state)]
@@ -337,6 +373,8 @@ class KnownStates:
         png_hash = crop_hash(png)
         keys = self.by_crop.get(png_hash, set())
         if len(keys) != 1:
+            if not keys and png_hash in self.guard_refused:   # work order 148: say why the provisional answer for these very pixels does not count
+                return False, f'a provisional answer for these pixels was refused: {self.guard_refused[png_hash]}'
             return False, 'no unique user answer for these pixels'
         key, = keys
         if key in self.conflicts or len(self.by_state.get(key, ())) != 1:
@@ -361,6 +399,13 @@ class KnownStates:
         base, names = next(iter(keys))
         return self.lookup(base, ';'.join(names))
 
+
+
+def user_only(review):
+    """KnownStates of REVIEW with the answers of the user alone: no provisional answer is read. Work order 148: the source of the clean runes that the mark guard compares a
+    provisional answer with (mark_guard.Clean, for board_answers.recent). It is NOT a reader of the gate: a check that asks "is there an answer" builds KnownStates itself
+    (test_judge_79.OneGate keeps `provisional=None` out of every other file)."""
+    return KnownStates(review, provisional=None)
 
 
 def audit(review=REVIEW):

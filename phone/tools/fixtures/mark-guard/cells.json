@@ -1,0 +1,208 @@
+{
+ "note": "Work order 148: 90x90 cells of recorded phone frames (540x1170 captures), one after the other in cells.png. Runes only. clean: the stand-in for runes that the user confirmed; plain: other captures of plain runes; the rest: marks.",
+ "cells": [
+  {
+   "name": "clean-heart",
+   "colour": "heart",
+   "what": "clean",
+   "bottom": false,
+   "source": "arena-1209/t1.ref.raw cell 0,0"
+  },
+  {
+   "name": "clean-water",
+   "colour": "water",
+   "what": "clean",
+   "bottom": false,
+   "source": "arena-1209/t1.ref.raw cell 2,0"
+  },
+  {
+   "name": "clean-fire",
+   "colour": "fire",
+   "what": "clean",
+   "bottom": false,
+   "source": "arena-1209/t1.ref.raw cell 3,0"
+  },
+  {
+   "name": "clean-light",
+   "colour": "light",
+   "what": "clean",
+   "bottom": false,
+   "source": "arena-1209/t1.ref.raw cell 4,0"
+  },
+  {
+   "name": "clean-dark",
+   "colour": "dark",
+   "what": "clean",
+   "bottom": false,
+   "source": "arena-1209/t1.ref.raw cell 1,1"
+  },
+  {
+   "name": "clean-dark-bottom",
+   "colour": "dark",
+   "what": "clean",
+   "bottom": true,
+   "source": "arena-1209/t1.ref.raw cell 1,4"
+  },
+  {
+   "name": "clean-wood",
+   "colour": "wood",
+   "what": "clean",
+   "bottom": false,
+   "source": "arena-1209/t1.ref.raw cell 5,2"
+  },
+  {
+   "name": "plain-light",
+   "colour": "light",
+   "what": "plain",
+   "bottom": true,
+   "source": "yz-1217/c21.ref.png cell 2,4"
+  },
+  {
+   "name": "plain-dark",
+   "colour": "dark",
+   "what": "plain",
+   "bottom": false,
+   "source": "relics-20261204-1121/rank1/w8-ref.png cell 0,0"
+  },
+  {
+   "name": "plain-dark-bottom",
+   "colour": "dark",
+   "what": "plain",
+   "bottom": true,
+   "source": "preset-run/s1/t2.ref.raw cell 1,4"
+  },
+  {
+   "name": "plain-water",
+   "colour": "water",
+   "what": "plain",
+   "bottom": false,
+   "source": "arena-run-20261203-193524/b4/fire-ref.png cell 3,0"
+  },
+  {
+   "name": "plain-fire",
+   "colour": "fire",
+   "what": "plain",
+   "bottom": false,
+   "source": "probe-stage-20261204-1416/w5-ref.png cell 5,1"
+  },
+  {
+   "name": "weathered-water",
+   "colour": "water",
+   "what": "weathered",
+   "bottom": false,
+   "source": "arena-run-20261203-193524/b4/fire-ref.png cell 5,2"
+  },
+  {
+   "name": "weathered-fire",
+   "colour": "fire",
+   "what": "weathered",
+   "bottom": false,
+   "source": "probe-stage-20261204-1416/w5-ref.png cell 4,3"
+  },
+  {
+   "name": "weathered-fire-2",
+   "colour": "fire",
+   "what": "weathered",
+   "bottom": false,
+   "source": "relics-20261204-1121/rank1/w8-ref.png cell 5,0"
+  },
+  {
+   "name": "weathered-light",
+   "colour": "light",
+   "what": "weathered",
+   "bottom": false,
+   "source": "relics-20261204-1121/rank1/w8-ref.png cell 0,3"
+  },
+  {
+   "name": "weathered-dark",
+   "colour": "dark",
+   "what": "weathered",
+   "bottom": false,
+   "source": "relics-20261204-1121/rank1/w7-ref.png cell 2,0"
+  },
+  {
+   "name": "noentry-light",
+   "colour": "light",
+   "what": "no-entry sign",
+   "bottom": false,
+   "source": "gods-night/b/m144.ref.png cell 1,0"
+  },
+  {
+   "name": "noentry-light-2",
+   "colour": "light",
+   "what": "no-entry sign",
+   "bottom": false,
+   "source": "gods-night/b/m144.ref.png cell 2,2"
+  },
+  {
+   "name": "glow-light",
+   "colour": "light",
+   "what": "glow",
+   "bottom": false,
+   "source": "high2-20261206-022814/afterw2.png cell 4,1"
+  },
+  {
+   "name": "glow-fire",
+   "colour": "fire",
+   "what": "burning glow",
+   "bottom": true,
+   "source": "high2-20261206-022814/afterw2.png cell 2,4"
+  },
+  {
+   "name": "grid-heart",
+   "colour": "heart",
+   "what": "grid overlay",
+   "bottom": false,
+   "source": "gods-night/b/m368.ref.png cell 3,0"
+  },
+  {
+   "name": "dim-wood",
+   "colour": "wood",
+   "what": "dim board",
+   "bottom": false,
+   "source": "gods-night/b/cd392.ref.raw cell 3,0"
+  },
+  {
+   "name": "badge-heart",
+   "colour": "heart",
+   "what": "enhanced race rune with a team badge",
+   "bottom": false,
+   "source": "story-1217/b5.ref.png cell 1,0"
+  },
+  {
+   "name": "badge-brackets-water",
+   "colour": "water",
+   "what": "enhanced race rune with a team badge in position brackets",
+   "bottom": true,
+   "source": "gods-night/b/cd150.ref.raw cell 0,4"
+  },
+  {
+   "name": "skull-dark",
+   "colour": "dark",
+   "what": "Pandora skull and a team badge",
+   "bottom": false,
+   "source": "onward-20261206-015529/m3.png cell 5,3"
+  },
+  {
+   "name": "shield-heart",
+   "colour": "heart",
+   "what": "glass shield",
+   "bottom": false,
+   "source": "gods-night/b/m51.ref.png cell 0,1"
+  },
+  {
+   "name": "sparks-fire",
+   "colour": "fire",
+   "what": "plain rune with a spark of a GO or END mark",
+   "bottom": true,
+   "source": "gods-night/b/m178.ref.png cell 5,4"
+  },
+  {
+   "name": "sparks-dark",
+   "colour": "dark",
+   "what": "plain rune with a spark of a GO or END mark",
+   "bottom": false,
+   "source": "sat-1212/b2/w5m1e.ref.raw cell 5,1"
+  }
+ ]
+}

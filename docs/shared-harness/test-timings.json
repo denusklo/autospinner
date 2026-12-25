@@ -14,7 +14,7 @@
  "bridge/test_gate_area.py#2/3": 30.2,
  "bridge/test_gate_area.py#3/3": 25.4,
  "bridge/test_golden.py": 7.7,
- "docs/shared-harness/test-remote-android.js": 17.7,
+ "docs/shared-harness/test-remote-android.js": 46.8,
  ".agents/skills/tos-phone-tour/scripts/test_wo117.py": 13.2,
  "phone/tools/test_withdraw_117.py": 5.7,
  ".agents/skills/tos-backpack/scripts/test_dismantle.py": 14,

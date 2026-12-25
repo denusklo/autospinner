@@ -227,7 +227,7 @@ const { spawn, spawnSync } = require('child_process');
 const mode = process.env.STUB;
 const root = path.resolve(__dirname, '..');
 console.log('STUB ARGS ' + JSON.stringify(process.argv.slice(2)) + ' in ' + root + path.sep + 'android');
-const life = process.platform === 'win32' ? 2000 : 120000;
+const life = process.platform === 'win32' ? 2000 : 300000;   // elsewhere: longer than the test waits, so only the agent can end it in time
 if (mode === 'wait') {
   const daemon = spawn(process.execPath, ['-e', 'setTimeout(() => {}, ' + life + ')'], { detached: true, stdio: 'ignore' });
   fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.pid, daemon.pid]));

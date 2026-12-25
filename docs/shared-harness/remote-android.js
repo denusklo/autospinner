@@ -133,7 +133,7 @@ async function agent(a) {
     const xml = {};
     for (const part of fs.readdirSync(path.join(run, 'android'))) {   // app, recorder
       const folder = path.join(run, 'android', part, 'build', 'test-results', 'testDebugUnitTest');
-      if (fs.existsSync(folder)) for (const name of fs.readdirSync(folder)) if (name.endsWith('.xml')) xml[`${part}/${name}`] = short(fs.readFileSync(path.join(folder, name), 'utf8')).replace(/ hostname="[^"]*"/g, '');
+      if (fs.existsSync(folder)) for (const name of fs.readdirSync(folder)) if (name.endsWith('.xml')) xml[`${part}/${name}`] = short(fs.readFileSync(path.join(folder, name), 'utf8'));
     }
     let apk = null;
     if (a.build) try { const bytes = fs.readFileSync(path.join(run, 'android/app/build/outputs/apk/debug/app-debug.apk')); apk = { bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }; } catch (_) { /* null: no APK */ }
@@ -212,22 +212,28 @@ function testsOf(source, file) {
   return tests;
 }
 
+/** The tests of all sources {file: text}. Throws when there is none, or when a name is there two times (then a lost result could not be seen). */
+function planOf(sources) {
+  const tests = Object.entries(sources).flatMap(([file, text]) => testsOf(text, file));
+  if (!tests.length) throw new Refused('the commit has no Android test');
+  if (new Set(tests).size !== tests.length) throw new Refused(`two tests of the commit have the same name: ${some(tests.filter((key, n) => tests.indexOf(key) !== n))}`);
+  return tests;
+}
+
 /** The names of all tests of the commit, from git on this machine. */
 function plannedTests(commit) {
   const files = git(['ls-tree', '-r', '--name-only', '-z', commit, '--', 'android']).stdout.split('\0').filter(name => /^android\/[^/]+\/src\/test[^/]*\/.*\.(kt|java)$/.test(name));
   const all = git(['cat-file', '--batch'], { encoding: 'buffer', input: Buffer.from(files.map(name => `${commit}:${name}\n`).join('')) }).stdout;
-  const tests = [];
+  const sources = {};
   let at = 0;
   for (const name of files) {   // each answer: `ID blob BYTES`, a line feed, the content, a line feed
     const end = all.indexOf(10, at);
     const size = (/^[0-9a-f]+ blob (\d+)$/.exec(all.toString('utf8', at, end)) || [])[1];
     if (end < 0 || !size) throw new Refused(`git does not give ${name} of the commit`);
     at = end + 1 + Number(size) + 1;
-    tests.push(...testsOf(all.toString('utf8', end + 1, at - 1), name));
+    sources[name] = all.toString('utf8', end + 1, at - 1);
   }
-  if (!tests.length) throw new Refused('the commit has no Android test');
-  if (new Set(tests).size !== tests.length) throw new Refused('two tests of the commit have the same name');
-  return tests;
+  return planOf(sources);
 }
 
 // ---- the results -----------------------------------------------------------------------------------------------------------------
@@ -396,4 +402,4 @@ if (require.main === module) {
     });
   }
 }
-module.exports = { testsOf, plannedTests, readResults, judge, gradleArgs, familyOf, takeLock, readSettings, parse, commandThere, Refused, SKIPPED_ON_THE_PC_TOO };
+module.exports = { testsOf, planOf, plannedTests, readResults, judge, gradleArgs, familyOf, takeLock, readSettings, parse, commandThere, Refused, SKIPPED_ON_THE_PC_TOO };

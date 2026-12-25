@@ -132,6 +132,10 @@ test('a test that cannot be named is refused: the number of planned tests is nev
   for (const body of ['@Test fun free() {}', 'class A { @Test }', 'class A { @Test @Test fun x() {} }', 'class A { @Test fun x() { }', 'class A { @Test public void x() {} }', 'class A { fun x() {} }'])
     assert.throws(() => remote.testsOf(head + body, 'A.kt'), error => error instanceof remote.Refused && /the tests of A\.kt cannot be counted here/.test(error.message), body);
   assert.throws(() => remote.testsOf('class A { @Test fun x() {} }', 'A.kt'), /cannot be counted/, 'no package');
+  const one = 'package a\nclass A { @Test fun x() {} }';
+  assert.deepStrictEqual(remote.planOf({ 'app/A.kt': one, 'app/Rig.kt': 'package a\nclass Rig' }), ['a.A :: x']);
+  assert.throws(() => remote.planOf({ 'app/A.kt': one, 'recorder/A.kt': one }), /two tests of the commit have the same name: a\.A :: x/);
+  assert.throws(() => remote.planOf({}), /the commit has no Android test/);
 });
 
 test('the real test sources of this commit: every @Test has a name, and the class that may skip is one of them', () => {
@@ -140,7 +144,6 @@ test('the real test sources of this commit: every @Test has a name, and the clas
   assert.strictEqual(plan.length, lines);
   assert.ok(plan.length >= 259, 'the number on master when this test was written');
   for (const name of remote.SKIPPED_ON_THE_PC_TOO) assert.ok(plan.some(key => key.startsWith(`${name} :: `)), name);
-  assert.throws(() => remote.plannedTests(spawnSync('git', ['-C', ROOT, 'hash-object', '-t', 'tree', '--stdin'], { input: '', encoding: 'utf8' }).stdout.trim()), /the commit has no Android test/);
 });
 
 // ---- the parts -------------------------------------------------------------------------------------------------------------------
@@ -224,6 +227,7 @@ const life = process.platform === 'win32' ? 2000 : 120000;
 if (mode === 'wait') {
   const daemon = spawn(process.execPath, ['-e', 'setTimeout(() => {}, ' + life + ')'], { detached: true, stdio: 'ignore' });
   fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.pid, daemon.pid]));
+  console.log('@@REMOTE-ANDROID 0123456789abcdef result {"gz":"the result of another call"}');
   console.log('IN THE MIDDLE');
   setTimeout(() => {}, life);
 } else {
@@ -306,7 +310,7 @@ test('a tree that changed there, another commit there, a damaged result and no c
 
 test('a connection that breaks in the middle, one that is silent, and a call over its limit: INCOMPLETE, and the run there ends', async () => {
   makeWorld();
-  const cases = [[['--silence', '600'], { SSH_MODE: 'cut' }, /the connection ended before the result came \(ssh: exit 255\)/], [['--silence', '1'], { SSH_MODE: 'deaf' }, /the connection ended before the result came/], [['--silence', '600', '--limit', '0.1'], {}, /no result within 0\.1 minutes/]];
+  const cases = [[['--silence', '600'], { SSH_MODE: 'cut' }, /the connection ended before the result came \(ssh: exit 255\)/], [['--silence', '1', '--limit', '1'], { SSH_MODE: 'deaf' }, /the connection ended before the result came/], [['--silence', '600', '--limit', '0.05'], {}, /no result within 0\.05 minutes/]];
   for (const [args, env, words] of cases) {
     fs.rmSync(PIDS, { force: true });
     const { code, out } = await call(['--direct', ...args], { STUB: 'wait', ...env });
@@ -330,7 +334,7 @@ test('while another call holds the lock there: INCOMPLETE with its process, and 
   fs.unlinkSync(lock);
 });
 
-test('refused here (exit 2): an unknown commit, a commit without Android tests', async () => {
+test('refused here (exit 2): an unknown commit, an unknown argument', async () => {
   makeWorld();
   for (const [args, words] of [[['no-such-branch'], /no-such-branch is not a commit/], [['HEAD', '--build', 'x'], /unknown argument x/]]) {
     const { code, out } = await call(['--direct', ...args]);

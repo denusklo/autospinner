@@ -407,7 +407,7 @@ function runOne(job, timeoutMs, options = {}) {
     }
     // Outside Windows the child leads its own process group, so that a timeout can end the group (its descendants) by the group ID, never by name.
     const env = testEnv(root);
-    const isPython = String(job.base || job.file).endsWith('.py');
+    const isPython = (job.args || []).some(arg => /(^|[\\/])(py_report|shard_unittest)\.py$/.test(arg));
     const report = path.join(root, perTest.REPORT_NAME);
     if (isPython) {   // work order 135: py_report.py and shard_unittest.py read these two and remove them before the test starts
       env.RUN_TESTS_REPORT = report;
@@ -457,7 +457,11 @@ function runOne(job, timeoutMs, options = {}) {
       clearTimeout(timer);
       if (killNote) output += `\nRUN_TESTS: ${killNote}\n`;
       const cpu = cpuSeconds();
-      const single = perTest.collect(isPython ? report : '', output);   // work order 135: before the root goes
+      if (isPython && code === 0 && !timedOut && !fs.existsSync(report)) {   // work order 135: py_report.py writes a report at every normal end, so this file ended in the middle (os._exit)
+        code = 1;
+        output += '\nRUN_TESTS: exit 0, but the file ended before its report was written: not a pass\n';
+      }
+      const single = perTest.collect(isPython ? report : '', output);   // before the root goes
       closeRoot().then(temp => resolve({ ...job, code: timedOut ? 124 : code, ms: Date.now() - started, output, timedOut, killNote, cpu, temp, ...single }));
     });
   });
@@ -906,7 +910,7 @@ async function main() {
   const verdict = finalVerdict(results, { full, changedMode, changedNote });
   if (target) {
     const report = perTest.buildReport({
-      before: git, after: perTest.gitState(ROOT), tier: changedMode ? 'changed' : full ? 'full' : 'fast', filter: arg('--only') || (other ? `--skipped-on ${other}` : ''),
+      before: git, after: perTest.gitState(ROOT), layout: mainFolder() === ROOT ? 'main folder' : 'worktree', tier: changedMode ? 'changed' : full ? 'full' : 'fast', filter: arg('--only') || (other ? `--skipped-on ${other}` : ''),
       started: new Date(started).toISOString(), wallMs: wall, jobs: concurrency, verdict, planned: jobs.map(job => job.file), notRun, results, statusOf,
     });
     try { console.log(`JSON: ${perTest.writeReport(target, report)}`); }

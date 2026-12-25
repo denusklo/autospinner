@@ -133,14 +133,15 @@ function gitState(root) {
 
 /**
  * The JSON of a run. `before` and `after`: gitState at the start and at the end; a tree that is not clean at both, or another commit at the end, gives clean: false.
- * {schema, commit, clean, platform, node, tier: full|fast|changed, filter (the text of --only, or null), started (ISO), wallMs, jobs, exit, verdict,
+ * {schema, commit, clean, platform, layout: main folder|worktree, node, tier: full|fast|changed, filter (the text of --only, or null), started (ISO), wallMs, jobs, exit, verdict,
  *  planned: [job names], notRun: [{file, why: platform|main folder, reason}], files: [{file, base, status, exit, ms, kind, tests: [rows], missing, folders}], complete: true}
+ *  layout: in a worktree the local data stand outside the checkout, so some tests skip or read something else than in the main folder, where the merge check runs
  *  folders: the folders below phone/ that the file listed, with the number of recordings in them (py_report.py)
  */
-function buildReport({ before, after, tier, filter, started, wallMs, jobs, verdict, planned, notRun, results, statusOf }) {
+function buildReport({ before, after, layout, tier, filter, started, wallMs, jobs, verdict, planned, notRun, results, statusOf }) {
   return {
     schema: SCHEMA, commit: before.commit, clean: Boolean(before.commit) && before.commit === after.commit && !before.dirty.length && !after.dirty.length,
-    platform: process.platform, node: process.version, tier, filter: filter || null, started, wallMs, jobs, exit: verdict.code, verdict: verdict.line, planned, notRun,
+    platform: process.platform, layout, node: process.version, tier, filter: filter || null, started, wallMs, jobs, exit: verdict.code, verdict: verdict.line, planned, notRun,
     files: results.map(r => ({ file: r.file, base: r.base || r.file, status: statusOf(r), exit: r.code, ms: r.ms, kind: r.kind || 'lines', tests: r.tests || [], missing: r.missing || [], folders: r.folders || {} })),
     complete: true,
   };

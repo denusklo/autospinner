@@ -119,7 +119,7 @@ test('a whole run: named and other skips, the JSON with commit and clean tree, t
   assert.match(out, /^PLATFORM SKIP {3}test_a\.py :: A\.test_c: made up/m);
   assert.match(out, /^RUN_TESTS PASS \(full, 2 tests did not run\)$/m);
   const report = JSON.parse(fs.readFileSync(target, 'utf8'));
-  assert.deepStrictEqual([report.schema, report.complete, report.clean, report.tier, report.filter, report.exit, report.platform], [1, true, true, 'full', null, 0, process.platform]);
+  assert.deepStrictEqual([report.schema, report.complete, report.clean, report.layout, report.tier, report.filter, report.exit, report.platform], [1, true, true, 'main folder', 'full', null, 0, process.platform]);
   assert.strictEqual(report.commit, repo.git('rev-parse', 'HEAD'));
   assert.deepStrictEqual(report.planned.sort(), ['test-b.js', 'test_a.py', 'verify.js']);
   assert.deepStrictEqual(report.notRun, [{ file: 'test-c.js', why: 'platform', reason: 'made up for the test of the runner' }]);
@@ -149,6 +149,13 @@ test('a name of the list that its file does not report as skipped makes the run 
     assert.match(stopped.out, message);
     assert.doesNotMatch(stopped.out, /files,/, 'no test ran');
   }
+});
+
+test('a Python file that ends with 0 in the middle of its tests is no pass', () => {
+  const repo = makeRepo({ 'test_a.py': "import os, unittest\nclass A(unittest.TestCase):\n    def test_a(self): os._exit(0)\n    def test_b(self): self.fail('never reached')\nif __name__ == '__main__':\n    unittest.main()\n" });
+  const { code, out } = repo.run();
+  assert.strictEqual(code, 1, out);
+  assert.match(out, /exit 0, but the file ended before its report was written: not a pass/);
 });
 
 test('--skipped-on runs exactly the files that another platform leaves out, as a whole or in part; an unknown platform is refused', () => {

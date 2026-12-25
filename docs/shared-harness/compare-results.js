@@ -9,7 +9,7 @@ Equal means: the same files ran, each file ended the same way (passed or not), a
 one machine only (`missing`, see py_report.py) is a difference, also when it passed on both; so is a folder that a file listed with another number of recordings. The only difference that is allowed is a test that platform-skips.json names FOR THAT PLATFORM in
 that commit (read from git, not from the report): it is counted and printed. A test that both machines skipped is equal and is counted: neither machine showed anything about it.
 Not comparable (exit 2, never `equal`): another commit, tier or filter; a tree that was not clean; a report without its end mark; a file that is no report.
-The proof: take the full runs of the PC on the first-parent line of the branch, newest first. The LAST THREE commits that have one must each have a full run of the second machine too, all
+The proof: take the full runs of the PC in its main folder on the first-parent line of the branch, newest first. The LAST THREE commits that have one must each have a full run of the second machine too, all
 those runs passed (exit 0) and all are equal. A commit in this row without a report of the second machine, with a failed run or with one difference breaks the row: there is no way to leave it
 out except to delete its report. Reports of other commits (branches) are named and not counted.
 Exit codes: 0 equal / proof holds; 1 a difference / the proof does not hold; 2 not comparable or wrong use.
@@ -104,7 +104,10 @@ function proof(folder, branch, git) {
   for (const name of fs.readdirSync(folder).filter(n => n.endsWith('.json')).sort()) {
     let r;
     try { r = readReport(path.join(folder, name)); } catch (error) { if (!(error instanceof NotComparable)) throw error; lines.push(`NOT COUNTED ${error.message}`); continue; }
-    if (r.tier !== 'full' || r.filter || r.clean !== true) { lines.push(`NOT COUNTED ${name}: ${r.tier} tier${r.filter ? `, only ${r.filter}` : ''}${r.clean === true ? '' : ', the tree was not clean'}`); continue; }
+    if (r.tier !== 'full' || r.filter || r.clean !== true || r.layout !== 'main folder') {
+      lines.push(`NOT COUNTED ${name}: ${r.tier} tier${r.filter ? `, only ${r.filter}` : ''}${r.clean === true ? '' : ', the tree was not clean'}${r.layout === 'main folder' ? '' : ', not in a main folder'}`);
+      continue;
+    }
     reports.push({ name, r });
   }
   const list = git(['rev-list', '--first-parent', branch]);
@@ -153,6 +156,7 @@ function main(argv) {
     for (const text of result.differences) console.log(`DIFFERENT ${text}`);
     for (const text of result.named) console.log(`NAMED SKIP ${text}`);
     if (a.platform === b.platform) console.log(`NOTE both reports come from ${a.platform}`);
+    if (a.layout !== b.layout) console.log(`NOTE one run was in a ${a.layout}, the other in a ${b.layout}: some tests read other data there`);
     const what = `${a.commit.slice(0, 12)}, ${a.tier} tier${a.filter ? `, only ${a.filter}` : ''}: ${result.tests} tests, ${result.named.length} named skip(s), ${result.bothSkipped} skipped on both`;
     console.log(result.differences.length ? `RESULTS DIFFERENT: ${result.differences.length} difference(s); ${what}` : `RESULTS EQUAL ${what}`);
     return result.differences.length ? 1 : 0;

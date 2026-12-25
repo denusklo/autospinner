@@ -30,3 +30,7 @@ Closing rule for the rest: a row in state "not worth it" or "fixed" is closed. A
 ## 4. The pane watchdog: is it running? (issue #29)
 
 `python docs/shared-harness/watchdog/watchdog.py --status` (or `bash docs/shared-harness/watchdog/watchdog.sh --status`) reads the heartbeat file that every poll writes. Exit 0 alive, 1 stale (killed or hung), 2 not running or stopped on purpose. Run it at the start of a commander session and before a long background job (`watch-job.js` prints a notice by itself when the heartbeat is stale). The watchdog cannot report its own death: only a check from outside can. Detail: `docs/shared-harness/watchdog/README.md`.
+
+## 5. The second test machine (issue #86)
+
+A run on the Mac mini, the comparison of two machines and the copy of the recordings are commands, not manual checks: [SECOND-MACHINE.md](SECOND-MACHINE.md). By hand stays: after a change of the system, of Python or of a library on either machine, an old equality proof does not count any more.

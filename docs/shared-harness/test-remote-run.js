@@ -68,7 +68,7 @@ console.log('STUB ARGS ' + argv.join(' '));
 const missing = mode === 'missing' ? ['screenshots/run1/a.raw', 'screenshots/optional.png'] : [];
 const exit = { fail: 1, slow: 3 }[mode] || 0;
 const files = [{ file: 'a.py', base: 'a.py', code: exit === 1 ? 1 : 0, ms: 5, kind: 'unittest', tests: [['A.one', exit === 1 ? 'fail' : 'ok', '', missing], ['A.two', 'skip', 'no data', []]], missing: [] }];
-const report = () => perTest.buildReport({ before, after: perTest.gitState(root), tier: argv[0].slice(2), filter: argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : '', started: new Date().toISOString(), wallMs: 1000, jobs: 1,
+const report = () => perTest.buildReport({ before, after: perTest.gitState(root), layout: 'main folder', tier: argv[0].slice(2), filter: argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : '', started: new Date().toISOString(), wallMs: 1000, jobs: 1,
   verdict: { code: exit, line: ['RUN_TESTS PASS (full)', 'RUN_TESTS FAIL (full)', '', 'RUN_TESTS INCOMPLETE: 1 files slow'][exit] }, planned: ['a.py'], notRun: [], results: files, statusOf: () => 'PASS' });
 if (mode === 'wait') { console.log('IN THE MIDDLE'); setTimeout(() => {}, 120000); }
 else {
@@ -235,8 +235,8 @@ test('a report counts only when it belongs to this call and is whole', () => {
 });
 
 test('only a whole line with the number of this call is read as a line of the agent', () => {
-  assert.deepStrictEqual(remote.agentLine(`${remote.MARK} ${NONCE} end {}`, NONCE), { kind: 'end', data: {} });
-  for (const line of [`${remote.MARK} other end {}`, ` ${remote.MARK} ${NONCE} end {}`, `${remote.MARK} ${NONCE} result {"exit":0`, `${remote.MARK} ${NONCE} `, 'RUN_TESTS PASS (full)']) assert.strictEqual(remote.agentLine(line, NONCE), null, line);
+  assert.deepStrictEqual(remote.agentLine(`${remote.MARK} ${NONCE} start {}`, NONCE), { kind: 'start', data: {} });
+  for (const line of [`${remote.MARK} other start {}`, ` ${remote.MARK} ${NONCE} start {}`, `${remote.MARK} ${NONCE} result {"exit":0`, `${remote.MARK} ${NONCE} `, 'RUN_TESTS PASS (full)']) assert.strictEqual(remote.agentLine(line, NONCE), null, line);
 });
 
 test('the verdict: no report, another exit code or an empty run is never a pass', () => {

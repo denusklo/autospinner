@@ -94,6 +94,32 @@ test('the filter matches the lines that run-tests.js really prints (the temp lin
   assert.deepStrictEqual(check.summaryLines('git diff --check', ['x', 'TEMP: t', 'WARNING w']), ['WARNING w']);
 });
 
+test('work order 135: in a declared root the run says that it is an early check; a step that platform-skips.json names for this platform is told and not started', async () => {
+  const steps = [['shared validator', 'node', ['v.js']], ['codex harness validator', 'node', ['.codex/hooks/validate-harness.js']]];
+  const started = [];
+  const run = (command, args) => { started.push(args[0]); return { status: 0, stdout: 'fine', stderr: '' }; };
+  const second = await capture(() => check.all(steps, { run, state: { ok: true, declared: true, why: '' }, platform: 'darwin' }));
+  assert.strictEqual(second.code, 0);
+  assert.deepStrictEqual(started, ['v.js']);
+  assert.match(second.printed.join('\n'), /^ROOT .*declared on this machine \(second machine, early checks only\)$/m);
+  assert.match(second.printed.join('\n'), /^PLATFORM SKIP codex harness validator: .*fixed root/m);
+  assert.strictEqual(second.printed[second.printed.length - 1], 'HARNESS_CHECK PASS (second machine: an early check, NOT the merge check)');
+  started.length = 0;
+  const pc = await capture(() => check.all(steps, { run, state: { ok: true, declared: false, why: '' }, platform: 'win32' }));
+  assert.deepStrictEqual([started, pc.printed[pc.printed.length - 1]], [['v.js', '.codex/hooks/validate-harness.js'], 'HARNESS_CHECK PASS'], 'on the PC every step runs and the last line is the one of before');
+  started.length = 0;
+  const refused = await capture(() => check.all(steps, { run, state: { ok: false, declared: false, why: 'wrong repository root: X (this machine has not declared it)' } }));
+  assert.deepStrictEqual([refused.code, started], [1, []]);
+  assert.match(refused.errors.join(''), /^HARNESS_CHECK FAIL wrong repository root: X \(this machine has not declared it\)/);
+});
+
+test('work order 135: a PASS of the test step still tells what did not run', async () => {
+  const lines = ['SKIPPED TESTS: 2 of 9 tests in 1 file(s) did not run (a pass does not cover them), by reason:', 'SKIPPED TESTS   2 x no frames: a.py (2)', 'PLATFORM SKIP: 0 file(s) and 1 test(s) do not run on darwin', 'PLATFORM SKIP   a.js :: b: c',
+    'RECORDINGS: 1 test(s) that ran', 'JSON: r.json', '  SKIP    0.1 s  exit 0   b.py'];
+  const { printed } = await capture(() => check.all([['tests (full tier)', 'node', ['x']]], { run: () => ({ status: 0, stdout: [...lines, 'RUN_TESTS PASS (full, 3 tests did not run)'].join('\n'), stderr: '' }), ok: () => true }));
+  for (const line of lines) assert.ok(printed.join('\n').split('\n').includes(line), line);
+});
+
 function withResults(files, fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-check-'));
   try {

@@ -112,7 +112,6 @@ async function agent(a, table) {
     let raw;
     try { raw = fs.readFileSync(file); } catch (_) { return await refuse(`run-tests.js ended with exit ${exit} and wrote no report`); }
     await say('result', { exit, bytes: raw.length, sha256: crypto.createHash('sha256').update(raw).digest('hex'), gz: zlib.gzipSync(raw).toString('base64') });
-    await say('end', {});
     return 0;
   } finally {
     clearInterval(watch);
@@ -234,7 +233,6 @@ function callAgent(settings, asked, options) {
     const began = Date.now();
     const seconds = () => Math.round((Date.now() - began) / 1000);
     let result = null;
-    let ended = false;
     let refused = '';
     let late = false;
     let rest = '';
@@ -242,7 +240,6 @@ function callAgent(settings, asked, options) {
       const mine = agentLine(line, asked.nonce);
       if (!mine) { console.log(line); return; }
       if (mine.kind === 'result') result = mine.data;
-      else if (mine.kind === 'end') ended = true;
       else if (mine.kind === 'refused') refused = String(mine.data.why);
       else if (mine.kind === 'waiting') console.log(`REMOTE_RUN waits: ${mine.data.why}`);
       else if (mine.kind === 'start') console.log(`REMOTE_RUN started there after ${seconds()} s (${mine.data.platform}, node ${mine.data.node}); connection: process ${child.pid} here`);
@@ -269,7 +266,7 @@ function callAgent(settings, asked, options) {
       const none = problem => resolve({ report: null, problem });
       if (late) return none(`no result within ${options.limitMin} minutes (--limit); the run there was told to stop`);
       if (refused) return none(`the second machine refused: ${refused}`);
-      if (!result || !ended) return none(`the connection ended before the result came (ssh: ${code})`);
+      if (!result) return none(`the connection ended before the result came (ssh: ${code})`);
       try { return resolve({ report: openReport(result, asked), problem: '' }); } catch (error) { return none(error.message); }
     };
     child.on('error', error => finish(error.message));
@@ -350,6 +347,7 @@ async function main(argv) {
     const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir']).stdout.trim();
     const phone = path.join(path.dirname(common), 'phone');
     stale = staleRecordings(answer.report, phone);
+    if (answer.report.layout !== 'main folder') console.log('NOTE "repo" of the settings is a worktree there: some tests skip or read other data than in a clone that holds the local data');
     const thin = thinFolders(answer.report, folder => { try { return fs.readdirSync(path.join(phone, folder)).filter(name => RECORDINGS.test(name)).length; } catch (_) { return 0; } });
     if (thin.length) console.log(`NOTE the copy there is old: ${thin.length} folder(s) that the tests listed hold fewer recordings than here, first phone/${thin[0][0]} (${thin[0][1]} there, ${thin[0][2]} here); see remote-data.js check`);
     for (const recording of [...new Set(stale.map(s => s.recording))].slice(0, 20)) {

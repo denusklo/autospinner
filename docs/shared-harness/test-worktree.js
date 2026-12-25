@@ -132,6 +132,21 @@ test('merge refuses a worktree that holds a link; an option without a value is r
   assert.strictEqual(tool(r.main, 'merge', '8').code, 0);
 });
 
+test('work order 135: a folder that is declared as a second machine refuses the merge (its checks are early checks); create and check still work there', () => {
+  const r = makeRepo();
+  assert.strictEqual(tool(r.main, 'create', '9').code, 0);
+  commitIn(r.wt('9'), 'b.txt', 'b\n');
+  const declaration = path.join(r.main, 'docs', 'shared-harness', 'harness-root.local');
+  fs.writeFileSync(declaration, r.main);
+  const out = tool(r.main, 'merge', '9');
+  assert.strictEqual(out.code, 2, out.out);
+  assert.match(out.out, /REFUSED .* is declared as a second machine .*The merge and its full check run on the PC/);
+  assert.ok(!fs.existsSync(path.join(r.main, 'b.txt')), 'nothing merged');
+  assert.strictEqual(tool(r.main, 'check', '9').code, 0);
+  fs.rmSync(declaration);
+  assert.strictEqual(tool(r.main, 'merge', '9').code, 0, 'the declaration alone was the reason');
+});
+
 test('merge refuses an uncommitted worktree and a main folder on another branch', () => {
   const r = makeRepo();
   tool(r.main, 'create', '7');

@@ -22,7 +22,7 @@ const SHA = 'a'.repeat(40);
 const row = (name, status = 'ok', missing = []) => [name, status, '', missing];
 const file = (name, rows, over = {}) => ({ file: name, base: name.split('#')[0], status: 'PASS', exit: 0, ms: 1, kind: 'unittest', tests: rows, missing: [], folders: {}, ...over });
 function report(platform, files, over = {}) {
-  return { schema: 1, commit: SHA, clean: true, platform, node: 'v22', tier: 'full', filter: null, started: '2026-12-25T00:00:00.000Z', wallMs: 1000, jobs: 5, exit: 0, verdict: 'RUN_TESTS PASS (full)', planned: files.map(f => f.file), notRun: [], files, complete: true, ...over };
+  return { schema: 1, commit: SHA, clean: true, platform, layout: 'main folder', node: 'v22', tier: 'full', filter: null, started: '2026-12-25T00:00:00.000Z', wallMs: 1000, jobs: 5, exit: 0, verdict: 'RUN_TESTS PASS (full)', planned: files.map(f => f.file), notRun: [], files, complete: true, ...over };
 }
 const LIST = [{ file: 'w.py', test: 'W.test_paths', runsOn: ['win32'], reason: 'x' }, { file: 'hooks.js', test: '(whole file)', runsOn: ['win32'], reason: 'x' }];
 const pc = (files, over) => report('win32', files, over);
@@ -142,11 +142,12 @@ test('the row is broken by a difference, a failed run, a commit without the seco
 });
 
 test('reports that prove nothing are named and not counted: other tiers, a tree that was not clean, a branch, a broken file', () => {
-  const dir = folderOf([...both(1, 2, 4), [3, 'win32', { over: { tier: 'changed' } }], [3, 'win32', { over: { filter: 'a' } }], [3, 'win32', { over: { clean: false } }], ['side', 'win32']]);
+  const dir = folderOf([...both(1, 2, 4), [3, 'win32', { over: { tier: 'changed' } }], [3, 'win32', { over: { filter: 'a' } }], [3, 'win32', { over: { clean: false } }], [3, 'win32', { over: { layout: 'worktree' } }], ['side', 'win32']]);
   fs.writeFileSync(path.join(dir, 'broken.json'), '{');
   const { code, said } = quietly(() => results.main(['--proof', dir, '--repo', REPO]));
   assert.strictEqual(code, 0, said);
-  assert.strictEqual(said.match(/^NOT COUNTED /gm).length, 5, said);
+  assert.strictEqual(said.match(/^NOT COUNTED /gm).length, 6, said);
+  assert.match(said, /full tier, not in a main folder$/m);
   assert.match(said, /is not on the line of master/);
 });
 

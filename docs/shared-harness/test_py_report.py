@@ -209,7 +209,8 @@ class Recordings(Rig):
         with patch.dict(os.environ, {'TOS_SHOTS': str(self.dir / 'Shots'), 'TOS_CELLS_DATA': '', 'TMPDIR': str(self.dir / 'tmp')}):
             looks = py_report.Looks()
         for path, name in ((self.dir / 'Shots' / 'Run A' / 'x.png', 'screenshots/Run A/x.png'), ('phone/datasets/cells/ACTIVE', 'datasets/cells/ACTIVE'), (r'D:\x\phone\screenshots\a\b.png', 'screenshots/a/b.png'),
-                           (b'/x/phone/screenshots', 'screenshots'), ('/x/telephone/screenshots/a', None), ('/x/phone/fixtures/a', None), (7, None), (None, None),
+                           (b'/x/phone/screenshots', 'screenshots'), ('/x/phone/screenshots/a/cache/1f.raw', None), ('/x/phone/screenshots/a/cache', None),
+                           ('/x/phone/screenshots/a/cached.raw', 'screenshots/a/cached.raw'), ('/x/telephone/screenshots/a', None), ('/x/phone/fixtures/a', None), (7, None), (None, None),
                            (self.dir / 'tmp' / 'phone' / 'screenshots' / 'a', None)):
             self.assertEqual(looks.recording(path), name, path)
 

@@ -43,7 +43,12 @@ class Looks:
         self.roots = [(_plain(os.environ[name]) + '/', below) for name, below in (('TOS_SHOTS', 'screenshots'), ('TOS_CELLS_DATA', 'datasets/cells')) if os.environ.get(name)]
 
     def recording(self, path):
-        """The path below phone/ of a recording, or None. A copy below the temp folder (a made-up repository of a test) is not a recording."""
+        """The path below phone/ of a recording, or None. A copy below the temp folder (a made-up repository of a test) is not a recording, and neither is a file in a folder `cache`:
+        the fake phone writes converted frames there, under names that hold the path of the checkout and so differ on every machine."""
+        name = self.below_phone(path)
+        return None if name is None or '/cache/' in f'{name}/' else name
+
+    def below_phone(self, path):
         if isinstance(path, int):
             return None
         try:

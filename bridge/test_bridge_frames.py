@@ -339,8 +339,8 @@ class ForTheApp(Stamped):
     def test_each_refusal_has_a_short_text_for_the_phone(self):
         source = Path(core.__file__).read_text(encoding='utf-8')
         codes = set(re.findall(r"Refusal\('([a-z_]+)'", source)) | {code for _, code, _ in core.TEXTS}
-        self.assertEqual(codes - set(core.PHONE), set())
-        texts = [*core.PHONE.values(), core.Refusal('shocked_maybe', 'run spin.sh --x', cells=[(1, 1)]).answer()['phone'], core.Refusal('shocked_maybe', 'run spin.sh --x', cells=[]).answer()['phone']]
+        self.assertEqual(codes - set(core.PHONE) - set(core.phone_texts.LATER), set())   # work order 138: core.PHONE is the copy of the app; a later refusal has its text in phone_texts.LATER
+        texts = [*core.PHONE.values(), *core.phone_texts.LATER.values(), core.Refusal('shocked_maybe', 'run spin.sh --x', cells=[(1, 1)]).answer()['phone'], core.Refusal('shocked_maybe', 'run spin.sh --x', cells=[]).answer()['phone']]
         for text in texts:
             self.assertLessEqual(len(text), 90, text)
             self.assertNotRegex(text, r'\.py|\.sh|--|RUN|[_{}\n]')

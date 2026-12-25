@@ -15,7 +15,7 @@ import first_live  # noqa: E402
 import phone_texts  # noqa: E402
 import wave_look  # noqa: E402
 
-TABLES = dict(PHONE=core.PHONE, TOOLS=phone_texts.TOOLS, STOPS=phone_texts.STOPS, AGAIN={code: text for code, (_, _, text) in wave_look.AGAIN.items()})
+TABLES = dict(PHONE=core.PHONE, LATER=phone_texts.LATER, ICONS=phone_texts.ICONS, TOOLS=phone_texts.TOOLS, STOPS=phone_texts.STOPS, AGAIN={code: text for code, (_, _, text) in wave_look.AGAIN.items()})
 CORE = ast.parse(Path(core.__file__).read_text(encoding='utf-8'))
 # A `raise` whose code is made of a part that the source does not show: file, start of the text -> every end that it can have (read in the tool).
 OPEN = {('spin_one.py', 'typed_'): ('start_differs_from_the_mark', 'end_differs_from_the_mark')}
@@ -63,7 +63,9 @@ class Service(unittest.TestCase):
     def test_every_refusal_of_the_service(self):
         codes = self.codes('Refusal') | {code for _, code, _ in core.TEXTS} | {'gate_refused'}
         self.assertGreaterEqual(len(codes), 30)
-        self.assertEqual({c for c in codes if c not in core.PHONE}, set())
+        self.assertEqual({c for c in codes if c not in core.PHONE and c not in phone_texts.LATER}, set())
+        self.assertEqual(set(phone_texts.LATER) - self.codes('Refusal') - self.codes('Why'), set(), 'a text that no refusal has')   # work order 138: core.PHONE is the copy of the app and does not grow; a later refusal has its text in LATER
+        self.assertEqual(len(core.PHONE), 40, 'core.PHONE changed: Words.TABLE of the app must change with it (bridge/README.md)')
         # every other way to make a Refusal names its code by a variable: only `named` does
         dynamic = [ast.unparse(node.args[0]) for node in ast.walk(CORE) if isinstance(node, ast.Call) and called(node) == 'Refusal' and node.args and not isinstance(node.args[0], ast.Constant)]
         self.assertEqual(set(dynamic), {'code', "m[1] if m else 'gate_refused'"})
@@ -141,6 +143,22 @@ class Texts(unittest.TestCase):
         for code in ('a_new_reason', 'gate_refused'):
             self.assertLessEqual(len(core.phone_text(code, [(1, 1)])), 90)
 
+    def test_the_texts_after_a_bar_that_is_still_full(self):
+        """Review 138 round 2 (R2-M1): the stop of auto-wave and the line of a preview plan name both readings (no damage, a NEW enemy) and the key Next wave. The line has no code (it is a
+        warning), so it is in no table: the rules of the short texts are held here. `core.PHONE` has no text for this case."""
+        stop, line = phone_texts.STOPS['no_damage'], phone_texts.STILL_FULL
+        for text in (stop, line):
+            self.assertLessEqual(len(text), 90)
+            self.assertRegex(text, r'^[A-Z].*[.?]$')
+            self.assertNotRegex(text, r'\.py|\.sh|--|RUN|HAND\b|[_{}`\n]')
+            self.assertIn('still full', text)
+            self.assertIn('NEW enemy', text)
+            self.assertIn('tap Next wave', text)
+        self.assertIn('No damage: tap Auto', stop)   # in auto-wave the key for the same enemy is Auto
+        self.assertIn('no damage', line)
+        self.assertNotIn('no_damage', core.PHONE)
+        self.assertFalse([code for code, text in core.PHONE.items() if 'still full' in text])
+
     def test_no_code_is_in_two_tables(self):
         for one, two in itertools.combinations(TABLES, 2):
             self.assertEqual(set(TABLES[one]) & set(TABLES[two]), set(), (one, two))
@@ -151,6 +169,9 @@ class Texts(unittest.TestCase):
         repeats = core.Refusal('auto_stopped', 'auto-wave has stopped: x', why=phone_texts.Why('team_hp_low', 'x')).answer()
         self.assertEqual((repeats['code'], repeats['phone']), ('auto_stopped', phone_texts.STOPS['team_hp_low']))   # the phone says why, not only that it stopped
         self.assertEqual(core.phone_text('bar_hidden'), TABLES['AGAIN']['bar_hidden'])
+        asked = core.Refusal('enemy_rule', 'the enemy icon reads `unknown` and the flags of this wave do not cover it', cells=[], why=phone_texts.Why('icon_unnamed', 'x'), more=dict(icon=dict(label='unknown'))).answer()
+        self.assertEqual((asked['code'], asked['phone'], asked['icon']), ('enemy_rule', phone_texts.ICONS['icon_unnamed'], dict(label='unknown')))   # work order 138: the code of before, the words of the open question, and a new field
+        self.assertEqual(list(core.Refusal('no_plan', 'x').answer()), ['code', 'phone', 'text', 'cells', 'again'])   # a refusal without more has the five fields of before
         self.assertIn(core.phone_text('a_new_reason', [(1, 1)]), ('The PC cannot play this board. Look at the marked runes.',))
         self.assertTrue(first_live.reason(['sticky']))
 

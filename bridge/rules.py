@@ -1,7 +1,13 @@
-"""Work order 120: the solver flags that the app may send, and the reading of the enemy HP bars as sub-waves."""
+"""Work order 120: the solver flags that the app may send, and the reading of the enemy HP bars as sub-waves. Work order 138: the enemy icon against the rules of a wave, the choices that
+an answer offers, and the reasons after which the word of the user about the icon still counts."""
+import fnmatch
 import re
+from types import SimpleNamespace
 import seam  # noqa: F401  (the import path of the tools)
 import bar_ends
+import defender
+import defender_list
+import enemy
 import wave_change
 
 CELL = r'[0-5],[0-4]'
@@ -28,6 +34,17 @@ ALWAYS = ('--dry', '--no-final', '--team-incomplete-ok')                  # opti
 # Work order 127 round 2: the options of spin.sh that open a kind of board and that the app cannot set. A stop of the tools tells the operator to run them ("run again with --sticky"); the
 # text for the app never does (app_text). Every option of spin.sh is in FLAGS, SESSION, ALWAYS or here (test_first_live.py compares them).
 NOT_HERE = ('--sticky', '--shocked-series')
+
+
+# Work order 138, point 5: `icon_read` is the word of the user about ONE enemy in ONE phase (each HP bar is a phase). It is the word of ONE wave step (review 138, H1: a step that does not say it
+# has no word, as before this order), and between two steps the service drops it at every refusal and at every stop of auto-wave, except the refusals of this list: they say nothing about the
+# enemy, the wave or the game (the picture, its age and its way to the PC; the plan and its ticket; a search that ran out of time; no other path; a read that was not recorded). It is the list of
+# the app of work order 132 (`KEPT` in Turns.kt) for the codes that the service gives. This list only takes the word away earlier than the next step does; it never keeps a word.
+KEEPS_WORD = ('capture_too_old', 'old_frame', 'no_stamp', 'bad_frame', 'base_gone', 'format_refused', 'ticket', 'busy', 'plan_expired', 'plan_gone', 'frame_gone', 'solver_timeout', 'no_alternative',
+              'read_not_recorded')
+# Work order 138, point 3: the decisions of a wave for shielded runes that FLAGS permits, in the order of special_cells.SHIELD_RULES, each with its words for the phone. `keep:1` is `keep_one`.
+SHIELD_RULES = (('clear_all', 'Clear every shielded rune in the first batch.'), ('keep_one', 'Keep at least one shielded rune on the board.'),
+                *((f'keep:{n}', f'Keep at least {n} shielded runes on the board.') for n in range(2, 10)), ('clear_none', 'Clear no shielded rune.'))
 
 
 def pc_only(text):
@@ -90,3 +107,142 @@ def sub_wave(before, after, moved=True):
 
     A bar that was full and is full after a move (MOVED) is `unknown`: no damage, or a bar that ended in one move with a full one behind it look the same."""
     return wave_change.sub_wave(stack(before), stack(after), moved)
+
+
+# ---- the enemy icon and the rules of a wave (work order 138) -----------------------------------------------------------------------
+def empty(found):
+    """True when an active HP bar of `bars` reads 0 and still stands at its place: the enemy has a rest of HP below one percent."""
+    return any(enemy.active(b['lower'], b['upper']) == 0 for b in found)
+
+
+def icon_flags(reading):
+    """The solver flags of an icon reading of defender.py as an object, the form of every `flags` of the protocol."""
+    return {name: value for name, _, value in (flag.partition('=') for flag in reading.flags)}
+
+
+def covers(merged, flags):
+    """True when the flags MERGED of a wave ({name: text}) hold every demand of FLAGS (['--name=value']) by the merge rule of the tools (defender.merge_flags): the colours of the wave contain the
+    colours of the demand, its combo floor is not lower. The order of colours says nothing."""
+    listed = [f'{k}={v}' for k, v in merged.items()]
+    plain = lambda some: {(k, frozenset(v.split(','))) for k, _, v in (f.partition('=') for f in some)}   # noqa: E731
+    try:
+        return plain(defender.merge_flags(listed, SimpleNamespace(flags=tuple(flags)))) == plain(listed)
+    except defender.Conflict:
+        return False
+
+
+def entry_of(name):
+    """The entry of the defender list that the user NAMED in a read step, or None: no name, or `unlisted` (the user read the text and the list has no entry for it: that names nothing)."""
+    if not name or defender_list.normal(name) == defender_list.UNLISTED:
+        return None
+    return defender_list.lookup(name)
+
+
+def _entry_flags(entry, reading):
+    """(flags, needs) of an entry of the defender list, for a choice: FLAGS {name: text} are its demands that the app can send as they are, a placeholder of the entry (`--clear-all=X`,
+    `--total-combos=N+`) filled with the value that the icon READING gives for the same option. NEEDS [name]: the options that are left: a placeholder without a value from the icon, an option that
+    names cells of one board, an option that the app cannot set (`--sticky`)."""
+    flags, needs, icon = {}, [], icon_flags(reading)
+    for flag in entry['move']['flags']:
+        name, _, value = flag.partition('=')
+        if name in FLAGS and name not in ONE_BOARD and re.fullmatch(FLAGS[name], value, re.A):
+            flags[name] = value
+        elif name in FLAGS and name not in ONE_BOARD and name in icon and re.fullmatch(FLAGS[name], icon[name], re.A):
+            flags[name] = icon[name]
+        else:
+            needs.append(name)
+    return flags, needs
+
+
+def entry_lacks(entry, reading, merged):
+    """What the flags MERGED of a wave lack for the NAMED entry of the defender list, as flag texts; [] when the wave has all of it. Stricter than spin.sh (it takes a name with any flags), and as
+    turn.py reads a named defender: the demands of the entry count, and the demands of the icon that the entry does not contradict count too (a combo floor of a side mark is an added demand).
+      * a demand of the entry with a value (`--first-wave-no=d`): the wave must hold it (covers);
+      * a demand with a placeholder (`--clear-all=X`): the wave must have the option, with any value (the user read the value in the text);
+      * an option that names cells of one board, or that the app cannot set: not asked here (the tools read the marks of the board, or refuse the name: `defender_list`);
+      * a flag of the icon that the entry contradicts (defender_list.contradicts: the entry of the NAME decides): not asked, but only when the entry is about the icon in the SLOT (_slot).
+        Review 138, L2: an entry that is about another icon waives no demand of this one (`tsukuyomi` with `--first-wave-no=d` against the icon `five_colour`: the five colours are still
+        asked), and an entry that fits only a mark beside the slot does not either (`combo-side-mark` against `clear_all:w+combo_floor:6@side`: Water is still asked)."""
+    lacking = []
+    for flag in entry['move']['flags']:
+        name, _, value = flag.partition('=')
+        if name not in FLAGS or name in ONE_BOARD:
+            continue
+        valued = bool(re.fullmatch(FLAGS[name], value, re.A))
+        if (valued and not covers(merged, [flag])) or (not valued and name not in merged):
+            lacking.append(flag)
+    against = set(defender_list.contradicts(entry, reading.flags)) if _slot(entry, reading) else set()
+    return lacking + [flag for flag in reading.flags if flag not in against and not covers(merged, [flag])]
+
+
+def _fits(entry, reading):
+    """True when an icon pattern of the ENTRY of the defender list fits the label of READING or a part of it (defender_list.by_icon has this rule for the entries of the kind `rule`)."""
+    return any(fnmatch.fnmatchcase(part, pattern) for pattern in entry['icons'] for part in defender_list.parts(reading.label))
+
+
+def _slot(entry, reading):
+    """True when the ENTRY is about the icon in the slot of READING: one of its icon patterns fits the label or a part of it (as _fits), and the first part of that pattern (not a bare `*`)
+    fits the first part of the label, which is the icon in the slot (`kind[:detail]`; what follows a `+` is a mark beside it). `clear_all:*` is about the slot of
+    `clear_all:w+combo_floor:6@side`; `*+combo_floor:*@side` fits that label by its side mark only."""
+    first = reading.label.split('+')[0]
+    return any(pattern.split('+')[0] != '*' and fnmatch.fnmatchcase(first, pattern.split('+')[0]) and any(fnmatch.fnmatchcase(part, pattern) for part in defender_list.parts(reading.label))
+               for pattern in entry['icons'])
+
+
+def _names_stop(entry, reading):
+    """True when the ENTRY is about the kind of READING for which the tools stop: one of its icon patterns fits the label and names that kind. The entry of the combo side mark fits
+    `time_cut+combo_floor:6@side` by its pattern `*+combo_floor:*@side`, and it says nothing about the hourglass: it does not open that stop."""
+    return any(re.search(rf'(?<![a-z_]){re.escape(reading.kind)}(?![a-z_])', pattern) and any(fnmatch.fnmatchcase(part, pattern) for part in defender_list.parts(reading.label)) for pattern in entry['icons'])
+
+
+def icon_question(reading, merged, word, name):
+    """What the service must still hear about the enemy icon READING (defender.py) of a wave with the flags MERGED: (code, text for the log), or (None, '') when nothing is open.
+    WORD: the label for which the user said `icon_read` (no rule beside the flags), or None. NAME: the defender of a read step that was RECORDED for this wave (a frame of the settled battle
+    screen: core._read), or None: a name without such a read is only a name and opens nothing.
+
+      icon_unnamed    the PC cannot name the icon (kind `unknown`). The word of the user for THIS label answers it, or a recorded read (also `unlisted`: the user read the text).
+      icon_uncovered  the icon has a rule and the flags of the wave do not hold it. Only the flags answer it. With a named entry: the wave lacks a demand of the entry or of the icon (entry_lacks).
+      icon_stops      the PC names an icon for which the tools always stop (defender.KINDS_STOP: a shape, a time cut, sticky, shock ...). No flag and no word opens it; only a recorded read
+                      that names an entry of the defender list about this kind of icon does (_names_stop), with the demands of that entry in the flags.
+
+    `unlisted` names no entry (work order 138, point 1; review 132, new issue 1): after it the service keeps its own reading of an icon that it can name. Before, any name opened every icon.
+    The texts of the three codes begin with the sentence that the app of work order 132 reads (`the enemy icon reads ... do not cover it`); the text about a named entry has other words."""
+    entry = entry_of(name)
+    said = f'the enemy icon reads `{reading.label}`' + (f' (its rule: {" ".join(reading.flags)})' if reading.flags else '')
+    if reading.kind == 'unknown' and entry is None:
+        if name is not None or (word is not None and word == reading.label):
+            return None, ''
+        return 'icon_unnamed', said + f' and the flags of this wave do not cover it: read the enemy text and set the flags, or say icon_read "{reading.label}" in a wave step'
+    if entry is not None:
+        if reading.stop and reading.kind != 'unknown' and not _names_stop(entry, reading):
+            return 'icon_stops', f'the defender `{entry["key"]}` of the list was named, and {said}: the PC always stops for this kind of icon, and the entry is not about it'
+        lacking = entry_lacks(entry, reading, merged)
+        if lacking:
+            return 'icon_uncovered', f'the defender `{entry["key"]}` of the list was named, {said}, and the flags of this wave do not have {" ".join(lacking)}: set the flags'
+        return None, ''
+    if not reading.stop and covers(merged, reading.flags):
+        return None, ''
+    if reading.stop:
+        return 'icon_stops', said + (' and the flags of this wave do not cover it: the PC always stops for this kind of icon and no flag opens it. Auto-wave does not play this wave; in preview, read the enemy text '
+                                     'and look at each path')
+    return 'icon_uncovered', said + ' and the flags of this wave do not cover it: read the enemy text and set the flags'
+
+
+def defender_choices(reading):
+    """Work order 138, point 3: the entries of the defender list that fit the icon READING, as what a client can send with `session/wave`: [dict(defender, names, flags, needs, route)].
+    DEFENDER is the key of the entry (the name of the read step), FLAGS its rule as flags that the app can send (_entry_flags), NEEDS the options that the user must still set, ROUTE the route of
+    the entry (`stop` and `hand`: the tools refuse a plan under this name). An entry fits when one of its icon patterns fits the label or a part of it and its flags do not contradict the flags of the
+    icon (defender_list.contradicts). `unlisted` is always possible and is not in the list. Nothing here is a new way in: the service checks the name and the flags as before."""
+    out = []
+    for entry in defender_list.current()['entries']:
+        if _fits(entry, reading) and not defender_list.contradicts(entry, reading.flags):
+            flags, needs = _entry_flags(entry, reading)
+            out.append(dict(defender=entry['key'], names=list(entry['names']), flags=flags, needs=needs, route=entry['move']['route']))
+    return out
+
+
+def shield_choices(shielded=None):
+    """Work order 138, point 3: the shield rules that FLAGS permits, as what a client can send with `session/wave`: [dict(flags, phone)]. SHIELDED: how many shielded runes the refusal names;
+    `keep:N` is offered only below that number (N runes of N kept is `clear_none`)."""
+    most = 10 if not shielded else shielded
+    return [dict(flags={'--shield-rule': value}, phone=text) for value, text in SHIELD_RULES if not value.startswith('keep:') or int(value[5:]) < most]

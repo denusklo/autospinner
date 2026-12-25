@@ -5,6 +5,10 @@ Three tables, no code in two of them (test_phone_texts.py; it also reads the sou
   TOOLS        the reasons that a tool gives (`name:` at the start of the text of a stop): the service sends the name as the code.
   STOPS        why auto-wave stops (`auto.code`), when the reason is no refusal.
 wave_look.AGAIN has the texts of the wishes. The answers carry the text (`refused.phone`, `auto.phone`, `again.phone`): an app that shows it needs no table of its own.
+
+Work order 138 added two tables. core.PHONE did not change (the copy of the app must not differ), so a refusal that came later has its text here and goes with the answer:
+  LATER        the refusals of the service that are not in core.PHONE, and the texts of a refusal of core.PHONE for the cases in which its own text is not true (`capture_too_old`).
+  ICONS        what the service must still hear about the enemy icon (`icon.code`): the refusal keeps the code `enemy_rule` of the app of work order 132, and `refused.phone` is one of these texts.
 """
 
 
@@ -47,6 +51,27 @@ TOOLS = _by_code({
     'The plan of this stage needs you. Play this wave by hand.': 'plan_handoff max_turns skill_rules aura spirit flow mech_read_not_needed mech_read_without_mechanics',
 })
 
+LATER = {
+    # point 11: after a result or a frame on which an enemy HP bar ended, the user says which enemy stands there (a wave step) before the next plan, in preview and in auto-wave.
+    # Review 138, L5: the text names the two keys of the app (in its state `Still wave N?` the keys Plan and Auto ask, and Yes sends the step `same`)
+    'hp_bar_ended': 'The HP bar ended. The same enemy: tap Plan, then Yes. A new enemy: tap Next wave.',
+    # review 138, M1: the same fence after a frame after a move on which the service did not read `the same wave` (no battle screen, a bar that it cannot read, a picture between the limits)
+    'wave_unsure': 'The enemy is not clear. The same enemy: tap Plan, then Yes. A new enemy: tap Next wave.',
+    # point 12: a living enemy whose HP bar reads empty. Auto-wave does not play it; the code is also the reason of the stop after the move that emptied the bar
+    'last_hit': 'The HP bar is empty and the enemy still stands: give the last hit with Go.',
+    # review 137: `capture_too_old` of core.PHONE says `Capturing again.` That is true only while the service asks for another capture and the app takes it by itself (auto-wave, `again` beside
+    # the refusal). In every other case the refusal keeps its code and carries one of these texts (core.Bridge.confirm): what the user must tap
+    'too_old_go': 'The picture was too old. Tap Go again.',
+    'too_old_plan': 'The picture was too old again. This plan is closed: tap Plan.',
+    'too_old_auto': 'The picture was too old. Auto has stopped: tap Auto to go on.',
+}
+
+ICONS = {
+    'icon_unnamed': 'The PC cannot name the enemy icon. Read the enemy text: has it a rule?',
+    'icon_uncovered': 'The enemy icon has a rule that the settings do not have. Read it and set the rule.',
+    'icon_stops': 'Auto does not play an enemy with this icon. Plan each turn, or play by hand.',
+}
+
 STOPS = {
     'fault': 'The PC could not do the last request. Auto has stopped.',
     'not_played': 'The last path was not played. Auto has stopped.',
@@ -58,10 +83,12 @@ STOPS = {
     'time_wrong': 'The last move was too short or too long. Look at the game.',
     'wave_changed': 'The wave changed. Read the enemy, then tap Next wave.',
     'wave_unknown': 'It is not clear if this is still the same enemy. Look at the game.',
-    'bar_ended': 'An enemy HP bar ended. Look at the enemy, then start Auto again.',
+    # review 137 (for issue #120): the text named Auto only. After a kill the NEXT enemy can stand there, and then the right key is Next wave
+    'bar_ended': 'An enemy HP bar ended. The same enemy: tap Auto. A new enemy: tap Next wave.',
     'bar_unreadable': 'An effect hides an enemy HP bar. Auto cannot see it end.',
     'bar_unclear': 'An enemy HP bar is not where it was, or it rose. Look at the game.',
-    'no_damage': 'The enemy HP bar is still full. Did the move do damage? Look at the game.',
+    # review 138 round 2 (R2-M1): a kill in ONE move with the next enemy behind it (the same bar place, a small picture) looks like a move without damage. The text names both readings and both keys
+    'no_damage': 'The enemy HP bar is still full. No damage: tap Auto. A NEW enemy: tap Next wave.',
     'picture_moved': 'The enemy picture changed. Is it the same enemy? Look at the game.',
     'count_stepped': 'The coin count went up: an enemy died. Look at the game.',
     'count_scene': 'The picture behind the coin count moved. Is it the same enemy? Look at the game.',
@@ -72,6 +99,11 @@ STOPS = {
     'team_hp_low': 'The HP of the team is low. Auto has stopped.',
     'hard_hit': 'The last hit was hard. Auto has stopped.',
 }
+
+
+# Review 138 round 2 (R2-M1): the last line of `warnings` of the first preview plan after a move that read `the same wave` with an HP bar that was full before and after it (core.make_plan). No
+# code: it is a warning, not a refusal and not a stop. test_phone_texts.py holds it to the rules of the short texts.
+STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave.'
 
 
 class Why(str):

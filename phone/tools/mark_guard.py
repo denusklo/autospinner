@@ -49,6 +49,32 @@ the commander as for order 145: a stop never removes a witness): in board_answer
 provisional answer at all; in KnownStates the clash rule reads the tables as master had them (each provisional record is kept or dropped exactly as on master), pixels with a
 refused record are covered by no provisional answer, and the handling of a refused record still votes in kind_handling. So what opens with the guard is a part of what
 opens without it (test_mark_guard_subset.py; the report has the proof on 120 made stores). A user answer is never judged here.
+
+Limits with the nearest recorded values (work order 148 round 2, replay of 2026-12-25 with the user's 55 clean pictures; the report has the tables and the rows). Plain
+side: 5,670 cells of 189 recorded boards that were played, with the explained marks taken out (the guard opens 1,932 of them). Marked side: the 208 cells that the PC asked
+about on 99 recorded frames, and the 46 cells of 10 recorded frames with a puzzle outline; for each cell the LEAST value over the clean runes of its colour.
+  limit                         a plain rune that opens has at most   the nearest cells that are refused
+  strong pixels 45 (rule a)     7                                     43 (a grid overlay on a Heart: inside), 95 (a puzzle outline), 162 (a dim board), 623 (weathered Water)
+  patch 40 (rule a)             7                                     16 (the grid overlay: inside), 27 (a puzzle outline: inside), 69 (the dim board), 623 (weathered Water)
+  line 14 (rule a)              7                                     14 (the dim board: at the limit), 23 (the grid overlay), 29 (weathered Water), 43 (a puzzle outline)
+  faint pixels MAX_FAINT 400    34                                    275 (a puzzle outline: inside), 1,055 (an enhanced Wood), 1,168 (weathered Water), 1,737 (the dim board)
+  edge line 10 (rule a, strict) 10 (at the limit)                     14, 23, 29, 29 (four PLAIN asked runes: the cost), 27 (weathered Water), 80 (the nearest puzzle outline)
+No limit separates alone: each of the first four has a recorded marked cell inside it or at it, and 33 marked cells (a mark in the middle of the rune) are inside the edge
+limit. Every recorded marked cell is outside at least two limits. Of the 46 recorded outline cells and the 199 asked cells that are not plain, none opens.
+
+What the guard does NOT see (the floor, measured in round 2 on 12 plain recorded cells that open; opens of tries): a mark inside every limit at once. A white line of 14
+pixels (36 of 36; 16 pixels: 10 of 36), a white hairline 40 long across the rune (12 of 12; 60 long: 2 of 12), a streak 3 wide and 60 long that is brighter by 60 (12 of
+12), a dot of radius 3 (29 pixels: 36 of 36; radius 4: 8 of 36), a patch of 20 x 20 that is darker by 60 (12 of 12; 30 x 30: 0 of 12), a white digit with a stroke of one
+pixel (36 of 36), a dotted outline of contrast 10 (11 of 12; contrast 12: 1 of 12; 14 and more: 0), a solid line round the cell of contrast 8 (8 of 12; 10 and more: 0).
+Seen: a tint of the whole cell by 20 levels (0 of 12; by 8: 5 of 12), a white veil of 20 %, a bright corner. The crop of a review item is cut from the doubled frame, so a
+dotted outline is seen a little later there: contrast 12 opens 9 of 12, 14 opens 5 of 12, 16 and more none. Beside GO and END the sparks rule of rule a (turn.spill_masks,
+SPILL_MAX 450) takes a blob in the half that faces the mark for sparks: on 12 pairs of the three fixture boards a white disc of radius 4 opens 12 of 12, of radius 8 or 12
+6 of 12, a green one 3 of 12, a red one of radius 12 none.
+
+The cost (the owner is asked more often): the board behind a rune has two tones and the bottom row has its band, so a plain rune passes the strict edge line only against a
+clean rune of the user from a cell of the same tone and the same look. Of the 5,670 plain cells the guard opens 34 % (round 1: 69 %; 1,951 cells fail the strict edge line
+alone, 24 the shimmer form alone, the reader flags none of the cells whose pixels pass). Of the 9 plain asked cells that round 1 opened, 5 open. Each rune that the user
+answers is the clean example for the next rune of that colour, tone and look.
 """
 from pathlib import Path
 import sys
@@ -269,6 +295,34 @@ def verdict(review, record, clean_of):
         return True, ''
     except Exception as error:   # the guard cannot compare: refused (it never fails open)
         return False, f'{NAME}: the picture cannot be compared ({type(error).__name__}: {str(error)[:120]})'
+
+
+def counts(review, record, listed=()):
+    """The word of the guard for the ASK FLOW (judge_store.decide; review 148, M3): (True, '') when the two readers of the gate can take the provisional RECORD as an answer
+    as far as the guard goes; else (False, reason), so that the ask flow does not say "it counts" and the form stays with the user. Two parts:
+      - verdict() says yes for RECORD;
+      - verdict() says yes for every OTHER record of LISTED ([(item key, record)]: the provisional records that the policy lets count on this device, judge_store.listed)
+        that is about THE SAME RUNE (judge_store.same_rune: the same cell on the same board; frames that cannot be compared count as the same) or has the same crop pixels
+        (judge_store.same_input). This is the witness rule of the readers (a cell, or pixels, with a refused record take no provisional answer), seen from the store.
+    What this function cannot know is the LIVE board (live): a mark that comes after the question, or a flag of the reader on the live board, still stops the cell at the
+    turn. Every error is a refusal."""
+    try:
+        clean = Clean(review)
+        fine, why = verdict(review, record, clean)
+        if not fine:
+            return False, why
+        import judge_store
+        for key, other in listed or ():
+            if key == record['key']:
+                continue
+            if judge_store.same_rune(review, record['key'], key, unreadable=True) or judge_store.same_input(review, record['key'], key):
+                fine, why = verdict(review, other, clean)
+                if not fine:
+                    return False, (f'{NAME}: another provisional answer about this rune (item {str(key)[:12]}) was refused, and a cell with a refused answer takes no '
+                                   f'provisional answer at all: {why[len(NAME) + 2:] if why.startswith(NAME + ": ") else why}')
+        return True, ''
+    except Exception as error:   # the guard cannot run: the answer does not count
+        return False, f'{NAME}: it cannot run ({type(error).__name__}: {str(error)[:120]})'
 
 
 class Clean:

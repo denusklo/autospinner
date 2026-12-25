@@ -1,11 +1,14 @@
 """Work order 148 (issue #125): the mark guard. A provisional answer `normal` (or `enhanced`) never opens a rune with a mark that no reader explains.
 
-Three parts:
+The parts of this file:
   Pictures   the rule itself on recorded cells (fixtures/mark-guard: weathered runes, a no-entry sign on Light, glows, a grid overlay, a dim board, badges, sparks; plain runes).
+  RuleA      round 2 (review 148, M1): the table of the pixel tests of rule a; each test alone refuses a recorded cell and a made one; the outlines of the review.
   Explained  the marks that are taken out (GO and END sparks, position brackets) on the recorded boards of fixtures/judge-boards.
   Gate       the real gate path in a private store: rule b (board_answers.recent / match, turn.ordinary), the store-wide cover (KnownStates.covered, PreTouch._require), on a
-             phone, an emulator and the fake phone. Each refusal has a twin test `WithoutTheGuard` that takes the guard out in memory: the same record then opens the cell, so
-             the refusal is the guard's and nothing else's.
+             phone, an emulator and the fake phone. Each refusal has a twin test in test_mark_guard_lows.WithoutTheGuard that takes the guard out in memory: the same record
+             then opens the cell, so the refusal is the guard's and nothing else's.
+The other files (each one a fast test file): test_mark_guard_r2.py (the outline, the reader and the live board at the gate), test_mark_guard_witness.py and
+test_mark_guard_subset.py (M2), test_mark_guard_ask.py (M3: the ask flow; a record of the app), test_mark_guard_lows.py (the twins, L4, the real reader).
 No phone, no model call, no recordings: every test runs from the tracked fixtures.
 """
 import contextlib
@@ -513,7 +516,7 @@ class Gate(Board):
         import judge_policy
         for col, row, colour in MARKED:
             key = self.judged(col, row, colour, ['normal'], confidence=0.95)
-            self.assertEqual(judge_store.decide(self.review, judge_store.load(self.review)[key], judge_policy.load(), 'phone'), OPEN, (col, row))
+            self.assertEqual(judge_store.base_decide(self.review, judge_store.load(self.review)[key], judge_policy.load(), 'phone'), OPEN, (col, row))   # the policy and the colour test
         with env(**PHONE):
             self.assertEqual(len(judge_store.current(self.review)[0]), len(MARKED))
 
@@ -705,83 +708,6 @@ class Gate(Board):
             rules, _ = self.rules(**EMULATOR)
         self.assertEqual(rules.guard_refused, {})
         self.assertEqual(silent(rules.kind_handling, 'position')[0], (ORDINARY, ''))
-
-
-class SyntheticStore(Store):
-    """The frame of the older judge tests (test_judge.Store): flat colours and no clean rune of the user. The real guard refuses every plain answer there, on every device
-    class; that is why those tests take the guard out (Store.GUARD)."""
-
-    GUARD = True
-
-    def setUp(self):
-        super().setUp()
-        stand_in_reader(self)
-
-    def test_a_flat_colour_with_no_clean_rune_of_the_user_opens_nothing(self):
-        self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
-        self.judged(1, 0, 'water', ['enhanced'], confidence=0.95)
-        board = [cv2.resize(t, (90, 90), interpolation=cv2.INTER_AREA) for t in self.tiles]
-        for environment in (EMULATOR, FAKE):
-            with env(**environment):
-                found, _ = silent(board_answers.recent, self.review, board=board, similar=lambda live, saved, bottom=False: True)
-                rules, _ = silent(ks.KnownStates, self.review)
-            self.assertEqual(list(found), [])
-            self.assertEqual(sorted(found.guard), [(0, 0), (1, 0)])
-            self.assertIn('the user has confirmed no clean normal fire rune', found.guard[(0, 0)])
-            self.assertEqual(len(rules.guard_refused), 2)
-            self.assertEqual(rules.lookup('fire', 'normal').token, None)
-
-    def test_a_user_answer_for_a_flat_colour_makes_it_a_clean_example(self):
-        self.user(1, 0, 'fire', 'normal')                                   # the next cell: nearly the same flat colour
-        self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
-        with env(**EMULATOR):
-            rules, _ = silent(ks.KnownStates, self.review)
-        self.assertEqual(rules.guard_refused, {})
-        self.assertEqual(silent(rules.covered, cv2.imencode('.png', self.tiles[0])[1].tobytes())[0], OPEN)
-
-
-class WithoutTheGuard(Board):
-    """The negative tests of Gate once more with the guard taken out in memory: the same records then open the same cells. So each refusal above is the guard's."""
-
-    def setUp(self):
-        super().setUp()
-        for out in (patch.object(mark_guard, 'verdict', lambda review, record, clean_of: OPEN), patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None: OPEN)):
-            out.start()
-            self.addCleanup(out.stop)
-        for col, row, colour in MARKED:
-            self.judged(col, row, colour, ['normal'], confidence=0.95)
-
-    def test_rule_b_gets_every_weathered_answer(self):
-        for environment in (PHONE, EMULATOR, FAKE):
-            found, _ = self.recent(**environment)
-            self.assertEqual(sorted((a['col'], a['row']) for a in found if a['provisional']), sorted((c, r) for c, r, _ in MARKED))
-            for col, row, colour in MARKED:
-                said, _ = silent(board_answers.match, found, self.SMALL[6 * row + col], col, row, colour.capitalize(), turn.answer_pixels, flagged=NO_FLAG)
-                self.assertIn('PROVISIONAL judge answer', said[0])
-
-    def test_the_cover_takes_every_weathered_answer(self):
-        rules, _ = self.rules()
-        for col, row, colour in MARKED:
-            self.assertEqual(silent(rules.covered, self.png(col, row))[0], OPEN)
-
-    def test_the_check_before_the_touch_lets_the_weathered_rune_pass(self):
-        with env(**PHONE):
-            pre = special_cells.PreTouch(None, review=self.review)
-            silent(pre._require, self.FULL, [(1, 0, 'Water+')])
-
-    def test_the_cell_check_takes_the_weathered_runes_by_rule_b(self):
-        for col, row, colour in PLAIN + OUTLINED:
-            self.judged(col, row, colour, ['normal'], confidence=0.95)
-        notes, _ = self.ordinary(unknown=PLAIN)
-        text = '\n'.join(notes)
-        for col, row, colour in MARKED + PLAIN + OUTLINED:
-            self.assertIn(f'cell {col},{row} {colour.capitalize()}: accepted by rule b (PROVISIONAL judge answer', text)
-
-    def test_the_marks_of_order_136_open_with_the_colour_that_the_policy_takes(self):
-        for (col, row), colour in (((3, 1), 'fire'), ((4, 1), 'water'), ((5, 1), 'light')):
-            self.judged(col, row, colour, ['normal'], confidence=0.95)
-        found, _ = self.recent(**EMULATOR)
-        self.assertEqual(len([a for a in found if a['provisional']]), len(MARKED) + 3)
 
 
 if __name__ == '__main__':

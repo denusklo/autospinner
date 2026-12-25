@@ -50,7 +50,8 @@ Review 145 round 3, N1 (decision of the commander, the strict way): A STOP NEVER
     stopped()  {item: reason} of the listed records that are NO ANSWER: the stopped ones, and EVERY listed record that a stopped one can speak against
                in a reader (_meets), and every record that such a record can speak against, and so on (the whole group goes: a record that leaves the
                list must not let a third one count that it kept out before);
-    usable()   listed() without stopped(). decide() says the same for one record (the verdict of the ask flow).
+    usable()   listed() without stopped(). decide() says the same for one record (the verdict of the ask flow), and then asks the mark guard
+               (work order 148 round 2; the two readers ask the guard themselves and keep a refused record as a witness: see decide).
   _meets is wider than each reader, never narrower: the same cell POSITION with another answer (on any board: the board test of rule b is a function of
   the caller, and its 10-minute window has no board test), the same crop pixels with another answer, the same states with another handling (the kind
   of a state is store-wide), the same capture and cell. So for every store: the cells that open are a SUBSET of the cells that opened at e2561de, and
@@ -936,7 +937,12 @@ def decide(review, record, policy, klass, everything=None, app_known=True):
     WITNESS_STOPS). APP_KNOWN: false when the device class is the fallback for "no device known" (judge_store.current knows; a caller that names KLASS
     itself says true).
     It is decided HERE, so that usable (rule b, KnownStates) and the verdict of the ask flow (judge.verdict) say the same: the form is not taken away for
-    an answer that the gate refuses. EVERYTHING: load(review), when the caller has it."""
+    an answer that the gate refuses. EVERYTHING: load(review), when the caller has it.
+    Work order 148 round 2 (review 148, M3): THE MARK GUARD is asked here too (mark_guard.counts), last: a provisional `normal` or `enhanced` whose picture
+    is not a clean rune that the user confirmed (or whose cell the reader flags), and an answer for a rune that has another listed provisional record which
+    the guard refuses, does NOT count, and the reason starts with `mark guard:`. So the ask flow keeps the form (mode `first`: it is shown; mode `after:N`:
+    it comes back) instead of saying "it counts" for an answer that the gate refuses. This one rule is in decide() and NOT in usable(): the two readers ask
+    the guard themselves, and they need the refused record in their list as a witness (a stop never removes a witness; review 148, M2)."""
     ok, why = base_decide(review, record, policy, klass)
     if not ok:
         return ok, why
@@ -944,7 +950,13 @@ def decide(review, record, policy, klass, everything=None, app_known=True):
     if against:   # also for a record that is not in the list (a free-text question, an item that the user answered)
         return False, _app_reason(record, *against)
     why = stopped(review, policy, klass, everything, app_known).get(record['key'])
-    return (False, why) if why else (True, '')
+    if why:
+        return False, why
+    try:
+        import mark_guard
+        return mark_guard.counts(review, record, [(row['id'], shown) for shown, row, _ in listed(review, policy, klass, everything)])
+    except Exception as error:   # the guard cannot run: the answer does not count
+        return False, f'mark guard: it cannot run ({type(error).__name__}: {str(error)[:120]})'
 
 
 def usable(review, policy, klass, app_known=True):

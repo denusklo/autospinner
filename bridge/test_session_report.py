@@ -297,6 +297,54 @@ class AutoWave(Folders):
             if refused:   # what the user said stands in the table all the same
                 self.assertIn(('-', 'wave step', 'same, defender unlisted, icon_read unknown'), self.events('wave step'))
 
+    def test_a_wave_step_inside_a_plan_request_counts_too(self):
+        """core.make_plan makes the step first. So the picture before it is no witness for the next plan, and its `icon_read` is one of the session."""
+        s = self.service
+        s.start('auto-wave')
+        s.plan('t001', 'aa', picture(1), auto=GOES)
+        s.judged('aa', s.go('t001', 'aa', picture(2), auto=OPEN), picture(3))
+        s.row('plan', dict(device={}, wave_step=dict(step='next', icon_read='unknown')), dict(need=dict(frames=5, gap_ms=150, why='GO and END marks'), auto=GOES, frame_ids=['f4']), picture(4)[0])
+        s.say('bridge', NOTE)
+        s.refuse('plan', 'wave_not_same', 'x', picture(5), auto=stopped('wave_not_same', 'plan was refused: wave_not_same'), device={})
+        self.assertEqual(self.events('wave step', 'note'), [('-', 'wave step', 'next, icon_read unknown'), ('-', 'note', f'coins: ? AND f5: NOT SAVED | wave unsure: {MOVED}')])
+        self.assertEqual(self.counts()['icon_read'], '1 (unknown 1)')
+
+    def test_a_move_without_a_judgement_is_named(self):
+        """The wait for a board that moves does not close a move, and a result that was refused does not close it either."""
+        s = self.service
+        s.start('auto-wave')
+        s.plan('t001', 'aa', picture(1), auto=GOES)
+        s.go('t001', 'aa', picture(2), auto=OPEN)
+        s.moving('aa', picture(3))
+        s.plan('t002', 'bb', picture(4), auto=GOES)
+        s.go('t002', 'bb', picture(5), auto=OPEN)
+        s.refuse('result', 'old_frame', 'no new capture', (b'picture 5', 'f6'), name='t002', plan='bb', touch='sent')
+        self.assertEqual(self.counts()['GO without a judged result'], '2 (t001, t002)')
+
+    def test_an_older_stop_in_the_answer_that_wants_another_look(self):
+        """core._auto: a stop that is there already wins over the reason to wait. It is a stop, and the later answer repeats it."""
+        s, fault = self.service, stopped('fault', 'plan failed: ValueError')
+        s.start('auto-wave')
+        s.plan('t001', 'aa', picture(1), auto=GOES)
+        gate = s.go('t001', 'aa', picture(2), auto=OPEN)
+        s.row('result', dict(plan='aa', touch='sent'), dict(wave='unknown', sub_wave='unknown', settled=False, board_changed=None, why=['x'], again_ms=400, again={'code': 'picture_moves', 'phone': 'x', 'after_ms': 400, 'try': 1, 'of': 3},
+                                                            auto=fault, frame_ids=['f3']), picture(3)[0])
+        stop = [('t001', 'auto stop', 'fault: plan failed: ValueError')]
+        self.assertEqual(self.events('auto stop'), stop)
+        s.judged('aa', gate, picture(4), auto=fault)
+        self.assertEqual(self.events('auto stop'), stop)
+
+    def test_a_picture_that_the_folder_cannot_name(self):
+        """A `screencap` picture is kept as other bytes, so no file has its hash: `file ?`, and not `NOT SAVED`. A planning picture that is gone is said too."""
+        s = self.service
+        s.start('auto-wave')
+        s.plan('t001', 'aa', picture(1), auto=GOES)
+        (s.folder / 't001.ref.raw').unlink()
+        s.say('bridge', NOTE)
+        s.refuse('confirm', 'wave_not_same', 'x', picture(2), name='t001', auto=stopped('wave_not_same', 'confirm was refused: wave_not_same'), plan='aa')
+        s.journal[-1] = s.journal[-1].replace('"format": "recorder"', '"format": "screencap"')
+        self.assertEqual(self.events('note'), [('t001', 'note', f'coins: t001.ref.raw: NOT SAVED AND f2: file ? | wave unsure: {MOVED}')])
+
     def test_a_stop_is_one_line_and_after_a_wave_step_it_is_a_new_one(self):
         s = self.service
         s.start('auto-wave')
@@ -390,6 +438,17 @@ class Lines(Folders):
         self.assertEqual([len(row.lines) for row in session.rows], [2, 1])
         self.assertEqual(session.rest, [])
 
+    def test_the_clock_of_the_pc_can_go_back(self):
+        """A time service sets it back by 5 s between two requests. The lines before that stay with their request; a line after it can stand one request too early, and none is lost."""
+        s = self.service
+        s.start()
+        for tenths, code in ((100, 'one'), (50, 'two'), (150, 'three')):
+            s.tenths = tenths
+            s.refuse('plan', code, 'x', device={})
+        session = s.write()
+        self.assertEqual([[text for *_, text in row.lines] for row in session.rows[1:]], [['plan refused one: x', 'plan refused two: x'], [], ['plan refused three: x']])
+        self.assertEqual(session.rest, [])
+
     def test_the_exit_line_of_the_last_move_is_no_plan(self):
         """In preview a move without a result is closed by the next `plan` request: core.py writes its exit line there."""
         s = self.service
@@ -404,6 +463,7 @@ class Lines(Folders):
     def test_a_refusal_whose_text_says_failed_is_no_failed_request(self):
         s = self.service
         s.start()
+        s.say('t001', 'search failed: x')   # core.py writes the line of a failed request with the name `bridge` only
         s.refuse('confirm', 'gate_refused', 'the pacer self-test failed: x', picture(1), plan='aa')
         self.assertEqual((self.counts()['failed'], self.events('refused')), ('0', [('?', 'refused', 'confirm gate_refused: the pacer self-test failed: x')]))
 

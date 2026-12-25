@@ -91,7 +91,7 @@ def rows(a):
     differ = np.flatnonzero((np.abs(one - two).max(axis=2) > LEVEL).any(axis=1))
     print(f'rows that differ: {len(differ)} first {differ[0] if len(differ) else "-"} last {differ[-1] if len(differ) else "-"}')
     found = False
-    for name, (first, last), word in (('bar of the app', BAR_ROWS, 'STOP (step A1.6)'), ('board', BOARD_ROWS, 'LOOK: the path of the app, another board, or runes that glow')):
+    for name, (first, last), word in (('bar of the app', BAR_ROWS, 'STOP (step A1.6)'), ('board', BOARD_ROWS, 'LOOK: the path of the app, another board, or the sparks of GO and END')):
         here = differ[(differ >= first) & (differ <= last)]
         print(f'{name}, rows {first} to {last}: ' + (f'{len(here)} DIFFER, first {here[0]} last {here[-1]}. {word}' if len(here) else 'equal'))
         found |= len(here) > 0
@@ -275,10 +275,12 @@ def move(a):
         raise Wrong(f'{log}: it has no move `{a.name}`. ' + (f'The last moves in it: {", ".join(t.name for t in turns[-12:])}' if turns else 'It has no move at all'))
     turn = mine[-1]
     gate = turn.manual or turn.gate
-    tool = 'drag.py' if turn.kind == 'drag' else 'drag.py, after spin.sh had refused it' if turn.manual else 'spin.sh'
+    tool = 'drag.py' if turn.kind == 'drag' else f'drag.py by hand, after exit {turn.live_exit} of spin.sh' if turn.manual else 'spin.sh'
     others = [t.name for t in turns if t is not turn and t.name.partition('#')[0] == a.name.partition('#')[0]]
     head = f'MOVE {a.name} | {tool} | {turn.ts[:19]}' + (f' | also in this log: {", ".join(others)}' if others else '')
     ended = f'exit={"?" if turn.live_exit is None else turn.live_exit}'
+    if gate and gate['started'] < turn.order:   # replay_session gives the gate of an older run to the newest run of its name: a dry run would hide a move that was sent
+        raise Wrong(f'{log}: `{a.name}` ran more than one time, and {gate["id"]} is the gate of an older run. The newest run wrote over the log of that move: nobody can check it now. Give each move its own name')
     if turn.dry and not turn.manual:
         print(head, answer('exit', '-', f'{ended}: a dry run. No move was sent, there is nothing to check'), sep='\n')
         return 0

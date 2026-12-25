@@ -18,9 +18,9 @@ rows A.raw B.raw          (session plan step 1.3, README step A1.6: is the bar o
   Then one line for the rows of the bar (1072 to 1169) and one for the rows of the board (620 to 1069, the path of the app).
   - The enemy rows always differ: the game moves there. On 13 recorded pairs of still boards the last row was 590 to 615.
   - `bar of the app ... DIFFER ... STOP`: the bar is in the capture. Stop the session.
-  - `board ... DIFFER ... LOOK`: the path of the app, another board, or runes that glow. Look at the two captures.
+  - `board ... DIFFER ... LOOK`: the path of the app, another board, or the sparks of GO and END. Look at the two captures.
   - `NOTE both files are pictures of the app`: a bar that is in both of them makes no difference. One of the two must come from `drag.py --capture-ref`, with the overlay closed.
-  On 62 recorded still pairs the rows of the bar were equal to the last bit. The rows of the board too, except on a stage with glowing runes (14 of 20 pairs there).
+  On 62 recorded still pairs the rows of the bar were equal to the last bit. The rows of the board too, except on the 14 pairs with a GO and an END tag: their sparks move.
   It takes raw captures of the recorder only (1,895,400 bytes). It refuses one file given two times, and a screen with one flat color.
 
 hp FRAME [FRAME ...]      (step 2.18, wave 5)
@@ -45,13 +45,15 @@ same-shots SESSION-FOLDER (step 1.3, record: the pictures of the ten plans must 
 move RUN NAME             (the table "Checks on each guarded move")
   $P $S/session_look.py move $RUN/2.3 f2
   RUN is the folder and NAME the name of a move of spin.sh, or the name of the plan file of a move of drag.py. A plan that went out two times is NAME and NAME#2.
+  Give each move its own name. When spin.sh ran again with the name of a move that was sent, also as a dry run, the log of that move is lost: no answer, exit 2.
   It reads actions.log, the log of the move and the last capture of drag.py. The words: `ok`, `DIFFERS`, `STOP`, `?` (look yourself), `-` (this move has no such check).
   exit        The exit code against what drag.py and STATUS say about the board. `ok` = exit 0 and the board changed, or exit 3 and it did not change.
               `DIFFERS` = exit 0 and nothing changed, or exit 3 and the board changed (issue #66). Exit 3: look at the phone, and never send the move again.
   as planned  How many of the runes that the plan leaves on the board lie at their places on the last capture. This is always `?`: it is a sign, no proof.
-              A simulation on 513 recorded plans that leave 5 or more runes (new runes by chance) had all of them at their places for 60 of 100 moves as planned, for 11 of 100
-              moves that end one step early, and for 3 to 5 of 100 moves that end 2 to 5 steps early. Fewer of them is no sign against the move: new runes dissolve with old ones
-              and move them. Only the look at the release in the video is sure, against the five rows of BOARD_AFTER_ROW that the command prints.
+              On 190 recorded moves with exit 0 (5 or more runes left, each cell can be read) all of them lay at their places 83 times. So fewer of them is no sign against the
+              move: new runes dissolve with old ones and move them. A simulation (500 recorded plans, new runes by chance) had all of them at their places for 63 of 100 moves as
+              planned, for 11 of 100 moves that end one step early, and for 3 to 6 of 100 moves that end 2 to 5 steps early.
+              Only the look at the release in the video is sure, against the five rows of BOARD_AFTER_ROW that the command prints.
   launched    `launched=n/m` of the portraits. `DIFFERS` = a planned launch did not go. No file has the banner, so the line says which number it must show (n x 100兆).
   combos      `combos_seen` against `combos_planned`. `?` = not read: the counter is on the screen for about 2 seconds only.
   A session folder of the app needs `python bridge/session_report.py FOLDER`. A turn-loop folder of turn.py has its numbers in the STATUS line and in turns.jsonl.

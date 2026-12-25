@@ -184,6 +184,9 @@ class Marks(Folder):
         code, out, _ = run('marks', self.file('s1.png', png(image)))
         self.assertEqual(code, 0)
         self.assertRegex(out, r' \| GO 1,0 \| END \S+ \| ring Heart \(ring: Heart ')
+        image = frame(cv2.imread(str(ROOT / 'phone/tools/fixtures/goend-108/arena-c2w3-a.png')))   # GO on a Dark rune, and a Heart at 0,0
+        self.assertEqual((marks.find_go(image), marks.base_colour(image, 0, 0, tag=True)), ((0, 4), 'Heart'))
+        self.assertRegex(run('marks', self.file('s2.png', png(image)))[1], r' \| GO 0,4 \| .* \| median Dark \| under GO Dark \(median\)\n$')
 
     def test_a_board_without_a_go_tag_has_no_colours(self):
         code, out, _ = run('marks', self.file('s1.raw', raw(frame(GALLERY))))
@@ -400,6 +403,26 @@ class Move(Folder):
                 self.assertEqual((code, list(checks), checks['exit'][0]), (0, ['exit'], word))
                 self.assertTrue(checks['exit'][1].startswith(words), checks)
 
+    def test_a_name_that_was_used_again(self):
+        """The newest run of a name wrote over the log of the older one, and replay_session gives it the gate of the older one. `A dry run, no move was sent` would be a wrong answer there."""
+        s = self.session
+        s.spin('d1')
+        s.say('d1', 'guarded spin --dry | d1.log')
+        s.say('d1', 'guarded spin exit 0 | do not retry automatically')
+        s.spin('d2', 3, message='Touch-down attempted; drag outcome uncertain.')
+        s.say('d2', 'guarded spin --combo-policy=auto | d2.log')
+        s.say('d2', 'guarded spin exit 1 | do not retry automatically')
+        s.spin('d3')
+        s.spin('d3')
+        (s.folder / 'actions.log').write_text('\n'.join(s.lines) + '\n', encoding='utf-8')
+        for name in ('d1', 'd2', 'd3'):
+            with self.subTest(name):
+                self.no_answer(['move', s.folder, name], f'`{name}` ran more than one time', 'is the gate of an older run')
+        s.say('d4', 'guarded spin --dry | d4.log')   # the usual order: the dry run first, then the move
+        s.say('d4', 'guarded spin exit 0 | do not retry automatically')
+        s.spin('d4')
+        self.assertEqual(s.look('d4')[1]['exit'][0], 'ok')
+
     def test_a_typed_plan_that_drag_py_sent(self):
         s = self.session
         s.plan('p1.log')
@@ -416,8 +439,19 @@ class Move(Folder):
         s.spin(code=1, samples=0, changed=False)
         s.drag('n2.ref.raw', 'n2.log')
         code, checks, out = s.look()
-        self.assertIn('MOVE n2 | drag.py, after spin.sh had refused it | ', out)
+        self.assertIn('MOVE n2 | drag.py by hand, after exit 1 of spin.sh | ', out)
         self.assertEqual((code, checks['exit']), (0, ('ok', 'exit=0, the board changed: yes (drag.py on 15 pictures: yes)')))
+
+    def test_the_status_line_belongs_to_the_move_of_spin_sh(self):
+        """The same plan went out two times: by spin.sh, and then by hand. STATUS came before the second one and says nothing about it."""
+        s = self.session
+        s.spin(status='changed=yes combos_seen=7 combos_planned=7')
+        self.assertEqual(s.look()[1]['combos'], ('ok', 'combos_seen=7 combos_planned=7'))
+        s.drag('n2.ref.raw', 'n2.log', 3, 'Touch-down attempted; drag outcome uncertain.', changed=False)
+        _, checks, out = s.look()
+        self.assertIn('MOVE n2 | drag.py by hand, after exit 0 of spin.sh | ', out)
+        self.assertEqual((checks['exit'][0], checks['combos'][0]), ('ok', '?'))
+        self.assertIn('the board changed: no (drag.py on 15 pictures: no)', checks['exit'][1])
 
     def test_when_nobody_can_count_the_runes(self):
         s = self.session

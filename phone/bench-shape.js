@@ -485,10 +485,12 @@ const COMMANDS = {
   },
   keep(boards, opt, row) {
     row.head('board', 'shielded runes', 'rule', ...opt.states.flatMap(s => [`${s} states: first / total / moves`, 'shielded runes left', 'ms (load)']));
+    let number = 0;
     for (const { name, log, note } of SHIELDED.filter(b => !opt.board || opt.board.includes(b.name))) {
       const rows = rowsOf(fs.readFileSync(path.join(opt.shots, log), 'utf8')), shields = (rows.join('').match(/\+/g) || []).length;
       const rules = [['no rule (the runes without their shield)', rows.map(r => r.replace(/\+/g, '')), []], ['no --shield-rule (the old floor)', rows, []], ...['keep_one', ...(shields > 3 ? ['keep:3'] : []), 'clear_none'].map(rule => [rule, rows, [`--shield-rule=${rule}`]])];
       for (const [rule, board, args] of rules) {
+        if (opt.part && number++ % opt.part[1] !== opt.part[0]) continue;
         const out = [], data = {};
         for (const states of opt.states) {
           const r = ordinary(board, ['--combo-policy=auto', `--max-moves=${opt.limit}`, '--search-ms=0', `--search-states=${states}`, ...args]), kept = r.plan && staying(rows, r.plan.route);

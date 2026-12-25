@@ -3,13 +3,24 @@ package dev.autospinner.client.ui
 import dev.autospinner.client.net.Device
 import dev.autospinner.client.net.Frame
 import dev.autospinner.client.net.TouchEvent
+import dev.autospinner.client.root.RootHelper
+import dev.autospinner.client.root.Timing
 import dev.autospinner.client.session.FrameSource
 import dev.autospinner.client.session.Played
 import dev.autospinner.client.session.TouchPlayer
 import java.lang.reflect.InvocationTargetException
 
 /** A helper process that runs: its capture, its finger and its end. */
-class Hand(val frames: FrameSource, val player: TouchPlayer, val close: () -> Unit)
+class Hand(val frames: FrameSource, val player: TouchPlayer, val close: () -> Unit) {
+    /** The times of its last touch that was injected completely, as the helper measured them; null: that touch has none. Only the hand of the real root helper has them ([HelperFactory.hand]). */
+    var timing: () -> Timing? = { null }
+}
+
+/** A finger that can say how its last touch went in (the root helper). [Moves] writes these times to the log for each move. */
+interface Timed {
+    /** The times of the last touch that was injected completely (sent, or late). Null: the last touch has none, or there was none. For the thread that played. */
+    val lastTiming: Timing?
+}
 
 /**
  * The helper of the present session, for the worker thread. [open] starts one with root and blocks until the user has answered the question for root.
@@ -17,7 +28,7 @@ class Hand(val frames: FrameSource, val player: TouchPlayer, val close: () -> Un
  * watch the board after a touch that was not sure (the same turn). [play] never starts one. So a new helper never touches without a new picture and a new GO of the service.
  * (`root/RootHelper.kt` says "nothing starts it again by itself": true for that class; this one does it.)
  */
-class Helpers(private val open: () -> Hand) : FrameSource, TouchPlayer {
+class Helpers(private val open: () -> Hand) : FrameSource, TouchPlayer, Timed {
     private var hand: Hand? = null
     private var doubt = true
     private val lock = Any()
@@ -61,6 +72,9 @@ class Helpers(private val open: () -> Hand) : FrameSource, TouchPlayer {
         return h.player.play(events, downBeforeMs).also { if (it !is Played.Sent) doubt = true }
     }
 
+    /** Of the helper that played. Never a number of an older touch: the helper forgets them when it is asked to play. */
+    override val lastTiming: Timing? get() = hand?.timing?.invoke()
+
     fun close() {
         hand?.close?.invoke()
         hand = null
@@ -91,6 +105,9 @@ object HelperFactory {
         } catch (e: NoSuchElementException) {
             throw IllegalStateException("This APK has another root helper", e)
         }
-        return Hand(helper as FrameSource, helper as TouchPlayer, (helper as AutoCloseable)::close)
+        return hand(helper!!)
     }
+
+    /** The hand of a helper that runs. Only the real root helper measures its touch ([RootHelper.lastTiming]). */
+    fun hand(helper: Any) = Hand(helper as FrameSource, helper as TouchPlayer, (helper as AutoCloseable)::close).also { it.timing = { (helper as? RootHelper)?.lastTiming } }
 }

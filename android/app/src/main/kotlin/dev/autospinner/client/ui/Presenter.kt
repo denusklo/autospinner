@@ -31,7 +31,7 @@ class Presenter(private val clock: Clock) {
      */
     fun bar(view: View, form: Form, doubt: String? = null): Bar {
         when (view.phase) {
-            Phase.PLANNING -> began = clock.now()
+            Phase.PLANNING -> began = began ?: clock.now() // a second view of the same plan (the service looks at more pictures) does not start the time again
             Phase.READY, Phase.CHECKING -> began?.let { planMs = clock.now() - it }.also { began = null }
             else -> began = null
         }
@@ -46,17 +46,22 @@ class Presenter(private val clock: Clock) {
 
     private fun status(v: View, doubt: String?): String {
         if (v.phase == Phase.MOVING) return "MOVING: hands off"
-        val short = Words.of(v.code)
+        // The short text that the answer of the service had (`refused.phone`, `auto.phone`, `again.phone`). The table of the app is only for a code that came without one (an older service).
+        val short = v.said ?: Words.of(v.code)
         var text = when {
             v.phase == Phase.STARTING -> "Starting. Allow root when the phone asks"
-            short != null && v.phase == Phase.READY -> "$short ${v.plan!!.combos} combos, first ${v.plan.firstCombos}"
-            // The short text of `enemy_rule` says "has a rule" also when the PC only cannot name the icon. Then the answer of the app is "No rule", and the bar must not say the opposite.
+            short != null && v.phase == Phase.READY -> listOfNotNull(v.plan!!.caution?.plus("."), short, v.plan.brief).joinToString(" ")
+            // The ONE code with a text of the app in the place of the text of the answer. The short text of `enemy_rule` says "has a rule" also when the PC only cannot name the icon. Then the answer
+            // of the app is "No rule", and the bar must not say the opposite.
             v.code == "enemy_rule" && v.read?.iconRead != null -> "$UNNAMED $THEN_TAP"
             v.code in ENEMY -> "$short ${if (v.read == null) BY_HAND else THEN_TAP}"
             short != null -> short
             v.code != null -> "${v.text} [${v.code}]"
             else -> v.text
         }
+        // Review 137, L5: in CHANGED only Next wave is alive, and the bar must say why in each of its views. The service names the FIRST reason of its stop only (a touch that is not sure stands
+        // before the wave), and a later text in this phase (the PC is busy, Stopped) says nothing about the wave. The text of the app for the change itself begins with these words already.
+        if (v.phase == Phase.CHANGED && v.code !in WAVE && !text.startsWith(CHANGED)) text = "$CHANGED $text"
         if (v.dropped) text = "$UNREAD $text" // in front: the end of a long text can be cut
         if (v.look && !text.contains("look at the game", ignoreCase = true)) text = "Look at the game. $text"
         if (v.look && doubt != null) text += " (touch: $doubt)"
@@ -64,10 +69,13 @@ class Presenter(private val clock: Clock) {
         return (if (v.wave > 0 && v.phase != Phase.OFF && !text.startsWith("Wave ")) "W${v.wave} | " else "") + text + time
     }
 
-    /** A key is alive only when the state machine takes its tap in this phase. While the finger moves, no key is. */
+    /**
+     * A key is alive only when the state machine takes its tap with this view ([View.takes]). While the finger moves, no key is. At rest (IDLE) Stop is alive only while the user has a "no rule" that
+     * counts: one tap takes it away (review 137, M1).
+     */
     private fun keys(v: View, form: Form): List<Key> {
         val asking = v.phase == Phase.ASKING
-        fun key(label: String, tap: Tap?) = Key(label, tap?.takeIf { v.phase != Phase.MOVING && it.button in v.phase.buttons })
+        fun key(label: String, tap: Tap?) = Key(label, tap?.takeIf { v.phase != Phase.MOVING && v.takes(it.button) })
         return listOf(
             if (v.phase == Phase.OFF) key("Start", Tap.Start(form.settings())) else key("Plan", Tap.Plan),
             // Yes and No are not in the places of Plan, Auto and Next wave: a second tap there must not answer the question.
@@ -89,6 +97,12 @@ class Presenter(private val clock: Clock) {
 
         /** [View.dropped]: the "no rule" of the user does not count any more. The next Auto asks again. */
         const val UNREAD = "Enemy read is gone: read the enemy again."
+
+        /** In front of each text in CHANGED whose code does not say it. The text of the app for the change itself begins with the same words (`Turns.closed`). */
+        const val CHANGED = "The wave has changed."
+
+        /** The codes whose short text says that the wave changed (`wave_step` in the table `PHONE` of bridge/core.py; `wave_changed`, `wave_banner` in `phone_texts.STOPS`). */
+        private val WAVE = setOf("wave_changed", "wave_step", "wave_banner")
 
         /** The service takes the speed only with a new session, and a new session counts from wave 1. So the switch is free only while there is no session; in a session the key shows the speed. */
         fun speedFree(v: View) = v.phase == Phase.OFF

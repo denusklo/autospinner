@@ -88,7 +88,10 @@ sealed class Tap(val button: Button) {
     object Yes : Tap(Button.YES)
     object No : Tap(Button.NO)
 
-    /** Back to rest. A move that has started runs to its UP and is judged. */
+    /**
+     * Back to rest. A move that has started runs to its UP and is judged. It also takes the "no rule" of the user away: after a Stop he can play by hand, and the app does not see that.
+     * At rest ([Phase.IDLE]) it counts only while the app has such a word ([View.word]), and it does only that: the word is gone. No picture, no call to the PC, nothing for the helper.
+     */
     object Stop : Tap(Button.STOP)
 
     /** Ends the session and [Turns.run]. */
@@ -100,13 +103,13 @@ val dev.autospinner.client.net.WaveStep.word: String get() = if (flags != null) 
 
 private val BUSY = setOf(Button.STOP, Button.END)
 
-/** [buttons]: the taps that count in this phase. [Turns] drops every other tap. */
+/** [buttons]: the taps that count in this phase. [Turns] drops every other tap. One tap more counts by the view and not by the phase alone: Stop in [IDLE] while the user has a "no rule" ([View.takes]). */
 enum class Phase(val buttons: Set<Button>) {
     /** No session. */
     OFF(setOf(Button.START, Button.END)),
     STARTING(BUSY),
 
-    /** A session, no plan. */
+    /** A session, no plan. Stop is not in this list: it counts here only while [View.word] is set (review 137, M1). */
     IDLE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.END)),
 
     /**
@@ -141,11 +144,17 @@ enum class Phase(val buttons: Set<Button>) {
  * What the overlay shows. [look]: the user must look at the game before the next tap. [cells]: the cells that a refusal names. [read]: the one answer about the enemy of this wave that the app can give to
  * the service: in [Phase.IDLE] and [Phase.READY] the key "Enemy read" asks for it, and in [Phase.ASKING] it is what [Tap.Yes] says. Null: the service asks nothing, or no answer of the app fits.
  * [dropped]: with this view the "no rule" of the user does not count any more, because the enemy may be another one or in another phase. The app does not say it again; the service asks again.
+ * [code]: the code of a refusal or of a fault, and also the code of the stop of auto after a move (`auto.code`), when the service named one.
+ * [said]: the short text of the service for this view (`refused.phone`, `auto.phone`, `again.phone`), as the answer had it. The bar shows it; the table of the app is only for a code without it.
+ * [word]: the app has a "no rule" of the user that still counts. In [Phase.IDLE] the key Stop is alive then, and one tap on it takes the word away.
  */
 class View(
     val phase: Phase, val text: String, val code: String?, val cells: List<Cell>, val look: Boolean, val wave: Int, val auto: Boolean, val plan: Plan?,
-    val read: dev.autospinner.client.net.WaveStep? = null, val dropped: Boolean = false,
+    val read: dev.autospinner.client.net.WaveStep? = null, val dropped: Boolean = false, val said: String? = null, val word: Boolean = false,
 ) {
+    /** True when [Turns] takes a tap on [button] while this view is on the screen (a tap that names a plan or an answer has its own checks more). The bar asks this for each key. */
+    fun takes(button: Button) = button in phase.buttons || (button == Button.STOP && phase == Phase.IDLE && word)
+
     /** The path to draw, in [Phase.READY] only. */
     val path: List<Cell>? get() = if (phase == Phase.READY) plan?.path else null
 }

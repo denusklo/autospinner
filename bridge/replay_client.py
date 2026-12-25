@@ -5,7 +5,11 @@
     python bridge/replay_client.py --waves [--part I/N]                      every recorded arena battle: where spin.sh and the service ask for a read, and their wave signals
     python bridge/replay_client.py --time [--boards 20] [--cold] [--speed fast]   the time of every stage of plan and confirm
     python bridge/replay_client.py --sizes [--part I/N]                      frames as differences: the bytes on the wire for the recorded planning and live frames, and for native pictures
+    python bridge/replay_client.py --results [--auto] [--runs A,B]           the wave and HP bar answers on the kept frames after a move; --auto: in auto-wave, with `may_continue` and the next plan
     python bridge/replay_client.py --session FOLDER                          a run folder of the bridge itself, move by move
+    python bridge/replay_client.py --icons [--part I/N] [--only TEXT] [--real] [--scans FILE] [--tree DIR] [--json FILE]   every recorded planning picture: the enemy icon in auto-wave and in preview
+    python bridge/replay_client.py --icons-table FILE [FILE ...]            the table of the runs that --icons --json kept
+    python bridge/replay_client.py --conversations [NAME ...] [--tree DIR] [--json FILE] [--base FILE]   the tracked conversations of the phone app, played again: every answer that is not the one that the app recorded (or, with --base, not the one of another tree)
 
 The recordings are the run folders under phone/screenshots of the main folder (read only). A recorded send is a guarded drag whose reference frame and gate capture were
 kept: `spin` = planned by the tool with recorded options, `typed` = a plan that a person made (its options are not in the log). A search gets a fixed number of
@@ -16,6 +20,7 @@ from collections import Counter
 import contextlib
 from hashlib import sha256
 import http.client
+import itertools
 import json
 import os
 from pathlib import Path
@@ -27,7 +32,8 @@ import threading
 import time
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+# --tree DIR (work order 138): the bridge/ folder of another whole tree, for a table "before". Its modules come first, before anything of this tree is imported (as in auto_stops.py).
+sys.path.insert(0, str(next((Path(sys.argv[i + 1]).resolve() for i, a in enumerate(sys.argv[:-1]) if a == '--tree'), HERE)))
 import seam  # noqa: E402  (the import path of the tools)
 import clock as clocks  # noqa: E402
 import frames as frame_heads  # noqa: E402
@@ -317,11 +323,47 @@ def times_summary(rows):
           f' | mean first batch {statistics.mean(r["first"] for r in rows):.2f}, combos {statistics.mean(r["combos"] for r in rows):.2f}, same pixels {sum(bool(r["same"]) for r in rows)}')
 
 
-def results(app, runs=('sat-1212/b1', 'sat-1212/b2', 'sat-1212/b3', 'sat-1212/b4', 'sat-1212/b5')):
+def open_auto(app, ref, fields, marks):
+    """Work order 138, point 9: an auto-wave session for one recorded move, opened as an app can do it from the fields of the answers alone. REF: the recorded planning frame (bytes); FIELDS: the
+    fields of the session (fields_of); MARKS: a counter for further captures of the same picture. Returns (the answer of the last plan, the steps that were made).
+      read_defender                the read step on a capture of the same screen, with the name of the recorded move, else `unlisted`
+      enemy_rule, icon_unnamed     the word of the user: a wave step `same` with `icon_read` (the label of `refused.icon`)
+      enemy_rule, icon_uncovered   the rule of the icon: a wave step `same` with the flags of the wave and `refused.icon.flags`, when no option of the wave has another value
+    Each step is made once. An icon for which the PC always stops (`icon_stops`) and every other refusal stay as they are: the caller prints them."""
+    fields = dict(fields)
+    name, flags, steps = fields.pop('defender', None) or 'unlisted', dict(fields.get('flags') or {}), []
+    app.start(mode='auto-wave', **fields)
+    answer = app.plan(ref)
+    while len(steps) < 3:
+        refused = answer.get('refused') or {}
+        icon = refused.get('icon') or {}
+        if refused.get('code') == 'read_defender' and 'read' not in steps:
+            steps.append('read')
+            if 'read' not in app.read(another(ref, next(marks)), name):
+                break
+        elif refused.get('code') == 'enemy_rule' and icon.get('code') == 'icon_unnamed' and 'icon_read' not in steps:
+            steps.append('icon_read')
+            app.post('session/wave', dict(step='same', icon_read=icon['label']))
+        elif refused.get('code') == 'enemy_rule' and icon.get('code') == 'icon_uncovered' and icon.get('flags') and 'flags' not in steps and all(flags.get(k, v) == v for k, v in icon['flags'].items()):
+            steps.append('flags')
+            flags.update(icon['flags'])
+            app.post('session/wave', dict(step='same', flags=flags))
+        else:
+            break
+        answer = app.plan(another(ref, next(marks)))
+    return answer, steps
+
+
+def results(app, runs=('sat-1212/b1', 'sat-1212/b2', 'sat-1212/b3', 'sat-1212/b4', 'sat-1212/b5'), auto=False):
     """What `result` says on the kept frame about 9 s after each sent move (NAME.png), against the wave of the NEXT sent move of the run (the names say it: w2m1).
-    The session is a PREVIEW session (App.start gives `mode='preview'`; review 126: an older text said auto-wave): the wave answer and the HP-bar answer are the same in both modes,
-    but `auto` is null in preview, so `may_continue` prints None on every line. The stop of auto-wave is not replayed here (test_bridge.py AutoWave has it on fixture frames).
-    Work order 126: `--runs A,B` names other run folders (a boss with two HP bars: preset-run/s4/b); a move whose name has no wave is replayed too, and the line shows the HP bars."""
+    Without AUTO the session is a PREVIEW session (App.start gives `mode='preview'`; review 126: an older text said auto-wave): the wave answer and the HP-bar answer are the same in both modes,
+    but `auto` is null in preview, so `may_continue` prints None on every line.
+    Work order 126: `--runs A,B` names other run folders (a boss with two HP bars: preset-run/s4/b); a move whose name has no wave is replayed too, and the line shows the HP bars.
+
+    AUTO (work order 138, point 9; review 126 round 2, new issue 10): each move is an auto-wave session that is opened with the read step or the step for the enemy icon (open_auto), the frame
+    after the move is the capture of the recorder when the run kept one (`drag-gate-N.post.raw`: only such a frame can be named for the next plan), and when auto-wave may go on the next plan is
+    asked by the ID of that frame. The line shows `auto.may_continue`, the code of a stop, and what the next plan gave."""
+    import rules
     rows = []
     for run in runs:
         folder = replay_session.resolve(run)
@@ -330,23 +372,37 @@ def results(app, runs=('sat-1212/b1', 'sat-1212/b2', 'sat-1212/b3', 'sat-1212/b4
         for t, after in zip(sent, sent[1:] + [None]):
             wave, following = (re.match(r'w(\d+)', t.name)[1], re.match(r'w(\d+)', after.name)[1] if after else 'end') if named else ('?', '?')
             image, fields = folder / f'{t.name}.png', fields_of(t)[0]
+            post = (folder / t.gate['id']).with_suffix('.post.raw')
+            if auto and post.is_file() and post.stat().st_size == 540 * 1170 * 3:
+                image = post
             if not image.is_file():
                 continue
             fields['flags'].pop('--total-combos', None)
-            app.start(**fields)
-            if arena((folder / t.ref).read_bytes()):
-                app.read(another((folder / t.ref).read_bytes()))
-            plan = app.plan((folder / t.ref).read_bytes())
+            ref, marks, steps = (folder / t.ref).read_bytes(), itertools.count(2), []
+            if auto:
+                fields['flags'] = {k: v for k, v in fields['flags'].items() if k not in rules.ONE_BOARD}   # rules of one board: no rules of a wave
+                plan, steps = open_auto(app, ref, fields, marks)
+            else:
+                app.start(**fields)
+                if arena(ref):
+                    app.read(another(ref))
+                plan = app.plan(ref)
             go = app.confirm(plan['plan'], lambda: (folder / t.gate['id']).read_bytes()) if 'plan' in plan else plan
             if not go.get('go'):
-                print(f'{run}/{t.name}: no GO: {(go.get("refused") or go)}')
+                print(f'{run}/{t.name}: no GO' + (f' after the steps {steps}' if steps else '') + f': {(go.get("refused") or go)}')
                 continue
             app.result(plan['plan'], image.read_bytes())
             app.clock.sleep(1.05)
             said = app.result(plan['plan'], another(image.read_bytes()))
             truth = 'the name has no wave' if not named else 'same wave' if following == wave else f'next move is in wave {following}'
-            rows.append((said['wave'], said['sub_wave'], truth))
-            print(f'{run}/{t.name:<6} wave {said["wave"]:<8} sub-wave {said["sub_wave"]:<8} settled {said["settled"]} | {truth} | HP bars {plan.get("enemy_hp")} -> {said.get("enemy_hp")} | may_continue {(said.get("auto") or {}).get("may_continue")} | {"; ".join(said["why"])}', flush=True)
+            rows.append((said['wave'], said['sub_wave'], truth, (said.get('auto') or {}).get('may_continue')))
+            then = ''
+            if auto:
+                then = f' | steps {steps} | stop {(said.get("auto") or {}).get("code")}'
+                if (said.get('auto') or {}).get('may_continue'):
+                    following_plan = app.plan(frame=said['frame_ids'][-1])
+                    then += ' | the next plan by the frame ID: ' + ('a plan, may_continue ' + str((following_plan.get('auto') or {}).get('may_continue')) if 'plan' in following_plan else (following_plan.get('refused') or dict(code='need'))['code'])
+            print(f'{run}/{t.name:<6} wave {said["wave"]:<8} sub-wave {said["sub_wave"]:<8} settled {said["settled"]} | {truth} | HP bars {plan.get("enemy_hp")} -> {said.get("enemy_hp")} | may_continue {(said.get("auto") or {}).get("may_continue")}{then} | {"; ".join(said["why"])}', flush=True)
     print(Counter(rows))
     return rows
 
@@ -551,6 +607,180 @@ def own_session(app, folder):
             print(line(one(app, f'{folder.name}/{t.name}', folder, t)) if t.gate and (folder / t.gate['id']).is_file() else f'{t.name}: no live frame was kept')
 
 
+def planning_pictures():
+    """[(name, path)] of every recorded planning picture in the format of the recorder (NAME.ref.raw with 1,895,400 bytes) under the screenshots of the main folder."""
+    root = replay_session.data_root()
+    return [(p.relative_to(root).as_posix(), p) for p in sorted(root.rglob('*.ref.raw')) if p.stat().st_size == 540 * 1170 * 3]
+
+
+def icon_class(label, flags, stop, covered):
+    """How the service reads the icon of a wave without flags, for the tables: `covered` (no rule and no stop), `unknown` (the PC cannot name it), `stop` (a kind for which the PC always stops) or `rule`."""
+    return 'covered' if covered else 'unknown' if label.split('+')[0] == 'unknown' else 'stop' if stop else 'rule'
+
+
+def icons(service, app, todo, after_each=lambda rows: None):
+    """Work order 138, point 0: what a session WITHOUT flags and without a word of the user about the icon gets for each recorded planning picture, in auto-wave and in preview: the plan (with
+    `auto.may_continue` and the warning about the icon) or the code of the refusal, and the time of the answer (`ms.total`, the stopwatch of the service; the clock of its rules stands still).
+    In the arena the first plan is asked before the read (`read_defender`), then the read step with `unlisted` is made on the same picture, then the plan again: that answer is the one of the table.
+    A picture is sent as a new capture each time (another first pixel). GO and END marks: five captures of the same picture."""
+    import defender
+    import drag
+    import shutil
+    import wave_change
+    rows = []
+
+    def brief(answer, wall):
+        refused, auto = answer.get('refused'), answer.get('auto') or {}
+        out = dict(code=refused['code'] if refused else 'plan' if 'plan' in answer else 'need', ms=(answer.get('ms') or {}).get('total'), wall=round(wall * 1000), read_ms=(answer.get('ms') or {}).get('read'),
+                   solve_ms=(answer.get('ms') or {}).get('solve'), searched=bool(answer.get('search')))
+        out.update({k: v for k, v in dict(may_continue=auto.get('may_continue'), auto_code=auto.get('code'), text=(refused or {}).get('text', '')[:300] or None, phone=(refused or {}).get('phone'),
+                                             enemy_icon=answer.get('enemy_icon'), warns=[w[:200] for w in answer.get('warnings', ()) if 'enemy icon' in w] or None, first_live=answer.get('first_live_kind'),
+                                             icon=answer.get('icon') or (refused or {}).get('icon'), choices=(refused or {}).get('choices')).items() if v is not None})
+        return out
+
+    for name, path in todo:
+        raw = path.read_bytes()
+        frame, marks = drag.raw_frame(raw), itertools.count(2)
+        reading = defender.read(frame)
+        try:
+            covered = not reading.stop and not defender.merge_flags([], reading)
+        except defender.Conflict:
+            covered = False
+        row = dict(name=name, arena=bool(wave_change.arena_seen(frame)), label=reading.label, flags=list(reading.flags), stop=reading.stop, kind=icon_class(reading.label, reading.flags, reading.stop, covered))
+
+        def plan():
+            began = time.perf_counter()
+            answer = app.plan(another(raw, next(marks)))   # noqa: B023
+            if 'need' in answer:
+                answer = app.plan(*[another(raw, next(marks)) for _ in range(answer['need']['frames'])])   # noqa: B023
+            return brief(answer, time.perf_counter() - began)
+        for mode in ('auto-wave', 'preview'):
+            app.start(mode=mode)
+            if row['arena']:
+                row[f'{mode} before the read'] = plan()
+                began = time.perf_counter()
+                read = app.read(another(raw, next(marks)))
+                row[f'{mode} read'] = dict(code='read' if 'read' in read else read['refused']['code'], wall=round((time.perf_counter() - began) * 1000),
+                                           **{k: v for k, v in dict(icon=(read.get('read') or {}).get('icon'), choices=(read.get('read') or {}).get('choices'), may_continue=(read.get('auto') or {}).get('may_continue')).items() if v is not None})
+            row[mode] = plan()
+            shutil.rmtree(service.bridge.session.folder, ignore_errors=True)   # a frame has 1.9 MB
+            service.bridge.session.folder.mkdir()
+        rows.append(row)
+        after_each(rows)
+        show = lambda a: a['code'] + ('' if a.get('may_continue') is None else f' may_continue={a["may_continue"]}') + (' +icon warning' if a.get('warns') else '') + f' {a["ms"]} ms'   # noqa: E731
+        print(f'{name} | {"arena" if row["arena"] else "stage"} | {row["label"]} ({row["kind"]}) | auto: {show(row["auto-wave"])} | preview: {show(row["preview"])}', flush=True)
+    return rows
+
+
+def icons_table(rows):
+    """The tables of `icons`: for the stage and the arena pictures, the answers of each mode by the class of the icon, the plans that auto-wave may play against a named icon, and the time of a refusal `enemy_rule`."""
+    out = []
+    middle = lambda v: f'median {statistics.median(v):.0f} ms, 90% {sorted(v)[int(len(v) * 0.9)]:.0f} ms, worst {max(v):.0f} ms' if v else 'none'   # noqa: E731
+    for arena in (False, True):
+        mine = [r for r in rows if r['arena'] == arena]
+        out.append(f'{"ARENA" if arena else "STAGE"}: {len(mine)} planning pictures; the icon: {dict(Counter(r["kind"] for r in mine).most_common())}')
+        if arena:
+            for mode in ('auto-wave', 'preview'):
+                out.append(f'  {mode}, before the read: {dict(Counter(r[mode + " before the read"]["code"] for r in mine).most_common())}; the read step: {dict(Counter(r[mode + " read"]["code"] for r in mine).most_common())}')
+        for mode in ('auto-wave', 'preview'):
+            out.append(f'  {mode}' + (' (after the read `unlisted`)' if arena else '') + ':')
+            for kind in ('covered', 'unknown', 'rule', 'stop'):
+                answers = Counter(r[mode]['code'] + ('' if r[mode].get('may_continue') is None else ' may_continue=' + str(r[mode]['may_continue']).lower()) + (' +icon warning' if r[mode].get('warns') else '') for r in mine if r['kind'] == kind)
+                if answers:
+                    out.append(f'    icon {kind:<8} {sum(answers.values()):4d}: {dict(answers.most_common())}')
+        named = [r for r in mine if r['kind'] in ('rule', 'stop') and r['auto-wave'].get('may_continue')]
+        out.append(f'  auto-wave gives may_continue: true against a NAMED icon (a rule or a stop that the flags do not cover): {len(named)}' + (f', by label {dict(Counter(r["label"] for r in named).most_common())}' if named else ''))
+        open_ = [r for r in mine if r['kind'] == 'unknown' and r['auto-wave'].get('may_continue')]
+        out.append(f'  auto-wave gives may_continue: true against an icon that the PC cannot name: {len(open_)}')
+        refused = [r['auto-wave'] for r in mine if r['auto-wave']['code'] in ('enemy_rule', 'enemy_unnamed')]
+        out.append(f'  the time until the refusal about the icon in auto-wave ({len(refused)}): {middle([a["ms"] for a in refused])}; with a search before it: {sum(a["searched"] for a in refused)}')
+    return '\n'.join(out)
+
+
+VOLATILE = ('session', 'plan', 'ticket', 'ms', 'folder', 'age_ms', 'touch_within_ms', 'exclude')   # of a request or an answer: random names (the IDs of plans) and measured times, never compared
+
+
+def differences(old, new, path=''):
+    """[(kind, path, old value, new value)] of two answers (JSON values): `changed`, `removed` (a field that the old answer had) or `new` (a field that only the new answer has). The fields of
+    VOLATILE and the times of a search are left out."""
+    if isinstance(old, dict) and isinstance(new, dict):
+        out = []
+        for key in dict.fromkeys([*old, *new]):
+            where = f'{path}.{key}' if path else key
+            if key in VOLATILE or where in ('search.ms', 'search.cut_by_time'):
+                continue
+            if key not in new:
+                out.append(('removed', where, old[key], None))
+            elif key not in old:
+                out.append(('new', where, None, new[key]))
+            else:
+                out += differences(old[key], new[key], where)
+        return out
+    if isinstance(old, list) and isinstance(new, list) and len(old) == len(new) and any(isinstance(x, (dict, list)) for x in old + new):
+        return [d for i, (a, b) in enumerate(zip(old, new)) for d in differences(a, b, f'{path}[{i}]')]
+    return [] if old == new else [('changed', path, old, new)]
+
+
+def conversations(tree, names=(), base=None):
+    """Work order 138: the tracked conversations of the phone app (android/app/src/test/resources/bridge/NAME.jsonl: every call of the app and the whole answer of the real service, recorded by
+    android/app/src/test/record/record_answers.py with the made-up frames of test_bridge.py) played again against the service of TREE (the bridge/ folder of a whole tree), call for call, and
+    compared with the tracked answers, or with the answers BASE ({name: rows}) that another tree gave to the same calls (the service changed since some files were recorded: only the
+    comparison of two trees shows what ONE change does). A scene of the recorder asserts what the service answered on its day: here an assertion that fails is noted and the scene goes on,
+    so that every call is made. Returns [dict(name, calls, same, rows=[(call number, call, differences)], asserts, answers)]. Nothing is written into android/: the tracked files belong to the app."""
+    import ast
+    import test_bridge as fixtures
+    source = Path(tree).parent / 'android' / 'app' / 'src' / 'test' / 'record' / 'record_answers.py'
+    failed = []
+
+    class Noted(ast.NodeTransformer):
+        def visit_Assert(self, node):   # the calls inside an assertion are still made
+            return ast.copy_location(ast.Expr(ast.Call(ast.Name('_noted', ast.Load()), [node.test, ast.Constant(node.lineno)], [])), node)
+    code = compile(ast.fix_missing_locations(Noted().visit(ast.parse(source.read_text(encoding='utf-8')))), str(source), 'exec')
+    recorder = dict(__name__='record_answers', __file__=str(source), _noted=lambda passed, line: passed or failed.append(line))
+    exec(code, recorder)   # noqa: S102  (the tracked recorder of this repository, with its assertions made into notes)
+
+    class Talk(recorder['Talk']):
+        def confirm(self, plan, live, late=0):
+            """The recorder moves the ticket back by LATE seconds; on its real clock the time of the checks came on top, and the picture was too old. The clock of these fixtures stands still:
+            the ticket goes back a little more."""
+            ticket = self.say('ticket', plan=plan['plan'])['ticket']
+            if late:
+                name, when = self.bridge.session.plan['ticket']
+                self.bridge.session.plan['ticket'] = name, when - late - 0.05
+            return self.say('confirm', [live], plan=plan['plan'], ticket=ticket, device=DEVICE, captured_ms_ago=0)
+    out = []
+    fixtures.Http.setUpClass()
+    try:
+        for name in names or recorder['SCENES']:
+            fixtures.Http.screen, failed[:] = {}, []
+            app = fixtures.Http.service.app()
+            talk = Talk(app.http, fixtures.Http.service.bridge, fixtures.Http.service.token)
+            fault = None
+            try:
+                recorder['SCENES'][name](talk)
+            except Exception as error:   # noqa: BLE001  (a scene that cannot go on after another answer: the calls so far are compared)
+                fault = f'{type(error).__name__}: {str(error)[:200]}'
+            app.http.close()
+            tracked = base[name] if base else [json.loads(line) for line in (recorder['OUT'] / f'{name}.jsonl').read_text(encoding='utf-8').splitlines()]
+            rows = []
+            for n, (old, row) in enumerate(zip(tracked, talk.rows), 1):
+                found = [('changed', 'the call', old['call'], row['call'])] if old['call'] != row['call'] else []
+                found += differences(dict(status=old['status'], **{k: v for k, v in old['request'].items() if k not in VOLATILE}), dict(status=row['status'], **{k: v for k, v in row['request'].items() if k not in VOLATILE}), 'request')
+                found += differences(old['answer'], row['answer'])
+                rows.append((n, row['call'], found))
+            out.append(dict(name=name, calls=(len(tracked), len(talk.rows)), same=sum(not any(kind != 'new' for kind, *_ in found) for _, _, found in rows), rows=rows, asserts=sorted(set(failed)), fault=fault, answers=talk.rows))
+            print(f'{name}: {len(talk.rows)} calls of {len(tracked)}; the same answer apart from new fields: {out[-1]["same"]}' + (f'; assertions of the recorder that fail: lines {out[-1]["asserts"]}' if failed else '') + (f'; {fault}' if fault else ''), flush=True)
+            for n, call, found in rows:
+                for kind, where, before, after in found:
+                    if kind != 'new':
+                        print(f'    call {n} {call}: {kind} `{where}`: {json.dumps(before, ensure_ascii=False)[:230]} -> {json.dumps(after, ensure_ascii=False)[:230]}')
+    finally:
+        fixtures.Http.tearDownClass()
+    fields = Counter(re.sub(r'\[\d+\]', '[]', where) for c in out for _, _, found in c['rows'] for kind, where, _, _ in found if kind == 'new')
+    print(f'{len(out)} conversations, {sum(c["calls"][1] for c in out)} calls; with the same answers apart from new fields: {sum(c["same"] == c["calls"][0] == c["calls"][1] for c in out)}; new fields: {dict(fields.most_common())}')
+    return out
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     p.add_argument('--part', metavar='I/N')
@@ -567,15 +797,44 @@ def main(argv=None):
     p.add_argument('--sizes', action='store_true')
     p.add_argument('--results', action='store_true', help='the wave and HP bar answers on the kept frames after a move')
     p.add_argument('--runs', metavar='A,B', help='with --results: these run folders in the place of the five battles of sat-1212')
+    p.add_argument('--auto', action='store_true', help='with --results: each move in an auto-wave session, with the read or the icon step, and the next plan by the frame ID')
     p.add_argument('--session', type=Path, metavar='FOLDER')
+    p.add_argument('--icons', action='store_true', help='every recorded planning picture: the answer about the enemy icon in auto-wave and in preview, and its time')
+    p.add_argument('--icons-table', type=Path, nargs='+', metavar='FILE')
+    p.add_argument('--real', action='store_true', help='with --icons: the search of the running service (8 s) in the place of a fixed number of states: the real time of an answer')
+    p.add_argument('--scans', type=Path, metavar='FILE', help='with --icons: keep the text readings of the frames for the next run (the read step of the arena)')
+    p.add_argument('--conversations', nargs='*', metavar='NAME', help='the tracked conversations of the phone app (all, or these) against the service of this tree: every answer that is not the same')
+    p.add_argument('--base', type=Path, metavar='FILE', help='with --conversations: compare with the answers that another run kept with --json (another tree), not with the tracked files')
+    p.add_argument('--tree', metavar='DIR', help='the bridge/ folder of another whole tree: its service in the place of this one')
     a = p.parse_args(argv)
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    if a.conversations is not None:
+        found = conversations(Path(a.tree).resolve() if a.tree else HERE, a.conversations, json.loads(a.base.read_text(encoding='utf-8')) if a.base else None)
+        if a.json:
+            a.json.write_text(json.dumps({c['name']: c['answers'] for c in found}, ensure_ascii=False), encoding='utf-8')
+        return 0
+    if a.icons_table:
+        print(icons_table([row for file in a.icons_table for row in json.loads(file.read_text(encoding='utf-8'))]))
+        return 0
     replay_session.use_main_folder_data()
     if os.environ.get('TOS_REVIEW'):   # a builder worktree has no saved answers of the user
         import known_states
         known_states.REVIEW = Path(os.environ['TOS_REVIEW'])
-    options = {} if a.time or a.speeds else dict(speeds=dict(full=(('--search-ms=0', f'--search-states={20000 if a.waves else a.states}'), None)))
+    options = {} if a.time or a.speeds or a.real else dict(speeds=dict(full=(('--search-ms=0', f'--search-states={20000 if a.waves or a.icons else a.states}'), None)))
     part = lambda todo: todo[int(a.part.split('/')[0])::int(a.part.split('/')[1])] if a.part else todo   # noqa: E731
+    if a.icons:
+        import auto_stops   # (its memory of the text readings: the read step of the arena needs seconds for each frame)
+        save = auto_stops.remember(a.scans) if a.scans else lambda: None
+        todo = part([c for c in planning_pictures() if not a.only or a.only in c[0]])
+
+        def keep(rows):   # after each picture: a run of an hour that ends early keeps what it has
+            save()
+            if a.json:
+                a.json.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding='utf-8')
+        with tempfile.TemporaryDirectory(prefix='bridge-icons-') as runs, Service(Path(runs), clock=clocks.Hand(), **options) as service:
+            rows = icons(service, service.app(), todo, keep)
+        print(icons_table(rows))
+        return 0
     if a.sizes:
         found = sizes(part([c for c in cases() if not a.only or a.only in c[0]]))
         if a.json:
@@ -595,7 +854,7 @@ def main(argv=None):
                 a.json.write_text(json.dumps(rows), encoding='utf-8')
             return 0
         if a.results:
-            results(app, *([tuple(a.runs.split(','))] if a.runs else []))
+            results(app, *([tuple(a.runs.split(','))] if a.runs else []), auto=a.auto)
             return 0
         if a.session:
             own_session(app, a.session)

@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import sys
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -107,6 +108,67 @@ class Planned(tb.Http):
         answer = self.app.confirm(plan['plan'], lambda: tb.frame(picture))
         self.assertTrue(answer['go'], answer)
         self.assertFalse({'2,3', '1,4'} & set(answer['path']))   # the route keeps out of the two sticky cells
+
+    def test_a_new_answer_file_before_the_confirm_keeps_the_declared_sticky_cells(self):
+        """Work order 138, point 8 (review 127 round 2, new issue 4): a confirm judges the planning frame again when an answer file changed since the plan. spin_one.run has ended by then and has
+        cleared special_cells.STICKY_DECLARED, so the new check did not know the sticky cells of the plan. They go with the kept call now, as the outline decision does."""
+        special, store = tb.seam.special_cells, self.bridge.seam.answers
+        picture, flags = board('sticky'), RECORDED['sticky'][1]
+        seen, real, files = [], special.PreTouch._sticky, store.files
+        changed = lambda review: dict(files(review), **{'a new answer file': (1, 1)})   # noqa: E731  (what answers.Store sees after the user answered a question: one more file)
+
+        def confirm(plan, shot, new_file):
+            del seen[:]
+            with patch.object(special.PreTouch, '_sticky', lambda pre, frame: seen.append(sorted(pre.sticky)) or real(pre, frame)), patch.object(store, 'files', changed if new_file else files):
+                return self.app.confirm(plan['plan'], shot)
+        for new_file in (False, True):
+            self.app.start(mode='preview', flags=flags)
+            plan = self.app.plan(tb.frame(picture))
+            self.assertEqual(plan.get('first_live_kind'), 'sticky', plan)
+            self.assertEqual(sorted(self.session.plan['call']['sticky']), [(1, 4), (2, 3)])
+            self.assertIsNone(special.STICKY_DECLARED)   # of the move of spin_one.run, which has ended
+            made = self.session.plan['call']['kept']['pre']
+            answer = confirm(plan, lambda: tb.frame(picture), new_file)
+            self.assertTrue(answer['go'], answer)
+            self.assertEqual(self.bridge.seam.kept is not None, new_file)   # a changed file: the planning frame was judged again, by a new check
+            self.assertIsNot(self.bridge.seam.kept and self.bridge.seam.kept['pre'], made)
+            self.assertTrue((seen or not new_file) and all(cells == [(1, 4), (2, 3)] for cells in seen), seen)   # every sticky check of this confirm knew the two cells (the same pixels and no new file: the answer of the plan is used again)
+            self.assertFalse({'2,3', '1,4'} & set(answer['path']))
+            self.assertIsNone(special.STICKY_DECLARED)   # and they do not stay for the next plan
+        self.app.start(mode='preview', flags=flags)   # negative: the new check really judges the kept cells on the live frame. A declared cell without the glow is refused (before this order: a GO, the check knew no cell)
+        plan = self.app.plan(tb.frame(picture))
+        self.session.plan['call']['sticky'][0, 0] = 'Fire'
+        answer = confirm(plan, lambda: tb.frame(picture), True)
+        self.assertEqual(answer['go'], False, answer)
+        self.assertIn('Declared sticky but no glow haze', answer['refused']['text'])
+        self.assertIn([(0, 0), (1, 4), (2, 3)], seen)
+        self.app.start(mode='preview')   # negative: an ordinary plan after it has no sticky cell, with a changed answer file too
+        plan = self.app.plan(tb.frame())
+        self.assertIsNone(self.session.plan['call']['sticky'])
+        self.assertTrue(confirm(plan, lambda: tb.frame(), True)['go'])
+        self.assertTrue(seen and all(cells == [] for cells in seen), seen)
+
+    def test_a_shield_decision_names_the_rules_that_a_wave_step_takes(self):
+        """Work order 138, point 3: the refusal `shield_decision` carries the shield rules that the flags permit, each as the flags of a wave step and with its words for the phone."""
+        picture = board('glass_under_go_end')
+        for mode in ('preview', 'auto-wave'):
+            self.app.start(mode=mode)
+            answer = self.app.plan(tb.frame(picture))
+            refused = answer['refused']
+            self.assertEqual(refused['code'], 'shield_decision', refused)
+            self.assertIn('shielded runes at 4,1 5,3 3,4.', refused['text'])
+            self.assertEqual([c['flags'] for c in refused['choices']], [{'--shield-rule': v} for v in ('clear_all', 'keep_one', 'keep:2', 'clear_none')])   # three shielded runes: keep:3 is clear_none
+            self.assertTrue(all(len(c['phone']) <= 90 and set(c) == {'flags', 'phone'} for c in refused['choices']))
+            self.assertNotIn('search', answer)
+        self.app.start(mode='preview')
+        choices = self.app.plan(tb.frame(picture))['refused']['choices']
+        for choice in choices:   # each choice is a rule of the wave: the service asks no second time
+            answer = self.app.plan(tb.frame(picture), wave_step=dict(step='same', flags=choice['flags']))
+            self.assertNotEqual((answer.get('refused') or {}).get('code'), 'shield_decision', (choice, answer))
+            self.assertEqual(self.session.flags, choice['flags'])
+        with self.assertRaisesRegex(ValueError, '^400 .*--shield-rule'):   # negative: what is not a choice is refused as before
+            self.app.post('session/wave', dict(step='same', flags={'--shield-rule': 'keep:0'}))
+        self.assertNotIn('choices', self.app.plan(tb.frame(tb.PLAIN), wave_step=dict(step='same', flags={}), exclude=['0' * 16])['refused'])   # another refusal has no choices
 
     def test_a_named_shocked_cell_is_marked_in_preview(self):
         picture = cv2.imread(str(FIX / 'wo127' / 'shocked-a15b1w3-gate-board.png'))

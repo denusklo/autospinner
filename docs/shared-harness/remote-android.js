@@ -42,8 +42,9 @@ A run never takes the machine away from the owner, who plays through it (work or
   - The ports: 100 times a second the agent reads the number of all TCP connections of that machine (`sysctl net.inet.tcp.pcbcount`, no sudo, 0.6 ms). It counts also the closed ones
     that still hold a port (30 s). A usual run came to 1,295 at most. Above 2,000 all processes of the run stand still at once (SIGSTOP by process ID, from a process list that the agent
     reads beside the run: nobody waits for `ps` at that moment). Then the test process goes on only to say which test ran (a thread dump): 3 ms at a time, and not above 2,800
-    connections. The last line has the number and the test. A loop opens 15,000 to 25,500 connections a second there. Computed peak: 2,000 + 14 ms of a loop (one look and its
-    delay) = 2,360 at the stop, and 2,800 + 3 ms = 2,880 with the question. A quarter of the 16,384 ports is 4,096. NOT covered: a process that is younger than the last process
+    connections. The last line has the number and the test. A loop opens 15,000 to 25,500 connections a second there, and the number counts both ends of each one: in the real
+    proof it went up by 54 in a ms (59 at most). Computed peak with that: 2,000 + 14 ms of a loop (one look and its delay) = 2,760 at the stop, and 2,800 + 3 ms = 2,960 with
+    the question. A quarter of the 16,384 ports is 4,096. NOT covered: a process that is younger than the last process
     list (0.3 s), and a slow loop (below 3,300 connections a second) in a process of the run that is no test process.
     Shown on the real machine with a test in a loop (2026-12-26): 2,219 connections at the stop, 10 ms after 1,719; 2,831 at most; 1,442 ports in use at most. The test was NOT
     named there: the question (SIGQUIT) goes to a JVM that stands still, and such a JVM did not answer before 2,800. In a loop on a Mac the last line says "the test that ran is

@@ -160,9 +160,9 @@ def entry_lacks(entry, reading, merged):
       * a demand of the entry with a value (`--first-wave-no=d`): the wave must hold it (covers);
       * a demand with a placeholder (`--clear-all=X`): the wave must have the option, with any value (the user read the value in the text);
       * an option that names cells of one board, or that the app cannot set: not asked here (the tools read the marks of the board, or refuse the name: `defender_list`);
-      * a flag of the icon that the entry contradicts (defender_list.contradicts: the entry of the NAME decides): not asked, but only when the entry FITS the icon (_fits: one of its icon
-        patterns fits the label or a part of it). Review 138, L2: an entry that is about another icon waives no demand of this one (`tsukuyomi` with `--first-wave-no=d` against the icon
-        `five_colour`: the five colours are still asked)."""
+      * a flag of the icon that the entry contradicts (defender_list.contradicts: the entry of the NAME decides): not asked, but only when the entry is about the icon in the SLOT (_slot).
+        Review 138, L2: an entry that is about another icon waives no demand of this one (`tsukuyomi` with `--first-wave-no=d` against the icon `five_colour`: the five colours are still
+        asked), and an entry that fits only a mark beside the slot does not either (`combo-side-mark` against `clear_all:w+combo_floor:6@side`: Water is still asked)."""
     lacking = []
     for flag in entry['move']['flags']:
         name, _, value = flag.partition('=')
@@ -171,13 +171,22 @@ def entry_lacks(entry, reading, merged):
         valued = bool(re.fullmatch(FLAGS[name], value, re.A))
         if (valued and not covers(merged, [flag])) or (not valued and name not in merged):
             lacking.append(flag)
-    against = set(defender_list.contradicts(entry, reading.flags)) if _fits(entry, reading) else set()
+    against = set(defender_list.contradicts(entry, reading.flags)) if _slot(entry, reading) else set()
     return lacking + [flag for flag in reading.flags if flag not in against and not covers(merged, [flag])]
 
 
 def _fits(entry, reading):
     """True when an icon pattern of the ENTRY of the defender list fits the label of READING or a part of it (defender_list.by_icon has this rule for the entries of the kind `rule`)."""
     return any(fnmatch.fnmatchcase(part, pattern) for pattern in entry['icons'] for part in defender_list.parts(reading.label))
+
+
+def _slot(entry, reading):
+    """True when the ENTRY is about the icon in the slot of READING: one of its icon patterns fits the label or a part of it (as _fits), and the first part of that pattern (not a bare `*`)
+    fits the first part of the label, which is the icon in the slot (`kind[:detail]`; what follows a `+` is a mark beside it). `clear_all:*` is about the slot of
+    `clear_all:w+combo_floor:6@side`; `*+combo_floor:*@side` fits that label by its side mark only."""
+    first = reading.label.split('+')[0]
+    return any(pattern.split('+')[0] != '*' and fnmatch.fnmatchcase(first, pattern.split('+')[0]) and any(fnmatch.fnmatchcase(part, pattern) for part in defender_list.parts(reading.label))
+               for pattern in entry['icons'])
 
 
 def _names_stop(entry, reading):

@@ -132,10 +132,11 @@ class FingerOnBarTest {
         check(
             "Plan", ::previewService,
             listOf(
-                Spot("IDLE", 1, played = 0), Spot("PLANNING", 1, played = 0), Spot("READY", 1, played = 0), Spot("CHECKING", 1, played = 0),
+                // the tap on Plan shows "Planning" two times (the tap, then the plan itself)
+                Spot("IDLE", 1, played = 0), Spot("PLANNING", 1, played = 0), Spot("PLANNING", 2, played = 0), Spot("READY", 1, played = 0), Spot("CHECKING", 1, played = 0),
                 // after the first move: the watch, its wait ("The board still moves."), the next plan, its path and its check
                 Spot("WATCHING", 1, played = 1), Spot("WATCHING", 2, played = 1), Spot("WATCHING", 2, played = 1, afterMs = 300),
-                Spot("PLANNING", 2, played = 1), Spot("READY", 2, played = 1), Spot("CHECKING", 2, played = 1),
+                Spot("PLANNING", 3, played = 1), Spot("READY", 2, played = 1), Spot("CHECKING", 2, played = 1),
             ),
         )
     }

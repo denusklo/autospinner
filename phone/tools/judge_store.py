@@ -28,6 +28,16 @@ exemplar until the user confirms it on the PC (pane, page or terminal).
   Order: a record of the app replaces a provisional judge record of the same item; a judge record never replaces a record of the app, and the judge is not
   asked about such an item (pixel_block). A user answer wins over both (the same refusals as for a judge record). `wrong` and `confirmed` are final for an item,
   for both sources. withdraw_app (the user takes the answer back in the app) sets `wrong` with the note 'by the user in the app'.
+
+Review 145 round 2, M1 (decision of the commander, the strict way): THE WORD OF THE USER IN THE APP STOPS A JUDGE ANSWER THAT SAYS SOMETHING ELSE.
+  A provisional judge record does not count (decide, and so usable: rule b, the store-wide cover of KnownStates, and the verdict of the ask flow) while a
+  record of the app exists for THE SAME RUNE (same_rune: the same cell on the unchanged board, also on another capture = another item) that was not
+  withdrawn in the app and that names another type, other states or another handling (app_against). This does not read the policy entry: an answer of the
+  app can OPEN nothing while the entry is closed, but it can always STOP the judge. The cell is then asked again. A record of the app that says what the
+  judge says changes nothing; a judge record with no record of the app is decided exactly as before. Stricter than the decision asked, on the refusing
+  side only: the same holds for an item with the same crop pixels (same_input), because the store-wide cover reads pixels; a frame that cannot be
+  compared stops the judge; and only a withdraw IN THE APP lifts the stop (a `wrong` verdict on the PC for the answer of the app does not make the judge
+  right: the stop stays until the user answers or confirms on the PC).
 """
 import re
 import json
@@ -162,6 +172,17 @@ def label_of(record):
     return q.rune_label(record['base'], ';'.join(record['states']))
 
 
+def answer_of(record):
+    """(type, states, handling) of a record: what it says. Two records say the same only when all three are equal (records are stored in the canonical form)."""
+    return record['base'], list(record['states']), record['handling']
+
+
+def withdrawn_in_app(record):
+    """True for a record of the app that the user took back IN THE APP: withdraw_app set it to `wrong` with the note APP_NOTE, or the sibling pass of such a
+    withdraw did (the same answer for the same rune on another capture: its note ends with APP_NOTE). A `wrong` verdict on the PC is not a withdraw."""
+    return is_app(record) and record.get('status') == 'wrong' and str(record.get('note') or '').endswith(APP_NOTE)
+
+
 def same_answer(record, row):
     """True when the user ROW (a labels.csv row) says what the judge RECORD says: type, the states (merged names read alike), handling."""
     states = q.canonical_states(q.state_names(row.get('state') or ''))
@@ -261,7 +282,10 @@ def put(review, record):
     final, also after a withdraw in the app). It replaces a provisional judge record of the item. A judge record never replaces a record of the app. The cell
     of the record must be the cell of the item. When the replaced record (of the judge, or an older one of the app) said ANOTHER answer (type, states or
     handling), the moves that used it are written to the flagged list at once (_flag_replaced): the older record is gone after this call, and the word of
-    the user in the app contradicts what those moves used. (A judge record that replaces a judge record: as before, nothing is flagged.)"""
+    the user in the app contradicts what those moves used. (A judge record that replaces a judge record: as before, nothing is flagged.)
+    Review 145 L5: a confirm names the answer that the user saw by its time stamp alone (check_stamp). So a record of the app that replaces a record with
+    the SAME time stamp and another source or another answer is refused: with a coarse clock of the caller a "correct" for the older answer would confirm
+    the newer one, which the user did not see."""
     record = _valid(record)
     meta = q.item(review, record['key'])
     if meta['kind'] != 'cells' or q.QuestionIndex(review).prompt(record['key'], meta):
@@ -282,6 +306,9 @@ def put(review, record):
             raise StoreError(f'the user already settled the {kind_text(old)} of this item ({old["status"]}); it takes no new one')
         if old and is_app(old) and not is_app(record):
             raise StoreError('the user answered this item in the phone app: a judge answer does not replace the answer of the app')
+        if old and is_app(record) and old['time'] == record['time'] and (old['who'], answer_of(old)) != (record['who'], answer_of(record)):
+            raise StoreError('the answer of the app has the time stamp of the answer that it replaces: a confirm names an answer by its time stamp, so two '
+                             'answers of one item never share one (make_app_record without `when` takes the clock of the PC)')
         if old and is_app(record):
             replaced.append(old)
         rows[record['key']] = record
@@ -663,13 +690,15 @@ def withdraw_app(review, key, session):
     of the service that asks; only an answer of THAT session can be taken back there. Returns the list of flagged uses ([] also for a record that this call
     already withdrew). Raises StoreError when the item has no record of the app, when it is of another session, or when the user settled it on the PC
     (confirmed: it is the user's answer now; wrong: nothing is left to take back). A judge record is never touched by this call. Like every `wrong` it is
-    final: the item takes no new provisional answer afterwards (put), from the app or from the judge."""
+    final: the item takes no new provisional answer afterwards (put), from the app or from the judge.
+    Review 145 M1: a withdraw lifts the stop that this answer put on a judge answer for the same rune (app_against). The judge answer then counts as it
+    did before the user answered in the app, unless it names the type and states that were taken back (the `wrong` cover of usable)."""
     record = load(review).get(key)
     if record is None or not is_app(record):
         raise StoreError('there is no answer of the app for this item')
     if record['session'] != session:
         raise StoreError('the answer of the app for this item is of another session: it can be taken back only there, or on the PC')
-    if record['status'] == 'wrong' and record.get('note') == APP_NOTE:
+    if withdrawn_in_app(record):   # by this call before, or by the withdraw of the same answer for the same rune on another capture (review 145 L6: not "on the PC")
         return []
     if record['status'] != 'provisional':
         raise StoreError(f'the user already settled the answer of the app for this item on the PC ({record["status"]})')
@@ -710,17 +739,50 @@ def reconcile(review, key, row):
 
 
 # ---------------------------------------------------------------------------------------------------- the pre-touch view
-def decide(review, record, policy, klass):
+APP_STOPS = 'the user said something else about this rune in the phone app'   # the start of the reason of decide() for a judge record that app_against stops
+
+
+def app_against(review, key, record, everything=None):
+    """Review 145 round 2, M1: (item key, record) of a record of the APP that stops the JUDGE record RECORD of the item KEY, or None.
+    It stops when ALL hold: it is a record of the app; the user did not withdraw it in the app (withdrawn_in_app; every other status stops: provisional,
+    confirmed, and `wrong` by a verdict on the PC, which says that the answer of the app was wrong and not that the judge is right); it names another type,
+    other states or another handling than RECORD (answer_of); and it is about THE SAME RUNE (same_rune; a frame that cannot be compared stops, as in every
+    refusing rule) or about an item with the same crop pixels (same_input: the store-wide cover reads pixels, so a judge answer for equal pixels would
+    cover the cell that the user named otherwise).
+    The policy entry of the app is NOT read: open or closed, the word of the user in the app stops a judge answer that says something else. A record of
+    the app never stops a record of the app, and RECORD itself as a record of the app is never stopped here. EVERYTHING: load(review), when the caller has it."""
+    if is_app(record):
+        return None
+    mine = answer_of(record)
+    for other, old in (load(review) if everything is None else everything).items():
+        if other == key or not is_app(old) or withdrawn_in_app(old) or answer_of(old) == mine:
+            continue
+        if same_rune(review, key, other, unreadable=True) or same_input(review, key, other):
+            return other, old
+    return None
+
+
+def decide(review, record, policy, klass, everything=None):
     """(True, '') when the provisional RECORD may count like a user answer on a device of class KLASS: judge_policy.decide (device class, model, threshold,
     states) and, when the class says `reader_colour` (the real phone), the colour that the judge names must be the colour that the reader sees in the
     crop of the item (cell_colour.py). A cell without a readable colour, or another colour, does not count: the form stays with the user.
     Work order 145: a record of the app is decided by its source entry (judge_policy.decide_source) and has NO colour test here: its one reader, rule b, compares
     the colour of the answer with the colour that the reader of the board gave (turn.ordinary). One case has no such comparison and is the design as approved
-    (DESIGN-EDITOR 4.2, point 4): a cell that the reader flags as a glow (`X^`) with the answer `enhanced` (turn.enhanced_marks)."""
+    (DESIGN-EDITOR 4.2, point 4): a cell that the reader flags as a glow (`X^`) with the answer `enhanced` (turn.enhanced_marks).
+    Review 145 round 2, M1: a JUDGE record does not count while a record of the app says something else about the same rune (app_against; the reason starts
+    with APP_STOPS). On every device class, and whatever the policy entry of the app says. It is decided HERE, so that usable (rule b, KnownStates) and the
+    verdict of the ask flow (judge.verdict) say the same: the form is not taken away for an answer that the gate refuses. EVERYTHING: load(review), when the
+    caller has it."""
     import judge_policy
     ok, why = judge_policy.decide(record, policy, klass)
     if not ok:
         return ok, why
+    against = app_against(review, record['key'], record, everything)
+    if against:
+        other, old = against
+        state = dict(provisional='not confirmed on the PC yet', confirmed='confirmed on the PC', wrong='called wrong on the PC').get(old['status'], old['status'])
+        return False, (f'{APP_STOPS} (item {other[:12]}: {label_of(old)} / {old["handling"]}, {origin_text(old)}; {state}): the judge answer '
+                       f'{label_of(record)} / {record["handling"]} does not count against the word of the user, the cell is asked again')
     if not is_app(record) and policy['classes'][klass].get('reader_colour'):
         import cell_colour
         import cv2
@@ -739,7 +801,9 @@ def usable(review, policy, klass):
     source 'judge'. An item with a user answer, a wrong / confirmed answer, or a record that does not pass the policy is left out.
     Work order 145: a record of the app that its source entry lets count is in the list too: who and source 'app', `_scope` 'board' (a judge row: 'store').
     provisional_entries gives a 'board' row to the reader of one board only (rule b), never to KnownStates. The RECORD of such a pair is a view of the stored
-    record with two more keys, `model` (a text that names the app) and `confidence` (not-a-number), because board_answers.match formats both."""
+    record with two more keys, `model` (a text that names the app) and `confidence` (not-a-number), because board_answers.match formats both.
+    Review 145 M1: a judge record that a record of the app stops (decide, app_against) is left out with one line, also when the record of the app itself
+    counts nothing (a closed entry, another device class, a state outside the entry)."""
     import judge_policy
     out = []
     rows = index = None
@@ -751,8 +815,10 @@ def usable(review, policy, klass):
         # a `wrong` verdict covers every judge answer for THE SAME RUNE with the same type and states (belt and braces for a record written without the sibling pass)
         if any((r['base'], r['states']) == (record['base'], record['states']) and (same_rune(review, k, key, unreadable=True) or same_input(review, k, key)) for k, r in wrong):
             continue
-        ok, _ = decide(review, record, policy, klass)
+        ok, why = decide(review, record, policy, klass, everything)
         if not ok:
+            if why.startswith(APP_STOPS):   # review 145 M1: one line, as for an answer of the user on the PC (provisional_entries)
+                print(f'PROVISIONAL judge answer {key[:12]} ({label_of(record)}) dropped: {why}', file=sys.stderr)
             continue
         if rows is None:   # read the sheet and the questions once, and only when a record passes the policy
             rows, index = q.sheet(review), q.QuestionIndex(review)
@@ -832,7 +898,10 @@ def provisional_entries(review, entries, provisional, portable=None):
 
 def current(review, env=None, path=None, serial=None):
     """usable() for this process: the device class (SERIAL: the device that gets the input, see judge_policy.device_class), the policy file.
-    A broken policy counts nothing."""
+    A broken policy counts nothing.
+    Review 145 L3: an answer of the app (a board-scoped pair) is given only when the device class comes from ONE NAMED device (judge_policy.class_known).
+    With no serial at all, or with two different serials, the class `phone` is only the strict fallback of the judge; the app counts on the phone ONLY, so
+    there it would be the open side. The judge pairs are as before."""
     import judge_policy
     if not paths(review)[0].is_file():
         return [], judge_policy.device_class(env, serial)
@@ -840,4 +909,7 @@ def current(review, env=None, path=None, serial=None):
     if policy is None:
         print(f'warning: provisional judge answers are not used: {error}', file=sys.stderr)
         return [], klass
-    return usable(review, policy, klass), klass
+    pairs = usable(review, policy, klass)
+    if not judge_policy.class_known(env, serial):
+        pairs = [(record, row) for record, row in pairs if not board_scoped(record, row)]
+    return pairs, klass

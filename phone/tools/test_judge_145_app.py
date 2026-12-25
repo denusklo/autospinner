@@ -82,7 +82,7 @@ class App(Coloured):
 
     def policy(self, **sources):
         """A copy of the shipped policy in which the entry of the app is OPEN, with another `sources` value (`sources=None`: without the key) or other fields
-        of the entry (`open=False`: closed again)."""
+        of the entry (`open=False`: closed again). An open entry has no line `closed` (review 145 L2: the order that opens the entry deletes it)."""
         data = json.loads(SHIPPED.read_text(encoding='utf-8'))
         data['sources']['app']['open'] = True
         if sources.get('sources', 1) is None:
@@ -91,6 +91,8 @@ class App(Coloured):
             data['sources'] = sources['sources']
         else:
             data['sources']['app'].update(sources)
+            if data['sources']['app']['open'] is True and 'closed' not in sources:
+                data['sources']['app'].pop('closed', None)
         path = self.tmp / f'policy-{len(list(self.tmp.glob("policy-*")))}.json'
         path.write_text(json.dumps(data), encoding='utf-8')
         return path
@@ -157,8 +159,10 @@ class Record(App):
         self.assertEqual(set(judge_policy.SOURCE_STATES), set(board_answers.OK_STATES))                 # the states that rule b reads, nothing wider
         self.assertEqual(data['sources']['app']['handling'], ORDINARY)
         answer = dict(who='app', base='fire', states=['normal'], handling=ORDINARY)
-        policy = judge_policy.load(self.opened)                                                        # the same file with open: true, what a later order ships
-        self.assertEqual({k: v for k, v in policy['sources']['app'].items() if k != 'open'}, {k: v for k, v in shipped['sources']['app'].items() if k != 'open'})
+        policy = judge_policy.load(self.opened)                                                        # the same file with open: true and without the line `closed`: what a later order ships
+        self.assertEqual(policy['sources']['app']['open'], True)
+        self.assertNotIn('closed', policy['sources']['app'])
+        self.assertEqual({k: v for k, v in policy['sources']['app'].items() if k != 'open'}, {k: v for k, v in shipped['sources']['app'].items() if k not in ('open', 'closed')})
         self.assertEqual(judge_policy.decide(answer, policy, 'phone'), (True, ''))
         self.assertEqual(judge_policy.decide(dict(answer, states=['enhanced']), policy, 'phone'), (True, ''))
         for klass in ('emulator', 'fake', 'tablet'):
@@ -168,10 +172,9 @@ class Record(App):
 
     def test_an_entry_that_is_wider_than_the_code_or_has_no_approval_is_a_broken_policy(self):
         shipped = json.loads(SHIPPED.read_text(encoding='utf-8'))['sources']['app']
-        good = dict(shipped, open=True)
-        self.assertTrue(judge_policy.load(self.policy(sources={'app': good})))                         # the control: open, with the line `closed` still there
+        good = dict({k: v for k, v in shipped.items() if k != 'closed'}, open=True)
+        self.assertTrue(judge_policy.load(self.policy(sources={'app': good})))                         # the control: open, the line `closed` removed
         self.assertTrue(judge_policy.load(self.policy(sources={'app': shipped})))                      # closed, as shipped
-        self.assertTrue(judge_policy.load(self.policy(sources={'app': {k: v for k, v in good.items() if k != 'closed'}})))   # open, the line removed
         self.assertEqual(judge_policy.load(self.policy(sources={})).get('sources'), {})               # no source: valid, and nothing of the app counts
         self.assertNotIn('sources', judge_policy.load(self.policy(sources=None)))
         without = lambda name: {k: v for k, v in good.items() if k != name}
@@ -188,7 +191,9 @@ class Record(App):
                     {'app': without('open')}, {'app': dict(good, open='true')}, {'app': dict(good, open=1)}, {'app': dict(good, open=0)}, {'app': dict(good, open=None)},
                     {'app': dict(good, open='yes')}, {'app': dict(good, open=[True])},                # the switch is true or false, nothing else
                     {'app': {k: v for k, v in shipped.items() if k != 'closed'}},                     # closed without the line that says why
-                    {'app': dict(shipped, closed='')}, {'app': dict(shipped, closed=' ')}, {'app': dict(shipped, closed=136)}, {'app': dict(good, closed='two\nlines')},
+                    {'app': dict(shipped, closed='')}, {'app': dict(shipped, closed=' ')}, {'app': dict(shipped, closed=136)}, {'app': dict(shipped, closed='two\nlines')},
+                    {'app': dict(shipped, open=True)},                                                # review 145 L2: open, with the line `closed` still there: the file says two things
+                    {'app': dict(good, closed='one line')},
                     {'app': good, 'page': good}, {'web': good}, {'app': None}, ['app'], 'app'):
             with self.subTest(sources=bad):
                 with self.assertRaises(judge_policy.PolicyError):
@@ -246,13 +251,13 @@ class Counts(App):
     def test_rule_b_reads_it_for_its_cell_on_a_real_phone_and_every_use_is_one_line(self):
         key = self.app(0, 0, 'fire', ['normal'])                                                     # tile 0 is fire
         other = self.app(1, 1, 'light', ['enhanced'])                                                # tile 7 is light
-        for environment in (PHONE, {}):                                                               # no serial is a phone (the service counts as one)
-            cells_, found, err = self.recent(environment)
-            self.assertEqual(sorted(cells_), [(0, 0, 'Fire', 'normal'), (1, 1, 'Light', 'enhanced')], err)
-            self.assertEqual({a['provisional']['who'] for a in found}, {'app'})
-            self.assertEqual({a['device_class'] for a in found}, {'phone'})
         for environment in (EMULATOR, FAKE):                                                          # the entry names the class phone only
             self.assertEqual(self.recent(environment)[0], [], environment)
+        self.assertEqual(self.recent({})[0], [])                                                       # review 145 L3: no device known is not "the phone" for the app
+        cells_, found, err = self.recent(PHONE)                                                        # a named device that is not an emulator (the service names one too)
+        self.assertEqual(sorted(cells_), [(0, 0, 'Fire', 'normal'), (1, 1, 'Light', 'enhanced')], err)
+        self.assertEqual({a['provisional']['who'] for a in found}, {'app'})
+        self.assertEqual({a['device_class'] for a in found}, {'phone'})
         board = self.board()
         with env(**PHONE, TOS_JUDGE_RUN='RUN-5', TOS_JUDGE_TURN='turn-2'):
             said, err = silent(board_answers.match, found, board[0], 0, 0, 'Fire', self.SIMILAR)       # turn.ordinary: the colour that the reader gave

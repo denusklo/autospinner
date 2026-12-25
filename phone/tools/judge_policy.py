@@ -36,6 +36,14 @@ that is not normal (weathered runes, Light under a no-entry sign, a burning glow
 sees a mark that no reader knows. A later order sets `open: true`, after a guard for such marks exists and after the owner has heard the finding. `open`
 must be true or false; a closed entry without its `closed` line is a broken policy. Everything else of the entry (classes, states, handling, scope, the
 approval of the owner as he gave it) is what counts once it is open.
+
+Review 145, round 2. (L2) The line `closed` says that the entry counts for nothing, so it is true only while `open` is false: an entry with `open: true`
+AND the line `closed` says two things and is a broken policy. The order that opens the entry sets `open: true` and DELETES the line `closed`. (L1) A key
+that is written two times in one object of the file (`"open": false, "open": true`) is a broken policy: the JSON reader would take the last one without a
+word. (L3) class_known(): `phone` is also the answer of device_class() when NO device is known, because it is the strict class for the judge. For the
+source `app` the phone is the ONLY class that counts, so there the fallback would be the open side: judge_store.current gives an answer of the app only
+when the class comes from a named device. (M1) A closed entry opens nothing, but a record of the app still STOPS a judge answer that says something else
+about the same rune (judge_store.app_against): that rule does not read this file.
 """
 import datetime
 import argparse
@@ -51,7 +59,7 @@ CLASSES = ('fake', 'emulator', 'phone')
 COLOURS = ('water', 'fire', 'wood', 'light', 'dark', 'heart')
 SOURCES = ('app',)                       # the sources that are not a judge model (work order 145)
 SOURCE_KEYS = {'open', 'classes', 'states', 'handling', 'scope', 'approval'}   # each one is necessary
-SOURCE_OPTIONAL = {'closed'}             # the line that says why the entry is closed: necessary while `open` is false
+SOURCE_OPTIONAL = {'closed'}             # the line that says why the entry is closed: necessary while `open` is false, and refused while `open` is true
 SOURCE_STATES = ('normal', 'enhanced')   # the widest list that an entry may name: the states that rule b reads (board_answers.OK_STATES)
 SOURCE_SCOPE = 'cell and board of the answer'   # the one scope that the code has: judge_store.provisional_entries gives such a record to rule b only
 FAKE_ENV = 'TOS_FAKE_SESSION'
@@ -81,11 +89,37 @@ def device_class(env=None, serial=None):
     return 'emulator' if EMULATOR_SERIAL.fullmatch(serial) else 'phone'
 
 
+def class_known(env=None, serial=None):
+    """True when device_class() has its answer from ONE NAMED device: the fake phone, or a serial that is not empty (SERIAL, else TOS_SERIAL) and that, when
+    both are given, is the same in both. False for "no serial at all" and for two different serials: device_class() says `phone` for them because that is
+    the STRICT class of the judge. For a source that counts ONLY on the phone (the app) the same fallback would be the open side (review 145 L3), so
+    judge_store.current gives an answer of such a source only when this is True. The same arguments as device_class()."""
+    env = os.environ if env is None else env
+    if (env.get(FAKE_ENV) or '').strip() not in ('', '0'):
+        return True
+    tos = (env.get('TOS_SERIAL') or '').strip()
+    if serial is None:
+        return bool(tos)
+    serial = str(serial).strip()
+    return bool(serial) and (not tos or tos == serial)
+
+
+def _one_of_each_key(pairs):
+    """object_pairs_hook of load(): the object as a dict; a key that is there two times is an error (review 145 L1: json.loads takes the LAST value without a
+    word, so `"open": false, "open": true` after a hand edit or a bad merge would read as an open entry)."""
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError(f'the key "{key}" is there two times in one object (only the last one would count)')
+        out[key] = value
+    return out
+
+
 def load(path=None):
     """The validated policy dict. Raises PolicyError for anything unexpected (the callers fail closed)."""
     path = Path(path or POLICY_FILE)
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
+        data = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=_one_of_each_key)
     except (OSError, ValueError) as error:
         raise PolicyError(f'cannot read the judge policy {path.name}: {error}') from error
     if not isinstance(data, dict) or set(data) - {'version', 'note', 'models', 'classes', 'sources'} or data.get('version') != 1:
@@ -129,7 +163,8 @@ def load(path=None):
 def check_sources(sources, ordinary):
     """Raise PolicyError unless SOURCES is {} or {'app': entry} with exactly: classes (device classes, not empty), states (not empty, inside SOURCE_STATES),
     handling (the ordinary handling ORDINARY, nothing else), scope (SOURCE_SCOPE, nothing else), approval {date: YYYY-MM-DD, text: the words of the owner}
-    and the switch `open` (true or false, nothing else). `closed` (a text, one line: why it is closed) is necessary while `open` is false."""
+    and the switch `open` (true or false, nothing else). `closed` (a text, one line: why it is closed) is necessary while `open` is false, and must NOT be
+    there while `open` is true (review 145 L2: the line says that the entry counts for nothing; the order that opens the entry deletes it)."""
     if not isinstance(sources, dict) or set(sources) - set(SOURCES):
         raise PolicyError(f'sources must be an object with only the sources {", ".join(SOURCES)}')
     for name, entry in sources.items():
@@ -141,6 +176,9 @@ def check_sources(sources, ordinary):
             raise PolicyError(f'source {name}: closed must be one line of text that says why the entry is closed')
         if entry['open'] is False and 'closed' not in entry:
             raise PolicyError(f'source {name}: a closed entry (open false) needs the line `closed` that says why')
+        if entry['open'] is True and 'closed' in entry:
+            raise PolicyError(f'source {name}: an open entry (open true) still has the line `closed`, which says that the entry counts for nothing: '
+                              f'the order that opens the entry deletes that line (the file must not say two things)')
         for key, allowed in (('classes', CLASSES), ('states', SOURCE_STATES)):
             values = entry[key]
             if (not isinstance(values, list) or not values or any(not isinstance(v, str) or v not in allowed for v in values)

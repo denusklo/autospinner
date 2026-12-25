@@ -223,6 +223,11 @@ def _set_text(value):
     return '5 colours' if have == set(FIVE) else 'all but ' + ', '.join(label for letter, label in COLOURS if letter not in have)
 
 
+def _said(flags):
+    """FLAGS without `--combo-policy=auto`: it is no rule. spin.sh added it to each command that pins no search, and the service adds it in the same way when the flags do not have it."""
+    return {name: value for name, value in flags.items() if (name, value) != ('--combo-policy', 'auto')}
+
+
 def parts(flags):
     """The rules FLAGS ({name: text}) as short texts, in the order of the list. A flag that the list does not offer (another call set it) is counted in the last text: it is never left out."""
     out = []
@@ -234,7 +239,7 @@ def parts(flags):
             out.append(f'{r["short"]}: {_set_text(value)}')
         else:
             out.append(next((c['short'] for c in r['choices'] if c['value'] == value), f'{r["word"]} {value[:12]}'))
-    others = sum(cls(name) != A or row(name)['where'] != 'wave' for name in flags)
+    others = sum(cls(name) != A or row(name)['where'] != 'wave' for name in _said(flags))
     return out + ([f'other: {others}'] if others else [])
 
 
@@ -251,7 +256,7 @@ def line(flags):
 
 def enemy(flags):
     """True when FLAGS hold a rule about the enemy: every flag but a class A rule of the group `path`. A plain wave and a wave with only `path` rules have nothing to check after a doubt."""
-    return any((row(name) or {}).get('group') != 'path' for name in flags)
+    return any((row(name) or {}).get('group') != 'path' for name in _said(flags))
 
 
 # ---- the recorded commands (the table "before" of work order 154) -------------------------------------------------------------------

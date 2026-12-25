@@ -217,6 +217,7 @@ class Line(unittest.TestCase):
         self.assertEqual(options.line({'--first-wave-no': 'fire', '--beam': '800', '--start': '0,0'}), 'never: Fire \u00b7 other: 2')
         self.assertEqual(options.line({'--first-combos': '9+', '--shield-rule': 'keep:5'}), 'first 9+ \u00b7 shield: keep:5')   # a value of another call that is no choice
         self.assertEqual(options.line({'--first-combos': 'max'}), 'first max')
+        self.assertEqual((options.line({'--combo-policy': 'auto'}), options.line({'--combo-policy': 'off'})), ('plain', 'other: 1'))   # the default that the service adds by itself is no rule
 
     def test_which_rules_are_about_the_enemy(self):
         self.assertFalse(options.enemy({}))
@@ -224,6 +225,7 @@ class Line(unittest.TestCase):
         for name in rules.FLAGS:
             if name != '--max-moves':
                 self.assertTrue(options.enemy({name: 'x', '--max-moves': '32'}), name)   # every flag that the list does not offer counts as a rule about the enemy
+        self.assertFalse(options.enemy({'--combo-policy': 'auto', '--max-moves': '32'}))   # but not the default of spin.sh
 
 
 class Texts(unittest.TestCase):

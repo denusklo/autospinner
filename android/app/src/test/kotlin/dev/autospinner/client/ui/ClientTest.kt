@@ -202,18 +202,28 @@ class ClientTest {
             fun rests() { // the worker waits for a tap (or has ended: then the checks below say why)
                 while (worker.state != Thread.State.WAITING && worker.isAlive) Thread.yield()
             }
-            rests() // the first view was thrown back
-            assertTrue("Fold counts in OFF", c.tap(Tap.Fold))
-            while (lines.none { it.endsWith(" FOLDED") } && worker.isAlive) Thread.yield() // the worker made the view of the fold, and the display threw it back too
-            rests()
-            display.closed = false // from now on the display follows
-            assertTrue("the handle is the one key", c.tap(Tap.Unfold))
-            unfolded.await()
-            rests()
-            assertEquals("the view of the unfold started nothing", emptyList<String>(), service.calls)
-            assertEquals("it is the first view that the display showed", listOf("Not connected"), said)
-            assertTrue("the bar has its key Start", c.key(last.get(), "Start"))
-            worker.join()
+            try {
+                rests() // the first view was thrown back
+                assertTrue("Fold counts in OFF", c.tap(Tap.Fold))
+                // the worker made the view of the fold, and the display threw it back too. The worker writes this list: each look at it is under its lock
+                while (synchronized(lines) { lines.none { it.endsWith(" FOLDED") } } && worker.isAlive) Thread.yield()
+                rests()
+                display.closed = false // from now on the display follows
+                assertTrue("the handle is the one key", c.tap(Tap.Unfold))
+                assertTrue("the display shows the view of the unfold", unfolded.await(10, TimeUnit.SECONDS))
+                rests()
+                assertEquals("the view of the unfold started nothing", emptyList<String>(), service.calls)
+                assertEquals("it is the first view that the display showed", listOf("Not connected"), said)
+                assertTrue("the bar has its key Start", c.key(last.get(), "Start"))
+            } finally {
+                // A check that fails must not leave the worker behind: it waits for a tap for ever, inside the one lock of `Client.run`, and each later test of this JVM that
+                // runs a client would wait for that lock until its own time limit.
+                worker.join(10_000) // the good way ends by itself: the user closes the overlay at "Wave 1"
+                if (worker.isAlive) {
+                    c.close()
+                    worker.join()
+                }
+            }
         }
         assertEquals(listOf("session/start", "session/stop"), service.calls)
         assertEquals(listOf("Not connected", "Starting. Allow root when the phone asks", "Wave 1"), said)

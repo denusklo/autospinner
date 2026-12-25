@@ -1675,7 +1675,11 @@ kill -9 $D
         self.assertLess(int(took), 1500)
 
     def test_saved_locked_rune_screen_is_not_ordinary(self):
-        img = cv2.resize(cv2.imread(str(FX / 'locks-ref.png')), (1080, 2340))
+        # Work order 134: the half-size fixture is enlarged as the tools enlarge a half frame (native_frame: the same pixels on every machine).
+        # Before, `cv2.resize(..., (1080, 2340))` (linear) gave other pixels on macOS arm64, so another reading of the frame and a cache miss.
+        import native_frame
+        img = native_frame.to_native(cv2.imread(str(FX / 'locks-ref.png')))
+        self.assertEqual(img.shape, (2340, 1080, 3))
         self.assertIsNone(REAL_ORDINARY(img))
 
     def test_recorder_that_is_not_alive_is_refused(self):

@@ -187,7 +187,7 @@ class PanesTest {
         fingers.down()
         clock.pass(Fingers.QUIET_MS)
         panes.away()
-        assertFalse(fingerIsDown())
+        assertFalse("the bar left the screen for the move: its finger is not known any more", fingerIsDown())
         panes.back()
         // a fold: the window of the bar stays for half a second, and so does the finger. Then the window leaves
         fingers.down()
@@ -202,11 +202,11 @@ class PanesTest {
         fingers.down(Pane.HANDLE)
         panes.bar()
         clock.pass(KeyRest.DEAD_MS - 1)
-        assertTrue(fingers.quiet(0) == null && Pane.HANDLE in on())
+        assertTrue("the shield is the window of the handle: the finger on it is known", fingers.quiet(0) == null && Pane.HANDLE in on())
         clock.pass(1)
         assertEquals(setOf(Pane.WATCHER, Pane.BAR), on())
         clock.pass(Fingers.QUIET_MS)
-        assertFalse(fingerIsDown())
+        assertFalse("the shield of the handle left the screen", fingerIsDown())
         // a picture removes the shield of the handle: a finger on it is forgotten then, a finger on the bar is not
         panes.fold()
         clock.pass(KeyRest.DEAD_MS)
@@ -214,7 +214,7 @@ class PanesTest {
         fingers.down(Pane.HANDLE)
         fingers.down(Pane.BAR)
         clock.pass(Fingers.QUIET_MS - 1)
-        assertTrue(panes.picture())
+        assertTrue("not folded: a picture is permitted", panes.picture())
         assertTrue("the finger on the bar is known through the picture", fingerIsDown())
         fingers.up(Pane.BAR)
         clock.pass(Fingers.QUIET_MS)
@@ -223,7 +223,7 @@ class PanesTest {
         fingers.down()
         clock.pass(Fingers.QUIET_MS)
         panes.close()
-        assertFalse(fingerIsDown())
+        assertFalse("the overlay ended: no window, no finger", fingerIsDown())
     }
 
     @Test
@@ -308,8 +308,8 @@ class PanesTest {
         log.clear()
         assertFalse("folded: no picture, and the shield stays for its time", panes.picture())
         assertEquals(listOf(emptyList<String>(), setOf(Pane.BAR)), listOf(log, panes.shields))
-        assertFalse(panes.away())
-        assertEquals(listOf(setOf(Pane.WATCHER), emptySet<Pane>(), emptySet<Pane>()), listOf(on(), panes.shields, glass.blank))
+        assertFalse("folded: no move", panes.away())
+        assertEquals("the shield left with each other window", listOf(setOf(Pane.WATCHER), emptySet<Pane>(), emptySet<Pane>()), listOf(on(), panes.shields, glass.blank))
         panes.back()
         assertEquals("the handle is back, the shield is not", setOf(Pane.WATCHER, Pane.HANDLE), on())
         clock.pass(KeyRest.DEAD_MS) // the timer of the shield that the move removed
@@ -319,7 +319,7 @@ class PanesTest {
         assertEquals(setOf(Pane.HANDLE), panes.shields)
         clock.pass(KeyRest.DEAD_MS - 1)
         log.clear()
-        assertTrue(panes.picture())
+        assertTrue("not folded: a picture is permitted, 1 ms before the end of the shield", panes.picture())
         assertEquals("no window of the handle is on the screen for the picture", listOf(setOf(Pane.WATCHER, Pane.BAR), listOf("-HANDLE"), emptySet<Pane>()), listOf(on(), log, panes.shields))
         clock.pass(1) // its timer
         assertEquals(setOf(Pane.WATCHER, Pane.BAR), on())
@@ -355,10 +355,10 @@ class PanesTest {
         assertEquals("the handle keeps its picture: its square is what the check of a picture looks for", emptySet<Pane>(), glass.blank)
         assertFalse("a second tap on the handle is for nobody", grip.takes(0))
         clock.pass(KeyRest.DEAD_MS - 1)
-        assertFalse(grip.takes(0))
-        assertEquals(setOf(Pane.WATCHER, Pane.BAR, Pane.HANDLE), on())
+        assertFalse("1 ms before the end", grip.takes(0))
+        assertEquals("1 ms before the end", setOf(Pane.WATCHER, Pane.BAR, Pane.HANDLE), on())
         clock.pass(1)
-        assertEquals(setOf(Pane.WATCHER, Pane.BAR), on())
+        assertEquals("half a second after the tap the handle has left", setOf(Pane.WATCHER, Pane.BAR), on())
         assertEquals(listOf("+BAR", "-HANDLE"), log)
         assertFalse("no handle, no tap", grip.takes(0))
     }

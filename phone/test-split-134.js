@@ -203,6 +203,33 @@ test('the walk rule: no lanes is refused, an error of a lane ends the walk with 
   assert.deepStrictEqual(await parallel.commitInOrder({ ...base, count: 0, lanes: 4, compute: async () => ({}) }), { committed: 0, computed: 0, satisfied: false });
 });
 
+test('the lanes: a worker that ends while it has no job fails the NEXT job of its lane at once; a worker that ends in a job fails that job (review 134 L1)', async () => {
+  const { EventEmitter } = require('events');
+  const made = [];
+  const make = () => { const w = new EventEmitter(); w.posted = []; w.postMessage = m => w.posted.push(m); w.terminate = () => { w.terminated = true; }; made.push(w); return w; };
+  const pool = parallel.lanePool(3, make);
+  assert.strictEqual(made.length, 3);
+  const first = pool.compute(0, { n: 1 });
+  made[0].emit('message', 'answer 1');
+  assert.strictEqual(await first, 'answer 1');
+  made[1].emit('exit', 1);                                             // lane 1 is idle: nobody waits for it now
+  await assert.rejects(pool.compute(1, { n: 2 }), /solver worker exited with code 1/);
+  assert.deepStrictEqual(made[1].posted, [], 'nothing is posted to a worker that has ended');
+  const busy = pool.compute(2, { n: 3 });
+  made[2].emit('error', new Error('worker broke'));
+  await assert.rejects(busy, /worker broke/);
+  await assert.rejects(pool.compute(2, { n: 4 }), /worker broke/);
+  const again = pool.compute(0, { n: 5 });                             // a healthy lane still works
+  made[0].emit('message', 'answer 5');
+  assert.strictEqual(await again, 'answer 5');
+  made[0].emit('exit', 0);                                             // a clean exit is not an error
+  pool.stop();
+  assert.ok(made.every(w => w.terminated));
+  made[0].emit('exit', 1);                                             // the exit that terminate() causes is not kept as an error
+  assert.strictEqual(made[0].dead, undefined);
+  // (the walk ends with the error of a lane: the test of commitInOrder above, 'lane broke')
+});
+
 // The real pool: two demands that the first four candidates (computed in the main thread) do not meet, each against the sequential function of algorithm.js.
 const CONVERT_CASES = [
   ['a demand that no candidate meets (two stranded Fire runes: the prune rule and the one expensive grant)', [[0, 4, 2, 3, 4, 2], [3, 0, 0, 4, 5, 5], [4, 5, 5, 4, 5, 4], [4, 1, 0, 0, 3, 1], [3, 5, 0, 4, 2, 2]],

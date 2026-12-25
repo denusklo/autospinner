@@ -37,7 +37,9 @@ if (!isMainThread && workerData && workerData.shieldRule !== undefined) BoardSim
  * The split (the `workers` argument of every function here, `--workers N` of autospin.js) is LOGICAL: it says into how many shards the
  * frontier, the targets or the start cells are dealt, how wide the beam of a shard is and which share of the work budget a shard gets.
  * It decides the plan, so it must not come from the machine. Its default is the constant DEFAULT_SPLIT = 15: the value that
- * `cores - 1` gave on the development machine (16 logical CPUs), so no plan of that machine changes. Before this order the default was
+ * `cores - 1` gave on the development machine (16 logical CPUs), so the split of that machine is the split of before: a search that
+ * stops by work gives there the plan of before (107 of 107 cached solver outputs are equal, work counts too). One search can answer
+ * otherwise there than before: the conversion search, see solveRearrangeConvertAwareParallel. Before this order the default was
  * `os.cpus().length - 1`: a machine with 12 logical CPUs split into 11 shards and gave ANOTHER plan for the same board.
  *
  * The threads (how many shards run at the same time) come from the machine: `cores - 1`, at most the number of shards, at least 1;
@@ -45,6 +47,10 @@ if (!isMainThread && workerData && workerData.shieldRule !== undefined) BoardSim
  * order, so the thread count and the order in which the workers end change the speed only, never the plan.
  * What still depends on the machine: a wall-clock limit (`deadline`, --search-ms above 0). A search that stops by time holds what a
  * slower or busier machine reached; a search that stops by work (maxStates, --search-ms=0) is the same everywhere.
+ * Under a time limit the thread count is part of the machine too (review 134, L5): every shard gets the SAME absolute deadline, and
+ * with fewer threads than shards the shards run in waves, so a shard of a later wave has less of the time, or none (a shard that
+ * starts after the deadline stops at its first step and gives no route). On a machine with 16 logical CPUs all 15 shards start at
+ * once; with 12, 4 of 15 start late.
  */
 const DEFAULT_SPLIT = 15;
 function defaultWorkers() {
@@ -402,18 +408,36 @@ function evaluateRearrangeConvertCandidate(board, opts, clearTotals, path, allow
  *      items, amortizing warmup across a whole shard; spawning fresh per
  *      candidate pays the full tax on every single one.
  *
- * Fix: a PERSISTENT worker pool — spawn exactly `K = min(workers,
- * candidates.length)` long-lived workers ONCE, each staying alive for the
- * whole call. The master hands out candidates one at a time via
- * `postMessage`; each worker computes and replies, then either receives
- * the next candidate (reusing its now-JIT-warm state) or is terminated
- * once the master has nothing left to give it. The moment any result
- * fully satisfies the demand, the master stops dispatching new work and
- * terminates every worker immediately (killing any others mid-flight is
- * safe and cheap — they're discarded, not awaited). This gets both
- * properties right: true global early-stop (no slow-shard-dominates
- * problem) AND warmup amortized across a whole call (no per-candidate
- * cold-start tax).
+ * Fix: a PERSISTENT worker pool — long-lived workers spawned ONCE (as many
+ * as threadsFor(min(workers, candidates left)) gives), each staying alive
+ * for the whole call. The master hands out candidates one at a time via
+ * `postMessage`; each worker computes and replies, then receives the next
+ * candidate (reusing its now-JIT-warm state). Warmup is amortized across a
+ * whole call (no per-candidate cold-start tax).
+ *
+ * THE RULE SINCE WORK ORDER 134 (issue #85), which replaces the rule of
+ * 2026-07-11 ("the moment ANY result satisfies the demand, stop and
+ * terminate every worker"): that rule was a race. The candidate whose
+ * worker ANSWERED first won, and the prune rule and the one expensive
+ * grant were decided with whatever results had landed, so the answer
+ * could change with the machine, its load and the thread count.
+ * Now the workers only compute AHEAD and the candidates are COMMITTED in
+ * list order (commitInOrder below): the first satisfying candidate IN LIST
+ * ORDER ends the search, and the answer is the one of the sequential
+ * solveRearrangeConvertAware on every machine and with every thread count.
+ * What that costs and changes:
+ *   - A satisfying candidate must wait for every candidate before it in
+ *     the list (one of them may run the expensive beam), so a call can
+ *     take longer than under the old rule; it is never slower than the
+ *     sequential function plus the pool start. The speed numbers of
+ *     2026-07-11 (in phone/autospin.js) were measured with the old rule.
+ *   - On the development machine the answer can differ from the answer of
+ *     before this order, for a board where a later candidate answered
+ *     before an earlier satisfying one (measured wall times and the boards
+ *     that were compared: the report of work order 134, round 2).
+ *   - The early stop is still there: when the committed candidate
+ *     satisfies the demand, every worker is terminated and results of
+ *     later candidates are dropped.
  *
  * @returns same shape as `solveRearrangeConvertAware`
  */
@@ -502,18 +526,11 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
   // committed in list order, so the answer is the one of the sequential function on every machine and with every thread count.
   const K = Math.min(workers, remaining.length);   // the split: only the label of the engine line (work order 134)
   const threads = threadsFor(K);
-  const pool = [];
-  for (let n = 0; n < threads; n++) {
-    const w = new Worker(__filename, {
-      workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule },
-      resourceLimits: { maxYoungGenerationSizeMb: 128 },
-    });
-    w.on('message', r => { const done = w.jobDone; w.jobDone = null; if (done) done.resolve(r); });
-    w.on('error', err => { if (w.jobDone) w.jobDone.reject(err); });
-    w.on('exit', code => { if (w.jobDone && code !== 0) w.jobDone.reject(new Error(`solver worker exited with code ${code}`)); });
-    pool.push(w);
-  }
-  const stop = () => { for (const w of pool) { w.jobDone = null; w.terminate(); } };
+  const pool = lanePool(threads, () => new Worker(__filename, {
+    workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule },
+    resourceLimits: { maxYoungGenerationSizeMb: 128 },
+  }));
+  const stop = pool.stop;
   return commitInOrder({
     count: remaining.length,
     lanes: threads,
@@ -522,16 +539,41 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
     budgetLeft: () => expensiveBudget > 0,
     spendBudget: () => { expensiveBudget -= 1; },
     record,
-    compute: (i, allowExpensive, lane) => new Promise((resolve, reject) => {
-      pool[lane].jobDone = { resolve, reject };
-      pool[lane].postMessage({ path: remaining[i].path, allowExpensive });
-    }),
+    compute: (i, allowExpensive, lane) => pool.compute(lane, { path: remaining[i].path, allowExpensive }),
   }).then(stats => {
     stop();
     const out = finishRearrangeConvertAware(board, opts, movableCells, convertType, convertCount, best, bestPath, bestEngine, K, candidates.length);
     out.poolStats = { ...stats, threads, prefix: prefixTried };   // for the tests: how much of the list the pool walked
     return out;
   }, err => { stop(); throw err; });
+}
+
+/**
+ * Work order 134: COUNT persistent workers (lanes) that answer one message at a time. compute(lane, message) gives a Promise of the
+ * answer of that lane's worker; stop() terminates all of them. An error or a non-zero exit of a worker fails its job. Review 134 L1:
+ * a worker can end while it has NO job (an idle lane that waits for a commit); its end is kept, so the next job for that lane fails
+ * at once instead of waiting for an answer that never comes. makeWorker() gives an object with on(), postMessage() and terminate().
+ */
+function lanePool(count, makeWorker) {
+  const workers = [];
+  let stopped = false;
+  for (let n = 0; n < count; n++) {
+    const w = makeWorker();
+    const died = err => { if (stopped) return; w.dead = err; const done = w.jobDone; w.jobDone = null; if (done) done.reject(err); };
+    w.on('message', r => { const done = w.jobDone; w.jobDone = null; if (done) done.resolve(r); });
+    w.on('error', died);
+    w.on('exit', code => { if (code !== 0) died(new Error(`solver worker exited with code ${code}`)); });
+    workers.push(w);
+  }
+  return {
+    compute: (lane, message) => new Promise((resolve, reject) => {
+      const w = workers[lane];
+      if (w.dead) { reject(w.dead); return; }
+      w.jobDone = { resolve, reject };
+      w.postMessage(message);
+    }),
+    stop: () => { stopped = true; for (const w of workers) { w.jobDone = null; w.terminate(); } },
+  };
 }
 
 /**
@@ -930,4 +972,4 @@ if (!isMainThread && workerData && workerData.mode === 'rearrange-convert-worker
   });
 }
 
-module.exports = { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads, threadsFor, DEFAULT_SPLIT, commitInOrder, runShards };
+module.exports = { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads, threadsFor, DEFAULT_SPLIT, commitInOrder, runShards, lanePool };

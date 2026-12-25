@@ -453,7 +453,7 @@ FULL_STATES = 4000000   # autospin.js DEFAULT_SEARCH_STATES: the budget of the r
 def solver_options(options, states=WORK_STATES):
     """The recorded options plus a fixed WORK budget and no wall-clock cap (`--search-ms=0`). The live tool stops at 8 s of wall clock
     (`--search-ms`, default 8000), which is a different amount of work on every machine; the replay stops at a number of states, so a row
-    is the same on every run of one machine (the beam is sharded over cores - 1 workers: another core count gives other numbers). WORK_STATES stands for the live cap. A plan that needs more work is found by a second run with the full
+    is the same on every run of one machine (the beam is split into 15 shards on every machine since work order 134; before: cores - 1, and another core count gave other numbers). WORK_STATES stands for the live cap. A plan that needs more work is found by a second run with the full
     budget (states=None) and the row says `with-more-work` (review 65 round 2, H1)."""
     out = list(options)
     if not any(o.startswith('--search-ms=') for o in out):
@@ -823,7 +823,7 @@ def table(all_rows):
     lines.append(f'{"all":<20}{n:>6}' + ''.join(f'{total[h]:>14}' for h in heads))
     workers = sorted({r.workers for r in every if r.workers})
     if workers:
-        lines.append('solver workers: ' + ', '.join(map(str, workers)) + ' (cores minus 1: state counts, plans and the number of with-more-work rows change with it)')
+        lines.append('solver workers: ' + ', '.join(map(str, workers)) + ' (the split of the search: state counts, plans and the number of with-more-work rows change with it; 15 on every machine since work order 134)')
     by_exit3 = sum(1 for r in every if r.verdict == SAME and any('ended exit 3 too' in d for d in (r.detail if isinstance(r.detail, list) else [str(r.detail)])))
     if by_exit3:   # review 68 L6: these rows show no evidence about the code after the move
         lines.append(f'same only because the live move ended exit 3 too: {by_exit3} (an uncertain drag; no evidence about the code after the move)')

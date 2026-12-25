@@ -90,7 +90,7 @@ Puzzle waves (the old ladder 5+, 4+, 3+, shape only against the new floors; live
 Two ways to run it, both on the 86 boards (round 2 of review 70: the first version of this page gave only the first way, which is not what the tool runs live):
 
 - **With the work budget only** (4 000 000 states, no time cap, 8 workers). Repeatable.
-- **With the 8 s wall cap and 15 workers, as `spin.sh` and `turn.py` run it** (work order 134: the split is 15 on every machine, see [platforms.md](platforms.md); the bench passes `cores - 1`, which is 15 on the development machine) (`solver_bench.py run --targets autocap`, one run at a time on an idle machine). It depends on the machine and its load.
+- **With the 8 s wall cap and 15 workers, as `spin.sh` and `turn.py` run it** (work order 134: the split is 15 on every machine, see [platforms.md](platforms.md); before, the tools and the bench used `cores - 1`, which was 15 on the development machine) (`solver_bench.py run --targets autocap`, one run at a time on an idle machine). It depends on the machine and its load.
 
 | Run | Limit | Boards with a plan | Live route fits the limit | Better than live | Same | Worse | No plan | Median states (max) | Median moves | Median first / total |
 |---|---|---|---|---|---|---|---|---|---|---|

@@ -3731,6 +3731,9 @@ async function mainSolve() {
         // in-process first (cheap insurance for the common case where an
         // early candidate already satisfies the demand), only fanning out
         // to K workers once that prefix is exhausted without success.
+        // Work order 134: the pool commits the candidates in LIST order (phone/parallel.js commitInOrder; before: the first worker that
+        // answered with a satisfying candidate won, a race). The answer is the one of the sequential function on every machine; a
+        // satisfying candidate waits for the candidates before it, so the numbers below (measured with the old rule) are an upper mark.
         // Measured live: no regression on easy/early-success boards, real
         // ~2-2.8x speedup at workers=4/8 on genuinely hard boards where
         // every candidate must be tried (171.6s -> 85.2s -> 61.6s). See

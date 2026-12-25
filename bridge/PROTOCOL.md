@@ -1,6 +1,6 @@
 # The protocol of the bridge (version 1)
 
-HTTP/1.1, one connection that stays open. Each call is `POST /v1/NAME` with the header `X-Bridge-Token`. The code is `server.py` (transport) and `core.py` (meaning).
+HTTP/1.1, one connection that stays open. Each call is `POST /v1/NAME` with the header `X-Bridge-Token` (two calls have no body and are `GET`: `health` and `options`). The code is `server.py` (transport) and `core.py` (meaning).
 
 ## The body
 
@@ -132,12 +132,13 @@ Three refusals carry more fields (work order 138). A client that does not know t
 | `enemy_rule` | `icon`: see "The enemy icon" |
 | `read_defender` | `icon`, and `choices`: the entries of the defender list that fit the icon |
 | `shield_decision` | `choices`: the shield rules that the flags permit |
+| `rules_refused` (work order 154) | `option`: the flag at fault. See "The options" |
 
 A code that an app does not know is a stop: show `phone`, start nothing. The codes are an open list (each reason of a tool is a code).
 
 `auto` is `null` in preview. In auto-wave it is `{"may_continue", "reason"}`, and after a stop also `code` and `phone`. The service decides it, never the app. After a stop, only a wave step starts auto-wave again (one exception: "Another capture", `confirm`). A 400 for a plan, a ticket, a confirm or a result stops it too.
 
-**The short texts.** Every refusal, every stop and every wish for another capture comes with `phone`: at most 90 characters, no command of the PC. Show this text and keep no table of your own. The tables are `core.PHONE`, `phone_texts.py` and `wave_look.AGAIN`; a test fails when a code has no text. `core.PHONE` is the table that the app of work order 132 copied: it does not grow. A refusal that came later has its text in `phone_texts.LATER` (`hp_bar_ended`, `last_hit`). `capture_too_old` says "Capturing again." only while the service asks for another capture in auto-wave (`again` beside the refusal) and the app takes it by itself. In every other case `refused.phone` (and `auto.phone`) says what to tap: Go again in preview while the plan is open, Plan after the last live frame of a plan, Auto after a stop of auto-wave. `auto.phone` after a refusal is the text of that refusal.
+**The short texts.** Every refusal, every stop and every wish for another capture comes with `phone`: at most 90 characters, no command of the PC. Show this text and keep no table of your own. The tables are `core.PHONE`, `phone_texts.py` and `wave_look.AGAIN`; a test fails when a code has no text. `core.PHONE` is the table that the app of work order 132 copied: it does not grow. A refusal that came later has its text in `phone_texts.LATER` (`hp_bar_ended`, `last_hit`, and the three of work order 154: `rules_refused`, `options_changed`, `rules_check`). `capture_too_old` says "Capturing again." only while the service asks for another capture in auto-wave (`again` beside the refusal) and the app takes it by itself. In every other case `refused.phone` (and `auto.phone`) says what to tap: Go again in preview while the plan is open, Plan after the last live frame of a plan, Auto after a stop of auto-wave. `auto.phone` after a refusal is the text of that refusal.
 
 **A first live kind stops auto-wave (work order 127 round 2).** A plan with `first_live_kind` comes in auto-wave with `may_continue: false` and the reason `first_live_kind: NAME: ...`, and its confirm is refused (`auto_stopped`). The tools play such a board in replay only. The user changes to preview with a wave step (`step: same`, `mode: preview`), looks at the path and taps Go. Each such turn is held again in auto-wave. The list of the kinds is `first_live.py`; a kind leaves it only after a supervised live wave.
 
@@ -178,7 +179,7 @@ There is no wish when another capture cannot help: the bar was hidden before the
 
 ### `session/start`
 
-`{mode, team?, stage?, flags?, arena?, defender?, use_team_ignores?, hp_floor?, speed?}` gives `{session, wave, mode, speed, auto, limits}`. A new session ends the old one.
+`{mode, team?, stage?, flags?, arena?, defender?, use_team_ignores?, hp_floor?, speed?}` gives `{session, wave, mode, speed, auto, limits, rules, rules_now}`. A new session ends the old one. `rules` and `rules_now`: see "The options".
 
 - `mode`: `preview` or `auto-wave`.
 - `flags`: an object with the options of `spin.sh`, for example `{"--first-combos": "5+"}`. They are the rules of this wave. Options that name files are not accepted. In auto-wave, options that name cells are not accepted.
@@ -201,13 +202,14 @@ The answer:
 |---|---|
 | `plan` | the ID of the plan. A newer plan replaces it |
 | `board` | five rows of six letters (`w f g l d h`) as the solver got them |
-| `rules` | each option of the solver with its value and its source |
+| `rules` | each option of the solver with its value and its source (a list; the name is older than work order 154) |
+| `rules_now` | the rules of the wave that count, for the status line: `{line, open}`. See "The options". A refused plan has it too |
 | `path` | the cells `column,row` |
 | `touch` | `profile` (`fast-hold`), `ms`, `events` in screen pixels: `[0, "d", x, y]`, then `[ms after DOWN, "m", x, y]` for each move, and last `[ms after DOWN, "u", null, null]`. The UP always has four entries, and its x and y are `null` |
 | `first_batch`, `combos`, `moves`, `results` | what the solver expects |
-| `enemy_icon`, `enemy_hp`, `warnings` | what the user must see. The order of `warnings`: a first live kind; what a planning frame said that was judged as the frame after a move; the open question about the enemy icon; the text of the screen after the last move; and LAST, one time, the line about an HP bar that is still full (see "A bar that is full before and after the move") |
+| `enemy_icon`, `enemy_hp`, `warnings` | what the user must see. The order of `warnings`: FIRST, when the rules of the wave are to check (`rules_now.open`), the sentence that says so (preview; auto-wave refuses the plan: `rules_check`; a client can read this one by its place: it is `warnings[0]` exactly when `rules_now.open` is true); then a first live kind; what a planning frame said that was judged as the frame after a move; the open question about the enemy icon; the text of the screen after the last move; and LAST, one time, the line about an HP bar that is still full (see "A bar that is full before and after the move") |
 | `icon` | how the service reads the skill icon beside the enemy, and what it must still hear about it: see "The enemy icon". `enemy_icon` is its label, as before |
-| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell` (several: joined with `+`). The first line of `warnings` says it in words. Show it before Go |
+| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell` (several: joined with `+`). A line of `warnings` says it in words: the first one, or the second one behind the line about rules that are to check. Show it before Go |
 | `search` | `speed` of the session; `ran`: `full`, `fast` or `full after fast`; `ms`; `limit_ms`; `cut_by_time`. A refusal after a search has it too |
 
 `cut_by_time` is true when the solver log says that a search was ended by its time, or when the search took all of its time. The combo policy does not write this for each of its steps, so `false` is not a proof.
@@ -243,7 +245,7 @@ One GO for each plan. If the answer does not arrive, do not touch and do not rep
 
 ### `result`
 
-`{session, plan, touch, down_to_up_ms?, frames?}` with `touch`: `sent`, `not_sent` (no frame) or `uncertain`. Never send a move again.
+`{session, plan, touch, down_to_up_ms?, frames?}` with `touch`: `sent`, `not_sent` (no frame) or `uncertain`. Never send a move again. Each answer has `rules` and `rules_now` ("The options"): after a result that is a sign, `open` is true.
 
 - `down_to_up_ms`: the time from DOWN to UP that the phone measured. Auto-wave goes on only when it is not shorter than the event list and not longer than the move time less 150 ms (the limit of `drag.py`). Without it, auto-wave stops.
 - Send a frame when the board stands still. The first answer is `settled: false` with `again_ms`: send another frame after that time. `settled: false` with `again_ms` always means: not judged yet. `again` names the reason ("Another capture"). The screen is settled when two frames at least 1 s apart show the same board. After 30 s without that, the service decides with what it has.
@@ -285,6 +287,7 @@ The answer (work order 138: one table):
 | `wave` | the number of the wave after the step (`next` adds 1) |
 | `mode` | `preview` or `auto-wave`, as the session has it now |
 | `flags` | the rules of this wave, as the service has them after the step. Compare them with what was sent |
+| `rules`, `rules_now` | the same rules for the status line, and if they are to check: `{line, open}`. See "The options". A step `same` without `flags` leaves `open` as it is |
 | `auto` | as in every answer: `null` in preview; in auto-wave `may_continue` is true after a step, because a step ends every stop |
 | `read` | only when the step recorded a read (see "The arena"): `defender` (the name that was sent), `signal`, `icon` (the LABEL of the icon on the frame, a text, as before work order 138), `lines` (the lines of the defender list for the log) |
 | `icon` | only with `read`: the field of "The enemy icon" for the frame of the read, judged with the rules that count after the step |
@@ -342,6 +345,118 @@ An entry speaks against a demand of the icon only when it is about the icon in t
 | `read_defender`, the answer of a read | `{"defender": KEY, "names": [...], "flags": {...}, "needs": [...], "route": "tool"}`: an entry of the defender list that fits the icon. `flags`: its rule as flags that the app can send (a placeholder of the list has the value that the icon gives). `needs`: the options that the user must still set (a placeholder without a value, cells of one board, an option that the app cannot set). `route`: `stop` and `hand` mean that the tools refuse a plan under this name | the read step with `defender: KEY`, a frame of the settled battle screen, and the flags of the wave with `flags` of the choice. `unlisted` is always possible and is not in the list |
 | `shield_decision` | `{"flags": {"--shield-rule": "keep_one"}, "phone": "Keep at least one shielded rune on the board."}`: a shield rule that the flags permit. `keep:N` is offered only below the number of shielded runes that the refusal marks | a wave step `same` with the flags of the wave and `flags` of the choice |
 
+### The options (work order 154)
+
+The service owns the list of what an app can offer as a choice. An app has no table of options: it draws what `GET /v1/options` gives, and it sends back values that the list gave. The one table is `options.py`: each option of `spin.sh` and each field of a session start has a class there (A: a choice of the app; B: later; C: never), and a test fails for an option without a class.
+
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
+
+#### `GET /v1/options`
+
+```
+{"service": "bridge", "protocol": 1,
+ "options": {
+  "version": "7ba9441e5ec8",
+  "session": [
+    {"id": "team", "title": "Team", "choices": [{"value": null, "label": "No profile"}, {"value": "1-28", "label": "1-28"}], "default": null},
+    {"id": "speed", "title": "Search", "choices": [{"value": "fast", "label": "Fast"}, {"value": "full", "label": "Full"}], "default": "full"},
+    {"id": "hp_floor", "title": "Auto stops below", "choices": [{"value": 35, "label": "35 %"}, {"value": 40, "label": "40 %"}], "default": 35}],
+  "wave": [
+    {"id": "--first-combos", "title": "Combos, first batch", "group": "enemy", "kind": "one",
+     "choices": [{"value": "5+", "label": "5", "part": "at least", "short": "first 5+"}, {"value": "5", "label": "5", "part": "exactly", "short": "first =5"}]},
+    {"id": "--first-wave-no", "title": "Never in 1st batch", "group": "enemy", "kind": "set", "join": ",", "short": "never",
+     "choices": [{"value": "w", "label": "Water"}, {"value": "f", "label": "Fire"}]},
+    {"id": "--max-moves", "title": "Shorter path", "group": "path", "kind": "one", "choices": [{"value": "16", "label": "16", "short": "path 16"}]}],
+  "not_together": [
+    {"ids": ["--first-wave-have", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'must clear' and 'never' in the first batch."},
+    {"ids": ["--clear-all", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'clear all' and 'never' in the first batch."}],
+  "presets": []}}
+```
+
+(The example is cut: the whole answer has about 4 KB.)
+
+- `version`: a hash of the list. It changes when a title, a choice, a rule of `not_together`, the default search or the team list changes. `session/rules` wants it back.
+- `session`: the choices of a session start, each with the `id` of its field (`team`, `speed`, `hp_floor`), its `choices` (`value` is what the field takes) and the `default` of the service. The team list has only the IDs that a session start accepts, and the label is the ID. It is read at each call.
+- `wave`: the rules of a wave, in the order of the panel. `id` is the flag. `kind`: `one` (one value of the choices, or not set) or `set` (one or more values, joined with `join` **in the order of the list**, each one time). `group`: `enemy` (the rule is the word of the user about ONE enemy) or `path` (it is about the path only).
+- The short texts: each choice of a row `one` has its `short`; a row `set` has one `short` for the row. `part` groups the choices of a row (`at least`, `exactly`); a choice can have none.
+- `not_together`: `same_value` (the two sets cannot share a value) or `both` (the two options cannot both be set; no such pair today). `spin.sh` and the calls of before take the two pairs above; only `session/rules` refuses them.
+- `presets`: empty. An app stores its own.
+
+| Rule of a wave | Choices |
+|---|---|
+| `--first-combos` | `4+` to `8+` (at least), `4` to `8` (exactly) |
+| `--total-combos` | `5+` to `10+`, `max` |
+| `--first-wave-have`, `--first-wave-no`, `--clear-all` | `w f g l d h` (Water, Fire, Wood, Light, Dark, Heart) |
+| `--shield-rule` | `clear_all`, `keep_one`, `keep:2`, `keep:3`, `clear_none` |
+| `--max-moves` | `12`, `16`, `24`, `32`, `48` (the one rule of the group `path`) |
+
+`hp_floor`: 35, 40, 50, 60, 70.
+
+#### `session/rules`
+
+```
+{"session": "...", "options": "7ba9441e5ec8", "flags": {"--first-wave-no": "f", "--shield-rule": "keep_one"}}
+```
+
+- `flags` is the WHOLE set of the rules of this wave, not a change. An empty object is the plain wave. A lost request cannot leave half a change.
+- Without `flags` the call changes nothing, is never refused and answers with the rules that count (`options` is not read then). An app uses it after a lost answer.
+- The answer: `{wave, mode, flags, rules, rules_now, auto}`.
+- It is the look of the user at the rules, and **never the word "it is still this wave"**. That word is a wave step `same`.
+
+| An accepted set changes | It does not change |
+|---|---|
+| the rules of this wave (every flag of before is replaced, also one that the list does not offer) | the wave number, the mode |
+| the open plan: void, also when the set is the one of before. A ticket for it gets `plan_gone` | `need_step`, an open move, the last judged frame: after a wave change the step is still necessary |
+| `icon_read`: dropped. The word was "no rule beside THESE rules" | a stop of auto-wave that is there |
+| `open`: false | the frames that the next plan can name (`frame`) |
+| in auto-wave: a stop with the code `rules_changed`. Only a wave step starts auto-wave again, as after each stop | |
+
+| Refusal (in this order; nothing of the table above changes) | When | `phone` |
+|---|---|---|
+| `options_changed` | `options` is not the version that the service has now, or it is missing | "The list of rules on the PC is new. Tap Rules again." |
+| `result_missing` | a move is open and no frame after it was judged | as in `plan` |
+| `wave_step` | the service waits for a wave step: the wave changed, or (work order 138) an HP bar ended, or the frame after the last move did not show surely the same enemy. The code is the same for each such state, so it does NOT say that the wave changed; `phone` is the text of the state. A `plan` request keeps its own codes (`wave_step` only for a wave that changed, `hp_bar_ended`, `wave_unsure`) | the text of the state |
+| `rules_refused` | a flag that is no class A rule of a wave, a value that is no choice of its row, a set in another order or with a repeat, a pair of `not_together`, or a set that the rules of `spin.sh` refuse. `option` names the flag (for a pair: its first `id`) | "The PC does not take this rule: TITLE. The rules did not change." (without a title: "The PC does not take this rule. The rules did not change.") |
+
+A refused `session/rules` stops auto-wave and takes the word about the icon away, as every refusal does that an app does not keep its word after. It changes no rule and no plan, and `rules_refused` and `options_changed` are no sign for the rules. A request that is not valid (`flags` that is no object of texts, a name above 40 or a text above 80 characters, an unknown field) gets status 400, as in every call.
+
+#### `rules` and `rules_now`: the rules that count
+
+```
+"rules_now": {"line": "never: Fire \u00b7 shield: keep 1", "open": false}
+```
+
+| Answer | Field |
+|---|---|
+| `session/start`, `session/wave`, `session/rules`, `result` (also a refusal) | `rules` and `rules_now`: the same object |
+| `plan` (a plan, a `need`, a refusal) | `rules_now`. `rules` stays the long list of a plan |
+| `confirm`, only a refusal | `rules_now` (a refused confirm can be the sign that opens the rules) |
+
+- `line`: the rules as the service has them, made from the short texts, in the order of the list, at most 40 characters; `plain` for no rule. The sign between two rules is a middle dot (U+00B7) with a space on each side. More rules than fit: the first ones and `+N`. The shield rule is never folded into `+N`: when it is set, the line names it (`first 8+ \u00b7 shield: keep 1 \u00b7 +2`). A colour set: up to three names, `5 colours` (the five without Heart), `all 6`, or `all but ...`. A flag that the list does not offer (another client set it with a call of before) is counted in a last part `other: N`: it is never left out. One exception: `--combo-policy=auto` is no rule (the service adds it by itself, as `spin.sh` did).
+- `open`: the rules are to check.
+
+**The rules are to check after a sign.** A rule of the group `enemy` is the word of the user about ONE enemy in ONE phase, as `icon_read` is. The service has ONE function for both words (`core._doubt`): each sign that takes the word about the icon away opens the rules too. The signs: each refusal that does not keep the word (see "The enemy icon"), each stop after a move (also in preview), the text reading after the last move when it says stop, a planning frame that is judged as the frame after a move, a result for a move that is not open, a fault, and a request that is not valid. So: an HP-bar answer that is not `same`, a wave that is not `same`, `wave_not_same`, a bar that cannot be read.
+
+Six refusals take the word away and are NO sign for the rules: `enemy_rule` (a question about the icon: the user answers it with a word or with flags), `read_defender` (the same question in the arena, also on the first wave of each battle: no plan comes before a read is recorded), `auto_stopped` and `rules_check` (the echo of a stop), and `rules_refused` and `options_changed` (they are about the request). The question about the icon in a preview plan is none either, and the hold of auto-wave for a first live kind is none (it is about the board of a frame whose enemy was just judged). A wave step and `session/rules` are acts of the user, not signs.
+
+- `open` is true only while the wave has a rule about the enemy. A plain wave and a wave with only `--max-moves` are never open. A flag that the list does not offer counts as a rule about the enemy (not `--combo-policy=auto`).
+- **The rules are never dropped.** After a sign they are not valid for auto-wave, and they are still the rules of the wave.
+- **Auto-wave refuses** each plan with `rules_check` ("The enemy may have changed. Check the rules of this wave, then tap Auto."), before the search, and a `confirm` too.
+- **Preview** plans, and the first line of `warnings` says it. The user sees the path and taps Go himself.
+- **What closes them:** an accepted `session/rules` (the same set, or another), or a wave step that names `flags` (`Use rule` of the app of work order 132). A step `next` starts a plain wave. A wave step `same` without `flags`, the question without `flags` and a refused set do NOT close them.
+- No rule goes to the next wave, and no call sets a rule by itself.
+
+After an ended HP bar on a wave with a rule, the taps of an app are: Auto (the wave step `same`; the plan is refused with `rules_check`), Rules, Use, Auto.
+
+#### Versions
+
+- The protocol number stays 1. No call of before changed its request. Each answer of before has its fields of before; `rules` and `rules_now` are new fields, and `rules` of a plan answer is the list of before.
+- **An app of before with this service** does not call `options` or `session/rules` and does not read the new fields. It can meet `rules_check`: it sets rules with `Use rule` (a wave step with `flags`), and after a sign auto-wave waits. It shows `phone` and stops. Its ways on: preview (Plan and Go, with the warning; `Use rule` again when a preview plan asks about a named icon closes the rules), or the next wave.
+- **A new app with a service of before:** `health` has no `features`, and `GET /v1/options` gets 404.
+- **The list changed** (the service was started again with another table, or a team profile changed): `options_changed`. Ask for the list again.
+- **A lost answer of `session/rules`:** do not send it again. Ask with the call without `flags`: the answer is the truth.
+- `bridge.jsonl` has each `session/rules` call, as every call. `actions.log` gets a line `bridge | rules | wave=N mode=... flags={...}` for each accepted set, and none for the question.
+
 ### An HP bar that ended (work order 138)
 
 The first live session of the app (2026-12-25): a move killed the enemy of a stage with several battles, and the next enemy stood there with a full bar. The rule read `the same bars and the same picture` (a small enemy changes a small share of the picture), the answer was `wave: same`, `sub_wave: ended`, and preview offered the next plan with Go.
@@ -376,4 +491,4 @@ The read is a step of its own. The user reads the text of the enemy and closes t
 
 A name without a frame, a name at `session/start` and a wave step inside `plan` record nothing. Never send the read without the user: the name says that a person read the text.
 
-`GET /v1/health` answers `{"service": "bridge", "protocol": 1}`. It needs the token too.
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options"]}`. It needs the token too. `features`: see "The options".

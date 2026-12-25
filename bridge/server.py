@@ -27,12 +27,14 @@ IDLE_S = 120               # an idle connection stays open this long
 FIELDS = {
     'session/start': {'team', 'stage', 'mode', 'flags', 'arena', 'defender', 'use_team_ignores', 'hp_floor', 'speed'},
     'session/wave': {'session', 'step', 'mode', 'flags', 'icon_read', 'defender', 'device', 'frames'},
+    'session/rules': {'session', 'options', 'flags'},
     'session/stop': {'session'},
     'plan': {'session', 'device', 'flags', 'wave_step', 'frame', 'exclude', 'frames'},
     'ticket': {'session', 'plan'},
     'confirm': {'session', 'plan', 'ticket', 'device', 'captured_ms_ago', 'frames'},
     'result': {'session', 'plan', 'touch', 'down_to_up_ms', 'frames'}}
 WAVE_STEP = FIELDS['session/wave'] - {'session', 'device', 'frames'}
+FEATURES = ['options']     # work order 154: what this service has beside the calls of protocol 1 (`health`). `options`: GET /v1/options and session/rules. An app without the word in this list shows no rules
 SHARED = ipaddress.IPv4Network((100 << 24 | 64 << 16, 10))   # the shared range that private overlay networks (VPN) use
 
 
@@ -128,7 +130,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return self.reply(401, dict(error='token'), close=True)
-        return self.reply(200, dict(service='bridge', protocol=1)) if self.path == '/v1/health' else self.reply(404, dict(error='no such call'))
+        if self.path == '/v1/health':
+            return self.reply(200, dict(service='bridge', protocol=1, features=FEATURES))
+        if self.path == '/v1/options':   # work order 154: the choices that an app can show. It reads the table and the team profiles, and changes nothing
+            try:
+                return self.reply(200, dict(service='bridge', protocol=1, options=self.server.bridge.options()))
+            except Exception as error:  # a fault of the service
+                print(f'options: {type(error).__name__}: {error}', file=sys.stderr, flush=True)
+                return self.reply(500, dict(error='fault of the service'))
+        return self.reply(404, dict(error='no such call'))
 
     def do_POST(self):
         came = self.server.bridge.clock.monotonic()   # before the body: the time that the frame needs to come over the network counts

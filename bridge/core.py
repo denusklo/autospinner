@@ -25,6 +25,7 @@ import enemy
 import first_live
 import frames as frame_heads
 import gate_area
+import options
 import phone_texts
 import replay_session
 import route_limit
@@ -112,7 +113,8 @@ class Refusal(Exception):
         self.cells = cells if cells is not None else sorted({(int(x), int(y)) for x, y in re.findall(r'(?<![\d.,])([0-5]),([0-4])(?![\d.])', text)}, key=lambda c: (c[1], c[0]))
 
     def answer(self):
-        phone = phone_text(self.why.code if self.why else self.code, self.cells)
+        # (work order 154: a reason can carry its own words for this one answer, `words`: `rules_refused` names the title of the rule. Not `phone` of a stop: an `auto_stopped` keeps its text)
+        phone = getattr(self.why, 'words', None) or phone_text(self.why.code if self.why else self.code, self.cells)
         # work order 127 round 2: the app shows `text`. What tells the user to run an option that the app cannot set is cut there; the whole text of the tools stays in actions.log (_refused).
         return dict(code=self.code, phone=phone, text=rules.app_text(self.text, self.code, phone), cells=[f'{x},{y}' for x, y in self.cells], again=self.again, **self.more)
 
@@ -167,6 +169,7 @@ class Session:
         self.last_hp = None        # team HP on that frame
         self.icon_now = None       # the enemy icon on the last planning frame
         self.played = None         # (board, route) of the last move that was sent
+        self.rules_sign = None     # work order 154: the first sign since the user last said the rules of this wave that the enemy may be another one (a text), or None: `_rules_open`
 
 
 class Bridge:
@@ -189,7 +192,7 @@ class Bridge:
         """The answer (a dict) of one request. BODY: the JSON object; FRAMES: the frames (frames.Sent, or the bytes of a frame). RECEIVED: when the request came (self.clock). WHOLE: when the last byte of its
         body was there (server.py; None: nobody measured it)."""
         received = self.clock.monotonic() if received is None else received
-        handler = {'session/start': self.start, 'session/wave': self.wave, 'session/stop': self.end, 'plan': self.make_plan, 'ticket': self.ticket,
+        handler = {'session/start': self.start, 'session/wave': self.wave, 'session/rules': self.set_rules, 'session/stop': self.end, 'plan': self.make_plan, 'ticket': self.ticket,
                    'confirm': self.confirm, 'result': self.result}[name]
         if not self.lock.acquire(timeout=1.0):
             return dict(refused=Refusal('busy', 'another request of this service is still running', 'fresh_frame').answer())
@@ -210,6 +213,7 @@ class Bridge:
                     self._failed(session, name, error)
                 raise
             session = session or self.session
+            self._with_rules(session, name, answer)
             if self.ids:
                 answer['frame_ids'] = self.ids
             if self.searched:
@@ -253,13 +257,19 @@ class Bridge:
             elif self.session and not self.session.ended:
                 self._doubt(self.session, f'{name} was not valid')
 
-    def _doubt(self, s, why):
+    def _doubt(self, s, why, sign=True):
         """Work order 138, point 5: the word of the user about the enemy icon (`icon_read`) does not count any more. It was the word about ONE enemy in ONE phase, and WHY says that the enemy, its
         phase or the game may be another one now, or that nobody knows what was played. The next plan judges the icon again and asks. The list of the signs is in PROTOCOL.md (`session/wave`).
-        This only takes the word away. Nothing in the service keeps a word that a wave step did not say (`wave`; review 138, H1)."""
+        This only takes the word away. Nothing in the service keeps a word that a wave step did not say (`wave`; review 138, H1).
+
+        Work order 154: the ONE function of the signs for both words of the user. With SIGN (every call but the ones named here) the rules of this wave are to check too (`_rules_sign`).
+        Not a sign: an act of the user that says the rules itself (a wave step, `session/rules`); a question, an echo or a refusal about a request of the service (rules.NO_SIGN; the
+        question about the icon in preview); the hold of auto-wave for a kind of board without a live proof (it is about the board of a frame whose enemy was just judged)."""
         if s.icon is not None:
             self._log(s, f'bridge | icon_read `{s.icon}` is dropped: {why}')
         s.icon = None
+        if sign:
+            self._rules_sign(s, why)
 
     def _arrive(self, s, name, sent):
         """One frame of a request: its time stamp must be newer than every one before it, a packed frame is rebuilt byte for byte, and the session remembers it. What is wrong is refused by `_decode`."""
@@ -322,7 +332,7 @@ class Bridge:
         # Work order 138: every other refusal doubts the enemy or the game. One exception: a refused confirm for which the service asks for another capture of the same screen (`held`). The word then
         # waits for that live frame: its GO shows the enemy of the planning frame, every other answer to it comes here again, and auto-wave has stopped until then (no plan without a wave step).
         if refusal.code not in rules.KEEPS_WORD and not (name == 'confirm' and s.plan and s.plan['held']):
-            self._doubt(s, f'{name} was refused: {refusal.code}')
+            self._doubt(s, f'{name} was refused: {refusal.code}', sign=refusal.code not in rules.NO_SIGN)   # (work order 154: a sign for the rules of the wave too, but a question or an echo)
         answer = dict(refused=refusal.answer(), auto=self._auto(s))
         if name == 'confirm' and s.plan and s.plan['held']:   # the plan stays open for one more live frame, and only that one can clear the stop
             answer['again'] = self._again(s.plan['held'], s.plan['tries'], TRIES)
@@ -420,6 +430,7 @@ class Bridge:
         icon = body.get('icon_read')
         if icon is not None and (not isinstance(icon, str) or len(icon) > 80):
             raise BadRequest('icon_read: the label of the enemy icon that a plan answer named')
+        sign = s.rules_sign   # work order 154: a step says nothing about the rules unless it names them (below)
         mode, flags, name = self._wave_rules(body, s)
         named_now = body.get('defender') is not None
         if len(frames) > 1 or (frames and not named_now):
@@ -428,7 +439,7 @@ class Bridge:
             raise Refusal('read_not_recorded', 'a defender is recorded on a frame of its settled battle screen only, and the step has no frame.' + READ_HINT, 'fresh_frame')
         read, seen = self._read(s, body, name, frames[0]) if frames else (None, None)   # a read that is not recorded changes nothing below
         if not icon:   # also the empty text
-            self._doubt(s, f'a wave step `{step}` that does not say it')
+            self._doubt(s, f'a wave step `{step}` that does not say it', sign=False)   # (work order 154: a step is an act of the user, no sign for the rules: below)
         s.mode, s.flags, s.defender, s.icon = mode, flags, name, icon or None
         s.read = bool(read) or (s.read and step == 'same')   # a step `next` without a read: the next enemy was not read
         s.wave += step == 'next'
@@ -440,6 +451,9 @@ class Bridge:
             s.still_full = False
         if read:   # as with spin.sh, the next move has its own capture after the read; auto-wave compares it with the frame that was read
             s.kept, s.last = {}, read.pop('frame')
+        # Work order 154: the rules of a wave are to check after a sign until the user says them again. A step `next` starts a new wave with its own rules, and a step that names `flags` says
+        # them (`Use rule` of the app of work order 132). A step `same` without flags is the word `it is still this wave`: it is no look at the rules, whatever else it dropped above.
+        s.rules_sign = None if step == 'next' or 'flags' in body else sign
         self._log(s, f'bridge | wave step {step} | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} defender={s.defender or "-"} icon_read={s.icon if s.icon is not None else "-"}')
         # work order 138, points 2 and 3: the answer of a read says how the service reads the icon of that frame against the rules that count now, and which entries of the defender list fit it
         more = dict(read=read, icon=self._icon_field(s, seen, s.flags), choices=rules.defender_choices(seen)) if read else {}
@@ -474,6 +488,81 @@ class Bridge:
     def end(self, s, _body, _frames, _received):
         self._finish(s)
         return dict(stopped=True, folder=s.folder.name)
+
+    # ---- the rules of a wave (work order 154; PROTOCOL.md, "The options") -----------------------------------------------------------
+    def options(self):
+        """`options` of `GET /v1/options`: the choices that an app can show, from the one table (options.py). The team list is read at each call."""
+        return options.listing(self.speed)
+
+    @staticmethod
+    def _rules_open(s):
+        """True when the rules of this wave are to check: a sign came since the user last said them (`_rules_sign`), and the wave has a rule about the enemy (options.enemy). A plain wave and a
+        wave with only rules about the path are never open."""
+        return s.rules_sign is not None and options.enemy(s.flags)
+
+    @staticmethod
+    def _rules_sign(s, why):
+        """A sign that the enemy may be another one or in another phase, or that nobody knows what was played (`_doubt` calls this: the signs are those that take the word about the enemy icon
+        away). The rules of the wave stay as they are: they are never dropped in silence. The first sign is kept as the reason."""
+        if s.rules_sign is None:
+            s.rules_sign = ' '.join(str(why).split())[:200]
+
+    def _rules_check(self, s):
+        """auto-wave: no plan and no GO while the rules of this wave are to check. Only an accepted `session/rules` (the same set, or another) or a wave step that names `flags` ends it."""
+        if self._rules_open(s):
+            raise Refusal('rules_check', f'the rules of this wave ({options.line(s.flags)}) are the word of the user about ONE enemy, and since he said them: {s.rules_sign}. Auto-wave does not play '
+                          'before he has looked at them: send them again with session/rules (the same set, or another), or make a wave step with flags', cells=[])
+
+    def _rules_warning(self, s):
+        """Preview: the first line of `warnings` when the rules of this wave are to check. The user sees the path and taps Go himself."""
+        return [f'the rules of this wave are to check ({options.line(s.flags)}): the enemy may be another one, or in another phase, since they were set'] if self._rules_open(s) else []
+
+    def _with_rules(self, s, name, answer):
+        """The rules that count, in the answers of a session start, a wave step, `session/rules`, a plan and a result (also in a refusal): `{line, open}`. LINE: the rules in at most 40
+        characters, made here (options.line), so that an app needs no table. OPEN: they are to check (`_rules_open`). The name is `rules_now` in each of these answers. `rules` has the same
+        object where no answer of before had that name; a plan answer keeps its long list `rules` of every option that the solver got. A refused confirm has `rules_now` too."""
+        if s is None or name not in ('session/start', 'session/wave', 'session/rules', 'plan', 'result') and not (name == 'confirm' and 'refused' in answer):
+            return
+        answer['rules_now'] = dict(line=options.line(s.flags), open=self._rules_open(s))   # (review 153, L11: also in a refused confirm, which can be the sign)
+        if name not in ('plan', 'confirm'):
+            answer['rules'] = dict(answer['rules_now'])
+
+    def set_rules(self, s, body, _frames, _received):
+        """`session/rules`: the WHOLE set of the rules of this wave, all or nothing. It is the look of the user at the rules, and never the word `it is still this wave`: it clears no stop,
+        no `need_step`, no open move and no last judged frame (a wave step `same` does all of that). Without `flags` it changes nothing and answers with the rules that count.
+
+        An accepted set: the rules of the wave; the open plan is void (its ticket gets `plan_gone`), also when the set is the one of before; the word about the enemy icon is gone (it was `no
+        rule beside THESE rules`); the rules are not to check any more; in auto-wave a stop `rules_changed` (only a wave step starts auto-wave again, as after every stop).
+        A refusal changes no rule and no plan: `options_changed`, `result_missing`, `wave_step`, `rules_refused`, in this order. As every refusal that is not in rules.KEEPS_WORD it stops
+        auto-wave and takes the word about the icon away (an app drops its own word at a code that its list does not keep)."""
+        flags, version = body.get('flags'), body.get('options')
+        if version is not None and (not isinstance(version, str) or len(version) > 64):
+            raise BadRequest('options: the version of the list of options (GET /v1/options)')
+        if flags is None:
+            return dict(wave=s.wave, mode=s.mode, flags=s.flags, auto=self._auto(s))
+        try:
+            options.valid(flags)
+        except ValueError as error:
+            raise BadRequest(str(error)) from error
+        if version != self.options()['version']:
+            raise Refusal('options_changed', 'options: this is not the version of the list that the service has now (GET /v1/options gives it). Nothing changed', cells=[])
+        if s.move:
+            raise Refusal('result_missing', 'the last move was sent and no settled frame after it was judged: the rules of the wave cannot change before that. Nothing changed', cells=[])
+        if s.need_step:
+            raise Refusal('wave_step', f'{s.need_step}. The rules come after the wave step (`next`: the rules of the new wave). Nothing changed', cells=[], why=s.need_step)
+        try:
+            flags = options.check(flags)
+        except options.NotTaken as error:
+            why, named_ = Why('rules_refused', error.text), options.title(error.option)
+            if named_:
+                why.words = f'The PC does not take this rule: {named_}. The rules did not change.'
+            raise Refusal('rules_refused', f'{error.text}. Nothing changed', cells=[], why=why, more=dict(option=error.option)) from error
+        void, s.flags, s.plan, s.rules_sign = s.plan, flags, None, None
+        self._doubt(s, 'the rules of this wave were said again (session/rules)', sign=False)
+        if s.mode == 'auto-wave':
+            s.stop = s.stop or Why('rules_changed', 'the user said the rules of this wave again: a wave step starts auto-wave again')
+        self._log(s, f'bridge | rules | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} line={json.dumps(options.line(s.flags), ensure_ascii=False)}' + (f' | the plan {void["name"]} is void' if void else ''))
+        return dict(wave=s.wave, mode=s.mode, flags=s.flags, auto=self._auto(s))
 
     # ---- plan ----------------------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -593,7 +682,7 @@ class Bridge:
             try:
                 about, answer['icon'] = self._icon(s, icon.result(), merged)
                 if s.plan['first_live'] and s.mode == 'auto-wave':   # work order 138, point 5: every stop of auto-wave takes the word about the icon away, this one too (after the icon was judged with it)
-                    self._doubt(s, 'auto-wave stopped for a kind of board without a live proof')
+                    self._doubt(s, 'auto-wave stopped for a kind of board without a live proof', sign=False)   # (work order 154: no sign for the rules: the stop is about the board of this frame, whose enemy was just judged)
                 answer['warnings'] = ([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + warnings + about + self._join_text(s)
                 # Review 138 round 2 (R2-M1), a TEXT only: the last judged move read `the same wave` with an HP bar that was full before and after it. A kill in ONE move with a next enemy
                 # behind it (the same bar place, a small picture) reads so too, and this path is then a path for the NEW enemy. One more line, the LAST one (the first line can belong to
@@ -601,6 +690,9 @@ class Bridge:
                 full, s.still_full = s.still_full, False
                 if full and s.mode == 'preview':
                     answer['warnings'].append(phone_texts.STILL_FULL)
+                # Work order 154: the FIRST line, when the rules of the wave are to check (after `_join_text`: it can be the sign). The app of work order 153 reads this sentence by its place:
+                # it drops `warnings[0]` exactly when `rules_now.open` is true. So nothing stands in front of it, and the line of order 138 round 3 above stays the last one.
+                answer['warnings'] = self._rules_warning(s) + answer['warnings']
             except Refusal:
                 s.plan = None
                 raise
@@ -672,6 +764,7 @@ class Bridge:
             return out, shots
         if s.stop:
             raise Refusal('auto_stopped', f'auto-wave has stopped: {s.stop}. Make a wave step to go on', why=s.stop)
+        self._rules_check(s)   # work order 154: after a sign, auto-wave plays a wave with rules about the enemy only after the user has said them again
         first = None
         for n, shot in enumerate(shots):
             try:
@@ -736,7 +829,7 @@ class Bridge:
             return [], field
         if s.mode == 'auto-wave':
             raise Refusal('enemy_rule', text, cells=[], why=Why(code, text), more=dict(icon=field))
-        self._doubt(s, f'the service asks about the icon `{reading.label}`')   # a word for another label, or for other rules
+        self._doubt(s, f'the service asks about the icon `{reading.label}`', sign=False)   # a word for another label, or for other rules. (Work order 154: a question, as `enemy_rule` in auto-wave: no sign for the rules)
         return [re.sub(r', or say icon_read "[^"]*" in a wave step$', '', text)], field
 
     def _run_plan(self, s, name, options, search, ran, merged, own, shots, received, icon=None):
@@ -899,6 +992,8 @@ class Bridge:
             if not held:
                 raise Refusal('auto_stopped', f'auto-wave has stopped: {s.stop}', why=s.stop)
             s.stop = None   # work order 130: the last live frame of THIS plan did not show the enemy clearly, or it came too late, and the service asked for this one. Whatever is wrong with it stops auto-wave again
+        if s.mode == 'auto-wave':
+            self._rules_check(s)   # work order 154: no GO in auto-wave either (a sign without a stop: a request of another call that was not valid)
         if ticket is None or not isinstance(body.get('ticket'), str) or not secrets.compare_digest(body['ticket'].encode(), ticket[0].encode()):
             raise Refusal('ticket', 'no open ticket for this frame: ask for a ticket, then capture', 'fresh_frame')
         age = body.get('captured_ms_ago')

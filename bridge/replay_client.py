@@ -10,6 +10,7 @@
     python bridge/replay_client.py --icons [--part I/N] [--only TEXT] [--real] [--scans FILE] [--tree DIR] [--json FILE]   every recorded planning picture: the enemy icon in auto-wave and in preview
     python bridge/replay_client.py --icons-table FILE [FILE ...]            the table of the runs that --icons --json kept
     python bridge/replay_client.py --conversations [NAME ...] [--tree DIR] [--json FILE] [--base FILE]   the tracked conversations of the phone app, played again: every answer that is not the one that the app recorded (or, with --base, not the one of another tree)
+    python bridge/replay_client.py --rules [--part I/N] [--only TEXT] [--scans FILE] [--json FILE]   every recorded tool send whose typed flags are choices of the app: the plan when the flags come with the session start, and when they come with `session/rules`
 
 The recordings are the run folders under phone/screenshots of the main folder (read only). A recorded send is a guarded drag whose reference frame and gate capture were
 kept: `spin` = planned by the tool with recorded options, `typed` = a plan that a person made (its options are not in the log). A search gets a fixed number of
@@ -102,6 +103,19 @@ class App:
         while len(self.sent) > 4:
             self.sent.pop(next(iter(self.sent)))
         return answer
+
+    def get(self, name):
+        """A call without a body: `health`, `options` (work order 154)."""
+        self.http.request('GET', '/v1/' + name, headers={'X-Bridge-Token': self.token})
+        reply = self.http.getresponse()
+        answer = json.loads(reply.read())
+        if reply.status != 200:
+            raise ValueError(f'{reply.status} {answer}')
+        return answer
+
+    def rules(self, flags=None):
+        """`session/rules` (work order 154): the whole set FLAGS of the rules of this wave, with the version of the list that the service has now; without FLAGS only the question."""
+        return self.post('session/rules', {} if flags is None else dict(options=self.get('options')['options']['version'], flags=flags))
 
     def start(self, **fields):
         self.session, self.sent = None, {}
@@ -698,6 +712,57 @@ def icons_table(rows):
     return '\n'.join(out)
 
 
+def rules_of(turn):
+    """Work order 154: (fields of the session, the rules of the wave as `session/rules` takes them) of a recorded tool send whose typed flags are all choices of the app (options.check), or None.
+    The members of a set go in the order of the list. `--combo-policy=auto` is not a rule: spin.sh added it by itself, and the service does the same."""
+    import options
+    fields, left = fields_of(turn)
+    flags = options.in_order({k: v for k, v in fields['flags'].items() if (k, v) != ('--combo-policy', 'auto')})
+    try:
+        return (fields, options.check(flags)) if flags and not left else None
+    except (options.NotTaken, ValueError):
+        return None
+
+
+def by_rules(app, todo):
+    """Work order 154: each recorded send of TODO (`rules_of` takes it) is planned two times on its planning frame, each time in a new session: the typed flags come with the session start (the
+    way of before), and a plain session start is followed by `session/rules` with the same rules. In the arena the read step comes after that, with the typed defender or `unlisted`. Returns
+    [dict(name, flags, start, rules, same)]: SAME is true when both give the same path on the same board, or the same refusal."""
+    rows = []
+    for name, folder, turn in todo:
+        fields, flags = rules_of(turn)
+        raw = (folder / turn.ref).read_bytes()
+        raw = seam.decode(raw)[0] if raw.startswith(b'\x89PNG') else raw
+
+        def plan(later):
+            app.start(**(fields if later is None else dict(fields, flags={})))
+            marks = itertools.count(2)
+            if later is not None:
+                set_ = app.rules(later)
+                if set_.get('flags') != later or set_['rules'] != set_['rules_now'] or set_['rules']['open']:
+                    return dict(code='rules:' + (set_.get('refused') or {}).get('code', 'other answer'))
+            if arena(raw):   # noqa: B023
+                read = app.read(another(raw, next(marks)), fields.get('defender', 'unlisted'))   # noqa: B023
+                if 'refused' in read:
+                    return dict(code='read:' + read['refused']['code'])
+            answer = app.plan(another(raw, next(marks)))   # noqa: B023
+            if 'need' in answer:
+                answer = app.plan(*[another(raw, next(marks)) for _ in range(answer['need']['frames'])])   # noqa: B023
+            if 'plan' not in answer:
+                return dict(code=(answer.get('refused') or dict(code='need'))['code'])
+            return dict(code='plan', path=answer['path'], board=answer['board'], first=answer['first_batch']['combos'], combos=answer['combos'], line=answer['rules_now']['line'],
+                        said={r['rule']: r['value'] for r in answer['rules'] if r['source'] == 'the user, this wave'})
+        row = dict(name=name, flags=flags, start=plan(None), rules=plan(flags))
+        keep = lambda a: {k: v for k, v in a.items() if k != 'said'}   # noqa: E731
+        row['same'] = keep(row['start']) == keep(row['rules']) and (row['start']['code'] != 'plan' or row['rules']['said'] == flags)
+        rows.append(row)
+        show = lambda a: f'{a["first"]}/{a["combos"]} combos, {len(a["path"]) - 1} moves' if a['code'] == 'plan' else a['code']   # noqa: E731
+        print(f'{name} | {" ".join(f"{k}={v}" for k, v in flags.items())} | session/start: {show(row["start"])} | session/rules: {show(row["rules"])} | {"the same" if row["same"] else "NOT THE SAME"}', flush=True)
+    codes = Counter(r['start']['code'] for r in rows)
+    print(f'{len(rows)} recorded sends whose typed flags are choices of the app; the same answer by session/start and by session/rules: {sum(r["same"] for r in rows)}; answers: ' + ', '.join(f'{k} {n}' for k, n in codes.most_common()))
+    return rows
+
+
 VOLATILE = ('session', 'plan', 'ticket', 'ms', 'folder', 'age_ms', 'touch_within_ms', 'exclude')   # of a request or an answer: random names (the IDs of plans) and measured times, never compared
 
 
@@ -793,10 +858,11 @@ def main(argv=None):
     p.add_argument('--icons', action='store_true', help='every recorded planning picture: the answer about the enemy icon in auto-wave and in preview, and its time')
     p.add_argument('--icons-table', type=Path, nargs='+', metavar='FILE')
     p.add_argument('--real', action='store_true', help='with --icons: the search of the running service (8 s) in the place of a fixed number of states: the real time of an answer')
-    p.add_argument('--scans', type=Path, metavar='FILE', help='with --icons: keep the text readings of the frames for the next run (the read step of the arena)')
+    p.add_argument('--scans', type=Path, metavar='FILE', help='with --icons and --rules: keep the text readings of the frames for the next run (the read step of the arena)')
     p.add_argument('--conversations', nargs='*', metavar='NAME', help='the tracked conversations of the phone app (all, or these) against the service of this tree: every answer that is not the same')
     p.add_argument('--base', type=Path, metavar='FILE', help='with --conversations: compare with the answers that another run kept with --json (another tree), not with the tracked files')
     p.add_argument('--tree', metavar='DIR', help='the bridge/ folder of another whole tree: its service in the place of this one')
+    p.add_argument('--rules', action='store_true', help='work order 154: the recorded tool sends whose typed flags are choices of the app, planned with the flags of the session start and with session/rules')
     a = p.parse_args(argv)
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     if a.conversations is not None:
@@ -846,6 +912,14 @@ def main(argv=None):
             return 0
         if a.results:
             results(app, *([tuple(a.runs.split(','))] if a.runs else []), auto=a.auto)
+            return 0
+        if a.rules:
+            import auto_stops   # (its memory of the text readings: the read step of the arena)
+            save = auto_stops.remember(a.scans) if a.scans else lambda: None
+            rows = by_rules(app, part([c for c in cases() if c[2].kind == 'spin' and rules_of(c[2]) and (not a.only or a.only in c[0])]))
+            save()
+            if a.json:
+                a.json.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding='utf-8')
             return 0
         if a.session:
             own_session(app, a.session)

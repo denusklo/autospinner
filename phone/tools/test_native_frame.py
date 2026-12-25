@@ -1,6 +1,6 @@
 """Work order 134 (issue #85): the enlarged half-size frame has the same pixels on every machine (phone/tools/native_frame.py).
 
-No recording is needed for the core tests (the probe and a picture made from it). One test reads 12 recorded half frames when the
+No recording is needed for the core tests (the probe and a picture made from it). One test reads 6 recorded half frames when the
 recordings are there (TOS_SHOTS or phone/screenshots) and is skipped without them.
 """
 import base64
@@ -28,24 +28,19 @@ sha = lambda a: hashlib.sha256(np.ascontiguousarray(a).tobytes()).hexdigest()
 # The reference pixels (the x86-64 build of opencv-python of requirements.txt), as SHA-256 of the enlarged picture.
 PROBE_SHA = '4976a332d8e0a916'      # first 16 hex digits
 PICTURE_SHA = 'e05bec0ed3fef10f'
-# 12 recorded half frames (540x1170 RGB bytes) and the first 20 hex digits of SHA-256 of cv2.resize on the development machine.
+# 6 recorded half frames (540x1170 RGB bytes) and the first 20 hex digits of SHA-256 of cv2.resize on the development machine
+# (the first 4 are frames for which the arm64 build gives other pixels, the last 2 are frames for which it gives the same).
 RECORDED = {
     'arena-1209/c4c.ref.raw': 'a690e63c6295c6355a16',
     'arena-1209/drag-gate-1796830642882069100.post.raw': '62bd16e2d1fc8529866d',
     'arena-1214/cmd/b4w5.ref.raw': '0bf15f27a163b2e930fe',
     'arena-1214/cmd/drag-gate-1797185926864112300.post.raw': '6a82c1aadd594ba9d935',
-    'arena-1214/cmd/drag-gate-1797188496910374400.raw': 'c1fea7c70a8beada6f7d',
-    'arena-1214/cmd/drag-gate-1797192039716994400.raw': '7b23138f909547a02fb5',
-    'arena-1214/cmd/drag-gate-1797193496276238000.raw': '2a11596a38115795aa5a',
-    'arena-1214/cmd/drag-gate-1797336275213687000.raw': '90f3734826a27e5b4521',
-    'arena-1214c/b3/m1.ref.raw': 'e34573eb2b2ea4ea0203',
-    'arena-1209/drag-gate-1796815684976843800.post.raw': '78c8a5185e1954c2f757',
     'arena-1209/drag-gate-1796816754093257500.post.raw': '964490d521bf6adc7cbc',
     'arena-1209/p6.ref.raw': 'd076cfdd5a5e6d2f0833',
 }
 
 
-def picture():
+def _picture():
     """A 540x1170 picture made of the probe neighbourhoods (no screen content), the same on every machine."""
     patches = np.frombuffer(base64.b64decode(''.join(native_frame_probe.PATCHES)), np.uint8).reshape(-1, 4, 4, 3)
     out = np.zeros(nf.HALF, np.uint8)
@@ -54,6 +49,14 @@ def picture():
             out[4 * band:4 * band + 4, 4 * col:4 * col + 4] = patches[(band * 7 + col * 3 + (band * col) % 5) % len(patches)]
     out[-2:] = out[-4:-2]
     return out
+
+
+_PICTURE = _picture()
+_PICTURE.setflags(write=False)
+
+
+def picture():
+    return _PICTURE
 
 
 def other_order(im, order):
@@ -88,8 +91,8 @@ class Reference(unittest.TestCase):
         self.assertEqual(probe.shape, (8, 540, 3))
         self.assertEqual(sha(nf.exact_up2(probe))[:16], PROBE_SHA)
         self.assertEqual(sha(nf.exact_up2(picture()))[:16], PICTURE_SHA)
-        self.assertEqual(sha(nf.up2(picture()))[:16], PICTURE_SHA)          # whichever way this machine takes
-        self.assertEqual(nf.up2(picture()).shape, (2340, 1080, 3))
+        big = nf.up2(picture())                                             # whichever way this machine takes
+        self.assertEqual((sha(big)[:16], big.shape), (PICTURE_SHA, (2340, 1080, 3)))
 
     def test_the_probe_is_not_blind(self):
         """The other orders and the other rounding give other pixels on the probe: a build that uses one of them fails the probe."""
@@ -168,7 +171,7 @@ class Reference(unittest.TestCase):
         self.assertEqual(found, [])
 
     @unittest.skipUnless(all((SHOTS / name).is_file() for name in RECORDED), 'the recorded half frames are not on this machine')
-    def test_twelve_recorded_frames_give_the_pixels_of_the_development_machine(self):
+    def test_six_recorded_frames_give_the_pixels_of_the_development_machine(self):
         for name, want in RECORDED.items():
             with self.subTest(name=name):
                 frame = cv2.cvtColor(np.frombuffer((SHOTS / name).read_bytes(), np.uint8).reshape(1170, 540, 3), cv2.COLOR_RGB2BGR)

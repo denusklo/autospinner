@@ -1377,12 +1377,12 @@ class TurnsTest {
         // auto, the service of today: it holds the turn itself (`may_continue: false`, the code `first_live_kind`). No ticket, and no second plan by itself
         val phone = "A rare kind of board. Look at the path and tap Go yourself."
         val stops = "\"auto\": {\"may_continue\": false, \"reason\": \"first_live_kind: sticky+lock_glow: this board has sticky runes\", \"code\": \"first_live_kind\", \"phone\": \"$phone\"}"
-        for ((what, auto) in mapOf("the service holds the turn" to stops, "a service that would go on" to GOES)) {
-            val rig = script(*word, "session/wave" to STEPPED, "plan" to CALM.replace("\"auto\": null", held + auto), "session/stop" to "{}") { run(start(), plan, *this@TurnsTest.auto) }
+        for ((what, says) in mapOf("the service holds the turn" to stops, "a service that would go on" to GOES)) {
+            val rig = script(*word, "session/wave" to STEPPED, "plan" to CALM.replace("\"auto\": null", held + says), "session/stop" to "{}") { run(start(), plan, *auto) }
             rig.noTouch()
             assertEquals(what, listOf(Phase.IDLE, "first_live_kind", true, false, true), listOf(rig.last.phase, rig.last.code, rig.last.look, rig.last.auto, rig.last.dropped))
             assertEquals(what, "plan", rig.service.calls[rig.service.calls.size - 2]) // no ticket, and the app does not ask again
-            if (auto == stops) assertEquals(phone, rig.last.said) else assertTrue(rig.last.text, rig.last.text.startsWith("First live use (sticky+lock_glow): auto does not play this board"))
+            if (says == stops) assertEquals(phone, rig.last.said) else assertTrue(rig.last.text, rig.last.text.startsWith("First live use (sticky+lock_glow): auto does not play this board"))
         }
         // a name that is no name of a kind is no plan
         val odd = script("session/start" to START, "plan" to PLAN.replace("\"auto\": null", "\"first_live_kind\": \"Sticky runes!\", \"auto\": null"), "session/stop" to "{}") { run(start(), plan) }

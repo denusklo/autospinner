@@ -37,7 +37,7 @@ function suite(name, cases, { count = Object.keys(cases).length, at = '2026-12-2
 }
 const FAILURE = '<failure message="java.lang.AssertionError: expected:&lt;1&gt; but was:&lt;2&gt;" type="java.lang.AssertionError">trace</failure>';
 const live = suite(remote.SKIPPED_ON_THE_PC_TOO[0], { plays: '<skipped/>' });
-const good = (change = {}) => ({ exit: 0, folder: 'runs/x', commit: COMMIT, dirty: [], jdk: '17.0.12', started: STARTED, seconds: 44, load: [], apk: null, xml: { 'app/a.xml': suite('p.ATest', { one: '', two: '' }), 'app/l.xml': live }, ...change });
+const good = (change = {}) => ({ exit: 0, folder: 'runs/x', commit: COMMIT, dirty: [], jdk: '17.0.12', own: [], started: STARTED, seconds: 44, load: [], apk: null, xml: { 'app/a.xml': suite('p.ATest', { one: '', two: '' }), 'app/l.xml': live }, ...change });
 const judge = (answer, { build = false, plan = PLAN, output = '' } = {}) => remote.judge({ commit: COMMIT, build, plan }, answer, output);
 const wrong = (task, last) => `> Task ${task} FAILED\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task '${task}'.\n> A worker had a problem\n   > ${last}\n\n* Try:\n> Run with --scan\n`;
 
@@ -70,6 +70,8 @@ test('never PASS: each gap of a result is INCOMPLETE and has its own words, also
     [good({ started: undefined }), /is not of this run/],
     [good({ jdk: '21.0.1' }), /the JDK there is 21\.0\.1, android\/README\.md says 17/],
     [good({ jdk: '' }), /the JDK there is not known/],
+    [good({ own: ['init.d'] }), /Gradle there has settings of its own that the PC does not have \(init\.d\)/],
+    [good({ own: undefined }), /Gradle there has settings of its own that the PC does not have \(not known\)/],
     [good({ exit: null }), /Gradle ended with a signal \(no reason in its output\), 2 of 3 planned tests passed/],
     [good({ exit: undefined }), /Gradle ended with a signal/],
     [good({ exit: 1 }), /Gradle ended with exit 1 \(no reason in its output\)/],
@@ -257,7 +259,7 @@ function makeWorld() {
   git(HERE, 'init', '-q', '-b', 'wo/t1');
   for (const n of [1, 2]) { write(path.join(HERE, 'work.txt'), String(n)); git(HERE, 'add', '-A'); git(HERE, 'commit', '-q', '-m', `work ${n}`); }
   write(path.join(THERE, 'jdk', 'release'), 'JAVA_VERSION="17.0.9"\n');
-  write(path.join(THERE, 'env.sh'), `export JAVA_HOME="${slashes(path.join(THERE, 'jdk'))}"\nNODE="${slashes(process.execPath)}"\n`);
+  write(path.join(THERE, 'env.sh'), `export JAVA_HOME="${slashes(path.join(THERE, 'jdk'))}" GRADLE_USER_HOME="${slashes(path.join(THERE, 'gradle'))}"\nNODE="${slashes(process.execPath)}"\n`);
   fs.mkdirSync(path.join(THERE, 'runs'));
   git(THERE, 'init', '-q', '--bare', 'repo.git');
   write(path.join(SCRATCH, 'fake-ssh.js'), FAKE_SSH);
@@ -304,8 +306,11 @@ async function incomplete(args, env, words) {
 
 test('a tree that changed there and another commit there: INCOMPLETE after "BUILD SUCCESSFUL", and the changed tree stays for a look', async () => {
   makeWorld();
+  const settings = path.join(THERE, 'gradle', 'gradle.properties');
+  write(settings, 'org.gradle.caching=true\n');
   const report = await incomplete([], { STUB: 'changed' }, /the tree there was at another commit/);
-  assert.deepStrictEqual([report.exit, report.commit, report.dirty], [0, git(HERE, 'rev-parse', 'HEAD~1'), ['?? left.txt']]);
+  fs.unlinkSync(settings);
+  assert.deepStrictEqual([report.exit, report.commit, report.dirty, report.own], [0, git(HERE, 'rev-parse', 'HEAD~1'), ['?? left.txt'], ['gradle.properties']]);
   assert.deepStrictEqual(left(), [path.basename(report.folder)]);
   git(path.join(THERE, 'repo.git'), 'worktree', 'remove', '--force', path.join(THERE, report.folder));
 });

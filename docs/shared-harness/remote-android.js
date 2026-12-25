@@ -17,7 +17,8 @@ What happens:
   3. The agent (the text between <agent> and </agent> below) goes with the call and runs there. It makes a NEW worktree for this run, so no result of another run can be in it. It starts
      the Gradle wrapper of the commit with the options and tasks of `harness-check.js --android`, sends the result files of Gradle back and removes the worktree. A tree with a change stays.
   4. This side judges. PASS needs ALL of these: exit 0 of Gradle; the tree there at the asked commit and without a change after the run; one result of this run for each planned
-     test, and no other result; no failed test; no skipped test outside of SKIPPED_ON_THE_PC_TOO; the JDK version of android/README.md; with --build also the APK.
+     test, and no other result; no failed test; no skipped test outside of SKIPPED_ON_THE_PC_TOO; the JDK version of android/README.md; no settings of its own in the Gradle folder there;
+     with --build also the APK.
 A lost connection is INCOMPLETE, never a pass. A sign of life goes to the agent every 10 s. When its input ends or stays silent for 60 s, the agent ends its own Gradle processes (by
 process ID, from the parent IDs), removes the worktree and gives the lock back.
 Exit codes: 0 PASS; 1 FAIL: a test failed, or Gradle failed in a task that is no test task (a compile error); 2 refused here (wrong use, no settings, no such commit, a test that cannot
@@ -119,6 +120,8 @@ async function agent(a) {
     made = true;
     let jdk = '';
     try { jdk = (/^JAVA_VERSION="([^"]+)"/m.exec(fs.readFileSync(path.join(process.env.JAVA_HOME || '', 'release'), 'utf8')) || [])[1] || ''; } catch (_) { /* the other side refuses a result without it */ }
+    const store = process.env.GRADLE_USER_HOME || path.join(os.homedir(), '.gradle');
+    const own = ['gradle.properties', 'init.gradle', 'init.gradle.kts', 'init.d'].filter(name => fs.existsSync(path.join(store, name)));   // each of them can change what a build does
     const [started, before] = [Date.now(), load()];
     await say('start', { platform: process.platform, jdk, load: before });
     if (lost) return 1;
@@ -139,7 +142,7 @@ async function agent(a) {
     }
     let apk = null;
     if (a.build) try { const bytes = fs.readFileSync(path.join(run, 'android/app/build/outputs/apk/debug/app-debug.apk')); apk = { bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }; } catch (_) { /* null: no APK */ }
-    const result = { exit, folder: `runs/${a.nonce}`, commit: git(run, 'rev-parse', 'HEAD').stdout.trim(), dirty: changes(), jdk, started, seconds, load: [before, load()], xml, apk };
+    const result = { exit, folder: `runs/${a.nonce}`, commit: git(run, 'rev-parse', 'HEAD').stdout.trim(), dirty: changes(), jdk, own, started, seconds, load: [before, load()], xml, apk };
     await say('result', { gz: zlib.gzipSync(JSON.stringify(result)).toString('base64') });
     return 0;
   } finally {
@@ -282,6 +285,7 @@ function judge(asked, answer, output = '') {
   if (skipped.length) gaps.push(`${skipped.length} tests were skipped there and run on the PC: ${some(skipped)}`);
   if (!passed) gaps.push('no test passed');
   if (String(answer.jdk).split('.')[0] !== JDK_MAJOR) gaps.push(`the JDK there is ${answer.jdk || 'not known'}, android/README.md says ${JDK_MAJOR}`);
+  if (!Array.isArray(answer.own) || answer.own.length) gaps.push(`Gradle there has settings of its own that the PC does not have (${some(answer.own || ['not known'])})`);
   if (asked.build && !(answer.apk && answer.apk.bytes > 0)) gaps.push('there is no debug APK');
   if (failed.length) return verdict(1, `${failed.length} of ${asked.plan.length} planned tests failed: ${some(failed)}${gaps.length ? `; and not complete: ${gaps.join('; ')}` : ''}`);
   if (answer.exit !== 0) {   // the gaps are only what follows from it

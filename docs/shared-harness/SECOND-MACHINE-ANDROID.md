@@ -7,7 +7,7 @@ Status: COMPLETE. The Mac mini of the user runs the Gradle tests of `android/` f
 - **An EARLY check only.** Use it during the work on an order for `android/`, and before a review. The last line of a pass says `An early check, NOT the merge check`.
 - **The merge check stays on the PC:** `node docs/shared-harness/harness-check.js --android`. A PASS of the second machine never replaces it. A FAIL there is a reason to look.
 - `INCOMPLETE` (exit 3) is neither a pass nor a failure. Read the cause in the last line, remove it, and run again.
-- **An APK from the second machine is never for the phone.** Another debug key signs it. Android refuses it as an update, and to uninstall the app deletes its settings. The command does not send the APK back.
+- **An APK from the second machine is never for the phone.** Another debug key signs it. Android refuses it as an update, and to uninstall the app deletes its settings. The command does not send the APK back. (Its content is right: for commit `494f686` each byte outside of the signature was equal to a clean build on the PC.)
 - Not in the check: a test that is right on macOS and wrong on Windows (line ends, paths), the emulator tests of `android/recorder/`, and `LiveServiceTest` (it skips on the PC too).
 
 ## 2. The command (on the PC)
@@ -20,7 +20,7 @@ node docs/shared-harness/remote-android.js [COMMIT] [--build]
 - It is a watched job (`remote-android-ORDER`). The result of every test is in a JSON file. The line `REPORT:` names it.
 - Exit 0 PASS, 1 FAIL (a test failed, or the commit does not build), 2 refused here, 3 INCOMPLETE. The header of the file has the full rules.
 - One call at a time runs there. A second call waits (`--wait`). A test tier of `run-tests.js` can run beside it. The output names the load.
-- The PC counts the tests of the commit by itself, by name. A test without a result, a result of another test, a skipped test that runs on the PC, another commit, a changed tree and a lost connection are never a PASS.
+- The PC counts the tests of the commit by itself, by name. A test without a result, a result of another test, a skipped test that runs on the PC, another commit, a changed tree, settings of its own in the Gradle folder there (`gradle.properties`, `init.d`) and a lost connection are never a PASS.
 
 It needs one local file on the PC, `<main folder>/.git/info/remote-run.json`. All worktrees see it, and Git cannot track it: `{"host": "SSH_ALIAS"}`. `host` is an entry of the ssh configuration of the user with a key that needs no password. Other keys in this file belong to other programs.
 

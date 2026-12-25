@@ -25,6 +25,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const WINDOWS = process.platform === 'win32';
 const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'remote-android-')));
 process.env.REMOTE_ANDROID_TEST_ROOT = String(process.pid);   // the stand-in for `ps` shows the test runs of this process only: the machine can have real ones
+process.env.REMOTE_ANDROID_TEST_MARK = path.basename(SCRATCH);   // and a process of this file whose parent has ended (it is no descendant any more) has this word in its command line
 process.on('exit', () => { try { fs.rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js goes with the run */ } });
 const tests = [];
 /** `skip`: why the test cannot run on this machine ('' when it can). */
@@ -396,6 +397,7 @@ if (agent && ['damaged', 'mute', 'stuck'].includes(mode)) {
 `;
 // The stand-in for Gradle in the commit. STUB: what goes wrong; it says "BUILD SUCCESSFUL" also then. `wait` has a child in a session of its own, as Gradle has. `exit1` writes every result
 // and ends with exit 1. `gaps` ends with exit 0, but one test is skipped, one has no result and one is unknown. `long` and `over` wait longer. `blind` too, and the number of connections cannot be read.
+// The child of `wait` and `long` has the name of the process of Gradle that builds: a look at the process list takes it for a Gradle, as the real one.
 // `loop` has a child with the name of the test process of Gradle, which answers SIGQUIT with a thread dump, as a JVM. A child of this one lets the number of connections go up. `mute` is a loop
 // that does not answer. In `outer` the loop is a child of the build itself, not of the test process. `deaf` is `loop`, and `ps` gives no answer any more when the connections come to 500.
 // The last process of `loop`, `mute`, `deaf`, `outer` and `long` does not end at SIGTERM.
@@ -419,7 +421,7 @@ if (mode === 'loop' || mode === 'mute' || mode === 'deaf') {
   fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.pid, child.pid]));
   setTimeout(() => {}, life);
 } else if (['wait', 'long', 'over', 'blind'].includes(mode)) {
-  const daemon = spawn(process.execPath, ['-e', (mode === 'long' ? 'process.on("SIGTERM", () => {}); ' : '') + 'setTimeout(() => {}, ' + (process.platform === 'win32' ? 2000 : life) + ')'], { detached: true, stdio: 'ignore' });
+  const daemon = spawn(process.execPath, ['-e', (mode === 'long' ? 'process.on("SIGTERM", () => {}); ' : '') + 'setTimeout(() => {}, ' + (process.platform === 'win32' ? 2000 : life) + ')', 'org.gradle.launcher.daemon.bootstrap.GradleDaemon', process.env.REMOTE_ANDROID_TEST_MARK], { detached: true, stdio: 'ignore' });
   fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.pid, daemon.pid]));
   console.log('@@REMOTE-ANDROID 0123456789abcdef result {"gz":"the result of another call"}');
   console.log('IN THE MIDDLE');
@@ -483,9 +485,9 @@ function makeWorld() {
   for (const name of ['new-1.txt', 'new-2.txt']) write(path.join(SIDE, name), 'x');
   // `ps`: this file itself can run in a test tier, so the tiers of this machine are left out. For a look of `--owner-plays` (LOOK, set by the stand-in for ssh) more is left out: the machine
   // can have real test runs (a Gradle, a call of remote-run.js: this file runs there through one), so of the lines that a look takes for a test run, only those of the processes that
-  // this test file started are shown ([G]: the line of awk itself is none of them). On Windows there is no usable ps: one line, and no process of the run is in it
-  const mine = `if [ -z "$LOOK" ]; then /bin/ps "$@" | grep -vE "(run-tests|py-report-ab)[.]js"; else /bin/ps "$@" | awk -v root="$REMOTE_ANDROID_TEST_ROOT" '{ line[NR] = $0; pid[NR] = $1; parent[$1] = $2 } `
-    + 'END { for (i = 1; i <= NR; i++) { p = pid[i]; n = 0; if (line[i] ~ /(run-tests|py-report-ab)[.]js|[G]radle|[g]radlew|[g]unzipSync|git /) { while (p > 1 && p != root && n++ < 64) p = parent[p]; if (p != root || pid[i] == root) continue }; print line[i] } }\'; fi';
+  // this test file started are shown: its descendants, and what has the name of its scratch folder in the command line ([G]: the line of awk itself is none of them). On Windows there is no usable ps: one line, and no process of the run is in it
+  const mine = `if [ -z "$LOOK" ]; then /bin/ps "$@" | grep -vE "(run-tests|py-report-ab)[.]js"; else /bin/ps "$@" | awk -v root="$REMOTE_ANDROID_TEST_ROOT" -v mark="$REMOTE_ANDROID_TEST_MARK" '{ line[NR] = $0; pid[NR] = $1; parent[$1] = $2 } `
+    + 'END { for (i = 1; i <= NR; i++) { p = pid[i]; n = 0; if (line[i] ~ /(run-tests|py-report-ab)[.]js|[G]radle|[g]radlew|[g]unzipSync|git /) { while (p > 1 && p != root && n++ < 64) p = parent[p]; if ((p != root || pid[i] == root) && !index(line[i], mark)) continue }; print line[i] } }\'; fi';
   for (const tools of [THERE, THERE2]) {
     write(path.join(tools, 'gradle', KNOWN_GRADLE), '');
     write(path.join(tools, 'jdk', 'release'), 'JAVA_VERSION="17.0.9"\n');
@@ -783,7 +785,7 @@ test('the sign comes while a run is under way, in ANOTHER folder of the tools (r
     if (WINDOWS) await until(() => !left(THERE2).length);
     assert.deepStrictEqual([code, left(THERE2)], [3, []], line);
     if (!WINDOWS) {
-      for (const words of [/^OWNER_PLAYS ON since [\d :-]+, but NOT FREE\. Seen in a look of \d+ s: /, / 1 Gradle process\(es\): process \d+( \(not seen in the last \d+ s\))?[.;] /, / \d call\(s\) of remote-android\.js or remote-run\.js: process [\d, ]+( \(not seen in the last \d+ s\))?[.;] /]) assert.match(line, words);
+      for (const words of [/^OWNER_PLAYS ON since [\d :-]+, but NOT FREE\. Seen in a look of \d+ s: /, / [12] Gradle process\(es\): process [\d, ]+( \(not seen in the last \d+ s\))?[.;] /, / \d call\(s\) of remote-android\.js or remote-run\.js: process [\d, ]+( \(not seen in the last \d+ s\))?[.;] /]) assert.match(line, words);
       assert.doesNotMatch(line, /an Android run/, 'the lock of the other folder is not what the look sees');
       assert.ok(!JSON.parse(fs.readFileSync(PIDS, 'utf8')).some(alive), 'also the process that does not end at SIGTERM');
     }

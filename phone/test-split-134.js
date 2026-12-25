@@ -282,6 +282,10 @@ test('command line: a bad --threads value is refused before any search (no plan 
   }
 });
 
+// A promise that never settles empties the event loop: Node then ends the process with exit 0 before the last line. That must not pass.
+let finished = false;
+process.on('exit', () => { if (!finished) { console.log('FAIL the test file ended before all tests ran (a promise of a test never settled)'); process.exitCode = 1; } });
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {
@@ -290,5 +294,6 @@ test('command line: a bad --threads value is refused before any search (no plan 
     catch (e) { failed += 1; console.log('FAIL ' + name + '\n' + (e && e.stack ? e.stack : e)); }
   }
   console.log(`${tests.length - failed}/${tests.length} passed`);
+  finished = true;
   process.exit(failed ? 1 : 0);
 })();

@@ -2,11 +2,9 @@ package dev.autospinner.client.net
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.security.MessageDigest
@@ -200,16 +198,13 @@ class PackingTest {
     }
 
     /**
-     * No test: the time of the packing on this JVM, for the report. WIRE_FRAMES names a folder with pictures of the recorder (`*.raw`, 1,895,400 bytes) in the order of their capture.
-     * The phone has another processor: the report says which factor it takes.
+     * Each level of the packing gives bytes that the service can build again. It also prints the time of the packing on this JVM, for the report (no time is asserted). WIRE_FRAMES names a folder with
+     * pictures of the recorder (`*.raw`, 1,895,400 bytes) in the order of their names; without it the pictures of this file are used. The phone has another processor: the report says which factor it takes.
      */
     @Test
-    fun `the time of the packing on recorded pictures`() {
-        val dir = System.getenv("WIRE_FRAMES")
-        assumeTrue("WIRE_FRAMES is not set", dir != null)
-        val files = File(dir!!).listFiles { f -> f.name.endsWith(".raw") && f.length() == Packing.WHOLE.toLong() }!!.sortedBy { it.name }.take(40)
-        assumeTrue("no pictures in WIRE_FRAMES", files.size >= 2)
-        val frames = files.map { Frame(it.readBytes(), 5, device, Format.RECORDER) }
+    fun `every level of the packing can be built again, and the time of the packing is printed`() {
+        val files = System.getenv("WIRE_FRAMES")?.let { dir -> File(dir).listFiles { f -> f.name.endsWith(".raw") && f.length() == Packing.WHOLE.toLong() }?.sortedBy { it.name }?.take(40) }.orEmpty()
+        val frames = if (files.size >= 2) files.map { Frame(it.readBytes(), 5, device, Format.RECORDER) } else List(4) { picture(it + 1) }
         for (level in listOf(Deflater.BEST_SPEED, 6)) {
             repeat(2) { round -> // the first round warms the JVM
                 val alone = ArrayList<Pair<Int, Double>>()
@@ -217,18 +212,22 @@ class PackingTest {
                 for ((base, f) in frames.zipWithNext()) {
                     val one = Packing(level)
                     var t = System.nanoTime()
-                    alone += one.wire(f).body.size to (System.nanoTime() - t) / 1e6
+                    val first = one.wire(f)
+                    alone += first.body.size to (System.nanoTime() - t) / 1e6
                     one.answered(listOf(base), listOf("f1"), null)
                     t = System.nanoTime()
-                    val w = one.wire(f)
-                    if (w.head["base"] != null) difference += w.body.size to (System.nanoTime() - t) / 1e6
+                    val second = one.wire(f)
+                    if (second.head["base"] != null) difference += second.body.size to (System.nanoTime() - t) / 1e6
+                    if (round == 0) {
+                        assertArrayEquals(f.bytes, rebuilt(first, null))
+                        assertArrayEquals(f.bytes, rebuilt(second, if (second.head["base"] == null) null else base.bytes))
+                    }
                 }
                 fun line(name: String, rows: List<Pair<Int, Double>>) = if (rows.isEmpty()) "$name: none" else
                     "$name: ${rows.size} pictures, bytes median ${rows.map { it.first }.sorted()[rows.size / 2]} largest ${rows.maxOf { it.first }}, " +
                         "ms median ${"%.1f".format(rows.map { it.second }.sorted()[rows.size / 2])} largest ${"%.1f".format(rows.maxOf { it.second })}"
-                if (round == 1) println("PACKING level $level | ${line("alone", alone)} | ${line("difference to the picture before", difference)}")
+                if (round == 1) println("PACKING level $level (${if (files.size >= 2) "recorded pictures" else "pictures of the test"}) | ${line("alone", alone)} | ${line("difference to the picture before", difference)}")
             }
         }
-        assertFalse(frames.isEmpty())
     }
 }

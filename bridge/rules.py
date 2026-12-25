@@ -36,10 +36,10 @@ ALWAYS = ('--dry', '--no-final', '--team-incomplete-ok')                  # opti
 NOT_HERE = ('--sticky', '--shocked-series')
 
 
-# Work order 138, point 5: `icon_read` is the word of the user about ONE enemy in ONE phase (each HP bar is a phase). The service keeps it over a wave step `same`, and drops it at every refusal
-# and at every stop of auto-wave, except the refusals of this list: they say nothing about the enemy, the wave or the game (the picture, its age and its way to the PC; the plan and its ticket; a
-# search that ran out of time; no other path; a read that was not recorded). It is the list of the app of work order 132 (`KEPT` in Turns.kt) for the codes that the service gives: so an app that
-# says the word again at each step, only while its own list says that it counts, gets the answers that it got before.
+# Work order 138, point 5: `icon_read` is the word of the user about ONE enemy in ONE phase (each HP bar is a phase). It is the word of ONE wave step (review 138, H1: a step that does not say it
+# has no word, as before this order), and between two steps the service drops it at every refusal and at every stop of auto-wave, except the refusals of this list: they say nothing about the
+# enemy, the wave or the game (the picture, its age and its way to the PC; the plan and its ticket; a search that ran out of time; no other path; a read that was not recorded). It is the list of
+# the app of work order 132 (`KEPT` in Turns.kt) for the codes that the service gives. This list only takes the word away earlier than the next step does; it never keeps a word.
 KEEPS_WORD = ('capture_too_old', 'old_frame', 'no_stamp', 'bad_frame', 'base_gone', 'format_refused', 'ticket', 'busy', 'plan_expired', 'plan_gone', 'frame_gone', 'solver_timeout', 'no_alternative',
               'read_not_recorded')
 # Work order 138, point 3: the decisions of a wave for shielded runes that FLAGS permits, in the order of special_cells.SHIELD_RULES, each with its words for the phone. `keep:1` is `keep_one`.
@@ -160,7 +160,9 @@ def entry_lacks(entry, reading, merged):
       * a demand of the entry with a value (`--first-wave-no=d`): the wave must hold it (covers);
       * a demand with a placeholder (`--clear-all=X`): the wave must have the option, with any value (the user read the value in the text);
       * an option that names cells of one board, or that the app cannot set: not asked here (the tools read the marks of the board, or refuse the name: `defender_list`);
-      * a flag of the icon that the entry contradicts (defender_list.contradicts: the entry of the NAME decides): not asked."""
+      * a flag of the icon that the entry contradicts (defender_list.contradicts: the entry of the NAME decides): not asked, but only when the entry FITS the icon (_fits: one of its icon
+        patterns fits the label or a part of it). Review 138, L2: an entry that is about another icon waives no demand of this one (`tsukuyomi` with `--first-wave-no=d` against the icon
+        `five_colour`: the five colours are still asked)."""
     lacking = []
     for flag in entry['move']['flags']:
         name, _, value = flag.partition('=')
@@ -169,7 +171,7 @@ def entry_lacks(entry, reading, merged):
         valued = bool(re.fullmatch(FLAGS[name], value, re.A))
         if (valued and not covers(merged, [flag])) or (not valued and name not in merged):
             lacking.append(flag)
-    against = set(defender_list.contradicts(entry, reading.flags))
+    against = set(defender_list.contradicts(entry, reading.flags)) if _fits(entry, reading) else set()
     return lacking + [flag for flag in reading.flags if flag not in against and not covers(merged, [flag])]
 
 

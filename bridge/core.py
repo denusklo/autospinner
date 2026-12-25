@@ -153,7 +153,6 @@ class Session:
         self.team, self.stage, self.arena, self.floor, self.ignores = team, stage, arena, floor, ignores
         self.mode, self.flags, self.defender, self.icon = mode, flags, name, None
         self.read = False          # work order 138: a read step was recorded for this wave (`_read`, on a frame). Only then the name `defender` says something about the enemy icon
-        self.word_waits = False    # work order 138: a confirm was refused for the enemy and the plan waits for one more live frame; only the GO of that frame keeps the word `icon`
         self.wave, self.turn, self.ended = 1, 0, False
         self.stop = None           # why auto-wave stopped (auto mode only; a phone_texts.Why)
         self.need_step = None      # the wave changed: no plan before the wave step (a Why)
@@ -255,10 +254,11 @@ class Bridge:
 
     def _doubt(self, s, why):
         """Work order 138, point 5: the word of the user about the enemy icon (`icon_read`) does not count any more. It was the word about ONE enemy in ONE phase, and WHY says that the enemy, its
-        phase or the game may be another one now, or that nobody knows what was played. The next plan judges the icon again and asks. The list of the signs is in PROTOCOL.md (`session/wave`)."""
+        phase or the game may be another one now, or that nobody knows what was played. The next plan judges the icon again and asks. The list of the signs is in PROTOCOL.md (`session/wave`).
+        This only takes the word away. Nothing in the service keeps a word that a wave step did not say (`wave`; review 138, H1)."""
         if s.icon is not None:
             self._log(s, f'bridge | icon_read `{s.icon}` is dropped: {why}')
-        s.icon, s.word_waits = None, False
+        s.icon = None
 
     def _arrive(self, s, name, sent):
         """One frame of a request: its time stamp must be newer than every one before it, a packed frame is rebuilt byte for byte, and the session remembers it. What is wrong is refused by `_decode`."""
@@ -318,11 +318,10 @@ class Bridge:
             s.stop.phone = refusal.answer()['phone']   # work order 138: `auto.phone` has the words of the refusal (the open question about the icon, what to tap after a picture that was too old)
         if name != 'confirm' and s.plan:   # another refused call came between two live frames: the stop stays
             s.plan['held'] = None
-        if refusal.code not in rules.KEEPS_WORD:   # work order 138: every other refusal doubts the enemy or the game
-            if name == 'confirm' and s.plan and s.plan['held']:
-                s.word_waits = True   # the service asked for another capture of the same screen: the word waits for the GO of that live frame, and a wave step before it drops the word
-            else:
-                self._doubt(s, f'{name} was refused: {refusal.code}')
+        # Work order 138: every other refusal doubts the enemy or the game. One exception: a refused confirm for which the service asks for another capture of the same screen (`held`). The word then
+        # waits for that live frame: its GO shows the enemy of the planning frame, every other answer to it comes here again, and auto-wave has stopped until then (no plan without a wave step).
+        if refusal.code not in rules.KEEPS_WORD and not (name == 'confirm' and s.plan and s.plan['held']):
+            self._doubt(s, f'{name} was refused: {refusal.code}')
         answer = dict(refused=refusal.answer(), auto=self._auto(s))
         if name == 'confirm' and s.plan and s.plan['held']:   # the plan stays open for one more live frame, and only that one can clear the stop
             answer['again'] = self._again(s.plan['held'], s.plan['tries'], TRIES)
@@ -410,9 +409,10 @@ class Bridge:
     def wave(self, s, body, frames, _received):
         """The step that the user makes: `next` (another wave, its own rules) or `same` (the user looked: it is still this wave). With `defender` it is also the read step of the arena.
 
-        Work order 138, point 5: `icon_read` stays over a step `same` that does not name it, changes no flag and is no read. Every sign that the enemy may be another one has dropped it before
-        (`_doubt`); a step `next`, a step with other flags, a read, a step while a move has no judged frame and a step while a refused confirm waits for another live frame drop it here.
-        A step that names it sets it; the empty text takes it away."""
+        `icon_read` is the word of THIS step (review 138, H1; as before work order 138): a step that does not say it has no word, whatever an earlier step said. The first version of work order
+        138 kept the word over a step `same` that left it out. But a client can drop its own word at a sign that the service never sees (the app of work order 137: a Stop of the user, who can
+        play by hand after it; an answer that was lost; a fault of the app), and its only way to say so is to leave the field out of its next step. The service only takes the word away between
+        two steps (`_doubt`); it never keeps one. A client that wants the service to keep the word must say that in the step (no such field exists)."""
         step = body.get('step')
         if step not in ('next', 'same'):
             raise BadRequest('step: next or same')
@@ -426,11 +426,9 @@ class Bridge:
         if named_now and not frames:
             raise Refusal('read_not_recorded', 'a defender is recorded on a frame of its settled battle screen only, and the step has no frame.' + READ_HINT, 'fresh_frame')
         read, seen = self._read(s, body, name, frames[0]) if frames else (None, None)   # a read that is not recorded changes nothing below
-        kept = step == 'same' and not read and flags == s.flags and not s.move and not s.word_waits
-        if icon is None and s.icon is not None and not kept:
-            self._doubt(s, f'a wave step `{step}`' + ('' if step == 'next' else ' with a read' if read else ' with other flags' if flags != s.flags else ' without a judged frame after the last move' if s.move else
-                                                      ' while a refused confirm waited for another live frame'))
-        s.mode, s.flags, s.defender, s.icon, s.word_waits = mode, flags, name, icon if icon is not None else s.icon, False
+        if not icon:   # also the empty text
+            self._doubt(s, f'a wave step `{step}` that does not say it')
+        s.mode, s.flags, s.defender, s.icon = mode, flags, name, icon or None
         s.read = bool(read) or (s.read and step == 'same')   # a step `next` without a read: the next enemy was not read
         s.wave += step == 'next'
         if s.move:
@@ -636,6 +634,7 @@ class Bridge:
         if s.move:   # preview without a result: this frame is the frame after the move
             verdict, _ = wave_change.update(s.folder, frame, before=s.move['frame'])   # a stage (the arena was refused above)
             sub = verdict.sub_wave, verdict.sub_reason   # work order 126: the HP-bar answer is part of the one wave signal of the tools
+            hidden = not (rules.readable(s.move['bars']) and rules.readable(rules.bars(frame)))   # a bar that the service cannot read, before or after the move
             self._exit_line(s, 3, 'no settled frame after the move; the next planning frame was judged')
             s.move = None
             self._doubt(s, 'a move without a result: only the next planning frame was judged')
@@ -643,14 +642,21 @@ class Bridge:
                 s.need_step = Why('wave_step', 'the wave changed: ' + verdict.reason)
             elif sub[0] == 'ended':   # work order 138, point 11: the picture never decides alone after an ended bar
                 s.need_step = Why('hp_bar_ended', f'an enemy HP bar ended ({sub[1]}): the same enemy with its next bar, or a new enemy (wave {verdict.changed}: {verdict.reason})')
-            elif verdict.changed == 'unsure' or sub[0] != 'same':
+            elif verdict.changed == 'unsure' or hidden:   # review 138, M1: a frame after a move that does not show the same enemy surely
+                s.need_step = Why('wave_unsure', f'the frame after the last move does not show surely that the same enemy stands there (wave {verdict.changed}: {verdict.reason}; HP bar {sub[0]}: {sub[1]})')
+            elif sub[0] != 'same':
                 out.append(f'wave {verdict.changed}: {verdict.reason}; HP bar {sub[0]}: {sub[1]}')
         if s.need_step and s.need_step.code == 'wave_step':
             raise Refusal('wave_step', f'{s.need_step}. Read the enemy, then make the wave step (its own flags' + (', the name of the defender and a new frame)' if self._arena(s, frame) else ')'))
         # Work order 138, point 11: in preview and in auto-wave, until the user has said `same` or `next`. In the arena the tools ask for the read of the defender after such a frame (a bar that is
-        # full again, an upper bar that is gone): then their question comes, with its choices, and the read step is the wave step that opens both.
+        # full again, an upper bar that is gone, a frame that cannot decide): then their question comes, with its choices, and the read step is the wave step that opens both.
+        # Review 138, M1: the same fence after every frame after a move on which the service did not read `the same wave` (`wave_unsure`: no battle screen, a bar that it cannot read, a picture
+        # between the limits). Only a wave step takes `need_step` away: this refusal never does.
         if s.need_step and not (self._arena(s, frame) and wave_change.unread(s.folder)):
-            raise Refusal('hp_bar_ended', f'{s.need_step}. The pictures cannot tell the two apart. Look at the game, then make the wave step: `same` for the same enemy, `next` for a new one', cells=[])
+            step = 'Look at the game, then make the wave step: `same` for the same enemy, `next` for a new one'
+            if s.need_step.code == 'hp_bar_ended':
+                raise Refusal('hp_bar_ended', f'{s.need_step}. The pictures cannot tell the two apart. {step}', cells=[])
+            raise Refusal('wave_unsure', f'{s.need_step}. {step}', cells=[])
         if s.mode != 'auto-wave':
             return out, shots
         if s.stop:
@@ -946,7 +952,7 @@ class Bridge:
                 refusal.look = 'too_old'           # work order 147: in preview too. There it changes no state: it is only the wish `again` in the answer
                 self._log(s, f'{gate.name} | too old: {way}')
             raise refusal
-        s.plan, s.word_waits = None, False   # (work order 138: this live frame showed the enemy of the planning frame, so the word about its icon counts on)
+        s.plan = None
         s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=self.clock.monotonic(), seen=None, seen_stamp=None, looks=0, plan=p, arena=p['arena'])
         if p['arena']:   # spin_one: until a frame after it is judged, the next arena move is refused
             wave_change.mark_touch(s.folder)
@@ -1027,7 +1033,12 @@ class Bridge:
             # Work order 138, point 11 (the first live session of the app, 2026-12-25): a bar ended, and the rule says `the same wave` from the same bar places and the same picture. A small enemy
             # changes a share of the picture below the limit of the rule: the NEXT enemy of the stage stood there with a full bar, and the answer was `same`, `a second bar of the same enemy`.
             # After an ended bar the picture never decides alone: the service does not know, and the user says it with a wave step (`need_step` below). No reading can make `same` of this.
-            wave, why_wave = 'unknown', f'an enemy HP bar ended ({why_sub}): the same enemy with its next bar, or a new enemy. The pictures cannot tell the two apart (the rule read: {verdict.reason})'
+            # (review 138, L5: `why` does not repeat the reading of the rule that was wrong on the phone; it stays in the STATUS line of actions.log)
+            wave, why_wave = 'unknown', f'an enemy HP bar ended ({why_sub}): the same enemy with its next bar, or a new enemy. The pictures cannot tell the two apart'
+        elif wave == 'same' and not all(map(wave_change.readable, bars)):
+            # Review 138, M1: with a bar that cannot be read before or after the move the service cannot see a bar end, so the same picture would decide alone here too. In a stage the rule
+            # says `the same wave` from the bar places and the picture (in the arena it says `unsure`). The answer is `unknown`, and the user says which enemy stands there.
+            wave, why_wave = 'unknown', f'{why_sub}: the service cannot see if a bar ended. The same enemy, or a new one'
         plan, took = m['plan'], m['took']
         stop = next((Why(code, text) for wrong, code, text in (
             (not settled, 'board_unsettled', 'the board did not settle'), (touch != 'sent', 'touch_unsure', 'the app is not sure of its touch'),
@@ -1056,6 +1067,13 @@ class Bridge:
             s.need_step = Why('wave_step', 'the wave changed: ' + verdict.reason)
         elif sub == 'ended':   # work order 138, point 11: no plan in either mode before the user has said `same` or `next`
             s.need_step = Why('hp_bar_ended', f'an enemy HP bar ended ({why_sub}): the same enemy with its next bar, or a new enemy')
+        elif wave != 'same':
+            # Review 138, M1: the fence of point 11 had a hole. A frame after a move that is no battle screen (the banner of the next battle, a dialog, the result screen, a team HP that cannot be
+            # read) gave `unknown`, `unknown` and no `need_step`, also when a bar had ended behind it, and preview planned on. Now every answer that is not `the same wave` holds the next plan
+            # in both modes: `wave` in the answer of `result` is `same` exactly when no wave step is needed.
+            seen_as = facts.get('screen')
+            s.need_step = Why('wave_unsure', 'the frame after the last move does not show surely that the same enemy stands there ('
+                              + (f'the screen is no battle screen: {seen_as}' if seen_as not in (None, 'battle') else why_wave) + ')')
         if s.mode == 'auto-wave' and stop:
             s.stop = s.stop or stop
         if stop:   # work order 138, point 5: in preview too. The word about the icon was the word about this enemy in this phase, after a move that was judged whole

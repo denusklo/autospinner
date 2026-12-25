@@ -96,6 +96,34 @@ class Question(unittest.TestCase):
         self.assertIn('`move-time-light`', text)
         self.assertIn('--first-wave-no=l', text)
 
+    def test_an_entry_that_does_not_fit_the_icon_waives_nothing(self):
+        """Review 138, L2. The entry of the NAME decides against a flag of the icon only when the entry is about that icon (one of its icon patterns fits the label). Before, each entry with flags
+        of its own closed the question of every rule icon: `tsukuyomi` with `--first-wave-no=d` played against the five colours, `combo-shield-8` against a clear-all shield."""
+        five = reading('five_colour', '--first-wave-have=w,f,g,l,d')
+        for seen, name, own in ((five, 'tsukuyomi', {'--first-wave-no': 'd'}), (FIRE, 'combo-shield-8', {'--total-combos': '8+'}), (FIRE, 'start-end', {}), (FIRE, 'sticky', {}),
+                                (FLOOR, 'tsukuyomi', {'--first-wave-no': 'd'}), (reading('first_no:l', '--first-wave-no=l'), 'n-colour-shield', {'--first-wave-have': 'w,f,g,l,d'})):
+            with self.subTest((seen.label, name)):
+                entry = rules.entry_of(name)
+                self.assertFalse(rules._fits(entry, seen))
+                self.assertEqual(rules.entry_lacks(entry, seen, own), list(seen.flags))   # the demands of the entry are there; every demand of the icon is still open
+                code, text = rules.icon_question(seen, own, None, name)
+                self.assertEqual(code, 'icon_uncovered')
+                self.assertIn(seen.flags[0], text)
+        # the flags of the icon answer it, when the two can hold together
+        self.assertIsNone(self.ask(FIRE, {'--total-combos': '8+', '--clear-all': 'f'}, name='combo-shield-8'))
+        self.assertIsNone(self.ask(FLOOR, {'--first-wave-no': 'd', '--total-combos': '5+'}, name='tsukuyomi'))
+        # an entry that fits decides, as before (and as the tools read a named defender)
+        dark = reading('first_no:l', '--first-wave-no=l')
+        self.assertTrue(rules._fits(rules.entry_of('tsukuyomi'), dark))
+        self.assertIsNone(self.ask(dark, {'--first-wave-no': 'd'}, name='tsukuyomi'))
+        self.assertIsNone(self.ask(CROSS, {'--first-wave-no': 'l'}, name='move-time-light'))
+        # every tracked entry against every one of these icons: an entry that does not fit never makes the question smaller than `unlisted` does
+        for entry in defender_list.current()['entries']:
+            own = {f.partition('=')[0]: f.partition('=')[2] for f in entry['move']['flags'] if f.partition('=')[0] in rules.FLAGS and re.fullmatch(rules.FLAGS[f.partition('=')[0]], f.partition('=')[2])}
+            for seen in (five, FIRE, FLOOR, dark, BOTH):
+                if not rules._fits(entry, seen) and not seen.stop:
+                    self.assertEqual(self.ask(seen, own, name=entry['key']) is None, self.ask(seen, own, name='unlisted') is None, (entry['key'], seen.label))
+
     def test_an_entry_never_asks_for_what_the_app_cannot_send(self):
         for entry in defender_list.current()['entries']:
             lacking = rules.entry_lacks(entry, NONE, {})

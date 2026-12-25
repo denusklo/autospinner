@@ -52,8 +52,11 @@ TOOLS = _by_code({
 })
 
 LATER = {
-    # point 11: after a result or a frame on which an enemy HP bar ended, the user says which enemy stands there (a wave step) before the next plan, in preview and in auto-wave
-    'hp_bar_ended': 'The HP bar ended. The same enemy or a new one? Look at the game.',
+    # point 11: after a result or a frame on which an enemy HP bar ended, the user says which enemy stands there (a wave step) before the next plan, in preview and in auto-wave.
+    # Review 138, L5: the text names the two keys of the app (in its state `Still wave N?` the keys Plan and Auto ask, and Yes sends the step `same`)
+    'hp_bar_ended': 'The HP bar ended. The same enemy: tap Plan, then Yes. A new enemy: tap Next wave.',
+    # review 138, M1: the same fence after a frame after a move on which the service did not read `the same wave` (no battle screen, a bar that it cannot read, a picture between the limits)
+    'wave_unsure': 'The enemy is not clear. The same enemy: tap Plan, then Yes. A new enemy: tap Next wave.',
     # point 12: a living enemy whose HP bar reads empty. Auto-wave does not play it; the code is also the reason of the stop after the move that emptied the bar
     'last_hit': 'The HP bar is empty and the enemy still stands: give the last hit with Go.',
     # review 137: `capture_too_old` of core.PHONE says `Capturing again.` That is true only while the service asks for another capture and the app takes it by itself (auto-wave, `again` beside

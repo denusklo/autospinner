@@ -2,6 +2,7 @@
 
     .venv\\Scripts\\python android/app/src/test/record/record_answers.py [NAME...]  writes all files, or these
     .venv\\Scripts\\python android/app/src/test/record/record_answers.py --live DIR  a service for LiveServiceTest: frames and settings in DIR, until DIR/stop exists
+    .venv\\Scripts\\python android/app/src/test/record/record_answers.py --live DIR --recorded RUN MOVE...  the same with the RECORDED frames of the moves MOVE of the run folder RUN (work order 137)
 
 The service, the planner and the gate are the real ones over HTTP, with the made-up frames of bridge/test_bridge.py (no recording of the owner, no device). The text reader is a stand-in, as in
 that test. One line for each call: the request as the app must send it (without the entries of the frames: each has its size, the format `recorder` and a time stamp), the number of frames, the status and the whole answer.
@@ -369,7 +370,60 @@ def live(folder):
             time.sleep(0.2)
 
 
+def recorded(folder, session, names):
+    """Work order 137: what LiveServiceTest needs to play the recorded moves NAMES of the run folder SESSION (the recordings of the main folder, read only) through the app, one auto-wave session for each
+    move. The service is the real one with its real clock, the real search and the real text reader; the session of the test names the speed `fast`, as the app does by default.
+    FOLDER/moves.txt names the moves. FOLDER/MOVE/ has the screen as the phone would show it: before-N.raw = the still screen before the move (the planning frame, then the capture before the touch),
+    after-N.raw = the still screen after it (the capture after the move, then the planning frame and the capture before the touch of the next move when they show the same board), settings.json = the
+    fields of the session that the app can set. Only frames of the recorder (540x1170 RGB) are used: the app sends no other kind. The frames show the account of the owner: FOLDER is a local folder
+    that Git ignores, and it is deleted after the table is made."""
+    import known_states
+    import os
+    from replay_session import parse_actions, resolve, use_main_folder_data
+    use_main_folder_data()
+    if os.environ.get('TOS_REVIEW'):   # a builder worktree has no saved answers of the user
+        known_states.REVIEW = Path(os.environ['TOS_REVIEW'])
+    seam, drag, rules, run = fixtures.seam, fixtures.drag, fixtures.core.rules, resolve(session)
+    size = drag.RAW_BYTES
+    turns = [t for t in parse_actions(run) if t.kind == 'spin' and t.gate and (run / t.gate['id']).is_file()]
+    board = lambda data: drag.board(seam.decode(data)[1])   # noqa: E731
+    folder.mkdir(parents=True, exist_ok=True)
+    done = []
+    for i, t in enumerate(turns):
+        if t.name not in names:
+            continue
+        read = lambda name: (run / name).read_bytes() if (run / name).is_file() and (run / name).stat().st_size == size else None   # noqa: B023, E731
+        before = [read(t.ref), read(t.gate['id'])]
+        after = [read(t.gate['id'][:-4] + '.post.raw')]
+        if None in before or None in after:
+            print(f'{t.name}: left out, a frame of the recorder is missing', flush=True)
+            continue
+        later = turns[i + 1] if i + 1 < len(turns) else None
+        for name in (later.ref, later.gate['id']) if later else ():
+            data = read(name)
+            if data is not None and (board(data) == board(after[0])).all():
+                after.append(data)
+        fields, left = fixtures.replay_client.fields_of(t)
+        fields['flags'] = {k: v for k, v in fields['flags'].items() if k not in rules.ONE_BOARD}   # a flag that names cells is a rule of one board: auto-wave does not take it
+        out = folder / f'{session.replace("/", "_")}_{t.name}'
+        out.mkdir(exist_ok=True)
+        for kind, shots in (('before', before), ('after', after)):
+            for n, data in enumerate(shots):
+                (out / f'{kind}-{n}.raw').write_bytes(data)
+        (out / 'settings.json').write_text(json.dumps(dict(fields, not_set=left, before=len(before), after=len(after))), encoding='utf-8')
+        done.append(out.name)
+    (folder / 'moves.txt').write_text(''.join(name + '\n' for name in done), encoding='ascii')
+    with tempfile.TemporaryDirectory() as runs, fixtures.replay_client.Service(Path(runs)) as service:
+        (folder / 'service.txt').write_text(f'{service.server.server_port}\n{service.token}\n', encoding='ascii')
+        print('live', ' '.join(done), flush=True)
+        until = time.monotonic() + 170
+        while not (folder / 'stop').exists() and time.monotonic() < until:
+            time.sleep(0.2)
+
+
 def main():
+    if sys.argv[1:2] == ['--live'] and sys.argv[3:4] == ['--recorded']:
+        return recorded(Path(sys.argv[2]), sys.argv[4], sys.argv[5:])
     if sys.argv[1:2] == ['--live']:
         return live(Path(sys.argv[2]))
     fixtures.Http.setUpClass()

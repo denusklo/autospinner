@@ -498,18 +498,8 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
     return Promise.resolve(finishRearrangeConvertAware(board, opts, movableCells, convertType, convertCount, best, bestPath, bestEngine, 1, candidates.length));
   }
 
-  // Work order 134 (issue #85): the answer must not depend on the thread count or on which worker ends first. Before this order the
-  // first worker that REPORTED a satisfying candidate won, and `prunable` and the one expensive grant were decided with whatever
-  // results had landed at dispatch time: a race. Now the candidates are COMMITTED in list order, exactly as the sequential function
-  // walks them, and the workers only compute ahead:
-  //   - a candidate that is not doomed is a pure function of its path (allowExpensive is always true): any idle worker may compute
-  //     it ahead; its result waits until every earlier candidate is committed;
-  //   - a doomed candidate depends on the committed state (the prune rule and the one expensive grant). While the grant is unspent
-  //     it is dispatched only when every earlier candidate is committed (then the decision is the sequential one). After the grant
-  //     is spent it is computed ahead with allowExpensive = false, unless it is prunable already (bestSim.firstRunes never falls,
-  //     so prunable now means prunable at its turn), and the prune rule is asked again at its commit;
-  //   - the first COMMITTED candidate that satisfies the demand ends the search; results of later candidates are dropped.
-  // So the result equals solveRearrangeConvertAware on every machine. K (the split) is only the label of the engine line.
+  // Work order 134 (issue #85): the rest of the list is walked by commitInOrder (below): the workers compute ahead, the candidates are
+  // committed in list order, so the answer is the one of the sequential function on every machine and with every thread count.
   const K = Math.min(workers, remaining.length);   // the split: only the label of the engine line (work order 134)
   const threads = threadsFor(K);
   const pool = [];
@@ -627,6 +617,13 @@ function commitInOrder(spec) {
 // winning candidate's real first drag plus a conversion-free
 // decomposeRearrangement, identical to the sequential function's tail.
 function finishRearrangeConvertAware(board, opts, movableCells, convertType, convertCount, best, bestPath, bestEngine, K, candidateCount) {
+  if (best === null) {
+    // Work order 134: no candidate gave a board (every one was empty). The same fallback as the sequential function; before, this
+    // case ended with a TypeError.
+    const result = new RearrangeSolver(board, opts).solve();
+    const decomposed = decomposeRearrangement(board, result.board, movableCells, convertType, convertCount);
+    return { drags: decomposed.drags, board: decomposed.board, engine: 'RearrangeSolver(no-candidates)', movableCells };
+  }
   const bestBoard = new Board();
   bestBoard.fromArray(best.board);
 

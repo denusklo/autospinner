@@ -180,7 +180,7 @@ class Preview(Folders):
 
     def test_the_counts(self):
         counts = self.counts()
-        self.assertEqual(counts['GO'], '3; one confirm for each GO: no (t003: 2)')
+        self.assertEqual(counts['GO'], '3; one confirm for each GO: no (t003: capture_too_old, GO)')
         self.assertEqual(counts['age_ms of each GO'], 't002 141, t003 453, t005 516')
         self.assertEqual(counts['connections of the phone'], '? (no line of the two files names a connection)')
         for label, text in (('capture_too_old', '1'), ('looks again', '0'), ('plan looks again', '0'), ('a reading that decides nothing', '0'), ('icon_read', '2 (unknown 2)'), ('enemy_rule', '1'),
@@ -214,7 +214,7 @@ class Preview(Folders):
         s.go('t001', 'aa', picture(2), ticket='one')
         s.refuse('confirm', 'plan_gone', 'this plan is not open any more', (b'picture 2', None), plan='aa', ticket='one')
         counts = self.counts()
-        self.assertEqual((counts['the same confirm two times'], counts['GO'], counts['GO without a judged result']), ('1', '1; one confirm for each GO: no (t001: 2)', '1 (t001)'))
+        self.assertEqual((counts['the same confirm two times'], counts['GO'], counts['GO without a judged result']), ('1', '1; one confirm for each GO: no (t001: GO, plan_gone)', '1 (t001)'))
         self.assertRegex(counts['pictures that came'], r'^3, 1 MORE THAN ONE TIME: f2 10:00:\d\d = f\? 10:00:\d\d$')
 
 
@@ -271,6 +271,14 @@ class AutoWave(Folders):
             ('-', 'again', 'plan looks again: picture_moves: the enemy is not surely the one of the last frame'),
             ('-', 'note', f'coins: {post} (f3) AND one of f5: NOT SAVED, f6: NOT SAVED, f7: NOT SAVED | wave unsure: {MOVED}')])
         self.assertEqual(self.counts()['plan looks again'], '1 (picture_moves 1)')
+
+    def test_as_many_notes_as_pictures_are_one_for_each(self):
+        s = self.service
+        s.start('auto-wave')
+        for _ in range(3):
+            s.say('bridge', NOTE)
+        s.refuse('plan', 'wave_not_same', 'x', picture(5), picture(6), picture(7), auto=stopped('wave_not_same', 'plan was refused: wave_not_same'), device={})
+        self.assertEqual([text.partition(' | ')[0] for _, _, text in self.events('note')], [f'coins: ? AND f{n}: NOT SAVED' for n in (5, 6, 7)])
 
     def test_a_wave_step_takes_the_last_judged_picture_away_and_a_refused_one_does_not(self):
         for refused, first in ((True, 'drag-gate-'), (False, '? AND')):
@@ -371,6 +379,28 @@ class Lines(Folders):
             ('-', 'refused', 'plan phone_state: Phone is not awake. No touch.')])
         self.assertEqual(self.counts()['failed'], '1')
 
+    def test_a_line_and_its_request_can_have_one_time(self):
+        """The clock of the PC steps: in the recorded sessions the line of a refusal and its request often have the same microsecond."""
+        s = self.service
+        s.start('auto-wave')
+        s.say('bridge', NOTE)
+        s.log[-1] = ' | '.join([json.loads(s.journal[-1])['time'], *s.log[-1].split(' | ')[1:]])   # the time of the request before it: this line is its last one
+        s.plan('t001', 'aa', picture(1), auto=GOES)
+        session = s.write()
+        self.assertEqual([len(row.lines) for row in session.rows], [2, 1])
+        self.assertEqual(session.rest, [])
+
+    def test_the_exit_line_of_the_last_move_is_no_plan(self):
+        """In preview a move without a result is closed by the next `plan` request: core.py writes its exit line there."""
+        s = self.service
+        s.start()
+        s.plan('t001', 'aa', picture(1))
+        s.go('t001', 'aa', picture(2))
+        s.say('drag-gate-7.raw', 'exit=3 | no settled frame after the move; the next planning frame was judged')
+        s.say('t001', 'guarded spin exit 3 | do not retry automatically')
+        s.refuse('plan', 'wave_step', 'the wave changed: another line-up. Read the enemy, then make the wave step', picture(3), device={})
+        self.assertEqual(self.events('refused'), [('-', 'refused', 'plan wave_step: the wave changed: another line-up. Read the enemy, then make the wave step')])
+
     def test_a_refusal_whose_text_says_failed_is_no_failed_request(self):
         s = self.service
         s.start()
@@ -382,6 +412,15 @@ class Lines(Folders):
         s.start()
         s.say('bridge', 'session stop')
         self.assertEqual(self.events('end'), [('-', 'end', 'a new session began')])
+
+    def test_a_session_that_the_app_ended_has_one_end(self):
+        """core.start writes `session stop` a second time into the folder of a session that is already over."""
+        s = self.service
+        s.start()
+        s.say('bridge', 'session stop')
+        s.row('session/stop', {}, dict(stopped=True, folder='x'))
+        s.say('bridge', 'session stop')
+        self.assertEqual(self.events('end'), [('-', 'end', 'the app ended the session')])
 
     def test_a_text_can_hold_a_line_separator(self):
         s = self.service

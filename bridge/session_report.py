@@ -193,10 +193,13 @@ class Session:
                 return self.picture(earlier, 0)
         return '?'
 
-    def compared(self, row):
-        """The two pictures of a note: after a move and before the touch the planning picture is the first one; before a plan it is the last judged picture."""
-        now = [self.picture(row, n) for n in range(len(row.frames))]
-        return (self._last_judged(row) if row.call == 'plan' else self._planning(row)), (now[0] if len(now) == 1 else 'one of ' + ', '.join(now) if now else '?')
+    def compared(self, row, n=None):
+        """The two pictures of a note: after a move and before the touch the planning picture is the first one; before a plan it is the last judged picture. N: which picture of the request the note is about,
+        None when the files do not say it."""
+        first = self._last_judged(row) if row.call == 'plan' else self._planning(row)
+        if n is None and len(row.frames) != 1:
+            return first, 'one of ' + ', '.join(self.picture(row, k) for k in range(len(row.frames))) if row.frames else '?'
+        return first, self.picture(row, n or 0)
 
     # ---- the events ----------------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -255,9 +258,12 @@ class Session:
         """[(clock, plan, word, text)]."""
         out, open_stop, tries, lists = [], None, Counter(), {}
         for row in self.rows:
-            for lines, owner in ((row.before, None), (row.lines, row)):
-                for _, clock, name, text in lines:
-                    out += self._line_event(clock, name, text, owner)
+            for _, clock, name, text in row.before:
+                out += self._line_event(clock, name, text)
+            notes, n = sum(text.startswith(NOTE) for *_, text in row.lines), 0
+            for _, clock, name, text in row.lines:   # the service looks at the pictures of a request in their order: as many notes as pictures = one for each
+                out += self._line_event(clock, name, text, row, n if notes == len(row.frames) else None)
+                n += text.startswith(NOTE)
             if row.call == 'confirm' and isinstance(row.request.get('plan'), str):
                 tries[row.request['plan']] += 1
             if row.call == 'plan' and isinstance(row.answer.get('plan'), str):
@@ -275,19 +281,19 @@ class Session:
                 out.append((row.clock, row.name, 'auto stop', f'{stop[0]}: {stop[1]}'))
             open_stop = stop
         for _, clock, name, text in self.rest:   # of a request that has no line yet, or never got one
-            out += self._line_event(clock, name, text, None)
-            if text == 'session stop':
+            out += self._line_event(clock, name, text)
+            if text == 'session stop' and self.rows[-1].call != 'session/stop':   # the service writes it again when the next session begins
                 out.append((clock, '-', 'end', 'a new session began'))
         return out
 
-    def _line_event(self, clock, name, text, row):
-        """The events that only the log has. ROW: the request of the line, None when the journal has no line for it."""
+    def _line_event(self, clock, name, text, row=None, n=None):
+        """The events that only the log has. ROW: the request of the line, None when the journal has no line for it. N: see `compared`."""
         if failed(name, text):
             return [(clock, '-', 'failed', text)]
         if not text.startswith(NOTE):
             return []
         said = re.match(re.escape(NOTE) + r'`([a-z]+)`: .*?the rule says: (.*)', text)
-        one, two = self.compared(row) if row else ('?', '?')
+        one, two = self.compared(row, n) if row else ('?', '?')
         return [(clock, row.name if row else '-', 'note', f'{said[1] if said else "?"}: {one} AND {two} | {said[2] if said else text}')]
 
     # ---- the counts ----------------------------------------------------------------------------------------------------------------
@@ -305,8 +311,10 @@ class Session:
             return str(len(found)) + names(found)
         confirms = [row for row in self.rows if row.call == 'confirm']
         gos = [row for row in confirms if row.answer.get('go') is True]
-        tries = Counter(str(row.request.get('plan')) for row in confirms)
-        more = [f'{row.name}: {tries[str(row.request.get("plan"))]}' for row in gos if tries[str(row.request.get('plan'))] != 1]
+        tried = defaultdict(list)   # plan -> its confirms in their order: GO, or the code of the refusal. A second one is a second tap on Go, or a request that the phone sent again
+        for row in confirms:
+            tried[str(row.request.get('plan'))].append('GO' if row.answer.get('go') is True else str(row.refused or '?'))
+        more = [f'{row.name}: {", ".join(found)}' for row in gos if len(found := tried[str(row.request.get('plan'))]) > 1]
         tickets = Counter(row.request['ticket'] for row in confirms if isinstance(row.request.get('ticket'), str))
         closed = {str(row.request.get('plan')) for row in self.rows if row.judged}
         lost = [row.name for row in gos if str(row.request.get('plan')) not in closed]
@@ -317,7 +325,7 @@ class Session:
         looks = [row.part('again').get('code') for row in self.rows if row.call == 'result' and not row.part('refused') and row.part('again').get('code') not in (None, 'board_moves')]
         plan_looks = [row.part('need')['code'] for row in self.rows if row.call == 'plan' and row.part('need').get('code')]
         return [
-            ('GO', both(len(gos), re.escape(GO_LINE)) + (f'; one confirm for each GO: {"no (" + ", ".join(more) + ")" if more else "yes"}' if gos else '')),
+            ('GO', both(len(gos), re.escape(GO_LINE)) + (f'; one confirm for each GO: {"no (" + "; ".join(more) + ")" if more else "yes"}' if gos else '')),
             ('age_ms of each GO', ', '.join(f'{row.name} {row.answer.get("age_ms", "?")}' for row in gos) or '-'),
             ('GO without a judged result', f'{len(lost)}' + (f' ({", ".join(lost)})' if lost else '')),
             ('the same confirm two times', str(sum(n - 1 for n in tickets.values()))),

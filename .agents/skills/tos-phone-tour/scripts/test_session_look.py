@@ -467,6 +467,9 @@ class Note(Folder):
         self.assertIn(' | start 2026-12-27 23:30:00 | ', self.note(start='2026-12-27 23:30'))
         self.page.unlink()
         self.assertIn(' | start ? | ', self.note(result='stop', files=()))
+        self.page.unlink()
+        os.utime(self.log, (datetime(2026, 12, 28, 10, 21, 41).timestamp(),) * 2)
+        self.assertIn(' | start ? | ', self.note())   # a file that is younger than the end of the step says nothing about its start
 
     def test_what_was_there_stays(self):
         old = '# Session\r\ncommit 494f686\r\n- a line of the commander | end | proven |'.encode()

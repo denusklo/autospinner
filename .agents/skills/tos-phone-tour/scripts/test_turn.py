@@ -98,7 +98,9 @@ def cached_inspect(cmd, input=None, **kw):
         _node_cache = json.loads(NODE_CACHE.read_text(encoding='utf-8')) if NODE_CACHE.exists() else {}
     # Work order 60: the key must not contain the folder of this checkout (main folder or a builder worktree): the repository root is
     # replaced by a marker in the command.
-    portable = [str(part).replace(str(turn.PHONE.parent), '<root>') for part in cmd]
+    # Work order 134 (issue #85): and not the path separator of the machine (`<root>\\phone\\autospin.js` on Windows, `<root>/phone/autospin.js`
+    # on macOS gave two keys for one call): a part that names a path below the root is written with forward slashes.
+    portable = strict_cache.portable(cmd, turn.PHONE.parent)
     key = hashlib.sha1(code_hash().encode() + repr(portable).encode() + input_digest(input)).hexdigest()
     sink = kw.get('stdout')
     _node_used.add(key)

@@ -222,7 +222,10 @@
  *                                                # --max-path ~60 (a long path does not help).
  *   node phone/autospin.js --beam 800            # wider beam search (default 200; slower, finds more)
  *   node phone/autospin.js --max-path 40         # longer drag budget (default 30 moves)
- *   node phone/autospin.js --workers 4           # beam search shards across N worker threads
+ *   node phone/autospin.js --workers 4           # the SPLIT of the search: N shards (default 15, a constant: the same on every machine, work order 134).
+ *                                                # It decides the plan (beam of a shard = beam / N). --workers 1 = exact sequential solve.
+ *   node phone/autospin.js --threads 4           # how many shards run at the same time (default: CPU cores - 1, at most the split).
+ *                                                # Speed only: the plan is the same with any value (proof: phone/test-split-134.js).
  *   node phone/autospin.js --max-moves 25        # route limit in cells (turn.py / spin.sh pass it from the move time and the touch
  *                                                # profile: conservative 23, fast-hold 120 at 5 s). The solver never returns a longer route.
  *                                                # Without --beam / --max-path a missed floor (first-combos, clear-all, first-wave-have/-no,
@@ -230,7 +233,7 @@
  *                                                # 1200/90, 2000/120) inside one work budget: --search-states N (default 4000000 states) and
  *                                                # --search-ms N (default 8000; 0 = no time cap). One ESCALATE line per step. --beam or
  *                                                # --max-path pins the search (no ladder) unless --ladder is given (turn.py with a stage plan: they are then the first search). NOT_FOUND after ladder ... = the ladder ran.
- * # (default: CPU cores - 1). --workers 1 =
+ * # (--workers: default 15, see above). --workers 1 =
  *                                                # exact sequential solve. Sharded results can
  *                                                # differ slightly from sequential either way;
  *                                                # for clear-all keep total --beam ~16000 so
@@ -419,7 +422,7 @@ const path = require('path');
 const badgeRunes = require('./badge-runes');   // work order 85: enhanced race runes (eye badge), the one reader of the kind race_badge
 const { DissolveLaterSearch, trackMarks, stallInfo } = require('./dissolve-later.js');
 const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, parseShieldRule, computeMaxTotalCombosBound, applyDragSwap } = require('../algorithm.js');
-const { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers } = require('./parallel.js');
+const { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads } = require('./parallel.js');
 
 const COLS = [90, 270, 450, 630, 810, 990];
 const ROWS = [1330, 1510, 1690, 1870, 2050];
@@ -3602,7 +3605,8 @@ async function mainSolve() {
       }
     }
     // --workers N: shard the beam search across worker_threads (phone/
-    // parallel.js). Default = cores-1; 1 = exact sequential solve. The beam
+    // parallel.js). Work order 134: N is the logical split (default 15 on every machine: the plan must not depend on the CPU count);
+    // --threads N says how many shards run at once (default cores - 1, speed only). 1 = exact sequential solve. The beam
     // is PARTITIONED per worker (beamWidth/N each), so results can differ
     // slightly from --workers 1 in either direction — wall time ~1/N.
     // RearrangeSolver itself (plain --rearrange, no --convert) is still
@@ -3611,6 +3615,11 @@ async function mainSolve() {
     // --rearrange + --convert DOES shard now: solveRearrangeConvertAware's
     // conversionCandidates loop distributes across a persistent worker pool.
     const workers = Math.max(1, Number(argValue('--workers') ?? 0) || defaultWorkers());
+    const threadsArg = argValue('--threads');
+    if (threadsArg !== null) {
+      if (!/^[1-9][0-9]{0,3}$/.test(String(threadsArg))) throw new Error('--threads must be a whole number from 1 to 9999 (how many shards run at once; speed only).');
+      setThreads(Number(threadsArg));
+    }
     if (!rearrangeMode || convertType !== null) {
       console.log(`[TOS] WORKERS=${workers}` + (workers > 1 ? ` (${rearrangeMode ? 'conversion candidates sharded across a persistent pool' : `beam sharded ~${Math.ceil(Number(argValue('--beam') ?? 200) / workers)}/worker`}; --workers 1 for exact sequential)` : ''));
     }

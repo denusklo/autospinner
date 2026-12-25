@@ -396,7 +396,11 @@ def png_of(folder, source):
         import cv2
         import numpy as np
         rgb = np.frombuffer(raw_of(folder, path), np.uint8).reshape(RAW_H, RAW_W, 3)   # for a PNG that is not native this reads it and reduces it first
-        big = cv2.resize(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), NATIVE, interpolation=cv2.INTER_CUBIC)
+        tools = str(Path(__file__).resolve().parents[4] / 'phone' / 'tools')
+        if tools not in sys.path:
+            sys.path.insert(0, tools)
+        import native_frame   # work order 134: the fake phone shows the same pixels on every machine
+        big = native_frame.to_native(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), NATIVE)
         ok, png = cv2.imencode('.png', big, [cv2.IMWRITE_PNG_COMPRESSION, 3])
         if not ok:
             raise Refusal('cannot encode the frame as PNG')

@@ -20,6 +20,14 @@ class StrictCacheMiss(BaseException):
     """A test cache has no entry for this call. Not an Exception on purpose."""
 
 
+def portable(cmd, root, sep=os.sep):
+    """The command of a cached call as it goes into a cache key (work order 134, issue #85): the repository root is replaced by a marker
+    (work order 60: the key must not hold the folder of the checkout) and a part that names a path below the root is written with forward
+    slashes (the same key on Windows and on macOS). Other parts are not touched (a flag value with a backslash stays as it is)."""
+    root = str(root)
+    return [str(part).replace(root, '<root>').replace(sep, '/') if root in str(part) else str(part) for part in cmd]
+
+
 def enabled():
     return os.environ.get('FREEZE_CACHE') == 'strict'
 

@@ -127,18 +127,20 @@ internal object Answers {
     fun ruled(a: Fields) = Ruled(a.int("wave"), a.text("mode"), a.fields("flags").all(), must(a, true)!!, auto(a))
 
     /**
-     * Which rules count, in the words of the service (`rules`: `line` and `open`; DESIGN-OPTIONS, section 4.4), or null: the answer does not say it. A plan answer has an older `rules` too, the
-     * long list of the solver options: a `rules` that is no object is that list, and the line then has the other name of section 4.4, `rules_now`. Two lines that differ are no answer.
+     * Which rules count, in the words of the service: the object `rules_now` (`line` and `open`; DESIGN-OPTIONS, section 4.4), or null: the answer does not say it.
+     * The name (PROTOCOL-NOTES-154, point 1): `rules_now` is in each answer that says it. The service puts the same object under `rules` too, but not in a plan answer, where `rules` is
+     * the long list of the solver options. So the app reads `rules_now` and nothing else, and an object `rules` beside it that says another thing is no answer.
      * [Rules.line] is one line of visible signs, as [phone]; a longer one than the service promises is cut with a mark.
      */
     fun rules(a: Fields): Rules? {
-        val old = if (a.has("rules")) try { a.fields("rules") } catch (_: Broken) { null } else null
-        val found = listOfNotNull(a.fieldsOrNull("rules_now"), old).map { r ->
-            val line = r.text("line").replace(BLANKS, " ").trim().ifEmpty { throw Broken("`rules.line` is empty") }
-            Rules(if (line.length <= MAX_LINE) line else line.take(MAX_LINE - 1).dropLastWhile(Char::isHighSurrogate) + "…", r.flag("open"))
+        fun read(r: Fields): Rules {
+            val line = r.text("line").replace(BLANKS, " ").trim().ifEmpty { throw Broken("the line of the rules is empty") }
+            return Rules(if (line.length <= MAX_LINE) line else line.take(MAX_LINE - 1).dropLastWhile(Char::isHighSurrogate) + "…", r.flag("open"))
         }
-        if (found.toSet().size > 1) throw Broken("`rules` and `rules_now` say two things")
-        return found.firstOrNull()
+        val now = a.fieldsOrNull("rules_now")?.let(::read)
+        val twin = if (a.has("rules")) try { a.fields("rules") } catch (_: Broken) { null } else null // no object: the long list of a plan answer
+        if (now != null && twin != null && read(twin) != now) throw Broken("`rules` and `rules_now` say two things")
+        return now
     }
 
     private fun must(a: Fields, listed: Boolean): Rules? = if (!listed) null else rules(a) ?: throw Broken("the answer does not say which rules count")

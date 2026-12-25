@@ -50,6 +50,9 @@ import kotlin.concurrent.withLock
  *   was "no rule beside THESE rules". The bar shows only what the last answer of the service said ([rules]).
  * - A lost answer of that call ([known]): nobody on the phone knows which rules count. The set is NOT sent again. Rules, Plan and Auto then first ask the service (the same call without
  *   rules, which changes nothing), and Plan and Auto stop there: the user sees the rules of the service before a path or auto follows (the stricter reading of section 4.6).
+ * - The refusal `wave_step` of that call does NOT say that the wave changed (PROTOCOL-NOTES-154, point 4): the service sends it for each state that needs a wave step, also after an
+ *   ended HP bar of the same wave, and only its text says which. The app reads no text. So after it nobody on the phone knows the wave ([unsure]): Plan and Auto ask "Still wave N?",
+ *   and Next wave is open. CHANGED would leave only Next wave, which is a wrong word after an ended HP bar.
  * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
  */
 class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val screen: Screen) {
@@ -347,7 +350,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
                 return rest("The PC has no list of rules any more")
             }
         }
-        if (!known) ruled(null)
+        if (!known && ruled(null) == null) return
         draft = Draft.of(options!!, flags)
         show(Phase.RULES, CHOOSE)
     }
@@ -368,7 +371,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         draft = null
         plan = null
         refused = emptyList()
-        val said = ruled(set)
+        val said = ruled(set) ?: return
         doubt()
         enemy = null
         rest("Wave $wave", stopOf(said.auto)) // in auto-wave the service stops auto with the code `rules_changed`: only a tap on Auto starts it again
@@ -376,19 +379,25 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     /** Plan or Auto while nobody knows which rules count: the app asks the service, shows its answer, and stops. A path or auto needs another tap, with the rules of the service on the bar. */
     private fun learn() {
-        ruled(null)
-        rest("These are the rules of the PC. Tap again, or tap Rules")
+        if (ruled(null) != null) rest("These are the rules of the PC. Tap again, or tap Rules")
     }
 
     /**
      * The one call of `session/rules`. [set]: the rules of [Tap.Use]; null: the call only asks which rules count. It takes no picture. Stop does not cut it: nobody would know if the set
      * was taken. An answer with rules that is lost is not sent again: [known] is false until the service has said which rules count.
+     * Null: the service refused with `wave_step`, and the view of that rest is on the screen (UNSURE: the wave is not known). Each other refusal and fault is thrown.
      */
-    private fun ruled(set: Map<String, String>?): Ruled {
+    private fun ruled(set: Map<String, String>?): Ruled? {
         show(Phase.SENDING, if (set == null) "Rules: asking the PC" else "Rules: sending")
         val said = try {
             bridge.rules(set, options!!.version) { ended() }
         } catch (f: Fault) {
+            if (f.kind == Fault.Kind.REFUSED && f.code == "wave_step") { // nothing changed at the service. Not thrown: the loop of [run] reads this code as "the wave has changed"
+                f.rules?.let { rules = it }
+                unsure = true // [rest] takes the word about the enemy away
+                rest(f.text, f, look = true)
+                return null
+            }
             if (f.code == "options_changed") renew = true
             if (set != null && (f.kind == Fault.Kind.LOST || f.kind == Fault.Kind.STOPPED)) { // a refusal changed nothing, and a request that was not taken (4xx) did nothing
                 known = false
@@ -510,8 +519,12 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val p = plan!!
         // The service says "read the enemy text and set the flags". The bar has a key for that, and little room.
         val hint = reading()?.let { "The enemy icon reads `${enemy!!.label}`. Auto needs Enemy read first" }
-        val warnings = if (hint == null) p.warnings else p.warnings.filter { Answers.icon(it) == null } + hint
-        show(Phase.READY, (listOfNotNull(note?.text, p.caution, p.brief, named(p)?.let { "$it: does the path obey its rule?" }) + warnings).joinToString(". "), note)
+        // The rules of the wave are to check, and this is a preview plan: the service says it in its first warning (PROTOCOL-NOTES-154, point 6). It goes in front, where the bar does
+        // not cut it: the user sees it before Go.
+        val check = p.warnings.firstOrNull()?.takeIf { options != null && p.rules?.open == true }
+        val rest = if (check == null) p.warnings else p.warnings.drop(1)
+        val warnings = if (hint == null) rest else rest.filter { Answers.icon(it) == null } + hint
+        show(Phase.READY, (listOfNotNull(note?.text, check, p.caution, p.brief, named(p)?.let { "$it: does the path obey its rule?" }) + warnings).joinToString(". "), note)
     }
 
     private fun replan() {

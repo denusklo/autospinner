@@ -41,7 +41,7 @@ class OptionsTest {
         // the choices of a session, for the settings screen of a later order: a value is null, a text or a whole number
         assertEquals(listOf("team", "speed", "hp_floor"), options.session.map { it.id })
         assertEquals(listOf<Any?>(null, "1-28"), options.session[0].choices.map { it.first })
-        assertEquals(listOf<Any?>(listOf(35, 40), 35, "full"), listOf(options.session[2].choices.map { it.first }, options.session[2].default, options.session[1].default))
+        assertEquals(listOf<Any?>(listOf(35, 40, 50, 60, 70), 35, "full"), listOf(options.session[2].choices.map { it.first }, options.session[2].default, options.session[1].default))
         assertEquals(9, options.wave.sumOf { it.lines.size })
     }
 
@@ -126,7 +126,7 @@ class OptionsTest {
         // `same_value`: Fire is "must clear", so Fire cannot be "never". Each other colour can
         assertEquals("One colour cannot be 'must clear' and 'never' in the first batch.", d.blocked("--first-wave-no", "f")!!.phone)
         assertNull(d.tap("--first-wave-no", "f"))
-        assertEquals(listOf("w", "e", "l", "d", "h"), options.entry("--first-wave-no")!!.choices.map { it.value }.filter { d.takes("--first-wave-no", it) })
+        assertEquals(listOf("w", "g", "l", "d", "h"), options.entry("--first-wave-no")!!.choices.map { it.value }.filter { d.takes("--first-wave-no", it) })
         assertTrue("a row that is in no pair with it is free", d.takes("--clear-all", "f"))
         d = d.tap("--first-wave-no", "w")!!
         assertFalse("and the other direction", d.takes("--first-wave-have", "w") || d.takes("--clear-all", "w"))
@@ -191,7 +191,7 @@ class OptionsTest {
             // each answer with its line
             answers += listOf(ByHand.with(start), ByHand.with(plan, "never: Fire", open = true), ByHand.with(step, "total 5+"), ByHand.with(result, "never: Fire"), waits, ByHand.with(waits, "x", open = true))
             assertEquals(Rules("plain", false), bridge.start(Settings()).rules)
-            assertEquals("a plan has the long list `rules` too: the line has the other name", Rules("never: Fire", true), bridge.plan(listOf(frame)).first!!.rules)
+            assertEquals("a plan has the long list `rules`, and the line beside it", Rules("never: Fire", true), bridge.plan(listOf(frame)).first!!.rules)
             assertEquals(Rules("total 5+", false), bridge.wave(WaveStep(false), "preview", null).rules)
             assertEquals(Rules("never: Fire", false), bridge.result("p", "sent", 5, frame).rules)
             assertNull("a judgement that is not ready can leave it out", bridge.result("p", "sent", 5, frame).rules)
@@ -209,22 +209,29 @@ class OptionsTest {
     }
 
     @Test
-    fun `the line of the rules - an object with line and open, under one of its two names, one line of signs, and never two lines that differ`() {
+    fun `the line of the rules - the object rules_now with line and open, one line of signs, and never beside an object rules that says another thing`() {
         fun rules(text: String) = Answers.rules(fields(text))
-        assertEquals(Rules("never: Fire \u00B7 shield: keep 1", false), rules("""{"rules": {"line": "never: Fire \u00B7 shield: keep 1", "open": false}}"""))
+        assertEquals(Rules("never: Fire \u00B7 shield: keep 1", false), rules("""{"rules_now": {"line": "never: Fire \u00B7 shield: keep 1", "open": false}}"""))
         assertEquals(Rules("plain", true), rules("""{"rules_now": {"line": "plain", "open": true}}"""))
-        assertEquals("the long list of a plan is not the line", Rules("a", false), rules("""{"rules": [{"rule": "--x", "value": "1", "source": "s"}], "rules_now": {"line": "a", "open": false}}"""))
+        // a plan answer: `rules` is the long list of the solver options, and it is not the line
+        assertEquals(Rules("a", false), rules("""{"rules": [{"rule": "--x", "value": "1", "source": "s"}], "rules_now": {"line": "a", "open": false}}"""))
         assertNull(rules("""{"rules": [{"rule": "--x", "value": "1", "source": "s"}]}"""))
         assertNull(rules("""{"wave": 1}"""))
-        assertEquals("the two names with one line", Rules("a", false), rules("""{"rules": {"line": "a", "open": false}, "rules_now": {"line": "a", "open": false}}"""))
+        // each other answer of the service has the same object under `rules` too: the app reads `rules_now`, and the two must say one thing
+        assertEquals(Rules("a", false), rules("""{"rules": {"line": "a", "open": false}, "rules_now": {"line": "a", "open": false}}"""))
+        assertNull("the name of the line is `rules_now`: an object `rules` alone is not read", rules("""{"rules": {"line": "a", "open": false}}"""))
         for (bad in listOf(
             """{"rules": {"line": "a", "open": false}, "rules_now": {"line": "b", "open": false}}""", """{"rules": {"line": "a", "open": false}, "rules_now": {"line": "a", "open": true}}""",
-            """{"rules": {"line": "a"}}""", """{"rules": {"open": true}}""", """{"rules": {"line": " \n\t ", "open": true}}""", """{"rules": {"line": 5, "open": true}}""", """{"rules": {"line": "a", "open": "true"}}""", """{"rules_now": "plain"}""",
+            """{"rules": {"line": "a"}, "rules_now": {"line": "a", "open": false}}""",
+            """{"rules_now": {"line": "a"}}""", """{"rules_now": {"open": true}}""", """{"rules_now": {"line": " \n\t ", "open": true}}""", """{"rules_now": {"line": 5, "open": true}}""", """{"rules_now": {"line": "a", "open": "true"}}""",
+            """{"rules_now": "plain"}""", """{"rules_now": ["plain"]}""",
         )) assertThrows(bad, Broken::class.java) { rules(bad) }
-        assertEquals("one line", "a b", rules("""{"rules": {"line": " a \n b ", "open": false}}""")!!.line)
+        assertEquals("one line", "a b", rules("""{"rules_now": {"line": " a \n b ", "open": false}}""")!!.line)
         // the service promises 40 characters. A longer line is cut with a mark, so that the bar keeps its two lines; the mark says that something is not shown
-        assertEquals("x".repeat(40), rules("""{"rules": {"line": "${"x".repeat(40)}", "open": false}}""")!!.line)
-        assertEquals("x".repeat(39) + "\u2026", rules("""{"rules": {"line": "${"x".repeat(41)}", "open": false}}""")!!.line)
+        assertEquals("x".repeat(40), rules("""{"rules_now": {"line": "${"x".repeat(40)}", "open": false}}""")!!.line)
+        assertEquals("x".repeat(39) + "\u2026", rules("""{"rules_now": {"line": "${"x".repeat(41)}", "open": false}}""")!!.line)
+        // an answer that must say it and has only the object `rules`: no answer
+        assertThrows(Broken::class.java) { Answers.started(fields(recorded("preview")[0].answer.replaceFirst("{", "{\"rules\": {\"line\": \"plain\", \"open\": false}, ")), listed = true) }
     }
 
     @Test
@@ -257,7 +264,7 @@ class OptionsTest {
             assertEquals(listOf("session/start", "session/rules", "session/rules", "session/rules", "session/rules"), service.calls)
         }
         // an answer of `session/rules` without the line is no answer, and a service without the call (404) did nothing
-        for ((status, body, kind) in listOf(Triple(200, """{"wave": 1, "mode": "preview", "flags": {}, "auto": null}""", Fault.Kind.LOST), Triple(404, """{"error": "no such call"}""", Fault.Kind.REJECTED))) {
+        for ((status, body, kind) in listOf(Triple(200, """{"wave": 1, "mode": "preview", "flags": {}, "rules": {"line": "plain", "open": false}, "auto": null}""", Fault.Kind.LOST), Triple(404, """{"error": "no such call"}""", Fault.Kind.REJECTED))) {
             FakeService { _, _ -> Act.Answer(status, body) }.use { service -> assertEquals(kind, assertThrows(Fault::class.java) { service.bridge().rules(emptyMap(), "v") }.kind) }
         }
     }

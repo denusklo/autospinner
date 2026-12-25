@@ -1,6 +1,6 @@
 # The states of the phone client
 
-`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service).
+`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service), and for the rules of a wave `RulesTurnsTest` (R) and `OptionsTest` (O).
 
 **The word of the user.** `session/wave` has one call, in `Turns.step`. Only a tap of the user reaches it:
 
@@ -171,17 +171,76 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 |---|---|---|
 | OFF | Start, Fold, End | no session |
 | STARTING | Stop, End | `session/start`, always in preview |
-| IDLE | Start, Plan, Auto, Wave, Fold, End; Enemy read when `read` has an answer; Stop while `word` is set (the app has a "no rule" that counts) | a session, no plan. `look`: the user must look at the game first. `dropped`: "no rule" does not count any more |
+| IDLE | Start, Plan, Auto, Wave, Fold, End; Enemy read when `read` has an answer; Stop while `word` is set (the app has a "no rule" that counts); Rules when the service gave its list (`listed`) | a session, no plan. `look`: the user must look at the game first. `dropped`: "no rule" does not count any more |
 | UNSURE | Start, Plan, Auto, Wave, Fold, End | a move was played and its result is not known, so nobody can say if the wave has changed. Auto is off, and `look` is set. Plan and Auto only ask "Still wave N?" |
 | CHANGED | Start, Wave (next only), Fold, End | the service said that the wave has changed |
 | PLANNING | Stop, End | capture, `plan` |
-| READY | Go, Re-plan, Auto, Wave, Stop, End; Enemy read when `read` has an answer | preview only: the path is on the screen |
+| READY | Go, Re-plan, Auto, Wave, Stop, End; Enemy read when `read` has an answer; Rules when the service gave its list | preview only: the path is on the screen |
 | CHECKING | Stop, End | the path is hidden; `ticket`, capture, `confirm`. Auto: again with a new ticket and a new picture while the service asks for another live frame (`said` says why) |
 | MOVING | Stop, End | the finger; a Stop waits for the UP |
 | WATCHING | Stop, End | capture and `result` until the service has judged |
 | ASKING | Yes, No, Stop, End | the question "Wave N+1?" before each step to the next wave, "Still wave N?" when nobody knows it, and the question about the enemy (`read` is what Yes sends) |
 | STEPPING | Stop, End | `session/wave`; after Plan or Auto the turns follow |
+| RULES | Mark (a value that the panel offers and that can go with the marked ones), Use (for the set that the bar shows), Clear, Back, End | the panel of the rules is on the screen. The worker waits: no picture, no call, no touch. No Stop, no Fold, no Auto |
+| SENDING | Stop, End | `session/rules` (after Use, or the question after a lost answer), or the list of the service again. A Stop does not cut the call |
 | CLOSED | none | the end of `run` |
+
+## The rules of a wave (work order 153)
+
+The design is `DESIGN-OPTIONS-20261225.md` (sections 3.2, 3.4, 4 and 5), with the readings of `PROTOCOL-NOTES-154.md` for what its section 4 leaves open. The service of that section is a later order: the tests play answers that are written by hand from it (`ByHand` in the tests), and the recorded conversations of the service of today, which has no list.
+
+**The list.** `Turns.start` asks the service for its list before each `session/start` (`Bridge.options`: `GET /v1/health`, and `GET /v1/options` only when `features` has `options`). The list lives in `Turns.options` for this session and nowhere else. No name of an option, no value and no title is in the code of the app: the panel draws the list in its order, and the app sends back only values that the list holds.
+
+- A service without the feature: `options` is null, `View.listed` is false, no tap of the rules counts in any phase, the bar has no key Rules, and no answer is asked for a line of the rules. This is the app of before this order.
+- A service that says it has a list and gives none that is as the protocol says (or one that the panel cannot show whole: more than 12 lines of keys, more than 8 keys in a line, a title of more than 60 or a label of more than 40 characters): the start ends with the fault, and no session is asked for.
+- With a list, the answers of `session/start`, `session/wave`, `session/rules`, a plan and the judgement of a move that was played must have the object `rules_now` (`line`, `open`). An answer without it is not valid (`broken_answer`). A judgement that is not ready, the answer to `not_sent` and a refusal can leave it out; where it is there, it is read.
+
+**The rules on the bar.** `View.rules` is what the LAST answer of the service said (`Turns.rules`): after the wave number the bar shows `line`, and `rules?` in front of it on a brown bar while `open` is set. The marks of the panel are `View.panel`: they are no rules, and the bar never shows them as rules.
+
+**The panel.** `Tap.Rules` counts in IDLE and READY, with a list. It opens RULES: `View.panel` has the marks, which begin as the rules that the service has (`Turns.flags`). A rule that the list cannot show (a "Use rule" of another option, a value that is no choice) is not marked: the panel says how many they are, and that Use takes them away.
+
+- In RULES the worker waits for a tap and does nothing else. The phase has no way to a picture, a plan, a ticket or the finger, and no call. It is never the phase before MOVING: the way is RULES, IDLE, PLANNING, READY, CHECKING, MOVING.
+- `Tap.Mark` changes the marks. A row of one value moves its mark, a row of a set switches the value, and a second tap takes a mark away. A value that the list forbids beside a marked one (`not_together`) takes no tap. `Tap.Clear` takes each mark away. Nothing is sent.
+- `Tap.Back` leaves the panel. Nothing was sent. From READY the same plan is back, with its path and its Go.
+- `Tap.Use` names the set that the bar showed; a tap for another set than the marks of now is dropped, and so is a Use while the marks break a pair of the list (only rules that came from the service can do that). The plan is dropped BEFORE the call. Then `session/rules` with the WHOLE set (an empty one is the plain wave), one time. The next view is a rest: no plan, no ticket, no GO and no auto follows by itself.
+- An accepted set: `flags` and `rules` are those of the answer (an answer for another wave, another mode or another set ends the session: `other_session`). The word about the enemy is gone (`doubt`), because it was "no rule beside THESE rules", and the open question about the enemy with it: the next plan asks again. In auto-wave the service stops auto with the set (`rules_changed`); the bar shows that text, and only the tap on Auto goes on.
+- The question of "Enemy read" names the rules of the wave with the line of the service ("... no rule for this wave beside never: Fire"), not with the names of the options. Without a list it prints the options, as before.
+
+**A lost answer of Use** (no answer in time, a lost connection, an answer that is not valid; `Turns.known` is false, `View.unknown` is set): the service has the old rules or the new ones. The set is NOT sent again. The bar says "rules not known: tap Rules" in the place of the line. Rules, Plan and Auto first ask the service: the same call without rules, which changes nothing. After Rules the panel opens with the rules of the answer. After Plan and Auto the app shows the rules of the answer and STOPS: a path or auto needs another tap (the stricter reading of section 4.6 of the design). A wave step makes the rules known too: its answer says them. A refusal and a request that was not taken (status 400) change nothing at the service, so the rules stay known.
+
+**The refusals of `session/rules`.** The bar shows the text of the answer (`refused.phone`) and the line of the rules that still count; the panel is closed, and no mark stays.
+
+| Code | What the app does | Test (R) |
+|---|---|---|
+| `rules_refused` | IDLE. Nothing changed | `a refusal of Use changes nothing - ...` |
+| `options_changed` | IDLE. The next tap on Rules asks for the list again (SENDING), and Use then names the new version | the same test |
+| `wave_step` | UNSURE, and NOT CHANGED: the service sends this code for each state that needs a wave step, also after an ended HP bar of the same wave, and only its text says which (`PROTOCOL-NOTES-154`, point 4). The app reads no text, so nobody on the phone knows the wave: Plan and Auto ask "Still wave N?", Next wave is open, and Rules is dead until that answer. A plan request gets this code only for a real change, and goes to CHANGED as before | `the refusal wave_step of Use does not say that the wave changed - ...` |
+| `result_missing`, each other code | IDLE with `look`, as each refusal | T `each refusal code of the service - ...` (the rule for a code); `a plan that is refused with a code that the app does not know - ...` |
+
+**`rules_check`** (auto-wave, the refusal of a plan): the rules of the wave are to check, because the enemy may be another one. The app rests in IDLE with the text of the service, auto is off, and the key Rules is alive. Rules, Use (the same set says "they are still right"), then Auto. A code of a plan refusal that the app does not know (`hp_bar_ended` of a later order of the service is one) is a stop of the same kind: IDLE, auto off, the word about the enemy gone, the text of the answer on the bar, and no wave is closed.
+
+| Rule | Test |
+|---|---|
+| Rules counts only in IDLE and READY, and only with a list; each phase was on the screen | R `Rules counts only at rest with a known wave - ...`; T `the taps that count in each phase`; `PresenterTest`, `the key Rules - ...` |
+| a service without the list: no key, no tap of the rules in any phase, no call for a list but the one question at the start | R `a service without the list - ...`; T `a tap at the wrong time is dropped and changes nothing` |
+| the list is asked at each start, before the session; a list that is not valid ends the start | R `the list is asked at each session start, before the session - ...`; O `a list that is not as the protocol says is no list - ...`, `a service that says it has a list and gives none is a fault - ...` |
+| in RULES: no picture, no call, no touch; a tap that is not in the table is dropped; the marks are no rules | R `the panel - no picture, no call and no touch while it is open, ...`, and the rig in each test of R (`session/rules` only in SENDING, no other call and no picture in RULES or SENDING, a panel exactly in RULES) |
+| Use: the whole set, one time, the plan dropped first, nothing follows; Back from READY gives the same plan | R `Use sends the whole set one time, drops the plan first and starts nothing - ...` |
+| an accepted set takes the word about the enemy away; the question of Enemy read names the rules with the line of the service | R `an accepted set takes the word about the enemy away - ...` |
+| a lost answer: a rest with "not known", no second send, Rules, Plan and Auto only ask | R `a lost answer of Use - ...` |
+| a Stop does not cut the call of Use | R `a Stop does not cut the call of Use - ...` |
+| `rules_check`: a rest with Rules alive; auto never starts from the panel, and Use in auto-wave starts nothing | R `rules_check - auto stops at rest with the key Rules alive, ...` |
+| the line of the rules follows the last answer: a plan, a result, a wave step, a refusal | R `the line of the rules follows the last answer of the service - ...`; O `a service with the feature gives its list - ...`, `the line of the rules - ...` |
+| a preview plan with rules that are to check: the first warning of the service is in front | R `a preview plan with rules that are to check - ...` |
+| the marks: one value or a set, the order of the list, the pairs that cannot go together, a rule that the list cannot show | O `the marks - ...`, `two rows that cannot go together - ...`, `the marks begin as the rules of the service - ...` |
+| the request of `session/rules`, and its answer | O `session rules - the request has the session, the version of the list and the whole set, ...` |
+| the panel draws each entry of the list and nothing else; no name of an option in the code | `PresenterTest`, `the panel draws each entry of the list of the service and nothing else - ...`, `the panel of the list of the design - ...` |
+| the keys of the bar while the panel is open; the status line with the rules, and its two lines | `PresenterTest`, `the bar while the panel is open - ...`, `the status line has the rules of the last answer of the service after the wave - ...`, `the status line with the longest texts has 2 lines at most - ...`, `the row has eight places and no key for the speed - ...` |
+| the window of the panel: it comes with a view and leaves as the shield of its place; never on a picture and never there during a move; a window that cannot be removed is an exception | `PanesTest`, `the panel of the rules - it comes with a view, ...`, `the panel of the rules is never on a picture and never there during a move - ...`, `the frame of the panel - ...`, `whatever the order of the calls is - ...` |
+| the lamp of the panel: a picture that shows it is thrown away; no recorded frame of the game looks like it | `HiddenFramesTest`, `a picture with the panel of the rules on it is thrown away - ...`, `the recorded frames of the game - the square of the panel is on none of them, ...` |
+| the whole app with the real rules of the windows; a panel that cannot be removed stops a picture and a move | `RulesPanelTest`, `the panel through the whole app - ...`, `a panel that cannot be removed stops the turn - ...` |
+
+**The window of the panel** (`ui/Panes.kt`, `Pane.RULES`; `ui/RulesView.kt`): rows 970 to 2144 of the screen, from above the team row down to the bar, the whole width. It takes each touch of its frame. It is on the screen exactly while the view has a panel. Use and Back are keys of the BAR: no tap on the panel closes it, and no timer removes a panel that shows something. When a view sends it away, the window stays for half a second as the shield of its place (it draws nothing, no key of it takes a tap), as the bar does after Fold. `hide` (a picture) and `away` (a move) remove the panel and its shield first, in each state; a window that cannot be removed ends the call with an exception, and there is no picture and no move. The third guard is in the picture: the panel has its own square of the lamp colour (`Lamp.RULES`), and a picture that shows it is thrown away.
 
 ## Transitions
 
@@ -280,3 +339,22 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | any | an interrupt of the worker thread | as End | `an Error in a call does not end the worker, and an interrupt closes it` |
 | any, `folded` | a fault outside of a handler (an interrupt of the worker while it waits for a tap) | the view of the fault, with `folded`: the handle stays, and only Unfold and End count. Then CLOSED, as after each interrupt | `a fault of the app while the bar is folded - ...` |
 | any but CLOSED | End | CLOSED after `session/stop` | `End in every phase closes the session and touches nothing more` |
+| OFF | Start, with a service that has the list of options | STARTING: `health`, `options`, then `session/start`; IDLE with `listed` and the line of the rules | R `the list is asked at each session start, before the session - ...` |
+| STARTING | the list is not valid, or the start does not say which rules count | OFF; no session | the same test |
+| IDLE, READY | Rules, with a list | RULES; the marks are the rules of the service. From READY the path leaves the screen and the plan waits | R `the panel - ...`, `Use sends the whole set one time, ...` |
+| IDLE, READY | Rules, without a list; Rules in each other phase | nothing: the tap is dropped | R `a service without the list - ...`, `Rules counts only at rest with a known wave - ...` |
+| IDLE | Rules, after `options_changed` | SENDING (the list again), then RULES with the new list | R `a refusal of Use changes nothing - ...` |
+| IDLE | Rules, and the rules are not known | SENDING (`session/rules` without rules), then RULES with the rules of the answer; no answer: IDLE, still not known | R `a lost answer of Use - ...` |
+| IDLE | Plan or Auto, and the rules are not known | SENDING (the same question), then IDLE with the rules of the answer. No plan, no step and no auto follows | the same test |
+| RULES | Mark, Clear | RULES with the new marks; nothing is sent | R `the panel - ...` |
+| RULES | each other tap but Use, Back and End; a Mark that the list does not have or forbids; a Use for another set | nothing: the tap is dropped | the same test; R `rules_check - ...` |
+| RULES | Back | READY with the same plan, or IDLE; nothing was sent | R `the panel - ...`, `Use sends the whole set one time, ...` |
+| RULES | Use | SENDING; the plan is dropped before the call | R `Use sends the whole set one time, ...` |
+| SENDING | the set is accepted | IDLE, no plan, auto off. "No rule" is gone (`dropped`), and no answer about the enemy is open. In auto-wave: with the code and the text of the stop of the service | R `an accepted set takes the word about the enemy away - ...`, `rules_check - ...` |
+| SENDING | no usable answer to a set | IDLE with `look` and `unknown`; nothing is sent again | R `a lost answer of Use - ...` |
+| SENDING | refused, or not taken (400) | IDLE; `wave_step`: UNSURE. Nothing changed, and the rules stay known | R `a refusal of Use changes nothing - ...`, `the refusal wave_step of Use does not say that the wave changed - ...` |
+| SENDING | an answer for another wave, mode or set | OFF (`other_session`) | R `a refusal of Use changes nothing - ...` |
+| SENDING | Stop | the call is not cut; at the rest that follows "no rule" is gone, as after each Stop | R `a Stop does not cut the call of Use - ...` |
+| PLANNING | auto: the refusal `rules_check` | IDLE with `look`, auto off, the rules `open`; Rules is alive | R `rules_check - ...` |
+| PLANNING | a refusal with a code that the app does not know | IDLE with the text of the answer, auto off; no wave is closed | R `a plan that is refused with a code that the app does not know - ...` |
+| PLANNING | preview: a plan with rules that are `open` | READY; the first warning of the service is in front of the plan. Go stays free | R `a preview plan with rules that are to check - ...` |

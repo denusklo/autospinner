@@ -7,6 +7,9 @@
 The service, the planner and the gate are the real ones over HTTP, with the made-up frames of bridge/test_bridge.py (no recording of the owner, no device). The text reader is a stand-in, as in
 that test. One line for each call: the request as the app must send it (without the entries of the frames: each has its size, the format `recorder` and a time stamp), the number of frames, the status and the whole answer.
 Run it again after a change of bridge/PROTOCOL.md: the tests compare every request of the app with these requests.
+
+Work order 153: the scene `rules` needs a service with the list of options (`features: options` in `health`; the service order after 153). With another service it writes nothing and says so.
+It also writes ../resources/bridge/options.json, the whole answer of `GET /v1/options`. Until it has run, the tests of the rules play answers that are written by hand (`ByHand.kt`).
 """
 import json
 from pathlib import Path
@@ -57,6 +60,12 @@ class Talk:
         self.session = answer.get('session', self.session)
         self.rows.append(dict(call=call, request=fields, frames=len(frames), status=reply.status, answer=answer))
         return answer
+
+    def get(self, call):
+        """A call without a body (`health`, `options`). It is no row: the app asks these apart from the calls of a conversation."""
+        self.http.request('GET', '/v1/' + call, headers={'X-Bridge-Token': self.token})
+        reply = self.http.getresponse()
+        return reply.status, json.loads(reply.read())
 
     def start(self, **fields):
         return self.say('session/start', mode='preview', stage='', flags=fields.pop('flags', {'--first-combos': '3+'}), arena=False, use_team_ignores=False, **fields)
@@ -419,12 +428,39 @@ def rejected(t):
     assert t.plan(raw(filled(80)))['error'].startswith('session:')
 
 
+def rules(t):
+    """Work order 153: the rules of a wave, as the app sets them. Start without a rule; a set of one rule (the first choice of the first row of the list, so no name of an option is here);
+    a plan with it; the same set again, which makes that plan void; the plain wave; and the question without rules."""
+    status, health = t.get('health')
+    if status != 200 or 'options' not in health.get('features', []):
+        print('rules: left out, this service has no list of options (`features` of health)', flush=True)
+        return False
+    status, listed = t.get('options')
+    assert status == 200, listed
+    row = listed['options']['wave'][0]
+    one = {row['id']: row['choices'][0]['value']}
+    version = listed['options']['version']
+    said = t.start(flags={})
+    assert said['rules_now'] == said['rules'] and not said['rules_now']['open'], said
+    taken = t.say('session/rules', options=version, flags=one)
+    assert taken['flags'] == one and taken['rules_now']['line'] != said['rules_now']['line'], taken
+    plan = t.plan(raw(filled(80)))
+    assert plan['rules_now'] == taken['rules_now'] and isinstance(plan['rules'], list), plan
+    assert t.say('session/rules', options=version, flags=one)['flags'] == one
+    assert t.say('ticket', plan=plan['plan'])['refused']['code'] == 'plan_gone'
+    assert t.say('session/rules', options=version, flags={})['flags'] == {}
+    assert t.say('session/rules', options=version)['rules_now'] == said['rules_now']
+    assert t.say('session/rules', options='an-old-version', flags=one)['refused']['code'] == 'options_changed'
+    t.say('session/stop')
+    (OUT / 'options.json').write_text(json.dumps(listed, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
+
+
 SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(filled(99), other())), auto_bar_unreadable=auto_end(lambda: frame(other(), bars=None)),
               auto_board_same=auto_end(lambda: raw(filled(60))), auto_text=auto_text, auto_refused=auto_refused, board_changed=board_changed, too_old=too_old, not_sent=not_sent, uncertain=uncertain,
               full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
               enemy_bar_ended=enemy_bar(80, 99, 'ended'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
-              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live)
+              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, rules=rules)
 
 
 def live(folder):
@@ -534,8 +570,10 @@ def main():
             fixtures.Http.screen = {}
             app = fixtures.Http.service.app()
             talk = Talk(app.http, fixtures.Http.service.bridge, fixtures.Http.service.token)
-            scene(talk)
+            wrote = scene(talk)
             app.http.close()
+            if wrote is False:   # the scene needs another service than this one: no file
+                continue
             (OUT / f'{name}.jsonl').write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in talk.rows), encoding='utf-8', newline='\n')
             print(name, len(talk.rows), 'calls', flush=True)
     finally:

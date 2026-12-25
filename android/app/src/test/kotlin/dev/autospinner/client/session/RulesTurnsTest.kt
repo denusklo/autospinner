@@ -413,13 +413,41 @@ class RulesTurnsTest {
             rig = script("session/start" to START, "session/rules" to answer) { run(start, rules, mark("--first-wave-no", "f"), use) }
             assertEquals(answer, listOf(Phase.OFF, "other_session"), rig.last.let { listOf(it.phase, it.code) })
         }
-        // (5) the wave has changed at the service: only Next wave is open, as after each `wave_step`
-        rig = script("session/start" to START, "session/rules" to ByHand.refused("wave_step", "The wave changed. Read the enemy, then tap Next wave.", line = null), "session/stop" to "{}") {
-            run(start, rules, use, { v ->
-                assertEquals(listOf(Phase.CHANGED, "wave_step", false, false), listOf(v.phase, v.code, v.takes(Button.RULES), v.unknown))
+    }
+
+    @Test
+    fun `the refusal wave_step of Use does not say that the wave changed - nobody knows the wave, so Plan and Auto ask, Next wave is open, and Rules waits for that answer`() {
+        // PROTOCOL-NOTES-154, point 4: the service refuses with this code in each state that needs a wave step, also after an ended HP bar of the SAME wave. Only its text says which state
+        // it is, and the app reads no text. CHANGED (only Next wave) would make the user say "the next wave" about the same enemy.
+        val bar = "The enemy HP bar ended. Read the enemy, then tap Auto or Plan."
+        val rig = script(
+            "session/start" to START, "plan" to path(), "session/rules" to ByHand.refused("wave_step", bar, line = "never: Fire", open = true), "session/wave" to step(flags = "{\"--first-wave-no\": \"f\"}", line = "never: Fire"),
+            "plan" to path("never: Fire"), "session/stop" to "{}",
+        ) {
+            run(start, plan, rules, mark("--first-wave-no", "f"), use, { v ->
+                assertEquals("the text of the service, on a brown bar", listOf(Phase.UNSURE, "wave_step", bar, true, null, false), listOf(v.phase, v.code, v.said, v.look, v.plan, v.unknown))
+                assertEquals("the line of the refusal", Rules("never: Fire", true), v.rules)
+                assertEquals("Plan, Auto and Next wave are alive, and Rules is not", listOf(true, true, true, false), listOf(Button.PLAN, Button.AUTO, Button.WAVE, Button.RULES).map { v.takes(it) })
+                assertFalse(turns.tap(Tap.Rules))
+                Tap.Plan
+            }, { v ->
+                assertEquals("the tap only asks: the user looks at the game and says which wave it is", listOf(Phase.ASKING, "Still wave 1? Yes makes a plan", true), listOf(v.phase, v.text, v.look))
+                assertEquals("nothing was sent for the question", listOf("session/start", "plan", "session/rules"), service.calls)
+                Tap.Yes
+            }, { v ->
+                assertEquals("after the wave step of the user: a plan, and Rules is alive again", listOf(Phase.READY, true), listOf(v.phase, v.takes(Button.RULES)))
                 Tap.End
             })
         }
+        assertEquals(listOf<Any?>(fire), rig.sets())
+        // the same refusal for the question after a lost answer (the service of the notes never refuses that call: if it ever does, the app does the same)
+        val asked = script("session/start" to START, "session/rules" to "!", "session/rules" to ByHand.refused("wave_step", bar, line = null), "session/stop" to "{}") {
+            run(start, rules, use, { Tap.Plan }, { v ->
+                assertEquals(listOf(Phase.UNSURE, "wave_step", true), listOf(v.phase, v.code, v.unknown))
+                Tap.End
+            })
+        }
+        assertEquals(listOf<Any?>(emptyMap<String, String>(), null), asked.sets())
     }
 
     // ---- auto
@@ -475,6 +503,41 @@ class RulesTurnsTest {
         assertEquals(1, rig.plays.size)
     }
 
+    @Test
+    fun `a preview plan with rules that are to check - the first warning of the service is in front of the plan, where the bar does not cut it`() {
+        // PROTOCOL-NOTES-154, point 6: with open rules the warning about them is `warnings[0]`
+        val check = "The enemy may have changed: check the rules of this wave before Go"
+        fun warned(open: Boolean) = path("never: Fire", open).replace("\"warnings\": []", "\"warnings\": [\"$check\", \"another warning\"]").also { check(check in it) }
+        val rig = script("session/start" to START, "plan" to warned(open = true), "plan" to warned(open = false), "session/stop" to "{}") {
+            run(start, plan, { v ->
+                assertEquals(listOf(Phase.READY, Rules("never: Fire", true), "$check. ${v.plan!!.brief}. another warning"), listOf(v.phase, v.rules, v.text))
+                assertTrue("Go stays free in preview: the user sees the path and the warning", v.takes(Button.GO))
+                Tap.Replan(v.plan!!.id)
+            }, { v ->
+                assertEquals("rules that are not to check: the warnings behind the plan, as before", listOf(Rules("never: Fire", false), "${v.plan!!.brief}. $check. another warning"), listOf(v.rules, v.text))
+                Tap.End
+            })
+        }
+        assertEquals(0, rig.plays.size)
+    }
+
+    @Test
+    fun `a plan that is refused with a code that the app does not know - a stop that asks the owner - a rest with the text of the service, nothing is played, and no wave is closed`() {
+        // The service gets codes that this app has no word for (`hp_bar_ended` of a later order of the service is one). Such a code is a stop: auto is off, the word about the enemy is
+        // gone, the bar has the text of the answer, and the wave is not closed: Plan, Auto, Next wave and Rules wait for the owner.
+        val ended = "The enemy HP bar ended. Read the enemy, then tap Auto."
+        for (code in listOf("hp_bar_ended", "a_code_of_next_year")) {
+            val rig = script("session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to ByHand.refused(code, ended, line = "plain"), "session/stop" to "{}") {
+                run(start, auto, { v ->
+                    assertEquals(code, listOf(Phase.IDLE, code, ended, false, true, null), listOf(v.phase, v.code, v.said, v.auto, v.look, v.plan))
+                    assertEquals(code, listOf(true, true, true, true), listOf(Button.PLAN, Button.AUTO, Button.WAVE, Button.RULES).map { v.takes(it) })
+                    Tap.End
+                })
+            }
+            assertEquals(code, listOf(1, 0), listOf(rig.captures, rig.plays.size))
+        }
+    }
+
     private companion object {
         val TURN = recorded("uncertain") // start, plan, ticket, confirm, result (not settled), result (settled), stop
         val START = ByHand.with(TURN[0].answer)
@@ -495,6 +558,6 @@ class RulesTurnsTest {
 
         /** The answer of a wave step, in the form of the recorded ones, with the line of the rules. */
         fun step(wave: Int = 1, mode: String = "preview", flags: String = "{}", line: String = "plain", auto: String = "null") =
-            """{"wave": $wave, "mode": "$mode", "flags": $flags, "auto": $auto, "rules": ${ByHand.rules(line)}}"""
+            """{"wave": $wave, "mode": "$mode", "flags": $flags, "auto": $auto, ${ByHand.now(line)}}"""
     }
 }

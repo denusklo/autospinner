@@ -3,10 +3,12 @@ package dev.autospinner.client.net
 /**
  * Answers of the service with the list of options, WRITTEN BY HAND from DESIGN-OPTIONS-20261225.md, section 4 (work order 153). The service of that section is a later order: no answer
  * here was recorded. After that order: record real ones (../../../../../../record/record_answers.py, the scenes `rules...`), and put them in the place of these texts.
- * The names and values of [LIST] are those of the design text, where it gives them; a colour value that the text does not give is made up.
+ * Where section 4 leaves a thing open, the texts follow the readings of the builder of the service (PROTOCOL-NOTES-154.md in the task folder of the two orders): the object `rules_now` is
+ * in each answer that says which rules count, and the same object is under `rules` too, but not in a plan answer; the values of the choices of [LIST] are those of its point 8. The titles
+ * and labels of [LIST] are those of the sketch of the design: the service can have others, and the app has none of them.
  */
 object ByHand {
-    private const val COLOURS = """{"value": "w", "label": "Water"}, {"value": "f", "label": "Fire"}, {"value": "e", "label": "Wood"}, {"value": "l", "label": "Light"}, {"value": "d", "label": "Dark"}, {"value": "h", "label": "Heart"}"""
+    private const val COLOURS = """{"value": "w", "label": "Water"}, {"value": "f", "label": "Fire"}, {"value": "g", "label": "Wood"}, {"value": "l", "label": "Light"}, {"value": "d", "label": "Dark"}, {"value": "h", "label": "Heart"}"""
     private val FIRST = (4..8).joinToString(", ") { """{"value": "$it+", "label": "$it", "part": "at least", "short": "first $it+"}""" } + ", " + (4..8).joinToString(", ") { """{"value": "$it", "label": "$it", "part": "exactly", "short": "first =$it"}""" }
     private val TOTAL = (5..10).joinToString(", ") { """{"value": "$it+", "label": "$it", "part": "at least", "short": "total $it+"}""" } + """, {"value": "max", "label": "most", "short": "total max"}"""
 
@@ -17,7 +19,7 @@ object ByHand {
         "session": [
           {"id": "team", "title": "Team", "choices": [{"value": null, "label": "No profile"}, {"value": "1-28", "label": "1-28"}], "default": null},
           {"id": "speed", "title": "Search", "choices": [{"value": "fast", "label": "Fast"}, {"value": "full", "label": "Full"}], "default": "full"},
-          {"id": "hp_floor", "title": "Auto stops below", "choices": [{"value": 35, "label": "35 %"}, {"value": 40, "label": "40 %"}], "default": 35}],
+          {"id": "hp_floor", "title": "Auto stops below", "choices": [{"value": 35, "label": "35 %"}, {"value": 40, "label": "40 %"}, {"value": 50, "label": "50 %"}, {"value": 60, "label": "60 %"}, {"value": 70, "label": "70 %"}], "default": 35}],
         "wave": [
           {"id": "--first-combos", "title": "Combos, first batch", "group": "enemy", "kind": "one", "choices": [$FIRST]},
           {"id": "--total-combos", "title": "Combos, whole move", "group": "enemy", "kind": "one", "choices": [$TOTAL]},
@@ -49,25 +51,29 @@ object ByHand {
     /** `rules` of an answer (section 4.4). */
     fun rules(line: String, open: Boolean = false) = """{"line": "$line", "open": $open}"""
 
+    /** The two fields of an answer that say which rules count: `rules_now`, and the same object under `rules` ([twin]; not in a plan answer). */
+    fun now(line: String, open: Boolean = false, twin: Boolean = true) = "\"rules_now\": ${rules(line, open)}" + if (twin) ", \"rules\": ${rules(line, open)}" else ""
+
     /**
-     * The recorded [answer] of the service of today, with the new field of section 4.4 that says which rules count. An answer that has the long list `rules` of a plan gets the other name
-     * of that section, `rules_now`.
+     * The recorded [answer] of the service of today, with what the service of the list adds to it: `rules_now`, and `rules` with the same object. A plan answer has the long list `rules`
+     * of the solver options: it keeps that list and gets `rules_now` only.
      */
     fun with(answer: String, line: String = "plain", open: Boolean = false): String {
         check(answer.startsWith("{") && "\"rules_now\"" !in answer)
-        val name = if ("\"rules\": [" in answer) "rules_now" else "rules".also { check("\"rules\"" !in answer) }
-        return "{\"$name\": ${rules(line, open)}, " + answer.drop(1)
+        val plan = "\"rules\": [" in answer
+        check(plan || "\"rules\"" !in answer)
+        return "{${now(line, open, twin = !plan)}, " + answer.drop(1)
     }
 
     private fun flags(flags: Map<String, String>) = flags.entries.joinToString(", ", "{", "}") { (name, value) -> "\"$name\": \"$value\"" }
 
     /** The answer of `session/rules` (section 4.3). */
     fun ruled(flags: Map<String, String>, line: String, wave: Int = 1, mode: String = "preview", open: Boolean = false, auto: String = "null") =
-        """{"wave": $wave, "mode": "$mode", "flags": ${flags(flags)}, "rules": ${rules(line, open)}, "auto": $auto}"""
+        """{"wave": $wave, "mode": "$mode", "flags": ${flags(flags)}, ${now(line, open)}, "auto": $auto}"""
 
     /** A refusal of section 4.5, with the line of the rules that count after it. [more]: other fields of `refused`. */
     fun refused(code: String, phone: String, line: String? = "plain", open: Boolean = false, more: String = "") =
-        """{"refused": {"code": "$code", "text": "$code: a text of the tools", "cells": [], "again": "look", "phone": "$phone"$more}, ${line?.let { "\"rules\": ${rules(it, open)}, " }.orEmpty()}"auto": null}"""
+        """{"refused": {"code": "$code", "text": "$code: a text of the tools", "cells": [], "again": "look", "phone": "$phone"$more}, ${line?.let { now(it, open) + ", " }.orEmpty()}"auto": null}"""
 
     const val REFUSED = "The PC does not take this rule: Shielded runes. The rules did not change."
     const val CHANGED = "The list of rules on the PC is new. Tap Rules again."

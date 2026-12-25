@@ -188,14 +188,13 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private fun again(unfold: Boolean = false, text: String? = null) {
         val view = lock.withLock {
             val old = seen!!
-            if (stop) doubt() // as in [show]
             if (unfold) folded = false
             // The bar says one time that "no rule" is gone. A folded bar cannot say it: then the view of the unfold does.
             val dropped = old.dropped || (gone && !folded && old.phase != Phase.OFF)
             if (dropped) gone = false
             keeps = old.phase == Phase.IDLE && icon != null
             pending = null
-            stop = false
+            stop = false // a second Stop beside the first one: the word is gone already ([doubt] in [handle]); folded, no Stop is taken
             old.again(dropped, icon != null, folded, text).also { seen = it }
         }
         try {

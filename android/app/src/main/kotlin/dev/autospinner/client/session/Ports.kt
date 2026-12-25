@@ -62,7 +62,7 @@ fun interface Screen {
     fun show(view: View)
 }
 
-enum class Button { START, PLAN, GO, REPLAN, AUTO, WAVE, ENEMY, YES, NO, STOP, END }
+enum class Button { START, PLAN, GO, REPLAN, AUTO, WAVE, ENEMY, YES, NO, STOP, END, FOLD, UNFOLD }
 
 /** What the user taps. A tap that belongs to a plan names it, so a late tap never counts for a newer plan. */
 sealed class Tap(val button: Button) {
@@ -94,6 +94,17 @@ sealed class Tap(val button: Button) {
      */
     object Stop : Tap(Button.STOP)
 
+    /**
+     * Folds the bar to its handle (work order 150), so that the user can reach the keys of the game below the bar. It counts only while the app rests ([Phase.OFF], [Phase.IDLE], [Phase.UNSURE],
+     * [Phase.CHANGED]): never in a busy phase, so auto and a move are never folded (Stop first), and never with a path or a question on the screen. From the moment the worker takes it, no tap counts
+     * but [Unfold] and [End]: no plan, no picture, no call to the PC and nothing for the helper can start. It is a Stop too: the "no rule" of the user is gone, because he does something in the game
+     * that the app does not see.
+     */
+    object Fold : Tap(Button.FOLD)
+
+    /** The tap on the handle. It counts only while the bar is folded. The bar comes back with the view that it had, and nothing starts. */
+    object Unfold : Tap(Button.UNFOLD)
+
     /** Ends the session and [Turns.run]. */
     object End : Tap(Button.END)
 }
@@ -103,23 +114,27 @@ val dev.autospinner.client.net.WaveStep.word: String get() = if (flags != null) 
 
 private val BUSY = setOf(Button.STOP, Button.END)
 
-/** [buttons]: the taps that count in this phase. [Turns] drops every other tap. One tap more counts by the view and not by the phase alone: Stop in [IDLE] while the user has a "no rule" ([View.takes]). */
+/**
+ * [buttons]: the taps that count in this phase. [Turns] drops every other tap. One tap more counts by the view and not by the phase alone: Stop in [IDLE] while the user has a "no rule" ([View.takes]).
+ * While the bar is folded ([View.folded]) this list does not count: only [Button.UNFOLD] and [Button.END] do. [Button.FOLD] is in the list of the four phases in which the app rests without a path
+ * and without a question.
+ */
 enum class Phase(val buttons: Set<Button>) {
     /** No session. */
-    OFF(setOf(Button.START, Button.END)),
+    OFF(setOf(Button.START, Button.FOLD, Button.END)),
     STARTING(BUSY),
 
     /** A session, no plan. Stop is not in this list: it counts here only while [View.word] is set (review 137, M1). */
-    IDLE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.END)),
+    IDLE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.FOLD, Button.END)),
 
     /**
      * After a move whose result is not known: nobody can say if the wave has changed. Closed as [CHANGED], but the user can also say that it is still this wave: Plan and Auto only ask
      * "Still wave N?" here. The user must look at the game.
      */
-    UNSURE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.END)),
+    UNSURE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.FOLD, Button.END)),
 
     /** As [IDLE], but the wave has changed: only the step to the next wave opens the way. */
-    CHANGED(setOf(Button.START, Button.WAVE, Button.END)),
+    CHANGED(setOf(Button.START, Button.WAVE, Button.FOLD, Button.END)),
     PLANNING(BUSY),
 
     /** Preview: the path is on the screen and waits for Go. */
@@ -147,14 +162,25 @@ enum class Phase(val buttons: Set<Button>) {
  * [code]: the code of a refusal or of a fault, and also the code of the stop of auto after a move (`auto.code`), when the service named one.
  * [said]: the short text of the service for this view (`refused.phone`, `auto.phone`, `again.phone`), as the answer had it. The bar shows it; the table of the app is only for a code without it.
  * [word]: the app has a "no rule" of the user that still counts. In [Phase.IDLE] the key Stop is alive then, and one tap on it takes the word away.
+ * [folded]: the bar is folded to its handle (work order 150). Everything else of the view is what the bar had when it was folded and what it shows again after [Tap.Unfold]; the overlay draws
+ * only the handle, and nothing above the board.
  */
 class View(
     val phase: Phase, val text: String, val code: String?, val cells: List<Cell>, val look: Boolean, val wave: Int, val auto: Boolean, val plan: Plan?,
-    val read: dev.autospinner.client.net.WaveStep? = null, val dropped: Boolean = false, val said: String? = null, val word: Boolean = false,
+    val read: dev.autospinner.client.net.WaveStep? = null, val dropped: Boolean = false, val said: String? = null, val word: Boolean = false, val folded: Boolean = false,
 ) {
-    /** True when [Turns] takes a tap on [button] while this view is on the screen (a tap that names a plan or an answer has its own checks more). The bar asks this for each key. */
-    fun takes(button: Button) = button in phase.buttons || (button == Button.STOP && phase == Phase.IDLE && word)
+    /**
+     * True when [Turns] takes a tap on [button] while this view is on the screen (a tap that names a plan or an answer has its own checks more). The bar asks this for each key.
+     * Folded: only the handle and the end of the overlay.
+     */
+    fun takes(button: Button) = if (folded) button == Button.UNFOLD || button == Button.END else button in phase.buttons || (button == Button.STOP && phase == Phase.IDLE && word)
 
     /** The path to draw, in [Phase.READY] only. */
     val path: List<Cell>? get() = if (phase == Phase.READY) plan?.path else null
+
+    /** This view one more time, after a tap that starts nothing (Fold, Unfold, a Stop at rest): the same phase, code and cells, with what that tap changed. [text] null: the same text. */
+    fun again(dropped: Boolean, word: Boolean, folded: Boolean, text: String? = null) = View(phase, text ?: this.text, code, cells, look, wave, auto, plan, read, dropped, said, word, folded)
+
+    /** True when this view names a reason: a refusal, a stop of auto, a fault, or "look at the game". A Stop at rest keeps such a view on the bar (work order 150, point 6). */
+    val reasoned: Boolean get() = code != null || said != null || look
 }

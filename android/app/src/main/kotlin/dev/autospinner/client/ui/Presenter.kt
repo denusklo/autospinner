@@ -14,8 +14,12 @@ enum class Tone { NORMAL, LOOK, MOVING }
 /** One key of the bar. [tap] null: the key is grey and does nothing. */
 class Key(val label: String, val tap: Tap?)
 
-/** What the control bar shows: one status line, six keys in fixed places, and the switch for the speed. [enemy]: the key "Enemy read", in the place of the switch, only while the app has an answer to give. */
-class Bar(val status: String, val tone: Tone, val keys: List<Key>, val fast: Boolean, val speedFree: Boolean, val enemy: Key? = null)
+/**
+ * What the control bar shows: one status line, six keys in fixed places, and the switch for the speed. [enemy]: the key "Enemy read", in the place of the switch, only while the app has an answer to give.
+ * [fold]: the key at the end of the status line that folds the bar to its handle (work order 150); null: this bar has no such key (the test screen).
+ * [folded]: the bar is NOT on the screen. Only its handle is, and nothing of the app is above the board ([Handle], `Panes`).
+ */
+class Bar(val status: String, val tone: Tone, val keys: List<Key>, val fast: Boolean, val speedFree: Boolean, val enemy: Key? = null, val fold: Key? = null, val folded: Boolean = false)
 
 /** What is above the board: the route that waits for Go, and the cells that a refusal names. */
 class Drawing(val route: List<Cell>, val red: List<Cell>)
@@ -36,18 +40,20 @@ class Presenter(private val clock: Clock) {
             else -> began = null
         }
         val tone = if (view.phase == Phase.MOVING) Tone.MOVING else if (view.look) Tone.LOOK else Tone.NORMAL
-        return Bar((if (form.noTouch) "NO TOUCH | " else "") + status(view, doubt), tone, keys(view, form), form.fast, speedFree(view), enemy(view))
+        // The key Fold is alive only when the state machine takes its tap: while the app rests without a path and without a question. Folded, no key of the bar is alive ([View.takes]).
+        val fold = Key(FOLD, Tap.Fold.takeIf { view.takes(it.button) })
+        return Bar((if (form.noTouch) "NO TOUCH | " else "") + status(view, doubt), tone, keys(view, form), form.fast, speedFree(view), enemy(view), fold, view.folded)
     }
 
     /**
      * The switch for the speed is dead in a session, so its place is free. In the question about the enemy this place shows the speed again: a second tap there answers nothing.
      */
-    private fun enemy(v: View): Key? = if (v.read != null && Tap.Enemy.button in v.phase.buttons) Key("Enemy read", Tap.Enemy) else null
+    private fun enemy(v: View): Key? = if (v.read != null && v.takes(Tap.Enemy.button)) Key("Enemy read", Tap.Enemy) else null
 
     private fun status(v: View, doubt: String?): String {
         if (v.phase == Phase.MOVING) return "MOVING: hands off"
         // The short text that the answer of the service had (`refused.phone`, `auto.phone`, `again.phone`). The table of the app is only for a code that came without one (an older service).
-        val short = v.said ?: Words.of(v.code)
+        val short = (v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }
         var text = when {
             v.phase == Phase.STARTING -> "Starting. Allow root when the phone asks"
             short != null && v.phase == Phase.READY -> listOfNotNull(v.plan!!.caution?.plus("."), short, v.plan.brief).joinToString(" ")
@@ -67,6 +73,21 @@ class Presenter(private val clock: Clock) {
         if (v.look && doubt != null) text += " (touch: $doubt)"
         val time = planMs?.takeIf { v.phase == Phase.READY || v.phase == Phase.CHECKING }?.let { " | %d.%d s".format(it / 1000, it % 1000 / 100) }.orEmpty()
         return (if (v.wave > 0 && v.phase != Phase.OFF && !text.startsWith("Wave ")) "W${v.wave} | " else "") + text + time
+    }
+
+    /**
+     * Work order 150, point 4. Some short texts end with "Capturing again." (the table `PHONE` of the service, for a picture that was too old or could not be used). The app takes another picture
+     * by itself only inside a busy phase of auto, and there the service sends another text ("... Looking again."). A view at rest waits for a tap, and nothing captures: the bar then says the
+     * key in the place of these two words. In preview the path waits for another Go; at rest without a path Plan and Auto are alive. In the other phases of rest only the first sentence stays.
+     */
+    private fun atRest(text: String, phase: Phase): String {
+        if (phase !in RESTS || !text.endsWith(CAPTURING)) return text
+        val first = text.removeSuffix(CAPTURING).trimEnd()
+        return when (phase) {
+            Phase.READY -> "$first $GO_AGAIN"
+            Phase.IDLE -> "$first $PLAN_AGAIN"
+            else -> first
+        }
     }
 
     /**
@@ -104,11 +125,26 @@ class Presenter(private val clock: Clock) {
         /** The codes whose short text says that the wave changed (`wave_step` in the table `PHONE` of bridge/core.py; `wave_changed`, `wave_banner` in `phone_texts.STOPS`). */
         private val WAVE = setOf("wave_changed", "wave_step", "wave_banner")
 
-        /** The service takes the speed only with a new session, and a new session counts from wave 1. So the switch is free only while there is no session; in a session the key shows the speed. */
-        fun speedFree(v: View) = v.phase == Phase.OFF
+        /** The label of the key that folds the bar. */
+        const val FOLD = "Fold"
 
-        /** Null: nothing of the app may be above the board. The red cells stay only while the app rests. */
+        /** The last words of a short text that promise a picture ([atRest]), and what the bar says in their place while the app rests. */
+        const val CAPTURING = "Capturing again."
+        const val GO_AGAIN = "Tap Go again."
+        const val PLAN_AGAIN = "Tap Plan or Auto again."
+
+        /** The phases in which the worker waits for a tap: nothing captures by itself. */
+        private val RESTS = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING)
+
+        /**
+         * The service takes the speed only with a new session, and a new session counts from wave 1. So the switch is free only while there is no session; in a session the key shows the speed.
+         * Folded, the bar is not on the screen: the switch is not free.
+         */
+        fun speedFree(v: View) = v.phase == Phase.OFF && !v.folded
+
+        /** Null: nothing of the app may be above the board. The red cells stay only while the app rests. Folded: nothing, in each phase. */
         fun drawing(v: View): Drawing? {
+            if (v.folded) return null
             val rests = v.phase in setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY)
             val red = if (rests) v.cells else emptyList()
             return if (v.path == null && red.isEmpty()) null else Drawing(v.path.orEmpty(), red)

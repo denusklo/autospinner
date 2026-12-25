@@ -147,7 +147,7 @@ class MovesTest {
 
     @Test
     fun `a finger that comes while the bar goes away - not sent, the helper is not asked, the bar comes back`() {
-        for (touch in listOf<() -> Unit>({ fingers.down() }, { fingers.outside(FINGER) }, { fingers.outside(Fingers.HELPER_DEVICE) }, { fingers.down(); fingers.barGone() })) {
+        for (touch in listOf<() -> Unit>({ fingers.down() }, { fingers.outside(FINGER) }, { fingers.outside(Fingers.HELPER_DEVICE) }, { fingers.down(); fingers.gone(Pane.BAR) })) {
             log.clear()
             onAway = touch
             assertEquals(Moves.CAME, notSent(move()))
@@ -261,7 +261,7 @@ class MovesTest {
         assertEquals(3L, fingers.quiet(Fingers.QUIET_MS))
         assertEquals(START + Fingers.QUIET_MS, clock.now())
         fingers.down()
-        fingers.barGone() // its UP never comes
+        fingers.gone(Pane.BAR) // its UP never comes
         assertEquals(4L, fingers.quiet(Fingers.QUIET_MS))
         fingers.outside(Fingers.HELPER_DEVICE)
         assertEquals("the helper does not play now: this is a touch like each other", "5 0", "${fingers.seen()} ${fingers.own()}")
@@ -270,6 +270,28 @@ class MovesTest {
         fingers.outside(FINGER)
         fingers.moving(false)
         assertEquals("6 1", "${fingers.seen()} ${fingers.own()}")
+    }
+
+    @Test
+    fun `the fingers - the bar and the handle are counted apart, and the end of one window says nothing about a finger on the other`() {
+        // Review 150: for half a second after a fold or an unfold both windows are on the screen, and one of them leaves then
+        fingers.down(Pane.BAR)
+        fingers.down(Pane.HANDLE)
+        clock.pass(Fingers.QUIET_MS)
+        fingers.gone(Pane.HANDLE)
+        assertNull("the finger on the bar is still down", fingers.quiet(0))
+        fingers.down(Pane.HANDLE)
+        fingers.up(Pane.HANDLE)
+        assertNull("the UP of the handle is not the UP of the bar", fingers.quiet(Fingers.QUIET_MS))
+        fingers.gone(Pane.BAR)
+        assertEquals(4L, fingers.quiet(0))
+        fingers.down(Pane.HANDLE)
+        clock.pass(Fingers.QUIET_MS)
+        fingers.gone(Pane.BAR)
+        fingers.up(Pane.BAR)
+        assertNull("and the end of the bar says nothing about a finger on the handle", fingers.quiet(Fingers.QUIET_MS))
+        fingers.up(Pane.HANDLE)
+        assertEquals(7L, fingers.quiet(Fingers.QUIET_MS))
     }
 
     // ---- the times of the helper (work order 137)

@@ -13,6 +13,9 @@ import dev.autospinner.client.session.View
  * thread and never block. [log] gets times, phases, codes and the reason of the helper for a move that was not sent or is not sure: no text of the service, no address, no token.
  *
  * The finger is [Moves]: the windows go away for each move, a real finger on the bar stops it, and with NO TOUCH ([Form.noTouch]) nothing is ever played.
+ *
+ * The fold (work order 150) is a tap as each other one: [Tap.Fold] from the key of the bar, [Tap.Unfold] from the handle. The state machine decides, and its view says what the overlay shows
+ * ([View.folded]): this class keeps no state of the fold.
  */
 class Client(private val bridge: Bridge, @Volatile private var form: Form, private val windows: Windows, private val helpers: Helpers, clock: Clock, fingers: Fingers = Fingers(clock), private val log: (String) -> Unit = {}) {
     private val presenter = Presenter(clock)
@@ -58,9 +61,13 @@ class Client(private val bridge: Bridge, @Volatile private var form: Form, priva
     private fun show(view: View) {
         if (view.phase == Phase.CLOSED) return // the last view: the windows have gone, or go now
         speedFree = Presenter.speedFree(view)
-        log("${view.phase} wave ${view.wave} ${view.plan?.id ?: ""} ${view.code ?: ""}")
+        log("${view.phase} wave ${view.wave} ${view.plan?.id ?: ""} ${view.code ?: ""}" + if (view.folded) " FOLDED" else "")
         if (view.phase == Phase.MOVING) return moves.ready() // the bar stays as it is, with Stop, until the move itself takes both windows away
         if (view.phase in NEW_STEP) moves.forget()
+        // The Start that "Start overlay" owes belongs to the FIRST view of the overlay, and to no other (review 150, L4). The flag is set before the display is asked: when the display does
+        // not follow that view, no later view in OFF starts a session by itself (the view of an unfold must start nothing). The bar then has its key Start.
+        val first = view.phase == Phase.OFF && !started
+        if (first) started = true
         windows.show(presenter.bar(view, form, moves.doubt), Presenter.drawing(view))
         if (view.phase == Phase.STARTING) {
             try {
@@ -69,10 +76,7 @@ class Client(private val bridge: Bridge, @Volatile private var form: Form, priva
                 throw Fault(Fault.Kind.PHONE, "no_helper", e.message ?: "The root helper did not start")
             }
         }
-        if (view.phase == Phase.OFF && !started) {
-            started = true // the user tapped "Start overlay"
-            turns.tap(Tap.Start(form.settings()))
-        }
+        if (first) turns.tap(Tap.Start(form.settings())) // the user tapped "Start overlay", and the display shows the bar
     }
 
     private companion object {

@@ -537,8 +537,8 @@ class TurnsTest {
     fun `the taps that count in each phase`() {
         val busy = setOf(Button.STOP, Button.END)
         val table = mapOf(
-            Phase.OFF to setOf(Button.START, Button.END), Phase.IDLE to setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.END), Phase.CHANGED to setOf(Button.START, Button.WAVE, Button.END),
-            Phase.UNSURE to setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.END),
+            Phase.OFF to setOf(Button.START, Button.FOLD, Button.END), Phase.IDLE to setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.FOLD, Button.END),
+            Phase.CHANGED to setOf(Button.START, Button.WAVE, Button.FOLD, Button.END), Phase.UNSURE to setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.FOLD, Button.END),
             Phase.READY to setOf(Button.GO, Button.REPLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.STOP, Button.END), Phase.ASKING to setOf(Button.YES, Button.NO, Button.STOP, Button.END), Phase.CLOSED to emptySet(),
             Phase.STARTING to busy, Phase.PLANNING to busy, Phase.CHECKING to busy, Phase.MOVING to busy, Phase.WATCHING to busy, Phase.STEPPING to busy,
         )
@@ -549,13 +549,20 @@ class TurnsTest {
             val view = View(phase, "x", null, emptyList(), false, 1, false, null, word = word)
             val taken = Button.entries.filter { view.takes(it) }.toSet()
             assertEquals("$phase, a word: $word", if (phase == Phase.IDLE && word) table.getValue(phase) + Button.STOP else table.getValue(phase), taken)
+            // Work order 150: a folded bar takes the tap on its handle and the end of the overlay, and nothing else, whatever the phase and the word are. Unfold counts only then
+            assertFalse("$phase: no handle, no Unfold", view.takes(Button.UNFOLD))
+            val folded = View(phase, "x", null, emptyList(), false, 1, false, null, word = word, folded = true)
+            assertEquals("$phase folded, a word: $word", setOf(Button.UNFOLD, Button.END), Button.entries.filter { folded.takes(it) }.toSet())
         }
+        // Fold counts where the app rests without a path and without a question, and in no busy phase: auto and a move are never folded
+        assertEquals(setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED), Phase.entries.filter { Button.FOLD in it.buttons }.toSet())
     }
 
     @Test
     fun `a tap at the wrong time is dropped and changes nothing`() {
         val all = { v: View ->
-            listOf(Tap.Start(Settings()), Tap.Plan, Tap.Go(v.plan?.id ?: ""), Tap.Go("old"), Tap.Replan(v.plan?.id ?: ""), Tap.Replan("old"), Tap.Auto, Tap.Wave(WaveStep(true)), Tap.Wave(WaveStep(false)), Tap.Enemy, Tap.Yes, Tap.No, Tap.Stop)
+            listOf(Tap.Start(Settings()), Tap.Plan, Tap.Go(v.plan?.id ?: ""), Tap.Go("old"), Tap.Replan(v.plan?.id ?: ""), Tap.Replan("old"), Tap.Auto, Tap.Wave(WaveStep(true)), Tap.Wave(WaveStep(false)), Tap.Enemy, Tap.Yes, Tap.No, Tap.Stop,
+                Tap.Fold, Tap.Unfold) // work order 150: no Fold in a busy phase (the turns of auto, a move), with a path or with a question; no Unfold without a fold
         }
         play("auto", start(emptyMap()), plan, *auto, next, yes, plan) {
             onView = { v ->
@@ -1512,12 +1519,15 @@ class TurnsTest {
                 before = counts()
                 Tap.Stop
             }, { v ->
-                assertEquals(listOf(Phase.IDLE, "Stopped", true, false, before), listOf(v.phase, v.text, v.dropped, v.word, counts()))
+                // Work order 150, point 6 (review 137, N1): the reason of the stop stays on the bar. Before, the view was "Stopped" here, and the reason was in logcat only.
+                val had = views[views.size - 2]
+                assertEquals(listOf(Phase.IDLE, had.text, "plan_gone", had.said, had.look, true, false, before), listOf(v.phase, v.text, v.code, v.said, v.look, v.dropped, v.word, counts()))
                 assertFalse(turns.tap(Tap.Stop))
                 Tap.Auto
             })
         }
         assertEquals(listOf("unknown", "unknown", null), kept.said())
+        assertTrue("a view that names its reason keeps it after a Stop at rest", kept.views.none { it.text == "Stopped" })
         // (3) no word was ever said: Stop is dead at rest, as before this order
         val none = script("session/start" to START, "session/stop" to "{}") {
             run(start(), { v ->
@@ -1590,6 +1600,165 @@ class TurnsTest {
                 rig.noTouch()
             }
         }
+    }
+
+    // ---- work order 150: the fold of the bar
+
+    /** Each tap that a key of the bar can send, and a Fold. */
+    private fun everyTap(v: View) = listOf(
+        Tap.Start(Settings()), Tap.Plan, Tap.Go(v.plan?.id ?: ""), Tap.Replan(v.plan?.id ?: ""), Tap.Auto, Tap.Wave(WaveStep(true)), Tap.Wave(WaveStep(false)), Tap.Enemy, Tap.Yes, Tap.No, Tap.Stop, Tap.Fold,
+    )
+
+    private fun Rig.counts() = listOf(service.calls.size, captures, plays.size)
+
+    @Test
+    fun `the fold - from the Fold to the view of the Unfold no tap counts but the handle and End, nothing is sent, and the unfold brings the view back and starts nothing`() {
+        var before = emptyList<Int>()
+        val rig = script("session/start" to START, "plan" to CALM, "session/stop" to "{}") {
+            onView = { v -> if (v.phase !in Rig.WAITING || v.phase == Phase.READY) assertFalse("Fold in ${v.phase}", turns.tap(Tap.Fold)) }
+            run(start(), { v ->
+                assertEquals(listOf(Phase.IDLE, "Wave 1", false), listOf(v.phase, v.text, v.folded))
+                assertTrue("the key Fold is alive at rest", v.takes(Button.FOLD))
+                assertFalse("no handle, no unfold", turns.tap(Tap.Unfold))
+                before = counts()
+                Tap.Fold
+            }, { v ->
+                assertEquals("the view of the fold: the same phase and text, folded", listOf(Phase.IDLE, "Wave 1", true, false, null), listOf(v.phase, v.text, v.folded, v.dropped, v.path))
+                assertEquals("no busy view between the tap and this one", "Wave 1", views[views.size - 2].text)
+                for (tap in everyTap(v)) assertFalse("${tap.button} while the bar is folded", turns.tap(tap))
+                assertEquals("no call to the PC, no picture, nothing for the finger", before, counts())
+                Tap.Unfold
+            }, { v ->
+                assertEquals("the view that the bar had", listOf(Phase.IDLE, "Wave 1", false, false, false), listOf(v.phase, v.text, v.folded, v.dropped, v.look))
+                assertEquals("the unfold starts nothing", before, counts())
+                assertFalse("the handle is gone: a second tap on its place is nothing", turns.tap(Tap.Unfold))
+                Tap.Plan // the keys count again
+            }, { v ->
+                assertEquals(listOf(Phase.READY, false), listOf(v.phase, v.takes(Button.FOLD))) // a path waits for Go: Stop first
+                Tap.End
+            })
+        }
+        assertEquals(listOf(Phase.OFF, Phase.STARTING, Phase.IDLE, Phase.PLANNING, Phase.READY, Phase.CLOSED), rig.phases)
+        assertEquals("one view of the fold", 1, rig.views.count { it.folded })
+        rig.noTouch()
+    }
+
+    @Test
+    fun `the fold is a Stop too - the word about the enemy is gone, the unfold says so, and the next Auto does not say it again`() {
+        var before = emptyList<Int>()
+        // (1) the view is the answer itself: its text would say the opposite, so the unfold has the plain text of a rest
+        val rig = script(*word, "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") {
+            run(start(), plan, enemy, yes, { v ->
+                assertEquals(listOf(Phase.IDLE, "Wave 1. Enemy read: no rule", true, false), listOf(v.phase, v.text, v.word, v.dropped))
+                before = counts()
+                Tap.Fold
+            }, { v ->
+                assertEquals("folded: the word is gone, and no bar can say it yet", listOf(Phase.IDLE, true, false, false), listOf(v.phase, v.folded, v.word, v.dropped))
+                assertFalse("Stop does not count while the bar is folded", turns.tap(Tap.Stop))
+                Tap.Unfold
+            }, { v ->
+                assertEquals("the bar is back, and it says that the word is gone", listOf(Phase.IDLE, "Wave 1", false, true, false, before), listOf(v.phase, v.text, v.folded, v.dropped, v.word, counts()))
+                assertFalse("no word: Stop is dead at rest", v.takes(Button.STOP))
+                Tap.Auto
+            })
+        }
+        assertEquals("the step of the next Auto says nothing about the enemy", listOf("unknown", null), rig.said())
+        rig.noTouch()
+        // (2) a view that names a reason keeps its text, its code and its colour through the fold
+        val kept = script(*word, "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") {
+            run(start(), plan, *auto, { v ->
+                assertEquals(listOf(Phase.IDLE, "plan_gone", true), listOf(v.phase, v.code, v.word))
+                Tap.Fold
+            }, { _ -> Tap.Unfold }, { v ->
+                val had = views[views.size - 3]
+                assertEquals(listOf(Phase.IDLE, had.text, "plan_gone", had.said, had.look, false, true, false), listOf(v.phase, v.text, v.code, v.said, v.look, v.folded, v.dropped, v.word))
+                Tap.End
+            })
+        }
+        assertEquals(listOf("unknown", "unknown"), kept.said())
+        // (3) no word: the unfold says nothing about the enemy
+        val none = script("session/start" to START, "session/stop" to "{}") { run(start(), { _ -> Tap.Fold }, { _ -> Tap.Unfold }) }
+        assertTrue(none.views.none { it.dropped })
+    }
+
+    @Test
+    fun `the fold in each phase of rest - without a session, after a wave change and after a move that nobody judged - the same phase, text and colour come back`() {
+        // no session: nothing was ever sent, and nothing is sent
+        val off = script {
+            run({ v ->
+                assertEquals(listOf(Phase.OFF, true), listOf(v.phase, v.takes(Button.FOLD)))
+                Tap.Fold
+            }, { v ->
+                assertEquals(listOf(Phase.OFF, true), listOf(v.phase, v.folded))
+                assertFalse("no Start from a folded bar", turns.tap(Tap.Start(Settings())))
+                Tap.Unfold
+            }, { v ->
+                assertEquals(listOf(Phase.OFF, "Not connected", false), listOf(v.phase, v.text, v.folded))
+                Tap.End
+            })
+        }
+        assertEquals(listOf(Phase.OFF, Phase.CLOSED), off.phases)
+        for (result in listOf(CHANGED, SAME.replace("\"wave\": \"same\"", "\"wave\": \"unknown\""))) {
+            var before = emptyList<Int>()
+            val closed = script(*word, "plan" to CALM, "ticket" to TICKET, "confirm" to GO_ON, "result" to result, "session/stop" to "{}") {
+                run(start(), plan, enemy, yes, plan, go, { v ->
+                    assertTrue("${v.phase}", v.phase in setOf(Phase.CHANGED, Phase.UNSURE) && v.takes(Button.FOLD))
+                    before = counts()
+                    Tap.Fold
+                }, { v ->
+                    for (tap in everyTap(v)) assertFalse("${tap.button} while the bar is folded", turns.tap(tap))
+                    Tap.Unfold
+                }, { v ->
+                    val had = views[views.size - 3]
+                    assertEquals(listOf(had.phase, had.text, had.code, had.look, had.dropped, false, before), listOf(v.phase, v.text, v.code, v.look, v.dropped, v.folded, counts()))
+                    Tap.End
+                })
+            }
+            assertEquals("one move, before the fold", 1, closed.plays.size)
+        }
+    }
+
+    @Test
+    fun `the fold and another tap - a tap that waits for the worker wins against a Fold, a Stop wins against a Fold, and nothing wins against a Fold that the worker has`() {
+        // (1) Plan was tapped, and the worker has not taken it yet: the Fold is refused, and the plan is made with the bar on the screen
+        var tried = false
+        val plans = script("session/start" to START, "plan" to CALM, "session/stop" to "{}") {
+            afterTap = { v ->
+                if (v.phase == Phase.IDLE && !tried) {
+                    tried = true
+                    assertFalse("Plan waits for the worker: no Fold", turns.tap(Tap.Fold))
+                }
+            }
+            run(start(), plan)
+        }
+        assertTrue(tried && plans.views.none { it.folded })
+        // (2) a Fold waits for the worker: no other key counts, and the next view is the fold
+        tried = false
+        val folds = script("session/start" to START, "session/stop" to "{}") {
+            afterTap = { v ->
+                if (v.phase == Phase.IDLE && !v.folded && !tried) {
+                    tried = true
+                    for (tap in everyTap(v) - Tap.Stop) assertFalse("${tap.button} beside a Fold", turns.tap(tap))
+                }
+            }
+            run(start(), { _ -> Tap.Fold })
+        }
+        assertTrue(tried)
+        assertEquals("the fold, then End from the folded bar: the session is closed", listOf(true, Phase.CLOSED), listOf(folds.last.folded, folds.views.last().phase))
+        // (3) a Stop at rest beside a Fold (the word about the enemy is stored): the Stop wins, the bar stays, and the word is gone
+        tried = false
+        val stops = script(*word, "session/stop" to "{}") {
+            afterTap = { v ->
+                if (v.phase == Phase.IDLE && v.word && !tried) {
+                    tried = true
+                    assertTrue(turns.tap(Tap.Stop))
+                }
+            }
+            run(start(), plan, enemy, yes, { _ -> Tap.Fold })
+        }
+        assertTrue(tried)
+        assertEquals(listOf(Phase.IDLE, "Stopped", false, true, false), stops.last.let { listOf(it.phase, it.text, it.folded, it.dropped, it.word) })
+        assertTrue(stops.views.none { it.folded })
     }
 
     // ---- what the service must still hear (a result that did not arrive), and the wave steps
@@ -1745,6 +1914,45 @@ class TurnsTest {
             assertEquals(listOf(Phase.OFF, Phase.STARTING, Phase.IDLE, Phase.IDLE, Phase.CLOSED), phases)
             assertEquals(listOf("session/start", "session/stop"), service.calls)
         }
+    }
+
+    @Test
+    fun `a fault of the app while the bar is folded - the view of the fault is folded too, so the handle stays and only Unfold and End count`() {
+        // Review 150, L2: `Turns.show` gives each view the fold of the moment. The handlers of Fold and Unfold show their views with `again`, which lets nothing out. So the one way to a
+        // view of `show` while the bar is folded is a fault outside of a handler: the worker is interrupted while it waits for a tap.
+        FakeService { i, _ -> Act.Answer(200, if (i == 0) START else "{}") }.use { service ->
+            val none = object : FrameSource, TouchPlayer {
+                override fun capture() = throw AssertionError()
+                override fun device() = throw AssertionError()
+                override fun play(events: List<TouchEvent>, downBeforeMs: Long) = throw AssertionError()
+            }
+            val views = ArrayList<View>()
+            val taps = ArrayList<Boolean>()
+            lateinit var turns: Turns
+            turns = Turns(service.bridge(), none, none, Rig.FakeClock()) { v ->
+                views += v
+                when (views.size) {
+                    1 -> turns.tap(Tap.Start(Settings()))
+                    3 -> taps += turns.tap(Tap.Fold) // IDLE, "Wave 1"
+                    4 -> Thread.currentThread().interrupt() // the view of the fold: the worker goes to wait for a tap with the flag set
+                    5 -> taps += listOf(turns.tap(Tap.Plan), turns.tap(Tap.Auto), turns.tap(Tap.Stop), turns.tap(Tap.Fold)) // the view of the fault
+                }
+            }
+            turns.run()
+            assertEquals(listOf(Phase.OFF, Phase.STARTING, Phase.IDLE, Phase.IDLE, Phase.IDLE, Phase.CLOSED), views.map { it.phase })
+            assertEquals("the fold, and then the view of the fault with the fold", listOf(false, false, false, true, true), views.take(5).map { it.folded })
+            assertEquals(listOf("Fault in the app: InterruptedException", true), listOf(views[4].text, views[4].look))
+            assertEquals("the bar of that view has no key but the handle", listOf(true, true, false, false, false), listOf(Button.UNFOLD, Button.END, Button.PLAN, Button.STOP, Button.FOLD).map { views[4].takes(it) })
+            assertEquals("the Fold counted, and no tap of the view of the fault", listOf(true, false, false, false, false), taps)
+            assertEquals(listOf("session/start", "session/stop"), service.calls)
+        }
+    }
+
+    @Test
+    fun `a view names a reason by its code, by the short text of the service, or by look alone`() {
+        // Review 150, L3: the third part had no test. No view of today has the word of the user with `look` alone; the rule is there so that a brown bar stays brown after a Stop at rest.
+        fun view(code: String? = null, look: Boolean = false, said: String? = null) = View(Phase.IDLE, "x", code, emptyList(), look, 1, false, null, said = said, word = true)
+        assertEquals(listOf(false, true, true, true), listOf(view().reasoned, view(code = "too_late").reasoned, view(said = "The picture was too old.").reasoned, view(look = true).reasoned))
     }
 
     @Test

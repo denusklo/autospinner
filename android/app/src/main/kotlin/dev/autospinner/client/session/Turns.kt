@@ -32,6 +32,11 @@ import kotlin.concurrent.withLock
  *   step says the word again, and the service asks again. The service of today forgets the word at each wave step (`core.wave`), so the step of Auto or Plan must say again a word that still counts.
  *   No text of the service decides here: only its codes.
  * - Stop at rest (review 137, M1): in IDLE the tap counts only while the app has such a word. It takes the word away and shows that, and it does nothing else: no picture, no call, no touch.
+ *   A view that names a reason (a refusal, a stop of auto, a fault, "look at the game") stays on the bar, with the words that the word is gone in front of it (work order 150, [again]).
+ * - The fold (work order 150): [Tap.Fold] counts only while the app rests without a path and without a question, and the worker itself sets [folded] at the moment it takes the tap, at the top
+ *   of its loop: nothing of a turn is under way then. From there until the worker has shown the view of [Tap.Unfold], [tap] refuses every tap but Unfold and End. So no plan, no picture, no call to
+ *   the PC and nothing for the helper can start while only the handle is on the screen, and auto and a move are never folded. A fold is a Stop too: the word about the enemy is gone ([doubt]).
+ *   Unfold shows the view that the bar had, and starts nothing.
  * - Auto: when the service refuses a live picture and asks for another one of the same screen (`again` beside `refused`), the app takes a new ticket and a new picture, inside the number of tries that the
  *   service names ([more]). The touch needs the GO for the newest picture, as each touch.
  * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
@@ -44,6 +49,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var open: String? = null // the ID of the plan on the screen
     private var asks = false // the app has an answer to the question of the service about the enemy: "Enemy read" counts
     private var keeps = false // the view on the screen is IDLE, and the app has a "no rule" of the user that counts: Stop counts there, to take it away
+    private var folded = false // only the handle of the bar is on the screen: no tap counts but Unfold and End. The worker sets it in [next] and takes it back in [again]
     private var pending: Tap? = null
     private var stop = false
     private var end = false
@@ -67,6 +73,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var refused = emptyList<String>() // the plans that the user refused on this board
     private var question: Question? = null
     private var owed: Report? = null
+    private var seen: View? = null // the view on the screen
 
     /** What the service must still hear about a plan that got a GO, or perhaps got one. */
     private class Report(val plan: String, val touch: String, val downToUpMs: Long? = null)
@@ -77,10 +84,14 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     /** Go on with a plan: on the frame that the service has, or (null) on a new one. */
     private class Next(val frame: String?)
 
-    /** True when the tap counts. A tap that is not for this phase or not for this plan is dropped, never kept for later. */
+    /**
+     * True when the tap counts. A tap that is not for this phase or not for this plan is dropped, never kept for later.
+     * Folded (work order 150): only the tap on the handle and the end of the overlay count, whatever the phase is. A Fold counts in the four phases of rest; a tap that waits for the worker, a Stop
+     * and an End win against it ([next], [show]).
+     */
     fun tap(tap: Tap): Boolean = lock.withLock {
         val rests = tap == Tap.Stop && phase == Phase.IDLE && keeps // the one tap that counts by more than the phase ([View.takes]). Without a word Stop stays dead at rest
-        val wrong = (tap.button !in phase.buttons && !rests) || (tap is Tap.Go && tap.plan != open) || (tap is Tap.Replan && tap.plan != open) || (tap == Tap.Enemy && !asks) ||
+        val wrong = if (folded) tap != Tap.Unfold && tap != Tap.End else (tap.button !in phase.buttons && !rests) || (tap is Tap.Go && tap.plan != open) || (tap is Tap.Replan && tap.plan != open) || (tap == Tap.Enemy && !asks) ||
             (tap is Tap.Wave && ((phase == Phase.CHANGED && !tap.step.next) || tap.step.iconRead != null)) // "no rule" is said with Enemy read only
         when {
             wrong -> return false
@@ -129,6 +140,9 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val tap = if (end) Tap.End else if (stop) Tap.Stop else pending!!
         stop = false
         pending = null
+        // The worker is here, at the top of its loop, and takes the Fold: no call, no picture and no touch of a turn is under way. In the same step under the lock the fold begins, so
+        // no other tap can come between the Fold and its view.
+        if (tap == Tap.Fold) folded = true
         tap
     }
 
@@ -151,9 +165,43 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         Tap.No -> if (plan != null) ready() else rest(if (unsure) "Look at the game: is it still wave $wave?" else "Wave $wave")
         Tap.Stop -> {
             doubt() // work order 137, decision 7: after Stop the user can play by hand, and the app does not see that
-            rest("Stopped") // from IDLE (a Stop at rest, which counts only for this) there is nothing more to end: the word is gone, the view says so, and nothing is sent
+            // From IDLE (a Stop at rest, which counts only for this) there is nothing more to end: the word is gone, the view says so, and nothing is sent. Work order 150, point 6 (review 137,
+            // N1): a view at rest that names a reason keeps it. Before, "Stopped" came in the place of the stop text of auto, and a brown bar became a normal one.
+            if (seen?.let { it.phase == Phase.IDLE && it.reasoned } == true) again() else rest("Stopped")
         }
+        Tap.Fold -> {
+            // A view without a reason that has the word (it can be the answer itself, "Wave 1. Enemy read: no rule") would say the opposite of what the fold does to the word: the unfold
+            // then shows the plain text of a rest. A view that names a reason keeps it.
+            val plain = if (icon != null && seen?.reasoned == false) "Wave $wave" else null
+            doubt() // a Stop too: the user goes to the keys of the game below the bar, and the app does not see what he does there
+            again(text = plain) // [next] has set [folded]
+        }
+        Tap.Unfold -> again(unfold = true)
         Tap.End -> Unit
+    }
+
+    /**
+     * The view that is on the screen, one more time (work order 150). For the three taps that start nothing and change no phase: Fold, Unfold, and a Stop at rest on a view that names a reason.
+     * The phase, the text, the code, the cells and the colour stay ([text]: another text, for a view whose own text is about the word that the tap took away). What changes: the fold, and
+     * the word about the enemy ([View.word], [View.dropped]). No picture, no call to the PC and nothing for the helper is on this way.
+     */
+    private fun again(unfold: Boolean = false, text: String? = null) {
+        val view = lock.withLock {
+            val old = seen!!
+            if (unfold) folded = false
+            // The bar says one time that "no rule" is gone. A folded bar cannot say it: then the view of the unfold does.
+            val dropped = old.dropped || (gone && !folded && old.phase != Phase.OFF)
+            if (dropped) gone = false
+            keeps = old.phase == Phase.IDLE && icon != null
+            pending = null
+            stop = false // a second Stop beside the first one: the word is gone already ([doubt] in [handle]); folded, no Stop is taken
+            old.again(dropped, icon != null, folded, text).also { seen = it }
+        }
+        try {
+            screen.show(view)
+        } catch (_: Throwable) {
+            // as each view at rest ([show]): nothing follows it
+        }
     }
 
     // ---- the calls before a turn
@@ -619,7 +667,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             keeps = next == Phase.IDLE && icon != null
             pending = null
             if (still) stop = false
-            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null)
+            // [folded] is true here only after a fault in the app while the bar is folded: the handle stays, and the view of the unfold says what happened.
+            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null, folded).also { seen = it }
         }
         try {
             screen.show(view)

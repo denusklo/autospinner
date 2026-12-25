@@ -8,6 +8,7 @@ import dev.autospinner.client.root.Timing
 import dev.autospinner.client.session.FrameSource
 import dev.autospinner.client.session.Played
 import dev.autospinner.client.session.TouchPlayer
+import java.io.IOException
 import java.lang.reflect.InvocationTargetException
 
 /** A helper process that runs: its capture, its finger and its end. */
@@ -63,13 +64,23 @@ class Helpers(private val open: () -> Hand) : FrameSource, TouchPlayer, Timed {
     private fun <T> ask(call: (Hand) -> T): T {
         if (doubt) renew()
         doubt = true
-        return call(hand!!).also { doubt = false }
+        return try {
+            call(hand!!).also { doubt = false }
+        } catch (e: IOException) {
+            val text = e.message
+            if (text == null || said(text) == text) throw e
+            throw IOException(said(text), e) // the same fault, with a text that is true for the keys of this app
+        }
     }
 
     /** Never starts a helper: the finger is the one that made the picture for the GO. */
     override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played {
         val h = hand ?: return Played.NotSent("No root helper")
-        return h.player.play(events, downBeforeMs).also { if (it !is Played.Sent) doubt = true }
+        return when (val played = h.player.play(events, downBeforeMs).also { if (it !is Played.Sent) doubt = true }) {
+            is Played.NotSent -> Played.NotSent(said(played.why))
+            is Played.Uncertain -> Played.Uncertain(said(played.why))
+            is Played.Sent -> played
+        }
     }
 
     /** Of the helper that played. Never a number of an older touch: the helper forgets them when it is asked to play. */
@@ -83,6 +94,17 @@ class Helpers(private val open: () -> Hand) : FrameSource, TouchPlayer, Timed {
 
     /** From any thread: do not wait for the answer to the question for root any more. */
     fun cancel() = synchronized(lock) { opening?.interrupt() ?: Unit }
+
+    companion object {
+        /** The last words of the root helper when it has gone (`root/RootHelper.kt`). No screen of the app has a key Start at that moment: the bar says Plan there, and the test screen has two lists. */
+        const val START = "Tap Start"
+
+        /** What is true on both screens: this class starts a new helper before the next picture or the next question about the phone ([ask]). */
+        const val AGAIN = "Tap again: the app starts a new helper"
+
+        /** Work order 150, point 4: the text of a helper for the user, with the words about a key that the screen does not have replaced. Each other text stays as it is. */
+        fun said(text: String) = if (text.endsWith(START)) text.removeSuffix(START) + AGAIN else text
+    }
 }
 
 /**

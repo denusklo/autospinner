@@ -51,10 +51,17 @@ class HiddenFramesTest {
 
     private fun hidden(windows: Windows, source: FrameSource) = HiddenFrames(windows, source, Rig.FakeClock()) {}
 
-    private fun picture(lamp: Boolean = false, format: Format? = Format.RECORDER): Frame {
+    private fun picture(lamp: Boolean = false, format: Format? = Format.RECORDER, mark: Lamp.Mark = Lamp.BAR): Frame {
         val bytes = ByteArray(540 * 1170 * 3) { 40 }
-        if (lamp) for (y in Lamp.Y until Lamp.Y + Lamp.SIZE) for (x in Lamp.X until Lamp.X + Lamp.SIZE) for (i in 0..2) bytes[(y / 2 * 540 + x / 2) * 3 + i] = if (i == 1) 3 else -4
+        if (lamp) for (y in mark.y until mark.y + Lamp.SIZE) for (x in mark.x until mark.x + Lamp.SIZE) for (i in 0..2) bytes[(y / 2 * 540 + x / 2) * 3 + i] = if (i == 1) 3 else -4
         return Frame(bytes, 1, device, format)
+    }
+
+    /** A frame with these colours at the eight points of the two squares (the four of the bar, then the four of the handle), and grey everywhere else. */
+    private fun withPoints(levels: List<Int>): Frame {
+        val bytes = ByteArray(540 * 1170 * 3) { 40 }
+        (Lamp.points(Lamp.BAR) + Lamp.points(Lamp.HANDLE)).forEachIndexed { n, (x, y) -> for (i in 0..2) bytes[(y * 540 + x) * 3 + i] = levels[n * 3 + i].toByte() }
+        return Frame(bytes, 1, device, Format.RECORDER)
     }
 
     @Test
@@ -81,6 +88,51 @@ class HiddenFramesTest {
         assertFalse(Lamp.isOn(picture(lamp = true, format = null)))
         val one = picture(lamp = true).also { it.bytes[((Lamp.Y + 6) / 2 * 540 + (Lamp.X + 6) / 2) * 3 + 1] = 100 } // one other point: a coloured thing of the game
         assertFalse(Lamp.isOn(one))
+    }
+
+    // ---- work order 150: the handle of a folded bar
+
+    @Test
+    fun `a picture with the handle of a folded bar on it is refused too - its own square, at its own place`() {
+        val handle = picture(lamp = true, mark = Lamp.HANDLE)
+        assertEquals("the handle of the bar is still on it", assertThrows(IOException::class.java) { hidden(Fake(), source { handle }).capture() }.message)
+        assertEquals("the bar is still on it", assertThrows(IOException::class.java) { hidden(Fake(), source { picture(lamp = true) }).capture() }.message)
+        assertEquals("the windows come back after a picture that is thrown away", listOf("hide", "capture", "unhide", "hide", "capture", "unhide"), log)
+        // each square is seen for itself: the handle is not the bar
+        assertEquals(listOf(true, false, false, true), listOf(Lamp.isOn(handle, Lamp.HANDLE), Lamp.isOn(handle), Lamp.isOn(picture(lamp = true), Lamp.HANDLE), Lamp.isOn(picture(lamp = true))))
+        assertFalse(Lamp.isOn(picture(), Lamp.HANDLE))
+        assertFalse(Lamp.isOn(picture(lamp = true, format = null, mark = Lamp.HANDLE), Lamp.HANDLE))
+        assertFalse(Lamp.isOn(Frame(ByteArray(8), 1, device, Format.RECORDER), Lamp.HANDLE))
+        for ((x, y) in Lamp.points(Lamp.HANDLE)) { // each of the four points must have the colour: one other point is a thing of the game
+            val one = picture(lamp = true, mark = Lamp.HANDLE).also { it.bytes[(y * 540 + x) * 3 + 1] = 100 }
+            assertFalse("$x,$y", Lamp.isOn(one, Lamp.HANDLE))
+        }
+        // the square is inside the window of the handle, and each point that the check reads is inside the square
+        val mark = Lamp.HANDLE
+        assertTrue(mark.x >= Handle.LEFT && mark.y >= Handle.TOP && mark.x + Lamp.SIZE <= Handle.LEFT + Handle.WIDTH && mark.y + Lamp.SIZE <= Handle.TOP + Handle.HEIGHT)
+        for (m in listOf(Lamp.BAR, Lamp.HANDLE)) for ((x, y) in Lamp.points(m)) assertTrue("$x,$y", 2 * x in m.x + 2 until m.x + Lamp.SIZE - 2 && 2 * y in m.y + 2 until m.y + Lamp.SIZE - 2)
+        assertEquals("the points of the fixture `lamp/points.txt`", listOf(7 to 1079, 13 to 1079, 7 to 1085, 13 to 1085, 92 to 7, 98 to 7, 92 to 13, 98 to 13), Lamp.points(Lamp.BAR) + Lamp.points(Lamp.HANDLE))
+    }
+
+    @Test
+    fun `the recorded frames of the game - no square of the app on any of them, and the square of the bar on each recorded picture that shows the bar`() {
+        // The values of the eight points in each recorded raw frame (3,012 frames, 20 distinct sets): the real check must accept each of them, with the old square and with the new one.
+        val rows = javaClass.getResource("/lamp/points.txt")!!.readText().lines().filter { it.isNotBlank() && !it.startsWith("#") }.map { line -> line.trim().split(' ').map { it.toInt() } }
+        assertEquals(20, rows.size)
+        for (row in rows) {
+            assertEquals(24, row.size)
+            val frame = withPoints(row)
+            assertFalse("$row", Lamp.isOn(frame) || Lamp.isOn(frame, Lamp.HANDLE))
+            hidden(Fake(), source { frame }).capture() // the whole guard takes it
+        }
+        // How far the recorded points of the handle square are from the colour of the lamp: the nearest one is 158 levels away in its worst channel, and the rule wants all three inside 60.
+        val nearest = rows.minOf { row -> row.drop(12).chunked(3).minOf { (r, g, b) -> maxOf(255 - r, g, 255 - b) } }
+        assertEquals(158, nearest)
+        // Each of the 87 recorded pictures of 2026-12-25 that show the bar (screen captures, 1080x2340) has exactly 255,0,255 at the four points of its square; the 187 others do not.
+        // No picture of the handle exists yet: the first one comes from the phone session (android/README.md).
+        val bar = withPoints(List(4) { listOf(255, 0, 255) }.flatten() + rows[0].drop(12))
+        assertTrue(Lamp.isOn(bar))
+        assertEquals("the bar is still on it", assertThrows(IOException::class.java) { hidden(Fake(), source { bar }).capture() }.message)
     }
 
     // ---- the helper process
@@ -118,6 +170,35 @@ class HiddenFramesTest {
         assertEquals("after a doubt it is examined", listOf("play b", "device b", "capture b"), log)
         helpers.close()
         assertEquals("close b", log.last())
+    }
+
+    @Test
+    fun `a helper that has gone - its text names no key that the screen does not have, and the next picture starts a new helper`() {
+        // Work order 150, point 4. `RootHelper` ends its text with "Tap Start". The bar has no key Start in a session (it says Plan), and the test screen has none at all.
+        val gone = "The root helper is gone (it has ended). Tap Start"
+        val source = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "android/app/src/main/kotlin/dev/autospinner/client/root/RootHelper.kt") }.first { it.isFile }.readText()
+        assertTrue("the text of the root helper still ends with these words", "). ${Helpers.START}\")" in source)
+        assertEquals("The root helper is gone (it has ended). Tap again: the app starts a new helper", Helpers.said(gone))
+        for (other in listOf("No root: denied", "late: 9 ms. The whole list was played, and the finger is up", "Tap Start first", "")) assertEquals(other, Helpers.said(other))
+        val dead = ArrayList<Boolean>() // one for each helper that was opened
+        val helpers = Helpers {
+            val n = dead.size
+            dead += false
+            Hand(object : FrameSource {
+                override fun capture() = if (dead[n]) throw IOException(gone) else picture()
+                override fun device() = if (dead[n]) throw IOException(gone) else device
+            }, object : TouchPlayer {
+                override fun play(events: List<TouchEvent>, downBeforeMs: Long) = if (dead[n]) Played.NotSent(gone) else Played.Uncertain(gone)
+            }) {}
+        }
+        helpers.capture()
+        dead[0] = true
+        assertEquals("the picture of this turn fails, with the true words", Helpers.said(gone), assertThrows(IOException::class.java) { helpers.capture() }.message)
+        assertEquals("the finger never starts a helper", Helpers.said(gone), (helpers.play(emptyList(), 0) as Played.NotSent).why)
+        assertEquals(1, dead.size)
+        helpers.capture() // "tap again": the next picture starts a new helper
+        assertEquals(2, dead.size)
+        assertEquals("a touch that is not sure has the same words", Helpers.said(gone), (helpers.play(emptyList(), 0) as Played.Uncertain).why)
     }
 
     @Test

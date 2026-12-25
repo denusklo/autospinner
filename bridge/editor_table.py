@@ -1,0 +1,555 @@
+"""Work order 136 (ED-0 of the board editor, issue #87): what would an answer from the phone open? Recorded planning frames through the real service. Replay only: no phone, no adb. No tool is changed.
+
+    python bridge/editor_table.py --copy DIR                                  a copy of the saved answers of the user (`review` and `labelled`) in DIR. Every other command needs such a copy
+    python bridge/editor_table.py --list LIST                                 every recorded planning frame, one line of JSON each (the same picture once)
+    python bridge/editor_table.py --frames LIST --store DIR --out OUT         (1) how the plan of each frame ends today
+    python bridge/editor_table.py --answers OUT1 --store DIR --out OUT        (2) a frame that ends in `unknown_rune` or `answer_missing`: an answer for each cell that the PC names, and plan again
+    python bridge/editor_table.py --wrong --store DIR --out OUT               (3) the saved rune answers of the user against the colour that the reader gives for the same cell
+    python bridge/editor_table.py --time --store DIR [--rounds 3]             (4) the time of a plan before and after a change of `provisional.jsonl` alone
+    python bridge/editor_table.py --tables OUT [OUT ...]                      the tables of (1), (2) and (3) from these files
+
+--part I/N does every N-th line (each part needs its own copy: --store). The process and its node processes run below normal priority.
+
+An answer here is what the design (section 4.2) gives to an answer of the app: a provisional record for one cell of the planning frame, the colour that the reader gave, normal or enhanced, no special
+handling. The store has no source `app` yet (order ED-1), so the record names a model and `app_rule` stands in the place of the policy; `policy_today` says what judge-policy.json lets count today.
+"""
+import argparse
+from collections import Counter
+import contextlib
+import ctypes
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import seam  # noqa: E402  (the import path of the tools)
+import board_answers  # noqa: E402
+import clock as clocks  # noqa: E402
+import cv2  # noqa: E402
+import drag  # noqa: E402
+import judge_policy  # noqa: E402
+import judge_store  # noqa: E402
+import known_states  # noqa: E402
+import nodepool  # noqa: E402
+import reduced_table  # noqa: E402
+import replay_client  # noqa: E402
+import replay_session  # noqa: E402
+import review_queue  # noqa: E402
+import special_cells  # noqa: E402
+import turn  # noqa: E402
+
+ASKED = ('unknown_rune', 'answer_missing')   # the refusals that name a rune the PC does not know
+STATES = 20_000                              # the work of one search (the one of the tests of the bridge): the same on every run; a search that finds no path in it is asked again without the rules of the wave
+MODEL = 'anthropic/claude-opus-5-5'          # a model of judge-policy.json: the store takes a record of a listed model only
+COLOURS = tuple(v.lower() for v in turn.NAMES.values())
+MOST = 30                                    # cells of a board
+
+
+# ---- the copy of the saved answers ---------------------------------------------------------------------------------------------------
+def copy_store(to):
+    """`review` and `labelled` of the main folder in TO. The originals are only read."""
+    real = replay_session.main_folder() / 'phone' / 'datasets'
+    for name in ('review', 'labelled'):
+        shutil.copytree(real / name, Path(to) / name)
+
+
+@contextlib.contextmanager
+def answers_from(store):
+    """The tools read their saved answers from the copy STORE. A real store is refused here, and the eval marker makes every writer of the tools refuse it too."""
+    review = Path(store).resolve() / 'review'
+    if any(review == real or real in review.parents or review in real.parents for real in review_queue.real_stores()):
+        raise ValueError('--store names the real answers of the user: make a copy with --copy')
+    if not (review / 'labels.csv').is_file():
+        raise ValueError('--store: no copy there (make one with --copy)')
+    with patch.dict(os.environ, {'TOS_REVIEW': str(review), review_queue.SANDBOX_ENV: '1'}), patch.object(known_states, 'REVIEW', review):
+        yield review
+
+
+def app_rule(review, record, policy, klass):
+    """In the place of judge_store.decide: the rule of the design for an answer of the app (section 4.2): one of the six colours, normal or enhanced, no special handling. The colour is not
+    compared here (rule b of turn.ordinary compares it with the label of the reader)."""
+    ok = record['base'] in COLOURS and record['states'] in (['normal'], ['enhanced']) and record['handling'] == review_queue.ORDINARY
+    return ok, '' if ok else 'not an answer that the app can give'
+
+
+# ---- the recorded planning frames ----------------------------------------------------------------------------------------------------
+def recorded(shots):
+    """Every planning frame of the phone in the run folders: the reference of a spin.sh move or of a drag with a typed plan (actions.log), and the frames of turn.py (turns.jsonl)."""
+    for top in reduced_table.folders(shots):
+        for root, below, names in os.walk(top):
+            below.sort()
+            folder, place = Path(root), Path(root).relative_to(shots).as_posix()
+            if 'actions.log' in names:
+                for t in replay_session.parse_actions(folder):
+                    if t.ref and (folder / t.ref).is_file():
+                        live = folder / t.gate['id'] if t.gate and (folder / t.gate['id']).is_file() else None
+                        yield dict(name=f'{place}/{t.name}', file=f'{place}/{t.ref}', kind='spin.sh' if t.kind == 'spin' else 'typed plan', options=t.options, then=replay_session.live_state(t),
+                                   live=live and live.relative_to(shots).as_posix())
+            if 'turns.jsonl' in names:
+                for line in (folder / 'turns.jsonl').read_text(encoding='utf-8').splitlines():
+                    row = json.loads(line)
+                    if row.get('image') and (folder / row['image']).is_file():
+                        yield dict(name=f'{place}/{Path(row["image"]).stem}', file=f'{place}/{row["image"]}', kind='turn.py', options=row.get('flags') or [], then=str(row.get('reason') or 'played')[:120], live=None)
+
+
+def pixels(path):
+    """The raw bytes of a recorded frame, as the app sends it, or None for a picture that the recorder did not make (a native picture: the service takes no such frame for a plan)."""
+    raw, _, kind = seam.decode(path.read_bytes())
+    return raw if kind in ('raw', 'png540') else None
+
+
+def listed(shots):
+    """`recorded`, the same picture once (the one of a tool with options before a typed plan), each with the name of its board: the first frame of the same run folder that shows the same board."""
+    seen, boards = {}, {}
+    for case in recorded(shots):
+        raw = pixels(shots / case['file'])
+        if raw is None:
+            continue
+        key = sha256(raw).hexdigest()
+        if key in seen:
+            seen[key]['also'].append(case['name'])
+            if seen[key]['kind'] == 'typed plan' != case['kind']:
+                seen[key].update({k: case[k] for k in ('name', 'kind', 'options', 'then')})
+            seen[key]['live'] = seen[key]['live'] or case['live']
+            continue
+        board, near = drag.board(drag.raw_frame(raw)).copy(), boards.setdefault(case['name'].rpartition('/')[0], [])
+        first = next((name for name, other in reversed(near) if reduced_table.same_board(other, board)), None)
+        if first is None:
+            near.append((case['name'], board))
+            del near[:-12]
+        seen[key] = dict(case, board=first or case['name'], also=[])
+    return list(seen.values())
+
+
+# ---- what a refusal says ---------------------------------------------------------------------------------------------------------------
+def said(text, rows=None):
+    """(by which check, [(cell, label of the reader or None)]) of the TEXT of a refusal. ROWS: the board as the solver read it, for the check that names a cell without its label."""
+    found = re.search(r'ABORT=unknown-or-special ([0-5],[0-4]):(\S+)', text)
+    if found:
+        return 'solver', [(found[1], found[2])]
+    found = re.search(r'unknown_or_special_cell:([0-5],[0-4])', text)
+    if found:
+        x, y = map(int, found[1].split(','))
+        return 'cell check', [(found[1], rows[y][x] if rows else None)]
+    found = re.search(r'without a user answer: (.*?)\. No touch', text)
+    if found:
+        return 'gate', re.findall(r'([0-5],[0-4]):(\S+) \(', found[1])
+    found = re.search(r'([a-z_]+)_answer_missing:((?:[0-5],[0-4] ?)+)', text)
+    if found:
+        return f'state {found[1]}', [(cell, None) for cell in found[2].split()]
+    return 'other', []
+
+
+def colours_of(label):
+    """The colours that a LABEL of the reader names, best first: `Dark+` one, `Badge?Heart/Fire` two, `Hurricane` none."""
+    return [name.lower() for name in re.findall('|'.join(turn.NAMES.values()), label or '')]
+
+
+def look_of(label):
+    """The LABEL without its colour: what the reader calls the rune (`plain`, `^`, `+` ...)."""
+    if label is None:
+        return 'no label'
+    if label.startswith('Badge?'):
+        return 'Badge?'
+    return re.sub('^(?:' + '|'.join(turn.NAMES.values()) + ')', '', label) or 'plain'
+
+
+# ---- the service and the app ------------------------------------------------------------------------------------------------------------
+class Desk:
+    """The real service of the bridge in this process, with the answers of a copy, and an app that asks it (preview). The text reading of the screen is a stand-in (no plan here depends on it)."""
+    SCREEN = dict(warnings=[], result=False, dialog=[], buttons=[], transition=False, hp=(900, 1000), enemy_cd=None, cd_complete=False)
+
+    def __init__(self, shots, review, runs, states=STATES, clock=None):
+        self.shots, self.review, self.clock = shots, review, clock or clocks.Hand()
+        self.service = replay_client.Service(runs, warm=False, clock=self.clock, speeds=dict(full=(('--search-ms=0', f'--search-states={states}'), None)))
+        self.bridge = self.service.bridge
+        self.bridge.seam.pool, self.bridge.reader = nodepool.Pool(), object()   # ready node processes, no text reader
+        self.app, self.covered, self.marks = self.service.app(), [], 0
+        self.patches = [patch.object(turn, 'scan', lambda *_: dict(self.SCREEN)), patch.object(special_cells.PreTouch, '_require', self._require(special_cells.PreTouch._require))]
+        for p in self.patches:
+            p.start()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        for p in self.patches:
+            p.stop()
+        self.app.http.close()
+        self.service.__exit__()
+
+    def _require(self, real):
+        """The gate, with a note of the cells that it lets pass because an answer names exactly these pixels."""
+        def require(pre, full, cells):
+            real(pre, full, cells)
+            self.covered += [f'{x},{y}' for x, y, _ in cells]
+        return require
+
+    @property
+    def session(self):
+        return self.bridge.session
+
+    def another(self, raw):
+        """The same picture as a new capture."""
+        self.marks += 1
+        return replay_client.another(raw, 1 + self.marks % 250)
+
+    def start(self, case, rules=True):
+        """A session with the recorded options of CASE as far as the app can set them. RULES false: without the rules of the wave. Returns the options that were left out."""
+        if self.session:   # 2 MB for each plan
+            shutil.rmtree(self.session.folder, ignore_errors=True)
+        fields, left = replay_client.fields_of(replay_session.Turn(name='', options=case['options']))
+        flags = fields['flags']
+        for typed in ('--beam', '--max-path'):   # the size of the old search
+            flags.pop(typed, None)
+        if not rules:
+            left, fields = left + [f'{k}={v}' for k, v in flags.items()], dict(flags={'--shield-rule': 'keep_one'})
+        try:
+            self.app.start(**fields)
+        except ValueError as error:   # a team that is no complete profile, a defender that is not in the list
+            left = left + [f'{k}={v}' for k, v in fields.items() if k != 'flags'] + [str(error)[:120]]
+            fields = dict(flags=flags)
+            self.app.start(**fields)
+        self.fields = fields
+        return left
+
+    def ask(self, case, rules=True):
+        """The answer of the service for the planning frame of CASE in a new session."""
+        raw = pixels(self.shots / case['file'])
+        left = self.start(case, rules)
+        if replay_client.arena(raw):   # the first wave of the arena: the user has read the enemy
+            self.app.read(self.another(raw), self.fields.get('defender', 'unlisted'))
+        return dict(self.told(lambda: self.app.plan(raw), raw), left=left)
+
+    def told(self, call, raw=None):
+        """The answer of CALL as one row: a path, or the refusal with its cells; and what the saved answers did for it."""
+        log, self.covered = self.session.folder / 'actions.log', []
+        before = log.stat().st_size
+        answer = call()
+        if 'need' in answer and raw is not None:   # GO and END marks are read over several captures: the recording has one
+            answer = self.app.plan(*(self.another(raw) for _ in range(answer['need']['frames'])))
+        with log.open(encoding='utf-8') as text:
+            text.seek(before)
+            lines = text.read()
+        plan = self.session.folder / f't{self.session.turn:03d}.log'
+        facts = replay_session.plan_facts(plan.read_text(encoding='utf-8-sig', errors='replace') if plan.is_file() else '')
+        refused = answer.get('refused') or {}
+        check, cells = said(refused.get('text', ''), facts['rows'])
+        row = dict(code=refused.get('code', 'path' if 'plan' in answer else 'need'), text=refused.get('text', '')[:400], check=check if refused else None, cells=cells or [(c, None) for c in refused.get('cells', ())],
+                   planned=facts['path'] is not None, ms=answer.get('ms'),
+                   by_answer=dict(solver=re.findall(r'cell ([0-5],[0-4]): read as \S+, passed to the solver as \w+ \(rule b', lines), check=re.findall(r'cell ([0-5],[0-4]) \w+: accepted by rule b', lines), gate=sorted(set(self.covered))))
+        if 'plan' in answer:
+            row.update(plan=answer['plan'], board=answer['board'])
+        if answer.get('frame_ids'):
+            self.frame = answer['frame_ids'][0]
+        return row
+
+    def again(self):
+        """The plan once more on the frame of the last `ask`, by its ID, as after an answer of the app (design, section 3.4)."""
+        return self.told(lambda: self.app.plan(frame=self.frame))
+
+    def confirm(self, plan, live):
+        """The check before the touch on the LIVE frame, as one row: code `go` or the one of the refusal. After a GO the app says that it did not touch."""
+        answer = self.app.confirm(plan, lambda: live)
+        if answer.get('go'):
+            self.app.result(plan, None, touch='not_sent')
+        refused = answer.get('refused') or {}
+        return dict(code=refused.get('code', 'go'), text=refused.get('text', '')[:200], age_ms=answer.get('age_ms'), ms=answer.get('ms'))
+
+
+# ---- (2) an answer for every cell that the PC names --------------------------------------------------------------------------------------
+class Answers:
+    """The answers of the app in the copy REVIEW: an item for the cell, as the pane tool makes it (ask_user.ask), and a provisional record (judge_store.put). `clear` takes them back."""
+
+    def __init__(self, review, pictures):
+        import ask_user   # not above: at its import it looks where the data of the main folder is
+        self.review, self.pictures, self.make = review, pictures, ask_user.ask
+        self.sheets = {path: path.read_bytes() for path in (review / 'labels.csv', review / judge_store.STORE) if path.is_file()}
+        self.before = {folder: set(os.listdir(folder)) for folder in (review / 'items', review / 'questions')}
+        self.policy, self.decide, self.uses = judge_policy.load(), judge_store.decide, []
+
+    @contextlib.contextmanager
+    def count(self):
+        """The answers count by the rule of the design. The line of each use is kept here and not written: the file of the uses lies in the review folder, and each new line makes the service
+        read every saved answer again (what this costs: `--time`)."""
+        with patch.object(judge_store, 'decide', app_rule), patch.object(judge_store, '_append', lambda _review, _name, line: self.uses.append(line)):
+            yield self
+
+    def picture(self, raw):
+        """The PNG of a raw frame that the items of its cells cite."""
+        path = self.pictures / f'{sha256(raw).hexdigest()[:16]}.png'
+        if not path.is_file():
+            cv2.imwrite(str(path), drag.raw_frame(raw))
+        return path
+
+    def clear(self):
+        for path, content in self.sheets.items():
+            if path.read_bytes() != content:
+                path.write_bytes(content)
+        for folder, names in self.before.items():
+            for name in set(os.listdir(folder)) - names:
+                shutil.rmtree(folder / name) if (folder / name).is_dir() else (folder / name).unlink()
+
+    def give(self, picture, cell, colour, state):
+        """An answer for CELL of the frame PICTURE. dict(refused: why the store takes no such record; today: why judge-policy.json lets it not count on a phone); '' where it does."""
+        _, (key,) = self.make(picture.parent, [cell], image=picture.name, review=self.review, reask=True)
+        record = judge_store.make_record(key, MODEL, dict(base=colour, states=[state], handling=review_queue.ORDINARY, confidence=1, reason='work order 136: as an answer of the app'))
+        try:
+            judge_store.put(self.review, record)
+        except judge_store.StoreError as error:
+            return dict(refused=str(error)[:200], today='')
+        return dict(refused='', today=self.decide(self.review, record, self.policy, 'phone')[1])
+
+
+def chain(desk, answers, picture, start, colour_of, state, most=MOST):
+    """START is a plan that stopped on cells that the PC does not know. An answer for each of them, the plan again, and so on until a path, another stop, or a stop that names no new cell.
+    COLOUR_OF(cell, label): the colour of the answer. Returns one row for each round of answers: dict(answers, then = how the plan now ends, doors = the checks that used an answer)."""
+    answers.clear()
+    now, given, rounds = start, set(), []
+    while now['code'] in ASKED and len(rounds) < most:
+        new = [(cell, label) for cell, label in now['cells'] if cell not in given]
+        if not new:
+            break
+        given |= {cell for cell, _ in new}
+        put = [dict(cell=cell, label=label, colour=colour_of(cell, label), **answers.give(picture, cell, colour_of(cell, label), state)) for cell, label in new]
+        answers.uses = []
+        now = desk.again()
+        rounds.append(dict(answers=put, then=now, doors=sorted({use['what'] for use in answers.uses})))
+    return rounds
+
+
+# ---- the commands ---------------------------------------------------------------------------------------------------------------------
+def quiet():
+    """This process and every process that it starts run below normal priority."""
+    if sys.platform == 'win32':
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)
+    cv2.setNumThreads(1)
+
+
+def first(desk, case):
+    """(1) How the plan of one recorded frame ends today."""
+    row = desk.ask(case)
+    if row['code'] not in ('path', *ASKED):   # another stop comes first: what is behind it, without the rules of the wave?
+        behind = desk.ask(case, rules=False)
+        if behind['code'] != row['code']:
+            row['behind'] = {k: behind[k] for k in ('code', 'text', 'check', 'cells', 'by_answer')}
+    if row['code'] in ASKED or (row.get('behind') or {}).get('code') in ASKED:
+        with contextlib.suppress(special_cells.Refused):   # every cell that the reader does not take for a plain rune
+            row['flagged'] = [(f'{x},{y}', label) for x, y, label in special_cells.inspect(drag.raw_frame(pixels(desk.shots / case['file']))) or []]
+    return dict({k: case[k] for k in ('name', 'file', 'kind', 'options', 'then', 'live', 'board')}, **row)
+
+
+def asked(row):
+    """The stop of a row of --frames that names a rune the PC does not know: the row itself, or what is behind another stop, or None."""
+    return next((stop for stop in (row, row.get('behind') or {}) if stop.get('code') in ASKED), None)
+
+
+def tried(desk, answers, case):
+    """(2) What the answers of the app open on the frame of CASE (a row of --frames that `asked` names)."""
+    raw = pixels(desk.shots / case['file'])
+    start = desk.ask(case, rules=case['code'] in ASKED)
+    row = dict({k: case[k] for k in ('name', 'file', 'kind', 'then', 'board', 'flagged')}, start=start)
+    if (start['code'], start['text']) != (asked(case)['code'], asked(case)['text']):
+        return dict(row, other=True)   # not the stop of (1)
+    picture = answers.picture(raw)
+    reader = lambda cell, label: (colours_of(label) or COLOURS)[0]   # noqa: E731  a label without a colour: Water, one of the six keys
+    wrong = lambda cell, label: next(c for c in COLOURS if c not in colours_of(label))   # noqa: E731
+    with answers.count():
+        for state in ('normal', 'enhanced'):
+            row[state] = chain(desk, answers, picture, start, reader, state)
+            end = row[state][-1]['then'] if row[state] else start
+            if end['code'] == 'path':   # and the check before the touch, on the recorded live capture where there is one
+                end['confirm'] = desk.confirm(end['plan'], pixels(desk.shots / case['live']) if case['live'] else desk.another(raw))
+        for state in ('normal', 'enhanced'):   # the control: a colour that the reader did not give, one round
+            row[f'wrong {state}'] = chain(desk, answers, picture, start, wrong, state, most=1)
+        answers.clear()
+    return row
+
+
+# ---- (3) the saved answers of the user beside the reader -----------------------------------------------------------------------------------
+def reading(frame):
+    """{'x,y': (label, sure)} of the 30 cells as the reader of the board (autospin.js) names them, before any mark of another reader. SURE: a plain rune for the reader. {} when it names no cell."""
+    out = {}
+    for more in ([], ['--outline-ignored']):   # on a board with a shape the reader names the cells only when it is asked to
+        ran = subprocess.run(['node', str(turn.PHONE / 'autospin.js'), '--turn-frame', '--dry', '--inspect-cells', '--cell-rgb', *more], input=turn.frame_input(frame), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        text = ran.stdout.decode('utf-8', 'replace')
+        plain, named = (re.search(rf'^\[TOS\] {line}=(\S+)', text, re.M) for line in ('ORDINARY_CELLS', 'CELL_RGB'))
+        cells = [(name, True) for name in plain[1].split(',')] if plain else [(c.split(':')[0], c.endswith(':0') and c.split(':')[0] in special_cells.PLAIN) for c in named[1].split(',')] if named else []
+        if len(cells) == MOST:
+            return {f'{i % 6},{i // 6}': cell for i, cell in enumerate(cells)}
+    return out
+
+
+def beside(user, label, sure):
+    """An answer of the user (his colour USER) beside the LABEL of the reader."""
+    read = colours_of(label)
+    return dict(reader=label, sure=sure, says='same' if read[:1] == [user] else 'other colour' if read else 'no colour')
+
+
+def saved(review):
+    """(3) Every rune answer of the user in the sheet (the newest one for a cell of a frame), beside what the reader says about that cell of that frame."""
+    newest, frames = {}, {}
+    for key, row in review_queue.sheet(review).items():
+        if judge_store.user_row(review, key, {key: row}) is None:
+            continue
+        meta = review_queue.item(review, key)
+        cell = meta['files'].get('pre'), f'{meta["col"]},{meta["row"]}'
+        if meta['kind'] == 'cells' and (cell not in newest or newest[cell][0]['time'] < row['time']):
+            newest[cell] = row, meta
+    for (path, cell), (row, meta) in sorted(newest.items()):
+        out = dict(frame='/'.join(Path(path).parts[-2:]), cell=cell, user=row['label'], handling=row['handling'], held=review_queue.state_hold(row['state'], row['handling']) or '')
+        if path not in frames:
+            image = cv2.imread(path) if Path(path).is_file() and sha256(Path(path).read_bytes()).hexdigest() == meta['frame'] else None
+            frames[path] = None if image is None else (reading(image), image.shape[0] == 2340)
+        if frames[path] is None or cell not in frames[path][0]:
+            yield dict(out, says='not read')   # the picture is gone or another one, or the reader names no cell of it
+        else:
+            yield dict(out, native=frames[path][1], **beside(row['base'], *frames[path][0][cell]))
+
+
+def in_force(shots, review, case):
+    """(3) The saved answers that rule b of the cell check finds for the board of a planning frame (the same cell, the same pixels, the 30 cells of the board unchanged), beside what the reader says."""
+    frame = drag.raw_frame(pixels(shots / case['file']))
+    found = board_answers.recent(review, board=turn.tiles(drag.board(frame)), similar=turn.answer_pixels)
+    labels = reading(frame) if found else {}
+    return [dict(frame=case['name'], board=case['board'], cell=f'{a["col"]},{a["row"]}', user=f'{a["colour"].lower()}:{a["state"]}', **beside(a['colour'].lower(), *labels.get(f'{a["col"]},{a["row"]}', ('', False)))) for a in found]
+
+
+# ---- (4) the time of a plan ---------------------------------------------------------------------------------------------------------------
+class Load:
+    """The share of all processors that was busy since the last question, in percent (Windows; None elsewhere)."""
+
+    def __init__(self):
+        self.last = self._times()
+
+    @staticmethod
+    def _times():
+        if sys.platform != 'win32':
+            return 0, 0
+        idle, kernel, user = (ctypes.c_ulonglong() for _ in range(3))   # the kernel time holds the idle time
+        ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user))
+        return idle.value, kernel.value + user.value
+
+    def __call__(self):
+        before, self.last = self.last, self._times()
+        idle, everything = (b - a for a, b in zip(before, self.last))
+        return round(100 * (1 - idle / everything)) if everything else None
+
+
+def timed(desk, answers, case, rounds):
+    """(4) The time of a plan on the frame of CASE with the saved answers in memory, and after a change of provisional.jsonl alone. A frame that an answer of the app opens: also the plans that rest on
+    this answer, and the check before the touch. One row for each measurement, with the load of the machine while it ran."""
+    raw, clock, load = pixels(desk.shots / case['file']), clocks.Steady(), Load()
+    old = next(key for key, record in judge_store.load(answers.review).items() if record['status'] == 'provisional')
+
+    def one(what, call):
+        load()
+        began = clock.stamp()
+        row = call()
+        return dict(frame=case['name'], round=n, what=what, code=row.get('code'), ms=row.get('ms') or {}, wall_ms=round((clock.stamp() - began) / 1e6), busy=load()), row
+    for n in range(1, rounds + 1):
+        answers.clear()
+        start = desk.ask(case, rules=case['code'] in (*ASKED, 'path'))
+        yield one('the answers in memory', desk.again)[0]
+        judge_store.set_status(answers.review, old, 'provisional')   # the writer of the store: one old record again, no other file
+        yield one('after a change of provisional.jsonl alone', desk.again)[0]
+        yield one('the next plan', desk.again)[0]
+        if start['code'] not in ASKED:
+            continue
+        with patch.object(judge_store, 'decide', app_rule):   # as `Answers.count`, but each use is written as the tools write it
+            (cell, label), state = start['cells'][0], 'normal' if start['check'] == 'cell check' else 'enhanced'
+            yield one('the record of the answer (item and store)', lambda: answers.give(answers.picture(raw), cell, colours_of(label)[0], state))[0]
+            for what in ('the first plan with the answer', 'the next plan with the answer'):
+                row, plan = one(what, desk.again)
+                yield row
+            if plan['code'] == 'path':
+                for attempt in (1, 2, 3):   # the app captures again when the frame was too old
+                    row, live = one(f'the check before the touch, try {attempt}', lambda: desk.confirm(plan['plan'], desk.another(raw)))
+                    yield dict(row, text=live['text'], age_ms=live['age_ms'])
+                    if live['code'] != 'capture_too_old':
+                        break
+        with answers.count():
+            desk.again()
+            row, plan = one('the next plan with the answer, its uses not written', desk.again)
+            yield row
+            if plan['code'] == 'path':
+                row, live = one('the check before the touch, its uses not written', lambda: desk.confirm(plan['plan'], desk.another(raw)))
+                yield dict(row, text=live['text'], age_ms=live['age_ms'])
+    answers.clear()
+
+
+# ---- the commands -------------------------------------------------------------------------------------------------------------------------
+def rows_of(path):
+    return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()] if path.is_file() else []
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    p.add_argument('--copy', type=Path, metavar='DIR')
+    p.add_argument('--list', type=Path, metavar='LIST')
+    p.add_argument('--frames', type=Path, metavar='LIST')
+    p.add_argument('--answers', type=Path, metavar='ROWS')
+    p.add_argument('--saved', type=Path, metavar='ROWS')
+    p.add_argument('--time', type=Path, metavar='ROWS')
+    p.add_argument('--store', type=Path, metavar='DIR')
+    p.add_argument('--out', type=Path)
+    p.add_argument('--only', default='', metavar='NAMES', help='the frames whose name has one of these texts (joined by commas)')
+    p.add_argument('--part', default='0/1', metavar='I/N')
+    p.add_argument('--rounds', type=int, default=3)
+    a = p.parse_args(argv)
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    quiet()
+    replay_session.use_main_folder_data()
+    shots = replay_session.data_root()
+    if a.copy:
+        copy_store(a.copy)
+        return 0
+    if a.list:
+        rows = listed(shots)
+        a.list.write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
+        print(f'planning frames {len(rows)}, boards {len({r["board"] for r in rows})}, by the tool that made them {dict(Counter(r["kind"] for r in rows))}')
+        return 0
+    source = a.frames or a.answers or a.saved or a.time
+    part, parts = map(int, a.part.split('/'))
+    todo = [case for case in rows_of(source) if any(text in case['name'] for text in a.only.split(','))]
+    if a.answers:
+        todo = [case for case in todo if asked(case)]
+    done = {row.get('name') for row in rows_of(a.out)}   # a run that was stopped goes on
+
+    def keep(row):
+        with a.out.open('a', encoding='utf-8') as out:
+            out.write(json.dumps(row, ensure_ascii=False) + '\n')
+    with tempfile.TemporaryDirectory(prefix='editor-') as tmp, answers_from(a.store) as review:
+        if a.saved:
+            for row in saved(review) if part == 0 else ():
+                keep(row)
+            for case in todo[part::parts]:
+                for row in in_force(shots, review, case):
+                    keep(row)
+            return 0
+        runs, pictures = Path(tmp) / 'runs', Path(tmp) / 'pictures'
+        runs.mkdir(), pictures.mkdir()
+        with Desk(shots, review, runs, clock=clocks.Steady() if a.time else None) as desk:
+            answers = None if a.frames else Answers(review, pictures)
+            for case in [case for case in todo[part::parts] if case['name'] not in done]:
+                if a.time:
+                    for row in timed(desk, answers, case, a.rounds):
+                        keep(row)
+                        print({k: v for k, v in row.items() if k != 'ms'}, row['ms'], flush=True)
+                    continue
+                row = first(desk, case) if a.frames else tried(desk, answers, case)
+                keep(row)
+                print(row['name'], *([row['code'], row['check'], row['cells'], (row.get('behind') or {}).get('code', '')] if a.frames else [row['start']['code'], row['start']['cells']] + [f'{s}: {[r["then"]["code"] for r in row.get(s, ())]}' for s in ('normal', 'enhanced', 'wrong normal', 'wrong enhanced')]), flush=True)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

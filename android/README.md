@@ -212,7 +212,7 @@ The app has three permissions: `INTERNET` (the PC service), `SYSTEM_ALERT_WINDOW
 4. Tap **Ask for root**, and allow it in Magisk for all time. The screen must say "Root: given".
 5. Tap **Overlay permission**, switch it on for Autospinner, and go back. The screen must say "Overlay permission: given".
 6. Leave **NO TOUCH** on for the first tests (below). Tap **Start overlay**. The bar comes at the bottom edge of the screen at once, above the settings screen, and says "NO TOUCH | Wave 1" when the PC and the root helper are ready.
-7. Tap **Fold** (the key at the right end of the status line). The bar goes away, and only a small handle stays, at the top edge of the screen ("The fold" below). Open the game and go to the battle: no key of the game is covered.
+7. Tap **Fold** (the key at the right end of the status line). The bar goes away, and only a small handle stays, at the top edge of the screen ("The fold" below). Open the game and go to the battle: on the screens of the table in "The fold" no key of the game is covered.
 8. On the board, tap the handle **Autospinner** at the top edge. The bar is back below the board and says what it said before.
 
 To end: open Autospinner (the notification opens it too) and tap **Close overlay**. A move that has started still runs to its end. The settings screen and the test screen keep the display on while they are in front (a flag of their window; the app has no wake lock). Above the game the app changes nothing: the game keeps the display on there.
@@ -278,7 +278,7 @@ The bar takes each touch from row 2145 to the bottom edge. Outside a battle the 
 - **Outside a full-screen app Android has its status bar at this place.** On the settings screen and on the home screen the handle is behind the icons of the status bar, and a tap there is for the status bar: the bar does not come back (emulator, Android 10). In the game, which is a full screen, the handle is free.
 - **A tap on the handle brings the bar back** with the text, the colour and the keys that it had. It starts nothing. No key takes a tap in the first half second after that, and the handle takes none in its first half second on the screen.
 - **A fold takes your "no rule" about the enemy away,** as each Stop: you do something in the game that the app does not see. The bar that comes back then says "Enemy read is gone: read the enemy again." in front of its text.
-- **A new battle is a new session.** The app counts the waves of ONE battle. After a battle: Close overlay and Start overlay on the settings screen, then Fold, as in "First run". [The fold does not change this; a key for a new session on the bar is not built.]
+- **A new battle is a new session.** The app counts the waves of ONE battle. After a battle: Close overlay and Start overlay on the settings screen, then Fold, as in "First run". The fold does not change this: the bar has no key for a new session.
 
 Where the handle is on each recorded screen of the walk to the free stage and of its battle (the captures of 2026-12-25; "key" = something of the game that takes a tap; the test `PanesTest` has the numbers):
 
@@ -358,7 +358,7 @@ The root helper has its own steps ("The first phone test of the helper", work or
 3. `sha256sum /data/local/tmp/maatouch` (read-only): it starts with `4ea8590cd0349ce9`. If not: stop.
 4. "Pointer location" in the developer options is OFF. It draws into the captures. Only part B has it on.
 5. Start the PC service in its own pane. "PC off" in this list always means: end THIS process on the PC (Ctrl+C in its pane). Never switch off Wi-Fi on the phone, and never touch the phone to do it.
-6. "First run" above. **NO TOUCH stays on.** Give root in Magisk for all time: else the question of Magisk comes again while the bar is above the game.
+6. "First run" above, steps 1 to 5 (Start overlay and the fold come in part A, step 1.1). **NO TOUCH stays on.** Give root in Magisk for all time: else the question of Magisk comes again while the bar is above the game.
 
 **Part A: with NO TOUCH on. Go and Auto are safe: the helper is never asked to play**
 

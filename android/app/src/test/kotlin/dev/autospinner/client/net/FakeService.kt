@@ -53,7 +53,10 @@ sealed class Act {
     class StopInAnswer(val body: String, val sent: CountDownLatch) : Act()
 }
 
-/** How many connections the test can open to its services. For a test that needs more than [FakeService.MOST]. */
+/**
+ * How many connections the test can open to its services. For a test that needs more than [FakeService.MOST]. It is read from the function with @Test that MAKES the service (the function is on the
+ * stack of the thread at that moment). A service that is made in another place (a function with @Before, a field of the test class, another thread) does not see it: see [FakeService].
+ */
 annotation class Connections(val most: Int)
 
 /** The connections of each test so far, to all its services. */
@@ -71,6 +74,11 @@ private fun testOn(stack: Array<StackTraceElement>) = stack.reversed().filter { 
  * One test can open [MOST] connections here, to all its services together, or the number of its [Connections] (work order 151). A closed connection keeps a port of the machine for 30 s, and a machine
  * has 16,384 of them for all programs. On 2026-12-25 one test with the app in a loop used them all: for minutes no program on that machine could open a connection. With one connection more the test
  * fails at once ([tooMany]).
+ *
+ * "One test" is the function with @Test on the stack of the thread that MAKES the service (review 151, L2). So make each service inside its test function, as all tests do today. Two edges:
+ * - A service that is made outside of such a function (@Before, a field of the test class, another thread) has a bound of its own, [MOST] for each service. [Connections] of the test is not read, and
+ *   the thread of the test gets no interrupt. The ports are safe also then: the service closes.
+ * - The count of a function is never set back. A test function that runs two times in one process (parameters, a test that a class inherits) adds to the same count.
  */
 class FakeService(private val dieBeforeBody: Int = -1, private val act: (Int, Request) -> Act) : Closeable {
     private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))

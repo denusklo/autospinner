@@ -1866,8 +1866,8 @@ class TooOld(Http):
     def test_preview_says_what_to_tap(self):
         self.app.start()
         plan = self.app.plan(raw(filled(80)))['plan']
-        for _ in range(core.TRIES - 1):   # the plan waits for another Go of the user
-            self.assertEqual(self.said(self.app.confirm(plan, self.late)), ('capture_too_old', 'fresh_frame', phone_texts.LATER['too_old_go'], None, None))
+        for _ in range(core.TRIES - 1):   # the plan waits for another Go of the user (work order 147: the answer has the wish `again` in preview too; the app follows it in auto-wave only)
+            self.assertEqual(self.said(self.app.confirm(plan, self.late)), ('capture_too_old', 'fresh_frame', phone_texts.LATER['too_old_go'], 'too_old', None))
         self.assertEqual(self.said(self.app.confirm(plan, self.late)), ('capture_too_old', 'new_plan', phone_texts.LATER['too_old_plan'], None, None))   # the fifth picture: the plan is closed
 
     def test_auto_wave_says_capturing_again_only_while_the_service_asks_for_it(self):

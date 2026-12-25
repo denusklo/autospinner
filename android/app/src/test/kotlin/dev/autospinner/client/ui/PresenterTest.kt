@@ -27,7 +27,8 @@ class PresenterTest {
 
     private fun view(
         phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false, read: WaveStep? = null, dropped: Boolean = false,
-    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped)
+        said: String? = null, word: Boolean = false,
+    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped, said, word)
 
     private fun bar(v: View) = presenter.bar(v, Form(noTouch = false))
     private fun alive(v: View) = bar(v).keys.filter { it.tap != null }.map { it.label }
@@ -39,6 +40,11 @@ class PresenterTest {
             Phase.READY to listOf("Go", "Re-plan", "Auto", "Next wave", "Stop"), Phase.ASKING to listOf("Yes", "No", "Stop"), Phase.CLOSED to emptyList(), Phase.MOVING to emptyList(),
         )
         for (phase in Phase.entries) assertEquals("$phase", table[phase] ?: listOf("Stop"), alive(view(phase)))
+        // Review 137, M1: at rest Stop is alive while the user has a "no rule" that counts, and only then. In each other phase the word changes no key
+        assertEquals(listOf("Plan", "Auto", "Next wave", "Stop"), alive(view(Phase.IDLE, word = true)))
+        assertEquals(Tap.Stop, bar(view(Phase.IDLE, word = true)).keys[5].tap)
+        assertNull("no word: Stop is dead at rest, as before", bar(view(Phase.IDLE)).keys[5].tap)
+        for (phase in Phase.entries - Phase.IDLE) assertEquals("$phase", alive(view(phase)), alive(view(phase, word = true)))
     }
 
     @Test
@@ -49,6 +55,12 @@ class PresenterTest {
     @Test
     fun `each tap is one that the state machine takes in this phase, and Go names the plan on the screen`() {
         for (phase in Phase.entries) for (key in bar(view(phase)).keys) key.tap?.let { assertTrue("${key.label} in $phase", it.button in phase.buttons) }
+        // with a word about the enemy: what `View.takes` says, which is what `Turns.tap` takes (TurnsTest, `Stop at rest ...`). The one key more is Stop in IDLE
+        for (phase in Phase.entries) {
+            val v = view(phase, word = true)
+            val more = bar(v).keys.mapNotNull { it.tap }.onEach { assertTrue("${it.button} in $phase", v.takes(it.button)) }.filter { it.button !in phase.buttons }
+            assertEquals("$phase", if (phase == Phase.IDLE) listOf<Tap>(Tap.Stop) else emptyList(), more)
+        }
         val keys = bar(view(Phase.READY)).keys.associateBy { it.label }
         assertEquals("p1", (keys["Go"]!!.tap as Tap.Go).plan)
         assertEquals("p1", (keys["Re-plan"]!!.tap as Tap.Replan).plan)
@@ -124,6 +136,24 @@ class PresenterTest {
     }
 
     @Test
+    fun `the wave has changed - the bar says it in each view of that phase, also when the text of the service names another reason`() {
+        // Review 137, L5: the service names the first reason of its stop only. A touch that is not sure stands before the wave, and in CHANGED only Next wave is alive
+        val unsure = "The phone is not sure of the last touch. Look at the game."
+        assertEquals("The wave has changed.", Presenter.CHANGED)
+        assertEquals("W2 | The wave has changed. $unsure", bar(view(Phase.CHANGED, "The wave has changed. x", "touch_unsure", look = true, said = unsure)).status)
+        assertEquals("W2 | ${Presenter.UNREAD} The wave has changed. $unsure", bar(view(Phase.CHANGED, "The wave has changed. x", "touch_unsure", look = true, dropped = true, said = unsure)).status)
+        // a later text in this phase: a refusal of the step to the next wave (the table of the app), a Stop on the question
+        assertEquals("W2 | The wave has changed. The PC is still busy.", bar(view(Phase.CHANGED, "x", "busy")).status)
+        assertEquals("W2 | The wave has changed. Stopped", bar(view(Phase.CHANGED, "Stopped")).status)
+        // the codes whose text says it, and the text of the app that says it: not twice
+        val next = "The wave changed. Read the enemy, then tap Next wave."
+        for (code in listOf("wave_changed", "wave_step", "wave_banner")) assertEquals(code, "W2 | $next", bar(view(Phase.CHANGED, "x", code, said = next)).status)
+        assertEquals("W2 | The wave has changed. the enemy is another one", bar(view(Phase.CHANGED, "The wave has changed. the enemy is another one")).status)
+        // only in that phase
+        for (phase in Phase.entries - Phase.CHANGED) assertFalse("$phase", Presenter.CHANGED in bar(view(phase, "x", "touch_unsure", said = unsure)).status)
+    }
+
+    @Test
     fun `the status line`() {
         assertEquals("Not connected", bar(view(Phase.OFF, "Not connected", wave = 0)).status)
         assertEquals("Wave 2", bar(view(Phase.IDLE, "Wave 2")).status)
@@ -143,6 +173,55 @@ class PresenterTest {
         assertEquals("W2 | Look at the game. No connection to the PC (result) [no_connection]", bar(view(Phase.UNSURE, "No connection to the PC (result)", "no_connection", look = true)).status)
         assertEquals("W2 | A skill may be waiting for your choice. Look at the game.", bar(view(Phase.IDLE, "x", "selection_prompt_maybe", look = true)).status)
         assertEquals("W2 | There is no other path. The last one is still open. 7 combos, first 5", bar(view(Phase.READY, "x. 7 combos, first 5", "no_alternative")).status)
+    }
+
+    // ---- the texts of the answer (work order 137)
+
+    @Test
+    fun `the bar shows the short text that the answer had - the table of the app is only for a code without one`() {
+        // Each code of the table of the app, with an answer that has another text for it. The failure NAMES each code that the bar shows with the older text of the app although the answer had one.
+        for (phase in listOf(Phase.IDLE, Phase.READY, Phase.CHANGED)) {
+            val older = Words.TABLE.keys.filter { code ->
+                val said = "The text of the answer for $code."
+                val status = bar(view(phase, "a text of the tools: run spin.sh", code, said = said)).status
+                said !in status || Words.TABLE.getValue(code) in status || "spin.sh" in status
+            }
+            assertEquals("$phase: shown with the text of the app although the answer had one", emptyList<String>(), older)
+        }
+        // the ONE exception: the PC cannot name the icon, the answer of the app is "No rule", and the short text of the service says "has a rule" (review 132)
+        val hasRule = "The enemy has a rule that the settings do not cover. Read it."
+        assertEquals("W2 | Look at the game. ${Presenter.UNNAMED} ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "enemy_rule", look = true, read = noRule, said = hasRule)).status)
+        assertEquals("with a rule to take, the text of the answer stands", "W2 | Look at the game. Another text. ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "enemy_rule", look = true, read = rule, said = "Another text.")).status)
+        // a code that the table of the app does not have: the stop of auto after a move (`auto.phone`), and a wish for another capture (`again.phone`) in a busy phase
+        val full = "The enemy HP bar is still full. Did the move do damage? Look at the game."
+        assertEquals("W2 | $full", bar(view(Phase.IDLE, "Auto stopped: the enemy HP bar is unknown: an enemy HP bar was full before and after the move", "no_damage", look = true, said = full)).status)
+        assertEquals("W2 | ${Presenter.UNREAD} $full", bar(view(Phase.IDLE, "Auto stopped: x", "no_damage", look = true, dropped = true, said = full)).status)
+        val looks = "Something is in front of an enemy HP bar. Looking again."
+        for (phase in listOf(Phase.CHECKING, Phase.WATCHING, Phase.PLANNING)) assertEquals("$phase", "W2 | $looks", bar(view(phase, "x", said = looks)).status) // no plan was made here: no plan time
+        // an answer without a short text (a service from before work order 130): the table of the app, and for a code that it does not have the text of the app with the code
+        assertEquals("W2 | The board changed. Plan again.", bar(view(Phase.IDLE, "Board comparison refused", "board_changed")).status)
+        assertEquals("W2 | Look at the game. Auto stopped: x [no_damage]", bar(view(Phase.IDLE, "Auto stopped: x", "no_damage", look = true)).status)
+    }
+
+    @Test
+    fun `a plan of a kind that no live wave has proven - the name stands in front of the plan before Go`() {
+        val held = Plan("p1", 2, "f1", route, emptyList(), 5, 7, emptyList(), null, null, null, "sticky+lock_glow")
+        assertEquals("First live use (sticky+lock_glow): look at the path before Go", held.caution)
+        assertNull(plan.caution)
+        val again = View(Phase.READY, "x", "capture_too_old", emptyList(), false, 2, false, held, said = "The picture was too old. Capturing again.")
+        assertEquals("W2 | First live use (sticky+lock_glow): look at the path before Go. The picture was too old. Capturing again. 7 combos, first 5", presenter.bar(again, Form(noTouch = false)).status)
+        assertEquals("W2 | The picture was too old. Capturing again. 7 combos, first 5", bar(view(Phase.READY, "x", "capture_too_old")).status)
+    }
+
+    @Test
+    fun `the plan time runs from the first picture - a second look of the service at the same plan does not start it again`() {
+        bar(view(Phase.PLANNING, "Planning"))
+        now += 1_000
+        bar(view(Phase.PLANNING, "x", said = "Something is in front of an enemy HP bar. Looking again."))
+        now += 960
+        assertEquals("W2 | Checking: 7 combos, first 5 | 1.9 s", bar(view(Phase.CHECKING, "Checking: 7 combos, first 5")).status)
+        now += 400 // the service asks for another live picture: this is no plan time
+        assertEquals("W2 | The enemy picture moves. Looking again. | 1.9 s", bar(view(Phase.CHECKING, "x", said = "The enemy picture moves. Looking again.")).status)
     }
 
     @Test

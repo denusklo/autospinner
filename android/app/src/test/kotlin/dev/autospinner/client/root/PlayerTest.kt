@@ -39,7 +39,7 @@ class PlayerTest {
             assertEquals(plan.name, plan.packets, packets)
             assertEquals(finger.touches[finger.touches.size - 2].let { it.x to it.y }, finger.touches.last().let { it.x to it.y })
             assertEquals(plan.ms.toLong(), played.upMs - played.downMs)
-            assertEquals(Timing(begin / 1_000_000, begin / 1_000_000 + plan.ms, plan.ms.toLong(), plan.ms * 1_000L, 0, 0, 8_000), player.timing)
+            assertEquals(Timing(begin / 1_000_000, begin / 1_000_000 + plan.ms, plan.ms.toLong(), plan.ms * 1_000L, 0, 0, 8_000, 8_000), player.timing)
         }
     }
 
@@ -56,7 +56,7 @@ class PlayerTest {
         assertTrue(lateness.drop(1).dropLast(1).all { it == ms(0.7) || it == ms(3.0) })
         assertEquals(ms(1.4), lateness.last()) // the UP follows the last MOVE at once: one more wake
         // 523 late wakes: a sum of the delays would be 366 ms
-        assertEquals(Timing(begin / 1_000_000, begin / 1_000_000 + 4_177, 4_176, 4_177_400, 3_000, 700, 10_300), player.timing)
+        assertEquals(Timing(begin / 1_000_000, begin / 1_000_000 + 4_177, 4_176, 4_177_400, 3_000, 700, 10_300, 5_700), player.timing) // the gap before a MOVE after the late one: 8 ms less 2.3 ms
         assertEquals(longest.drop(1).dropLast(1).map { begin + it.ms * 1_000_000L }, ticker.waits.dropLast(1)) // the waits are for the deadlines of the list, not for "the last event and a pause"
     }
 
@@ -73,7 +73,24 @@ class PlayerTest {
         assertEquals(listOf(ms(8.0), ms(8.0), ms(8.0), ms(8.0), ms(38.0), ms(4.0), ms(4.0), ms(4.0), ms(4.0), ms(4.0), ms(4.0), ms(4.0), ms(6.0), ms(8.0)), gaps.take(14))
         assertTrue(gaps.all { it >= ms(4.0) })
         assertEquals(list.last().ms * 1_000_000L, finger.touches.last().atNs - begin) // and the end is on time again
-        assertEquals(listOf(30_000L, 0L, 38_000L), player.timing!!.let { listOf(it.latestUs, it.shortestUs, it.longestUs) })
+        assertEquals(listOf(30_000L, 0L, 38_000L, 4_000L), player.timing!!.let { listOf(it.latestUs, it.shortestUs, it.longestUs, it.moveGapUs) })
+    }
+
+    @Test
+    fun `the smallest gap before a MOVE is its own number - the gap before the UP does not hide it, and the pipe carries it`() {
+        // new issue 8 of order 129 round 2: `gaps A to B` always had the gap before the UP as A (each list has its UP at the time of its last MOVE)
+        ticker.late = { if (it == 4) ms(3.0) else ms(0.7) }
+        val finger = finger()
+        assertTrue(play(finger, longest) is Played.Sent)
+        val gaps = finger.touches.zipWithNext { a, b -> b.kind to (b.atNs - a.atNs) / 1_000 }
+        val times = player.timing!!
+        assertEquals(gaps.filter { it.first == 'm' }.minOf { it.second }, times.moveGapUs)
+        assertEquals("the UP follows the last MOVE at once", gaps.single { it.first == 'u' }.second, times.shortestUs)
+        assertTrue(times.moveGapUs > times.shortestUs)
+        val words = times.words().split(' ').map(String::toLong)
+        assertEquals(8, words.size)
+        assertEquals(times, Timing.of(words))
+        assertNull("seven numbers are no answer of this helper", Timing.of(words.dropLast(1)))
     }
 
     @Test

@@ -26,6 +26,7 @@
     "phone/test-ladder.js",
     "phone/test-relic-61.js",
     "phone/test-puzzle-mode.js",
+    "docs/shared-harness/test-remote-android.js",
     ".agents/skills/tos-phone-tour/scripts/test_ladder_frame.py",
     ".agents/skills/tos-phone-tour/scripts/test_ocr_real.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo63.py",

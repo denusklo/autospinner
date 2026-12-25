@@ -76,7 +76,7 @@ class Moves(private val windows: Windows, private val fingers: Fingers, private 
             val own = fingers.own()
             val touched = fingers.seen() != r.mark || own > 1
             log("move: the app saw ${if (touched) "a real finger" else "no real finger"} and $own DOWN of the helper" + if (own == 0 && played !is Played.NotSent) " (BLIND: it cannot see a finger during a move)" else "")
-            if (played !is Played.NotSent && player is Timed) log("move: helper: ${measured(player)?.let(::times) ?: "no times"}") // the helper was asked: its numbers are of this play
+            if (played !is Played.NotSent && player is Timed) log("move: helper: ${measured(player)?.let { times(it) } ?: "no times"}") // the helper was asked: its numbers are of this play
             return said(if (played is Played.Sent && touched) Played.Uncertain("$TOUCHED: the app saw a real finger on the screen during the move. The whole list was played") else played, r)
         } finally {
             windows.unhide()

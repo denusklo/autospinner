@@ -9,6 +9,7 @@ import dev.autospinner.client.net.Frame
 import dev.autospinner.client.net.Request
 import dev.autospinner.client.net.TouchEvent
 import dev.autospinner.client.net.recorded
+import dev.autospinner.client.root.Timing
 import dev.autospinner.client.session.FrameSource
 import dev.autospinner.client.session.Played
 import dev.autospinner.client.session.Rig
@@ -97,6 +98,8 @@ class ClientTest {
     @Test
     fun `one overlay from start to end - Start by itself, each picture between hide and show, no window of the app on the screen at the touch, one touch`() {
         var ready = 0
+        val times = Timing(1, 2, 3, 4_000, 5_000, 6_000, 7_000, 8_000)
+        hand.timing = { times } // as the root helper measures its touch
         val same = recorded("preview").last { it.call == "result" }.answer
         val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "result") same else if (r.call == "session/stop") "{}" else rows[if (r.call == "plan") 1 else i].answer) }) { bar, _ ->
             when {
@@ -121,6 +124,7 @@ class ClientTest {
         assertEquals("helper closed", all.last())
         assertTrue(lines.toString(), "hide 0 ms, stamp after 0 ms, picture after 100 ms" in lines && lines.any { it.startsWith("MOVING wave 1") })
         assertTrue("the time from MOVING to the DOWN is in the log", lines.any { it.startsWith("move: sent, DOWN 0 ms after MOVING, DOWN to UP ") })
+        assertEquals("work order 137: one line with the times of the helper for the one move of the game", listOf("move: helper: ${Moves.times(times)}"), lines.filter { it.startsWith("move: helper") })
         assertFalse(lines.any { "xxxx" in it || "127.0" in it })
     }
 

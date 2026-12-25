@@ -77,7 +77,23 @@ After a move the board is new, so a difference saves little. `packed` without a 
 
 Until work order 147 the app sent every frame whole: 1,895,400 bytes for each plan, each confirm and each result frame. Now `net/Packing.kt` packs each frame of the recorder (zlib, level 1), as a difference when the service surely has a base. The protocol did not change: the service of work order 122 reads these frames, and the service of today reads the whole frames of an older app.
 
-**The rule of the app for a base.** The service gives one ID to each frame that it tries to read, and `frame_ids` names them. The app takes a frame as a base only from an answer with the status 200 and without a refusal that names its ID (a refusal can come before or after the service read the frame). It uses the newest such frame, and only while fewer than 4 IDs came after it. After a call without a usable answer (a timeout, another status, a broken answer, Stop) nothing is a base, and after `base_gone` or `bad_frame` nothing is a base either: the next frame goes packed alone. A difference that is larger than 800 KB is compared with the frame packed alone, and the smaller one goes. A frame that is not `recorder` with 1,895,400 bytes goes as it is.
+**The rule of the app for a base.** The service gives one ID to each frame that it tries to read, and `frame_ids` names them. The app takes a frame as a **sure** base only from an answer with the status 200 and without a refusal that names its ID (a refusal can come before or after the service read the frame). It uses the newest such frame, and only while fewer than 4 IDs came after it. A difference that is larger than 800 KB is compared with the frame packed alone, and the smaller one goes. A frame that is not `recorder` with 1,895,400 bytes goes as it is.
+
+**A request without an answer (round 2 of work order 147).** On a weak line this is the usual end of a Go: the request leaves the phone, and no answer comes in time (a timeout, a dead connection, Stop). The service read each frame of that request, or some, or none. The app does this:
+
+- The sure bases stay. Each frame of the request counts as one ID, which can only end a base early. So the plan after a Go without an answer is a difference to the planning frame of that Go, not 1.1 MB again.
+- The frames of the request are bases that are **not sure**, with the IDs that they have when the service read them. Only when the app knew the last ID of the service before that request: after a second request without an answer in a row it does not, and a base with a wrong ID is always refused.
+- A frame that is not sure is named only when no sure frame is left (the first plan of a session got no answer, or 4 IDs were counted). When the guess is wrong, the service answers `base_gone` (it never had the frame) or `bad_frame` (it gave that ID to another frame: the SHA-256 of the whole frame does not fit). No frame is read then. After these two codes nothing is a base, sure or not, and the next capture goes packed alone. The app sends no request again by itself, and never the same capture: the next frame is the next capture of `Turns`, at the next tap or at the next wish of the service.
+- **No guess where the answer says what happened.** A refused request gives no base, sure or not (also when the service kept the frame: the protocol does not say so). After an answer that is not usable (another status, also the 400 of a session that is gone; a text that is no answer) nothing is a base. A request that got no connection never left the phone: nothing changes.
+
+| After a request without an answer (`wire_table.py --lost`, `--lost-session`) | Next plan, round 1 | Next plan, now |
+|---|---|---|
+| a Go without an answer on the 27 moves of the app (2026-12-25), the confirm lost in four ways, through the real service: 27 of 27 next plans say the same with both rules | 1,085 KB median, 1,130 KB largest (packed alone) | 75 KB median, 142 KB largest (difference to the planning frame) |
+| the same on the 370 recorded sends of the PC tools (the bytes only, `--lost-sizes`) | 1,143 KB median, 1,293 KB largest | 151 KB median, 490 KB at 90 %, 779 KB largest |
+| the session of 18:26 (hotspot, relay) played again: 3 plans after a Go without an answer | 1,129, 1,124 and 1,130 KB | 107, 89 and 86 KB |
+| the hotspot part of the session of 16:58 played again: 3 plans after a plan or a Go without an answer | 1,130, 1,126 and 1,130 KB | 123, 67 and 121 KB |
+
+In these two sessions 8 requests got no answer at the app (7 confirms and 1 plan). The service had read the frame of 6 of them. One request never came whole, and one came behind the `not_sent` of the app in auto-wave and was refused before the service read its frame. A rule that names the newest frame first, sure or not, had 2 wrong guesses in 6 plans, each with a refusal and 1.1 MB after it; the rule above made no guess there, because a sure frame was left each time.
 
 The frames of several requests are never the base of each other inside one request: the service unpacks all frames of a request before it reads the first one.
 
@@ -197,6 +213,7 @@ A plan is open for 180 s, as in `spin.sh`.
 1. `ticket {session, plan}` gives `{ticket}`. The answer waits until 0.8 s have passed since the planning frame.
 2. Capture the live frame **after** this answer.
 3. `confirm {session, plan, ticket, device, captured_ms_ago, frames}`. `captured_ms_ago` is the age of the picture at the send. Calculate it from the **time stamp of the picture itself** (the start of its capture, on the steady clock of the phone), not from the time of the call that reads the picture: a capture queue can give an old picture to a new call.
+   The app of work order 147 calculates it BEFORE it packs the picture (`Turns.permit`, then `Bridge.post`), so its number is smaller than the age at the send by the time of the packing (30 to 60 ms on a PC; not measured on the phone). The number can only refuse, so this never makes a GO: the 3.0 s of the service run from the ticket on its own clock and hold the packing, and the stopwatch of the app holds it too.
 
 With `go: true` the answer has `path`, `touch` (the finished event list) and `touch_within_ms`. The app plays exactly this list, once. `golden/touch-events.json` has 24 recorded plans with their event lists and the packets that `drag.py` writes for them (the format is in `golden_events.py`).
 

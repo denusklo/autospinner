@@ -347,8 +347,8 @@ if (agent && ['damaged', 'mute', 'stuck'].includes(mode)) {
 `;
 // The stand-in for Gradle in the commit. STUB: what goes wrong; it says "BUILD SUCCESSFUL" also then. `wait` has a child in a session of its own, as Gradle has. `exit1` writes every result
 // and ends with exit 1. `gaps` ends with exit 0, but one test is skipped, one has no result and one is unknown. `long` and `over` wait longer. `blind` too, and the number of connections cannot be read.
-// `loop` has a child with the name of the test process of Gradle: the number of connections goes up, and it answers SIGQUIT with a thread dump, as a JVM. `mute` is a loop that does not answer.
-// The child of `loop`, `mute` and `long` does not end at SIGTERM.
+// `loop` has a child with the name of the test process of Gradle, which answers SIGQUIT with a thread dump, as a JVM. A child of this one lets the number of connections go up. `mute` is a loop
+// that does not answer. The last process of `loop`, `mute` and `long` does not end at SIGTERM.
 const STUB = `
 const fs = require('fs');
 const path = require('path');
@@ -361,8 +361,7 @@ const life = process.platform === 'win32' ? { long: 60000, blind: 8000, over: 50
 if (process.platform === 'win32') setInterval(() => { if (fs.existsSync(${JSON.stringify(path.join(THERE, remote.SIGN))})) setTimeout(() => process.exit(0), 1500); }, 200).unref();
 if (mode === 'blind') fs.writeFileSync(${JSON.stringify(BLIND)}, '');
 if (mode === 'loop' || mode === 'mute') {
-  const worker = spawn(process.execPath, [path.join(__dirname, 'worker.js'), 'worker.org.gradle.process.internal.worker.GradleWorkerMain'], { stdio: ['ignore', 'inherit', 'inherit'] });
-  fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.pid, worker.pid]));
+  spawn(process.execPath, [path.join(__dirname, 'worker.js'), 'worker.org.gradle.process.internal.worker.GradleWorkerMain'], { stdio: ['ignore', 'inherit', 'inherit'] });
   setTimeout(() => {}, life);
 } else if (['wait', 'long', 'over', 'blind'].includes(mode)) {
   const daemon = spawn(process.execPath, ['-e', (mode === 'long' ? 'process.on("SIGTERM", () => {}); ' : '') + 'setTimeout(() => {}, ' + (process.platform === 'win32' ? 2000 : life) + ')'], { detached: true, stdio: 'ignore' });
@@ -387,10 +386,15 @@ if (mode === 'loop' || mode === 'mute') {
 `;
 const WORKER = `
 const fs = require('fs');
-process.on('SIGTERM', () => {});
-if (process.platform !== 'win32') process.on('SIGQUIT', () => { if (process.env.STUB === 'loop') console.log(${JSON.stringify(DUMP)}); });
-let n = 100;
-const grow = setInterval(() => { n += 100; fs.writeFileSync(${JSON.stringify(COUNT)}, n + '\\n'); if (process.platform === 'win32' && n > 6000) clearInterval(grow); }, 20);
+if (process.argv[2] === 'grow') {
+  process.on('SIGTERM', () => {});
+  let n = 100;
+  const grow = setInterval(() => { n += 100; fs.writeFileSync(${JSON.stringify(COUNT)}, n + '\\n'); if (process.platform === 'win32' && n > 6000) clearInterval(grow); }, 20);
+} else {
+  const child = require('child_process').spawn(process.execPath, [__filename, 'grow'], { stdio: 'ignore' }).on('exit', () => process.exit(0));
+  fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.ppid, process.pid, child.pid]));
+  if (process.platform !== 'win32') process.on('SIGQUIT', () => { if (process.env.STUB === 'loop') console.log(${JSON.stringify(DUMP)}); });
+}
 `;
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const git = (dir, ...args) => { const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8' }); assert.strictEqual(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
@@ -434,7 +438,7 @@ function makeWorld() {
 /** The program of HERE, started in the folder `from`: {out: its output until now, end: a promise of {code, out}}. A look at the machine there every 0.3 s: on Windows each one starts three programs. */
 function start(args = [], env = {}, from = HERE) {
   const child = spawn(process.execPath, [path.join(HERE, 'docs', 'shared-harness', 'remote-android.js'), ...args, '--config', SETTINGS, '--beat', '0.3', '--look', WINDOWS ? '300' : '50'], { cwd: from, env: { ...process.env, WATCHDOG_DIR: WATCH, SSH_MODE: '', STUB: '', ...env } });
-  const run = { out: '' };
+  const run = { out: '', child };
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { run.out += chunk; });
   run.end = new Promise(resolve => child.on('close', code => resolve({ code, out: run.out })));
   return run;
@@ -569,14 +573,14 @@ test('the owner plays: the sign is made, seen and removed from this side. While 
   const [code, line] = await sign('on');
   assert.strictEqual(code, 0, line);
   assert.match(line, /^OWNER_PLAYS ON since \d{4}-\d\d-\d\d \d\d:\d\d:\d\d: no test run is there, and no Android test run starts\. 44 TCP connections$/);
-  fs.writeFileSync(SIGN, '2026-12-25 21:00:00');
+  fs.writeFileSync(SIGN, '2026-12-25 21:00:00\nby hand\n');
   assert.match((await sign('on'))[1], /^OWNER_PLAYS ON since 2026-12-25 21:00:00: /, 'a second `on` keeps the first time');
   const before = refs();
   const { out } = await incomplete([git(HERE, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'a commit that was never there')], {}, /: the second machine refused: the owner plays through this machine since 2026-12-25 21:00:00\. /, { head: false });
   assert.doesNotMatch(out, /started there|STUB ARGS/);
   assert.strictEqual(refs(), before, 'no byte of the commit went there');
   const older = env => spawnSync(findBash(), ['-c', 'cd .autospinner-android && . ./env.sh && echo STARTED'], { cwd: HOME, env: { ...process.env, HOME, ...env }, encoding: 'utf8' });
-  assert.deepStrictEqual([older({}).status, older({}).stdout, older({}).stderr.trim()], [3, '', 'the owner plays through this machine since 2026-12-25 21:00:00']);
+  assert.deepStrictEqual([older({}).status, older({}).stdout, older({}).stderr.split('\n')[0]], [3, '', 'the owner plays through this machine since 2026-12-25 21:00:00']);
   assert.strictEqual(older({ OWNER_PLAYS: 'asked' }).stdout.trim(), 'STARTED', 'this program looks by itself, and `--owner-plays off` must come through');
   assert.deepStrictEqual(await sign('off'), [0, 'OWNER_PLAYS OFF: test runs can start there. 44 TCP connections']);
   assert.deepStrictEqual([fs.existsSync(SIGN), older({}).stdout.trim()], [false, 'STARTED']);
@@ -606,18 +610,20 @@ test('the sign comes while a run is under way: the run ends itself, INCOMPLETE w
   makeWorld();
   fs.rmSync(PIDS, { force: true });
   const run = start(['--direct'], { STUB: 'long' });
-  assert.ok(await until(() => fs.existsSync(PIDS)), run.out);
   try {
+    assert.ok(await until(() => fs.existsSync(PIDS)), run.out);
     const [code, line] = await sign('on');
     assert.deepStrictEqual([code, left()], [0, []], line);
     if (!WINDOWS) assert.ok(await until(() => !JSON.parse(fs.readFileSync(PIDS, 'utf8')).some(alive), 20), 'also the process that does not end at SIGTERM');
-  } finally { fs.rmSync(SIGN, { force: true }); }
+  } catch (error) { run.child.kill(); throw error; } finally { fs.rmSync(SIGN, { force: true }); }   // without its caller the run there ends as after a lost connection
   const { code, out } = await run.end;
   assert.strictEqual(code, 3, out);
   assert.match(lastLine(out), /^REMOTE_ANDROID INCOMPLETE .*: the second machine ended the run after \d+ s: the owner plays through this machine since [\d :-]+\. Planned: 4 tests\. Not a pass and not a failure$/);
   assert.strictEqual(reportOf(out).ended.why.slice(0, 36), 'the owner plays through this machine');
-  fs.writeFileSync(TABLE, '4242 1 Fri Dec 25 21:00:00 2026 node docs/shared-harness/run-tests.js --full\n');
-  try { assert.deepStrictEqual(await sign('status'), [0, 'OWNER_PLAYS OFF: test runs can start there. There now: 1 test tier(s) of run-tests.js, 44 TCP connections']); } finally { fs.unlinkSync(TABLE); }
+  const java = path.join(THERE, 'jdk', 'bin', 'java');
+  fs.writeFileSync(TABLE, `4242 1 Fri Dec 25 21:00:00 2026 node docs/shared-harness/run-tests.js --full\n4343 1 Fri Dec 25 21:00:00 2026 ${java} -Xmx1536m org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.13\n`);
+  const both = 'There now: an Android run (process 4343, without its lock) and 1 test tier(s) of run-tests.js, 44 TCP connections';
+  try { assert.deepStrictEqual(await sign('status'), [0, `OWNER_PLAYS OFF: test runs can start there. ${both}`], 'a Gradle whose agent was ended from outside, and a test tier'); } finally { fs.unlinkSync(TABLE); }
 });
 
 const looped = new Map();

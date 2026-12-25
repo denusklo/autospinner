@@ -97,7 +97,7 @@ async function endFamily(child) {
 
 /** Since when the owner plays through this machine, '' when he does not. A sign that is there and cannot be read is a sign. */
 function ownerPlays(file = path.resolve(SIGN)) {
-  try { return fs.readFileSync(file, 'utf8').trim() || 'an unknown time'; } catch (error) { return error.code === 'ENOENT' ? '' : `an unknown time (${error.code})`; }
+  try { return fs.readFileSync(file, 'utf8').trim().split('\n')[0] || 'an unknown time'; } catch (error) { return error.code === 'ENOENT' ? '' : `an unknown time (${error.code})`; }
 }
 
 /** The TCP connections of the whole machine, with the closed ones that still hold a port (TIME_WAIT, half closed). null: no answer. It needs no sudo and takes 2 ms. */
@@ -165,7 +165,13 @@ async function sign(a) {
   }
   if (a.sign === 'off') fs.rmSync(file, { recursive: true, force: true });
   let [run, tiers] = ['', null];
-  const free = () => { run = holder(path.resolve('lock')); tiers = tiersIn(processTable()); return !run && tiers === 0; };
+  const free = () => {
+    const table = processTable();
+    const java = (table || []).find(p => p.command.includes(path.resolve('jdk') + path.sep));   // Gradle goes on when the agent of a run was ended from outside: then nobody holds the lock
+    run = holder(path.resolve('lock')) || (java ? `process ${java.pid}, without its lock` : '');
+    tiers = tiersIn(table);
+    return !run && tiers === 0;
+  };
   for (const until = Date.now() + a.waitSec * 1000; !free() && a.sign === 'on' && Date.now() < until;) await pause(500);
   await say(a, 'sign', { since: ownerPlays(), run, tiers, connections: connections() });
   return 0;
@@ -196,7 +202,8 @@ async function agent(a) {
   };
   const leave = async () => {
     const { why, ask, asked, lines } = over;
-    if (why !== LOST) await say(a, child ? 'ended' : 'refused', { why, ask, asked, seconds: child ? (Date.now() - began) / 1000 : 0, tcp, gz: zlib.gzipSync(lines.join('\n')).toString('base64') });
+    const last = { why, ask, asked, seconds: child ? (Date.now() - began) / 1000 : 0, tcp, gz: zlib.gzipSync(lines.join('\n')).toString('base64') };
+    if (why !== LOST) await Promise.race([say(a, child ? 'ended' : 'refused', last), pause(10000)]);   // the connection can be dead: the lock and the worktree go also then
     return 1;
   };
   /** Must the run end now? Asked 20 times a second: a loop opens 15,000 to 25,000 connections a second there, and the machine has 16,384 ports. */

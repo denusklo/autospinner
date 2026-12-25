@@ -129,7 +129,7 @@ test('the planned tests of a Kotlin file: names in backticks, classes in classes
 
 test('a test that cannot be named is refused: the number of planned tests is never a guess', () => {
   const head = 'package a\nimport org.junit.Test\n';
-  for (const body of ['@Test fun free() {}', 'class A { @Test }', 'class A { @Test @Test fun x() {} }', 'class A { @Test fun x() { }', 'class A { @Test public void x() {} }', 'class A { fun x() {} }'])
+  for (const body of ['@Test fun free() {}', 'class A { @Test fun x() {} } @Test fun free() {}', 'class A { @Test }', 'class A { @Test @Test fun x() {} }', 'class A { @Test fun x() { }', 'class A { @Test public void x() {} }', 'class A { fun x() {} }'])
     assert.throws(() => remote.testsOf(head + body, 'A.kt'), error => error instanceof remote.Refused && /the tests of A\.kt cannot be counted here/.test(error.message), body);
   assert.throws(() => remote.testsOf('class A { @Test fun x() {} }', 'A.kt'), /cannot be counted/, 'no package');
   const one = 'package a\nclass A { @Test fun x() {} }';

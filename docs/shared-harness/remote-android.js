@@ -340,7 +340,7 @@ function callAgent(settings, asked, options) {
       if (rest) take(rest);
       rest = '';
       let answer = { problem: late ? `no result within ${options.limitMin} minutes (--limit)` : refused ? `the second machine refused: ${refused}` : `the connection ended before the result came (ssh: ${why})` };
-      if (result && !late) try { answer = JSON.parse(zlib.gunzipSync(Buffer.from(String(result.gz), 'base64'))); } catch (error) { answer = { problem: `the result is damaged (${error.message})` }; }   // gzip has its own check sum
+      if (result) try { answer = JSON.parse(zlib.gunzipSync(Buffer.from(String(result.gz), 'base64'))); } catch (error) { answer = { problem: `the result is damaged (${error.message})` }; }   // gzip has its own check sum
       resolve({ answer, output: lines.join('\n') });
     };
     child.on('error', error => finish(error.message));

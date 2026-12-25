@@ -1,0 +1,296 @@
+package dev.autospinner.client.net
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.Timeout
+import java.util.concurrent.TimeUnit
+
+/**
+ * Work order 153: the list of the service (`GET /v1/options`), the marks of the panel, the call `session/rules`, and the line of the rules in the answers. The answers of the service are
+ * those of [ByHand]: written from DESIGN-OPTIONS section 4, not recorded.
+ */
+class OptionsTest {
+    @get:Rule val hang: Timeout = Timeout(10, TimeUnit.MINUTES) // for a deadlock only: no test measures the time
+
+    private fun fields(text: String) = Fields.of(Json.parse(text), "answer")
+    private fun list(text: String = ByHand.LIST) = Options.of(fields(ByHand.answer(text)))
+    private val options = list()
+    private fun broken(text: String) = assertThrows(text, Broken::class.java) { list(text) }
+
+    // ---- the list
+
+    @Test
+    fun `the list of section 4_2 is read as it is - each row, each choice and each pair, in the order of the service`() {
+        assertEquals("9c1f0a2b7d3e", options.version)
+        assertEquals(listOf("Combos, first batch", "Combos, whole move", "Must clear, 1st batch", "Never in 1st batch", "Clear ALL of a colour", "Shielded runes", "Shorter path"), options.wave.map { it.title })
+        assertEquals(listOf(false, false, true, true, true, false, false), options.wave.map { it.set })
+        val first = options.wave[0]
+        assertEquals(listOf("4+", "5+", "6+", "7+", "8+", "4", "5", "6", "7", "8"), first.choices.map { it.value })
+        assertEquals("a row with parts has one line of keys for each part", listOf("at least" to 5, "exactly" to 5), first.lines.map { it.first().part to it.size })
+        assertEquals(listOf("at least" to 6, null to 1), options.wave[1].lines.map { it.first().part to it.size })
+        assertEquals(listOf(listOf("Water", "Fire", "Wood", "Light", "Dark", "Heart")), options.wave[3].lines.map { line -> line.map { it.label } })
+        assertEquals(listOf(",", "never"), options.wave[3].let { listOf(it.join, it.short) })
+        assertEquals(listOf("first 5+", "shield: keep 1"), listOf(first.choices[1].short, options.wave[5].choices[1].short))
+        assertEquals(listOf(Triple("--first-wave-have", "--first-wave-no", true), Triple("--clear-all", "--first-wave-no", true)), options.apart.map { Triple(it.first, it.second, it.same) })
+        assertEquals("One colour cannot be 'must clear' and 'never' in the first batch.", options.apart[0].phone)
+        // the choices of a session, for the settings screen of a later order: a value is null, a text or a whole number
+        assertEquals(listOf("team", "speed", "hp_floor"), options.session.map { it.id })
+        assertEquals(listOf<Any?>(null, "1-28"), options.session[0].choices.map { it.first })
+        assertEquals(listOf<Any?>(listOf(35, 40), 35, "full"), listOf(options.session[2].choices.map { it.first }, options.session[2].default, options.session[1].default))
+        assertEquals(9, options.wave.sumOf { it.lines.size })
+    }
+
+    @Test
+    fun `a list that is not as the protocol says is no list - and so is one that the panel cannot show whole`() {
+        fun row(more: String = "", kind: String = "one", choices: String = """{"value": "a", "label": "A"}""", id: String = "x", title: String = "T") =
+            """{"id": "$id", "title": "$title", "kind": "$kind", "choices": [$choices]$more}"""
+        fun made(rows: String, apart: String = "") = """{"version": "v", "session": [], "wave": [$rows], "not_together": [$apart]}"""
+        assertEquals(1, list(made(row())).wave.size) // the control: this form is read
+        broken(made(row(kind = "stepper"))) // a kind that the app cannot draw
+        broken(made(row(kind = "set"))) // a set without `join`
+        assertEquals(true, list(made(row(kind = "set", more = ", \"join\": \",\""))).wave[0].set) // the control for the next two
+        broken(made(row(kind = "set", more = ", \"join\": \"\""))) // an empty `join`
+        broken(made(row(kind = "set", more = ", \"join\": \",\"", choices = """{"value": "a,b", "label": "A"}"""))) // a value that the join would cut
+        broken(made(row(choices = ""))) // no choice
+        broken(made(row(choices = """{"value": "a", "label": "A"}, {"value": "a", "label": "B"}"""))) // one value two times
+        broken(made(row(choices = """{"value": "", "label": "A"}"""))) // an empty value
+        broken(made(row(choices = """{"value": 5, "label": "A"}"""))) // a rule value is a text
+        broken(made(row(choices = """{"value": "a", "label": " \n "}"""))) // a label that shows nothing
+        broken(made(row(choices = """{"value": "a", "label": "${"x".repeat(Options.MOST_LABEL + 1)}"}"""))) // a label that the key cannot show: a cut one could say another thing
+        broken(made(row(title = "x".repeat(Options.MOST_TITLE + 1))))
+        broken(made(row(id = "")))
+        broken(made(row() + ", " + row())) // two rows with one name: which one counts?
+        broken(made(row(), """{"ids": ["x"], "rule": "both"}""")) // no pair
+        broken(made(row(), """{"ids": ["x", "x"], "rule": "both"}"""))
+        broken(made(row() + ", " + row(id = "y"), """{"ids": ["x", "y"], "rule": "never_on_sunday"}""")) // a rule that the app does not know: it could not say which keys are grey
+        broken("""{"session": [], "wave": []}""") // no version
+        broken("""{"version": "", "session": [], "wave": []}""")
+        broken("""{"version": "v", "wave": []}""") // no `session`
+        broken("""{"version": "v", "session": [], "wave": [], "presets": {}}""") // `presets` is a list
+        // the room of the panel: 12 lines of keys, 8 keys in a line
+        assertEquals(12, list(ByHand.made(12)).wave.size)
+        broken(ByHand.made(13))
+        assertEquals(8, list(ByHand.made(8, most = 8)).wave.last().choices.size)
+        broken(ByHand.made(9, most = 9))
+        val parts = (1..7).joinToString(", ") { """{"value": "a$it", "label": "A", "part": "p$it"}""" } // one row with seven parts is seven lines
+        assertEquals(7, list(made(row(choices = parts))).wave[0].lines.size)
+        broken(made(row(choices = parts) + ", " + row(id = "y", choices = parts)))
+        // another service, or another protocol
+        for (head in listOf(""""service": "other", "protocol": 1""", """"service": "bridge", "protocol": 2""")) assertThrows(Broken::class.java) { Options.of(fields("""{$head, "options": ${ByHand.LIST}}""")) }
+        // what the list can leave out or add: a pair that names a row of another list is not for this panel, a field that the app does not know is no error, and a text is one line
+        val loose = list(made(row(more = """, "group": "a new group", "later": 1""", title = " Two \\n words "), """{"ids": ["x", "--not-here"], "rule": "both"}"""))
+        assertEquals(listOf("Two words", 0), listOf(loose.wave[0].title, loose.apart.size))
+        assertEquals("an empty list is a list: the panel then has no row", 0, list(ByHand.made(0)).wave.size)
+    }
+
+    // ---- the marks of the panel
+
+    private fun draft(vararg flags: Pair<String, String>) = Draft.of(options, mapOf(*flags))
+
+    @Test
+    fun `the marks - one value or a set, a second tap takes a mark away, and the set that Use sends is in the order of the list`() {
+        var d = draft()
+        assertTrue(d.empty)
+        assertEquals(emptyMap<String, String>(), d.flags())
+        d = d.tap("--first-combos", "5+")!!
+        assertEquals(mapOf("--first-combos" to "5+"), d.flags())
+        d = d.tap("--first-combos", "6")!! // a row of one value: the mark moves, also from "at least" to "exactly"
+        assertEquals(listOf(mapOf("--first-combos" to "6"), true, false), listOf(d.flags(), d.marked("--first-combos", "6"), d.marked("--first-combos", "5+")))
+        d = d.tap("--first-combos", "6")!! // a second tap on the same value
+        assertTrue(d.empty)
+        // a set: each colour is its own switch, and the values go joined in the order of the LIST, not of the taps
+        for (colour in listOf("d", "w", "f")) d = d.tap("--first-wave-no", colour)!!
+        assertEquals(mapOf("--first-wave-no" to "w,f,d"), d.flags())
+        d = d.tap("--first-wave-no", "f")!!
+        assertEquals(mapOf("--first-wave-no" to "w,d"), d.flags())
+        // the whole set, in the order of the rows
+        d = d.tap("--max-moves", "16")!!.tap("--shield-rule", "keep_one")!!.tap("--total-combos", "max")!!
+        assertEquals(listOf("--total-combos" to "max", "--first-wave-no" to "w,d", "--shield-rule" to "keep_one", "--max-moves" to "16"), d.flags().toList())
+        assertEquals("Clear: the plain wave", emptyMap<String, String>(), d.cleared().flags())
+        assertFalse("each tap makes a new set of marks: the one on the screen does not change", draft().also { it.tap("--max-moves", "16") }.marked("--max-moves", "16"))
+        // a tap that the list does not have is no tap
+        for ((id, value) in listOf("--beam" to "800", "--first-combos" to "9+", "--first-combos" to "", "" to "5+", "--first-wave-no" to "w,f")) {
+            assertNull("$id=$value", d.tap(id, value))
+            assertFalse("$id=$value", d.takes(id, value))
+        }
+    }
+
+    @Test
+    fun `two rows that cannot go together - the value that would break the pair takes no tap, and each other value does`() {
+        var d = draft().tap("--first-wave-have", "f")!!
+        // `same_value`: Fire is "must clear", so Fire cannot be "never". Each other colour can
+        assertEquals("One colour cannot be 'must clear' and 'never' in the first batch.", d.blocked("--first-wave-no", "f")!!.phone)
+        assertNull(d.tap("--first-wave-no", "f"))
+        assertEquals(listOf("w", "e", "l", "d", "h"), options.entry("--first-wave-no")!!.choices.map { it.value }.filter { d.takes("--first-wave-no", it) })
+        assertTrue("a row that is in no pair with it is free", d.takes("--clear-all", "f"))
+        d = d.tap("--first-wave-no", "w")!!
+        assertFalse("and the other direction", d.takes("--first-wave-have", "w") || d.takes("--clear-all", "w"))
+        assertNull(d.conflict)
+        d = d.tap("--first-wave-have", "f")!! // the mark goes: Fire is free again
+        assertTrue(d.takes("--first-wave-no", "f"))
+        // `both`: the two rows cannot both be set at all
+        val both = Options.of(fields(ByHand.answer(ByHand.made(3).replace(""""not_together": []""", """"not_together": [{"ids": ["id-2", "id-3"], "rule": "both"}]"""))))
+        val one = Draft.of(both, emptyMap()).tap("id-2", "v2.1")!!
+        assertEquals(listOf(false, false, false, true, true), listOf(one.takes("id-3", "v3.1"), one.takes("id-3", "v3.2"), one.takes("id-3", "v3.3"), one.takes("id-2", "v2.2"), one.takes("id-1", "v1.1")))
+        assertNull("a pair without words of the service", one.blocked("id-3", "v3.1")!!.phone)
+        // a set that came from the service and breaks a pair (the tools take such a pair today): the panel shows it, names the pair, and a tap can only take a mark away
+        val had = draft("--first-wave-have" to "f,d", "--first-wave-no" to "f")
+        assertEquals(options.apart[0], had.conflict)
+        assertTrue("a marked value is never grey", had.takes("--first-wave-no", "f") && had.takes("--first-wave-have", "f"))
+        assertFalse("one more mark in a broken pair", had.takes("--first-wave-no", "w"))
+        assertNull(had.tap("--first-wave-no", "f")!!.conflict)
+    }
+
+    @Test
+    fun `the marks begin as the rules of the service - and a rule that the list cannot show is counted, not marked and not sent`() {
+        val d = draft("--first-wave-no" to "d,w", "--shield-rule" to "keep:2", "--first-combos" to "3+", "--first-attr-combos" to "5+", "--clear-all" to "f,x", "--first-wave-have" to "l,l")
+        // what the list has is marked, a set in the order of the list
+        assertEquals(mapOf("--first-wave-no" to "w,d", "--shield-rule" to "keep:2"), d.flags())
+        assertTrue(d.marked("--first-wave-no", "w") && d.marked("--first-wave-no", "d") && d.marked("--shield-rule", "keep:2"))
+        // a value that is no choice, a row that the list does not have, a set with a value that is no choice, a value two times: nothing of such a rule is marked
+        assertEquals(mapOf("--first-combos" to "3+", "--first-attr-combos" to "5+", "--clear-all" to "f,x", "--first-wave-have" to "l,l"), d.unlisted)
+        assertFalse(d.marked("--clear-all", "f") || d.marked("--first-wave-have", "l"))
+        assertEquals("the taps do not change what the list cannot show", d.unlisted, d.tap("--max-moves", "12")!!.cleared().unlisted)
+        assertEquals(emptyMap<String, String>(), draft("--max-moves" to "32").unlisted)
+    }
+
+    // ---- the calls
+
+    @Test
+    fun `a service without the feature has no list - one call of health, no call of options, and the answers are read as before`() {
+        // the service of today, and a `features` without `options`
+        for (health in listOf(FakeService.HEALTH, """{"service": "bridge", "protocol": 1, "features": ["answers"]}""")) {
+            FakeService(get = { name -> if (name == "health") Act.Answer(200, health) else Act.Die }) { _, _ -> Act.Answer(200, recorded("preview")[0].answer) }.use { service ->
+                val bridge = service.bridge()
+                assertNull(bridge.options())
+                assertEquals(listOf("health"), service.asked)
+                assertNull("no line of the rules is asked of such a service", bridge.start(Settings()).rules)
+                assertEquals(listOf("session/start"), service.calls)
+            }
+        }
+    }
+
+    @Test
+    fun `a service with the feature gives its list - and each answer that names the rules must then say which rules count`() {
+        val start = recorded("preview")[0].answer
+        val plan = recorded("preview")[1].answer
+        val step = recorded("enemy_offer").first { it.call == "session/wave" }.answer
+        val result = recorded("preview").last { it.call == "result" }.answer
+        val waits = recorded("uncertain")[4].answer
+        val frame = Frame(ByteArray(50), 5, Device(true, true, "1080x2340"), Format.RECORDER)
+        val answers = ArrayList<String>()
+        FakeService(get = FakeService.listing(ByHand.LIST)) { i, _ -> Act.Answer(200, answers[i]) }.use { service ->
+            val bridge = service.bridge()
+            assertEquals(ByHand.VERSION, bridge.options()!!.version)
+            assertEquals(listOf("health", "options"), service.asked)
+            // each answer with its line
+            answers += listOf(ByHand.with(start), ByHand.with(plan, "never: Fire", open = true), ByHand.with(step, "total 5+"), ByHand.with(result, "never: Fire"), waits, ByHand.with(waits, "x", open = true))
+            assertEquals(Rules("plain", false), bridge.start(Settings()).rules)
+            assertEquals("a plan has the long list `rules` too: the line has the other name", Rules("never: Fire", true), bridge.plan(listOf(frame)).first!!.rules)
+            assertEquals(Rules("total 5+", false), bridge.wave(WaveStep(false), "preview", null).rules)
+            assertEquals(Rules("never: Fire", false), bridge.result("p", "sent", 5, frame).rules)
+            assertNull("a judgement that is not ready can leave it out", bridge.result("p", "sent", 5, frame).rules)
+            assertEquals(Rules("x", true), bridge.result("p", "sent", 5, frame).rules)
+            answers += listOf(result, ByHand.with(result, "y"))
+            assertNull("nothing was played: the answer to `not_sent` can leave it out", bridge.result("p", "not_sent", null, null).rules)
+            assertEquals("and where it is there, it is read", Rules("y", false), bridge.result("p", "not_sent", null, null).rules)
+            // the same answers without the line: the answer is not valid, and it is no plan, no step and no judgement
+            val from = answers.size
+            answers += listOf(start, plan, step, result)
+            val faults = listOf<() -> Any?>({ bridge.start(Settings()) }, { bridge.plan(listOf(frame)) }, { bridge.wave(WaveStep(false), "preview", null) }, { bridge.result("p", "sent", 5, frame) }).map { assertThrows(Fault::class.java) { it() } }
+            assertEquals(List(4) { listOf(Fault.Kind.LOST, "broken_answer", "The answer of the PC is not valid: the answer does not say which rules count") }, faults.map { listOf(it.kind, it.code, it.text) })
+            assertEquals(from + 4, service.seen.size)
+        }
+    }
+
+    @Test
+    fun `the line of the rules - an object with line and open, under one of its two names, one line of signs, and never two lines that differ`() {
+        fun rules(text: String) = Answers.rules(fields(text))
+        assertEquals(Rules("never: Fire \u00B7 shield: keep 1", false), rules("""{"rules": {"line": "never: Fire \u00B7 shield: keep 1", "open": false}}"""))
+        assertEquals(Rules("plain", true), rules("""{"rules_now": {"line": "plain", "open": true}}"""))
+        assertEquals("the long list of a plan is not the line", Rules("a", false), rules("""{"rules": [{"rule": "--x", "value": "1", "source": "s"}], "rules_now": {"line": "a", "open": false}}"""))
+        assertNull(rules("""{"rules": [{"rule": "--x", "value": "1", "source": "s"}]}"""))
+        assertNull(rules("""{"wave": 1}"""))
+        assertEquals("the two names with one line", Rules("a", false), rules("""{"rules": {"line": "a", "open": false}, "rules_now": {"line": "a", "open": false}}"""))
+        for (bad in listOf(
+            """{"rules": {"line": "a", "open": false}, "rules_now": {"line": "b", "open": false}}""", """{"rules": {"line": "a", "open": false}, "rules_now": {"line": "a", "open": true}}""",
+            """{"rules": {"line": "a"}}""", """{"rules": {"open": true}}""", """{"rules": {"line": " \n\t ", "open": true}}""", """{"rules": {"line": 5, "open": true}}""", """{"rules": {"line": "a", "open": "true"}}""", """{"rules_now": "plain"}""",
+        )) assertThrows(bad, Broken::class.java) { rules(bad) }
+        assertEquals("one line", "a b", rules("""{"rules": {"line": " a \n b ", "open": false}}""")!!.line)
+        // the service promises 40 characters. A longer line is cut with a mark, so that the bar keeps its two lines; the mark says that something is not shown
+        assertEquals("x".repeat(40), rules("""{"rules": {"line": "${"x".repeat(40)}", "open": false}}""")!!.line)
+        assertEquals("x".repeat(39) + "\u2026", rules("""{"rules": {"line": "${"x".repeat(41)}", "open": false}}""")!!.line)
+    }
+
+    @Test
+    fun `session rules - the request has the session, the version of the list and the whole set, or no set at all - and the answer is read whole`() {
+        val set = mapOf("--first-wave-no" to "f", "--shield-rule" to "keep_one")
+        FakeService(get = FakeService.listing(ByHand.LIST)) { i, r ->
+            Act.Answer(200, when {
+                r.call == "session/start" -> ByHand.with(recorded("preview")[0].answer)
+                i == 1 -> ByHand.ruled(set, "never: Fire \u00B7 shield: keep 1")
+                i == 2 -> ByHand.ruled(emptyMap(), "plain")
+                i == 3 -> ByHand.ruled(set, "never: Fire", mode = "auto-wave", open = true, auto = """{"may_continue": false, "reason": "the rules changed", "code": "rules_changed", "phone": "The rules changed. Tap Auto."}""")
+                else -> ByHand.refused("rules_refused", ByHand.REFUSED, line = "never: Fire", more = """, "option": "--shield-rule"""")
+            })
+        }.use { service ->
+            val bridge = service.bridge()
+            val version = bridge.options()!!.version
+            val session = bridge.start(Settings()).session
+            val said = bridge.rules(set, version)
+            assertEquals(mapOf("session" to session, "options" to ByHand.VERSION, "flags" to set), service.seen[1].fields)
+            assertEquals("no picture goes with it", 0, service.seen[1].frames.size)
+            assertEquals(listOf(1, "preview", set, Rules("never: Fire \u00B7 shield: keep 1", false), null), listOf(said.wave, said.mode, said.flags, said.rules, said.auto))
+            bridge.rules(emptyMap(), version) // the plain wave is an empty set, not a missing one
+            assertEquals(mapOf("session" to session, "options" to ByHand.VERSION, "flags" to emptyMap<String, String>()), service.seen[2].fields)
+            val stopped = bridge.rules(null, version) // only asks
+            assertEquals(mapOf("session" to session, "options" to ByHand.VERSION), service.seen[3].fields)
+            assertEquals(listOf("auto-wave", Rules("never: Fire", true), Auto(false, "the rules changed", "rules_changed", "The rules changed. Tap Auto.")), listOf(stopped.mode, stopped.rules, stopped.auto))
+            // a refusal: its short text, and the line of the rules that still count
+            val f = assertThrows(Fault::class.java) { bridge.rules(set, version) }
+            assertEquals(listOf(Fault.Kind.REFUSED, "rules_refused", ByHand.REFUSED, Rules("never: Fire", false)), listOf(f.kind, f.code, f.phone, f.rules))
+            assertEquals(listOf("session/start", "session/rules", "session/rules", "session/rules", "session/rules"), service.calls)
+        }
+        // an answer of `session/rules` without the line is no answer, and a service without the call (404) did nothing
+        for ((status, body, kind) in listOf(Triple(200, """{"wave": 1, "mode": "preview", "flags": {}, "auto": null}""", Fault.Kind.LOST), Triple(404, """{"error": "no such call"}""", Fault.Kind.REJECTED))) {
+            FakeService { _, _ -> Act.Answer(status, body) }.use { service -> assertEquals(kind, assertThrows(Fault::class.java) { service.bridge().rules(emptyMap(), "v") }.kind) }
+        }
+    }
+
+    @Test
+    fun `a service that says it has a list and gives none is a fault - and the calls for the list touch no picture and no session`() {
+        fun fault(get: (String) -> Act) = FakeService(get = get) { _, _ -> Act.Die }.use { service -> assertThrows(Fault::class.java) { service.bridge().options() }.also { assertEquals(emptyList<String>(), service.calls) } }
+        val has = """{"service": "bridge", "protocol": 1, "features": ["options"]}"""
+        assertEquals(listOf(Fault.Kind.REJECTED, "status_404"), fault { if (it == "health") Act.Answer(200, has) else Act.Answer(404, """{"error": "no such call"}""") }.let { listOf(it.kind, it.code) })
+        assertEquals("broken_answer", fault { if (it == "health") Act.Answer(200, has) else Act.Answer(200, ByHand.answer("""{"version": "v", "session": [], "wave": [{"id": "x"}]}""")) }.code)
+        assertEquals(Fault.Kind.LOST, fault { if (it == "health") Act.Answer(200, has) else Act.DieInAnswer(ByHand.answer()) }.kind)
+        assertEquals("no_connection", fault { Act.Die }.code)
+        assertEquals("broken_answer", fault { Act.Answer(200, """{"service": "other", "protocol": 1, "features": ["options"]}""") }.code)
+        assertEquals("broken_answer", fault { Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": "options"}""") }.code)
+        assertEquals(listOf(Fault.Kind.REJECTED, "token"), fault { Act.Answer(401, "{}") }.let { listOf(it.kind, it.code) })
+        // a time-out and a Stop end the call as each call
+        FakeService(get = { Act.Silence }) { _, _ -> Act.Die }.use { service ->
+            assertEquals("timeout", assertThrows(Fault::class.java) { service.bridge(Limits(300, 100)).options() }.code)
+            assertEquals("stopped", assertThrows(Fault::class.java) { service.bridge().options { true } }.code)
+        }
+        // After a list the answers must have the line. A later look that fails leaves that as it was; a later service without the feature ends it
+        var health = has
+        var list: Act = Act.Answer(200, ByHand.answer())
+        FakeService(get = { if (it == "health") Act.Answer(200, health) else list }) { _, _ -> Act.Answer(200, recorded("preview")[0].answer) }.use { service ->
+            val bridge = service.bridge()
+            bridge.options()
+            assertEquals("broken_answer", assertThrows(Fault::class.java) { bridge.start(Settings()) }.code)
+            list = Act.Answer(500, "{}")
+            assertThrows(Fault::class.java) { bridge.options() }
+            assertEquals("still a service with a list", "broken_answer", assertThrows(Fault::class.java) { bridge.start(Settings()) }.code)
+            health = FakeService.HEALTH
+            assertNull(bridge.options())
+            assertNull(bridge.start(Settings()).rules)
+        }
+    }
+}

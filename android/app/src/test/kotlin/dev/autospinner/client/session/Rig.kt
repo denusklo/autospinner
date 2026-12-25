@@ -14,14 +14,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 
-/** Everything around [Turns], without a phone: a clock that only the test moves, pictures of 8 bytes, a finger that writes down what it plays, a user with a list of taps. */
-class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1, private val act: (Int, Request) -> Act) : AutoCloseable {
+/**
+ * Everything around [Turns], without a phone: a clock that only the test moves, pictures of 8 bytes, a finger that writes down what it plays, a user with a list of taps.
+ * [get]: the answers to the calls without a body; without it the service has no list of options, as the service of the recorded conversations.
+ */
+class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1, get: (String) -> Act = FakeService.OLD, private val act: (Int, Request) -> Act) : AutoCloseable {
     val clock = FakeClock()
-    val service = FakeService(dieBeforeBody) { i, r ->
+    val service = FakeService(dieBeforeBody, get) { i, r ->
         if (r.call == "session/start") {
             noRule = null
             held = false
         }
+        // Work order 153: `session/rules` carries rules only as the set of the tap on Use that is being done, one time. Without rules it only asks, and only after Rules, Plan or Auto.
+        if (r.call == "session/rules") {
+            val set = r.fields["flags"]
+            val tap = tapped
+            if (views.lastOrNull()?.phase != Phase.SENDING) wrong += "session/rules in ${views.lastOrNull()?.phase}"
+            if (set != null && !(tap is Tap.Use && tap.flags == set)) wrong += "session/rules with $set, and the last tap was ${tap?.button}"
+            if (set == null && tap != Tap.Rules && tap != Tap.Plan && tap != Tap.Auto) wrong += "session/rules that only asks, after ${tap?.button}"
+            if (sent) wrong += "a second session/rules for one tap"
+            sent = true
+        } else if (r.call != "session/stop" && views.lastOrNull()?.phase in setOf(Phase.RULES, Phase.SENDING)) wrong += "${r.call} in ${views.last().phase}" // End closes the session from each phase
         if (r.call == "session/wave") {
             if (!word) wrong += "a wave step without the word of the user"
             word = false
@@ -45,6 +58,8 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     @Volatile private var noRule: String? = null // what the user said about the icon of this wave, with the key of the question about the enemy
     @Volatile private var answer: WaveStep? = null // the last tap was that key: this is what its step says
     @Volatile private var asked = false // the last tap was Yes on a question that the test made with a wave step of its own (Tap.Wave)
+    @Volatile private var tapped: Tap? = null // the last tap of the user that the state machine took
+    @Volatile private var sent = false // that tap has had its `session/rules`
     val views = ArrayList<View>()
     val phases get() = views.map { it.phase }.let { all -> all.filterIndexed { i, p -> i == 0 || p != all[i - 1] } } // a phase that is shown again counts once
     val last get() = views[views.size - 2] // the last one is CLOSED
@@ -66,8 +81,9 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
 
     private val frames = object : FrameSource {
         override fun capture(): Frame = fails {
-            assertTrue("a capture in ${views.last().phase}", views.last().phase in setOf(Phase.PLANNING, Phase.CHECKING, Phase.WATCHING, Phase.STEPPING))
+            assertTrue("a capture in ${views.last().phase}", views.last().phase in setOf(Phase.PLANNING, Phase.CHECKING, Phase.WATCHING, Phase.STEPPING)) // so: never in RULES or SENDING
             assertNull(views.last().path)
+            assertNull("a capture with the panel of the rules on the screen", views.last().panel)
             picture(++captures)
         }
 
@@ -99,6 +115,8 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     val turns: Turns = Turns(service.bridge(limits), frames, player, clock) { view -> fails { show(view) } }
 
     private fun show(view: View) {
+        if (view.panel != null && view.phase != Phase.RULES) throw AssertionError("a panel of the rules in ${view.phase}")
+        if (view.phase == Phase.RULES && (view.panel == null || view.path != null || !view.listed)) throw AssertionError("RULES without its panel, with a path, or without a list")
         views += view
         onView(view)
         // one tap of the list for each view that waits for the user; End when the list is empty
@@ -124,6 +142,8 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         word = tap == Tap.Yes || (views.last().phase != Phase.UNSURE && (tap == Tap.Auto || (tap == Tap.Plan && (auto || held))))
         answer = if (tap == Tap.Yes) views.last().read else null
         asked = tap == Tap.Yes && views.last().read == null
+        tapped = tap
+        sent = false
         assertTrue("${tap.button} in ${views.last().phase}: ${views.last().text}", turns.tap(tap))
     }
 
@@ -140,7 +160,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     override fun close() = service.close()
 
     companion object {
-        val WAITING = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING)
+        val WAITING = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING, Phase.RULES)
 
         /** Answers with the rows in their order. A request that is not the recorded one is an error of the app. */
         fun follow(rows: List<Row>, errors: MutableList<String>, change: (Int, Row) -> Act = { _, row -> Act.Answer(row.status, row.answer) }): (Int, Request) -> Act = { i, r ->

@@ -1,0 +1,500 @@
+package dev.autospinner.client.session
+
+import dev.autospinner.client.net.Act
+import dev.autospinner.client.net.ByHand
+import dev.autospinner.client.net.FakeService
+import dev.autospinner.client.net.Limits
+import dev.autospinner.client.net.Rules
+import dev.autospinner.client.net.Settings
+import dev.autospinner.client.net.WaveStep
+import dev.autospinner.client.net.recorded
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.Timeout
+import java.util.concurrent.TimeUnit
+
+/**
+ * Work order 153: the rules of a wave in the state machine. The key Rules, the phase RULES with its panel, the one call of `session/rules`, the lost answer, and what the question about the
+ * enemy says. Through the real client and HTTP, as `TurnsTest`. The answers about the rules are those of [ByHand] (written from DESIGN-OPTIONS section 4, not recorded); each other answer is
+ * a recorded one of the service of today with the new field `rules` put in.
+ *
+ * The rig checks in each test: `session/rules` comes only in SENDING, with rules only as the set of the tap on Use that is being done and one time for it, without rules only after Rules,
+ * Plan or Auto; no other call and no picture comes in RULES or SENDING; and a view has a panel exactly in RULES.
+ */
+class RulesTurnsTest {
+    @get:Rule val hang: Timeout = Timeout(10, TimeUnit.MINUTES) // for a deadlock only: no test measures the time
+
+    private val errors = java.util.Collections.synchronizedList(ArrayList<String>())
+    private val fire = mapOf("--first-wave-no" to "f")
+
+    private val start = { _: View -> Tap.Start(Settings()) }
+    private val plan = { _: View -> Tap.Plan }
+    private val auto = { _: View -> Tap.Auto }
+    private val yes = { _: View -> Tap.Yes }
+    private val back = { _: View -> Tap.Back }
+    private val end = { _: View -> Tap.End }
+
+    /** The key Rules: the view must say that it is alive. */
+    private val rules = { v: View ->
+        assertTrue("Rules in ${v.phase}: ${v.text}", v.takes(Button.RULES))
+        Tap.Rules
+    }
+
+    /** A tap on a value of the panel that is on the screen. */
+    private fun mark(id: String, value: String) = { v: View ->
+        assertTrue("$id=$value in ${v.phase}", v.panel!!.takes(id, value))
+        Tap.Mark(id, value)
+    }
+
+    /** The key Use of the bar: it names the set that the panel shows. */
+    private val use = { v: View -> Tap.Use(v.panel!!.flags()) }
+
+    private fun Rig.counts() = listOf(service.calls.size, captures, plays.size)
+    private fun Rig.sets() = service.seen.filter { it.call == "session/rules" }.map { it.fields["flags"] }
+
+    /** A service with the list [list] (null: none) that gives these answers in this order; no other call may come. "!" = it dies. "..." = it never answers. */
+    private fun script(vararg answers: Pair<String, String>, list: String? = ByHand.LIST, limits: Limits = FakeService.SLOW, get: ((String) -> Act)? = null, body: Rig.() -> Unit): Rig {
+        val rig = Rig(limits, get = get ?: if (list == null) FakeService.OLD else FakeService.listing(list)) { i, r ->
+            val (call, body) = answers.getOrElse(i) { "nothing" to "!" }
+            if (call != r.call) errors += "call $i: ${r.call}, not $call"
+            when {
+                body == "!" -> Act.Die
+                body == "..." -> Act.Silence
+                body.startsWith("400") -> Act.Answer(400, body.drop(3))
+                else -> Act.Answer(200, body)
+            }
+        }
+        return rig.use {
+            it.body()
+            assertEquals(emptyList<String>(), errors)
+            assertEquals(answers.map { a -> a.first }, it.service.calls)
+            it
+        }
+    }
+
+    // ---- the key and the phases
+
+    @Test
+    fun `Rules counts only at rest with a known wave - in IDLE and in READY, and in no other phase`() {
+        val seen = HashSet<Phase>()
+        fun Rig.watch() {
+            onView = { v ->
+                seen += v.phase
+                assertTrue("the session has a list from its first view after the start on", v.listed || v.phase == Phase.OFF || v.phase == Phase.STARTING)
+                if (v.phase == Phase.IDLE || v.phase == Phase.READY) assertTrue("${v.phase}", v.takes(Button.RULES)) // the tap itself is in the list of the user below: it would count here
+                else {
+                    assertFalse("the key in ${v.phase}", v.takes(Button.RULES))
+                    assertFalse("the tap in ${v.phase}", turns.tap(Tap.Rules))
+                }
+            }
+        }
+        // preview: a path, a question, a move after which the wave has changed, the step to the next wave, and the panel itself
+        val rig = script(
+            "session/start" to START, "plan" to path(), "ticket" to TICKET, "confirm" to GO_ON, "result" to CHANGED, "session/wave" to step(wave = 2),
+            "session/rules" to ByHand.ruled(emptyMap(), "plain", wave = 2), "session/stop" to "{}",
+        ) {
+            watch()
+            run(start, plan, { Tap.Wave(WaveStep(next = true)) }, { Tap.No }, { v -> Tap.Go(v.plan!!.id) }, { Tap.Wave(WaveStep(next = true)) }, yes, rules, use)
+        }
+        assertEquals(1, rig.plays.size)
+        // a move without a judgement: nobody knows the wave
+        script("session/start" to START, "plan" to path(), "ticket" to TICKET, "confirm" to GO_ON, "result" to "!", "session/stop" to "{}") {
+            watch()
+            run(start, plan, { v -> Tap.Go(v.plan!!.id) })
+            assertEquals(Phase.UNSURE, last.phase)
+        }
+        assertEquals("each phase was on the screen", Phase.entries.toSet(), seen)
+    }
+
+    @Test
+    fun `a service without the list - no key Rules in any phase, no call for the rules, and each answer is read as before`() {
+        // The recorded conversation of an auto wave, with the service of today: its `health` has no `features`
+        val rows = recorded("auto")
+        Rig(act = Rig.follow(rows, errors)).use { rig ->
+            rig.onView = { v ->
+                assertEquals("${v.phase}", listOf(false, null, false, null, false), listOf(v.listed, v.rules, v.unknown, v.panel, v.takes(Button.RULES)))
+                for (tap in listOf(Tap.Rules, Tap.Mark("--first-wave-no", "f"), Tap.Use(emptyMap()), Tap.Clear, Tap.Back)) assertFalse("${tap.button} in ${v.phase}", rig.turns.tap(tap))
+            }
+            rig.run(start, plan, { v -> assertNotNull(v.read); Tap.Enemy }, yes, auto, { Tap.Wave(WaveStep(next = true)) }, yes, plan)
+            assertEquals(emptyList<String>(), errors)
+            assertEquals(rows.map { it.call }, rig.service.calls)
+            assertEquals("one question at the start, and no call for a list", listOf("health"), rig.service.asked)
+        }
+    }
+
+    @Test
+    fun `the list is asked at each session start, before the session - and a list that is not valid ends the start`() {
+        val rig = script("session/start" to START, "session/start" to START, "session/stop" to "{}") { run(start, start) }
+        assertEquals(listOf("health", "options", "health", "options"), rig.service.asked)
+        assertEquals(listOf(Phase.IDLE, true, Rules("plain", false)), rig.last.let { listOf(it.phase, it.listed, it.rules) })
+        // not valid: a row of a kind that the app cannot draw. No session is asked for, and the bar has its key Start again
+        val bad = script(list = ByHand.made(2).replace("\"kind\": \"one\"", "\"kind\": \"stepper\"")) { run(start) }
+        assertEquals(listOf(Phase.OFF, "broken_answer", false), bad.last.let { listOf(it.phase, it.code, it.listed) })
+        assertEquals(listOf("health", "options"), bad.service.asked)
+        // no answer to the first question: no session either
+        val silent = script(get = { Act.Die }) { run(start) }
+        assertEquals(listOf(Phase.OFF, "no_connection", "No connection to the PC (health)"), silent.last.let { listOf(it.phase, it.code, it.text) })
+        // a service with the list whose start does not say which rules count: no session
+        val mute = script("session/start" to TURN[0].answer) { run(start) }
+        assertEquals(listOf(Phase.OFF, "broken_answer"), mute.last.let { listOf(it.phase, it.code) })
+    }
+
+    // ---- the panel
+
+    @Test
+    fun `the panel - no picture, no call and no touch while it is open, each tap that is not in its table is dropped, and the marks are no rules`() {
+        var before = emptyList<Int>()
+        fun everyOther(v: View) = listOf(
+            Tap.Start(Settings()), Tap.Plan, Tap.Go(v.plan?.id ?: ""), Tap.Replan(v.plan?.id ?: ""), Tap.Auto, Tap.Wave(WaveStep(true)), Tap.Wave(WaveStep(false)), Tap.Enemy, Tap.Yes, Tap.No, Tap.Stop, Tap.Fold,
+            Tap.Unfold, Tap.Rules,
+            Tap.Mark("--beam", "800"), Tap.Mark("--first-wave-no", "x"), Tap.Mark("", ""), // a row and a value that the list does not have
+        )
+        val rig = script("session/start" to START, "session/stop" to "{}") {
+            run(start, { v ->
+                before = counts()
+                assertEquals(listOf(Phase.IDLE, "Wave 1", Rules("plain", false), null), listOf(v.phase, v.text, v.rules, v.panel))
+                Tap.Rules
+            }, { v ->
+                assertEquals(listOf(Phase.RULES, "Rules: tap the choices. Then Use", false, null), listOf(v.phase, v.text, v.look, v.path))
+                assertTrue("the panel opens with the rules of the service: none", v.panel!!.empty)
+                for (tap in everyOther(v) + Tap.Use(fire)) assertFalse("${tap.button} in RULES", turns.tap(tap))
+                Tap.Mark("--first-wave-no", "f")
+            }, { v ->
+                assertEquals("the mark is on the panel", fire, v.panel!!.flags())
+                assertEquals("and it is no rule: the view has the rules of the last answer of the service", Rules("plain", false), v.rules)
+                assertFalse("a value that cannot go with the marked one", turns.tap(Tap.Mark("--first-wave-have", "f")))
+                assertFalse("a Use for the set of an older view", turns.tap(Tap.Use(emptyMap())))
+                for (tap in everyOther(v)) assertFalse("${tap.button} in RULES", turns.tap(tap))
+                Tap.Mark("--first-wave-no", "w")
+            }, { v ->
+                assertEquals(mapOf("--first-wave-no" to "w,f"), v.panel!!.flags())
+                Tap.Clear
+            }, { v ->
+                assertEquals(listOf(Phase.RULES, true), listOf(v.phase, v.panel!!.empty))
+                Tap.Mark("--shield-rule", "keep_one")
+            }, { v ->
+                assertEquals(mapOf("--shield-rule" to "keep_one"), v.panel!!.flags())
+                Tap.Back
+            }, { v ->
+                assertEquals("Back: the rest of before, and nothing was sent", listOf(Phase.IDLE, "Wave 1", Rules("plain", false), null, false), listOf(v.phase, v.text, v.rules, v.panel, v.unknown))
+                assertEquals("no call to the PC, no picture, nothing for the finger", before, counts())
+                for (tap in listOf(Tap.Mark("--shield-rule", "keep_one"), Tap.Use(mapOf("--shield-rule" to "keep_one")), Tap.Clear, Tap.Back)) assertFalse("${tap.button} without a panel", turns.tap(tap))
+                Tap.Rules
+            }, { v ->
+                assertTrue("the panel begins again with the rules of the service, not with the marks that were left", v.panel!!.empty)
+                Tap.End
+            })
+        }
+        assertEquals(listOf(Phase.OFF, Phase.STARTING, Phase.IDLE, Phase.RULES, Phase.IDLE, Phase.RULES, Phase.CLOSED), rig.phases)
+        assertEquals(emptyList<Any?>(), rig.sets())
+        assertEquals(0, rig.captures + rig.plays.size)
+    }
+
+    @Test
+    fun `Use sends the whole set one time, drops the plan first and starts nothing - and Back from a path gives the same plan`() {
+        var first = ""
+        var atUse = emptyList<Int>()
+        val keep = mapOf("--shield-rule" to "keep_one")
+        val rig = script(
+            "session/start" to START, "plan" to path(), "session/rules" to ByHand.ruled(keep, "shield: keep 1"), "plan" to path("shield: keep 1").replace(ID, "second-plan"),
+            "session/rules" to ByHand.ruled(keep, "shield: keep 1"), "session/stop" to "{}",
+        ) {
+            onView = { v -> if (v.phase == Phase.SENDING) assertNull("the plan is dropped BEFORE the call", v.plan) }
+            run(start, plan, { v ->
+                assertEquals(Phase.READY, v.phase)
+                first = v.plan!!.id
+                Tap.Rules
+            }, { v ->
+                assertEquals("the path leaves the screen, and the plan waits", listOf(Phase.RULES, null, first), listOf(v.phase, v.path, v.plan?.id))
+                assertFalse("no Go while the panel is open", turns.tap(Tap.Go(first)))
+                Tap.Back
+            }, { v ->
+                assertEquals("Back: the same plan, with its path and its Go", listOf(Phase.READY, first, true), listOf(v.phase, v.plan?.id, v.path != null && v.takes(Button.GO)))
+                assertEquals("nothing was sent for it", listOf(2, 1, 0), counts())
+                Tap.Rules
+            }, mark("--shield-rule", "keep_one"), { v ->
+                atUse = counts()
+                Tap.Use(v.panel!!.flags())
+            }, { v ->
+                assertEquals("Use: a rest without a plan, with the rules as the service has them", listOf(Phase.IDLE, "Wave 1", null, Rules("shield: keep 1", false), false, false), listOf(v.phase, v.text, v.plan, v.rules, v.auto, v.unknown))
+                assertEquals("one call, no picture, no touch: no plan, no ticket and no GO follows Use by itself", listOf(atUse[0] + 1, atUse[1], atUse[2]), counts())
+                assertFalse("the Go of the old path is dead", turns.tap(Tap.Go(first)))
+                Tap.Plan
+            }, { v ->
+                assertEquals("the next plan is a new one, on a new picture", listOf(Phase.READY, "second-plan", 2), listOf(v.phase, v.plan?.id, captures))
+                Tap.Rules
+            }, { v ->
+                assertEquals("the panel opens with the rules that count", keep, v.panel!!.flags())
+                Tap.Use(v.panel!!.flags()) // no change: "they are still right"
+            }, { v ->
+                assertEquals("the same set makes the open plan void too", listOf(Phase.IDLE, null), listOf(v.phase, v.plan))
+                assertFalse(turns.tap(Tap.Go("second-plan")))
+                Tap.End
+            })
+        }
+        val sent = rig.service.seen.filter { it.call == "session/rules" }
+        assertEquals("the whole set, with the version of the list, and no picture", listOf(mapOf("session" to TURN[0].fields.text("session"), "options" to ByHand.VERSION, "flags" to keep), 0), listOf(sent[0].fields, sent[0].frames.size))
+        assertEquals(listOf(keep, keep), rig.sets())
+        assertEquals(0, rig.plays.size)
+        assertEquals(listOf(Phase.OFF, Phase.STARTING, Phase.IDLE, Phase.PLANNING, Phase.READY, Phase.RULES, Phase.READY, Phase.RULES, Phase.SENDING, Phase.IDLE, Phase.PLANNING, Phase.READY, Phase.RULES, Phase.SENDING, Phase.IDLE, Phase.CLOSED), rig.phases)
+    }
+
+    @Test
+    fun `an accepted set takes the word about the enemy away - and the question of Enemy read names the rules in the words of the service`() {
+        val rig = script(
+            "session/start" to START, "plan" to asks(), "session/wave" to step(), "session/rules" to ByHand.ruled(fire, "never: Fire"),
+            "session/wave" to step(flags = "{\"--first-wave-no\": \"f\"}", line = "never: Fire"), "plan" to asks("never: Fire"), "session/wave" to step(flags = "{\"--first-wave-no\": \"f\"}", line = "never: Fire"),
+            "session/stop" to "{}",
+        ) {
+            run(start, plan, { v ->
+                assertEquals("unknown", v.read?.iconRead)
+                Tap.Enemy
+            }, { v ->
+                assertEquals("a plain wave: the sentence names no rule", "Look at the game. No rule: I read the enemy text, and it has no rule for this wave (the PC cannot name the icon)", v.text)
+                Tap.Yes
+            }, { v ->
+                assertEquals(listOf(Phase.IDLE, "Wave 1. Enemy read: no rule", true), listOf(v.phase, v.text, v.word))
+                Tap.Rules
+            }, mark("--first-wave-no", "f"), use, { v ->
+                // the word was "no rule beside the rules of then". The service drops it with the set, and so does the app: the bar says it, and the question is asked again
+                assertEquals(listOf(Phase.IDLE, "Wave 1", true, false, null, Rules("never: Fire", false)), listOf(v.phase, v.text, v.dropped, v.word, v.read, v.rules))
+                assertFalse("no answer about the enemy is open: the next plan asks again", turns.tap(Tap.Enemy))
+                Tap.Plan
+            }, { v ->
+                assertEquals(listOf(Phase.READY, "unknown"), listOf(v.phase, v.read?.iconRead))
+                Tap.Enemy
+            }, { v ->
+                assertEquals("Look at the game. No rule: I read the enemy text, and it has no rule for this wave beside never: Fire (the PC cannot name the icon)", v.text)
+                assertFalse("no name of an option of the PC tools is in the question", "--" in v.text)
+                Tap.Yes
+            }, { v ->
+                assertEquals(listOf(Phase.IDLE, "Wave 1. Enemy read: no rule", true, Rules("never: Fire", false)), listOf(v.phase, v.text, v.word, v.rules))
+                Tap.End
+            })
+        }
+        // the step of the tap on Plan says nothing about the icon: the word was dropped, and the service forgets it at this step too
+        assertEquals(listOf("unknown", null, "unknown"), rig.service.seen.filter { it.call == "session/wave" }.map { it.fields["icon_read"] })
+        assertEquals(listOf<Any?>(fire), rig.sets())
+    }
+
+    // ---- the lost answer, and the refusals
+
+    @Test
+    fun `a lost answer of Use - a rest that says not known, the set is not sent again, and Plan, Auto and Rules first ask the service and start nothing`() {
+        val lost = arrayOf("session/start" to START, "plan" to path(), "session/rules" to "!")
+        val toUse = arrayOf(start, plan, rules, mark("--first-wave-no", "f"), use)
+        fun View.notKnown() {
+            assertEquals(listOf(Phase.IDLE, "no_connection", "No connection to the PC (session/rules). Rules: not known. Tap Rules", true, true, null, null), listOf(phase, code, text, look, unknown, plan, read))
+            assertTrue("Rules, Plan and Auto are alive", takes(Button.RULES) && takes(Button.PLAN) && takes(Button.AUTO))
+        }
+        // (1) nothing more is tapped: one call, with the set, and no second one
+        var rig = script(*lost, "session/stop" to "{}") { run(*toUse, { v -> v.notKnown(); Tap.End }) }
+        assertEquals(listOf<Any?>(fire), rig.sets())
+        assertEquals("the picture of the plan before, and none after", 1, rig.captures)
+        // (2) Plan: the app asks which rules count (the same call without rules), shows the answer, and stops. Here the service did not take the set
+        rig = script(*lost, "session/rules" to ByHand.ruled(emptyMap(), "plain"), "session/stop" to "{}") {
+            run(*toUse, { v -> v.notKnown(); Tap.Plan }, { v ->
+                assertEquals("the rules of the service, and no plan", listOf(Phase.IDLE, "These are the rules of the PC. Tap again, or tap Rules", Rules("plain", false), false, null), listOf(v.phase, v.text, v.rules, v.unknown, v.plan))
+                Tap.End
+            })
+        }
+        assertEquals("the second call has no rules: it changes nothing", listOf(fire, null), rig.sets())
+        assertEquals(listOf(1, 0), listOf(rig.captures, rig.plays.size))
+        // (3) Auto: the same, and auto does not start. Here the service had taken the set
+        rig = script(*lost, "session/rules" to ByHand.ruled(fire, "never: Fire"), "session/stop" to "{}") {
+            run(*toUse, { v -> v.notKnown(); Tap.Auto }, { v ->
+                assertEquals(listOf(Phase.IDLE, Rules("never: Fire", false), false, false), listOf(v.phase, v.rules, v.unknown, v.auto))
+                Tap.End
+            })
+        }
+        assertEquals(listOf(fire, null), rig.sets())
+        // (4) Rules: the app asks, and the panel opens with the rules that the service has
+        rig = script(*lost, "session/rules" to ByHand.ruled(fire, "never: Fire"), "session/stop" to "{}") {
+            run(*toUse, { v -> v.notKnown(); Tap.Rules }, { v ->
+                assertEquals(listOf(Phase.RULES, fire, Rules("never: Fire", false), false), listOf(v.phase, v.panel!!.flags(), v.rules, v.unknown))
+                Tap.End
+            })
+        }
+        assertEquals(listOf(fire, null), rig.sets())
+        // (5) the question is lost too: still not known, and still nothing but the question is sent
+        rig = script(*lost, "session/rules" to "!", "session/rules" to "!", "session/stop" to "{}") {
+            run(*toUse, { v -> v.notKnown(); Tap.Plan }, { v ->
+                assertEquals(listOf(Phase.IDLE, true, "No connection to the PC (session/rules)"), listOf(v.phase, v.unknown, v.text))
+                Tap.Rules
+            }, { v ->
+                assertEquals("no panel without the rules of the service", listOf(Phase.IDLE, true, null), listOf(v.phase, v.unknown, v.panel))
+                Tap.End
+            })
+        }
+        assertEquals(listOf(fire, null, null), rig.sets())
+        assertEquals(1, rig.captures)
+        // (6) no answer in time
+        rig = script("session/start" to START, "session/rules" to "...", "session/stop" to "{}", limits = Limits(900, 100)) {
+            run(start, rules, mark("--first-wave-no", "f"), use, { v ->
+                assertEquals(listOf(Phase.IDLE, "timeout", "The PC does not answer (session/rules). Rules: not known. Tap Rules", true), listOf(v.phase, v.code, v.text, v.unknown))
+                Tap.End
+            })
+        }
+        assertEquals(listOf<Any?>(fire), rig.sets())
+        // (7) the step to the next wave makes the rules known again: each wave starts with no rule, and the answer of the step says so
+        rig = script(*lost, "session/wave" to step(wave = 2), "session/stop" to "{}") {
+            run(*toUse, { v -> v.notKnown(); Tap.Wave(WaveStep(next = true)) }, yes, { v ->
+                assertEquals(listOf(Phase.IDLE, 2, false, Rules("plain", false)), listOf(v.phase, v.wave, v.unknown, v.rules))
+                Tap.End
+            })
+        }
+        assertEquals(listOf<Any?>(fire), rig.sets())
+    }
+
+    @Test
+    fun `a Stop does not cut the call of Use - its answer counts, and the Stop takes the word about the enemy away as each Stop`() {
+        lateinit var made: Rig
+        made = Rig(get = FakeService.listing(ByHand.LIST)) { _, r ->
+            when (r.call) {
+                "session/start" -> Act.Answer(200, START)
+                "session/rules" -> Act.Answer(200, ByHand.ruled(fire, "never: Fire")).also { assertTrue("Stop counts in SENDING", made.turns.tap(Tap.Stop)) }
+                else -> Act.Answer(200, "{}")
+            }
+        }
+        made.use { rig ->
+            rig.run(start, rules, mark("--first-wave-no", "f"), use, { v ->
+                assertEquals("the answer came and counts", listOf(Phase.IDLE, "Wave 1", Rules("never: Fire", false), false), listOf(v.phase, v.text, v.rules, v.unknown))
+                Tap.End
+            })
+            assertEquals(listOf("session/start", "session/rules", "session/stop"), rig.service.calls)
+        }
+    }
+
+    @Test
+    fun `a refusal of Use changes nothing - the bar has the text of the service and the rules that still count, no draft stays, and a new list is asked for at the next Rules`() {
+        // (1) the service does not take the set: all or nothing
+        var rig = script("session/start" to START, "plan" to path(), "session/rules" to ByHand.refused("rules_refused", ByHand.REFUSED, line = "plain"), "session/stop" to "{}") {
+            run(start, plan, rules, mark("--shield-rule", "keep_one"), use, { v ->
+                assertEquals(listOf(Phase.IDLE, "rules_refused", ByHand.REFUSED, Rules("plain", false), false, null, null), listOf(v.phase, v.code, v.said, v.rules, v.unknown, v.panel, v.plan))
+                Tap.Rules
+            }, { v ->
+                assertTrue("the panel has the rules of the service again, not the set that was refused", v.panel!!.empty)
+                Tap.End
+            })
+        }
+        assertEquals(1, rig.sets().size)
+        // (2) the list of the service is another one now: the next tap on Rules asks for it first, and Use then names the new version
+        var list = ByHand.LIST
+        val get = { name: String -> FakeService.listing(list)(name) }
+        rig = script(
+            "session/start" to START, "session/rules" to ByHand.refused("options_changed", ByHand.CHANGED, line = "plain"), "session/rules" to ByHand.ruled(mapOf("id-1" to "v1.1"), "a line"), "session/stop" to "{}", get = get,
+        ) {
+            run(start, rules, mark("--first-wave-no", "f"), use, { v ->
+                assertEquals(listOf(Phase.IDLE, "options_changed", ByHand.CHANGED, false), listOf(v.phase, v.code, v.said, v.unknown))
+                assertEquals("the list is asked for at the tap, not before", listOf("health", "options"), service.asked.toList())
+                list = ByHand.made(2)
+                Tap.Rules
+            }, { v ->
+                assertEquals(listOf(Phase.RULES, "made-2", listOf("Title of row 1", "Title of row 2")), listOf(v.phase, v.panel!!.options.version, v.panel!!.options.wave.map { it.title }))
+                assertEquals(listOf("health", "options", "health", "options"), service.asked.toList())
+                Tap.Mark("id-1", "v1.1")
+            }, use, end)
+        }
+        assertEquals(listOf(ByHand.VERSION, "made-2"), rig.service.seen.filter { it.call == "session/rules" }.map { it.fields["options"] })
+        // (3) a request that the service did not take (400): nothing was done, so the rules are still known
+        rig = script("session/start" to START, "session/rules" to "400{\"error\": \"flags: no object\"}", "session/stop" to "{}") {
+            run(start, rules, use, { v ->
+                assertEquals(listOf(Phase.IDLE, "status_400", false, Rules("plain", false)), listOf(v.phase, v.code, v.unknown, v.rules))
+                Tap.End
+            })
+        }
+        // (4) an answer for another wave, in another mode, or with another set than the one that was sent: the app and the service do not agree
+        for (answer in listOf(ByHand.ruled(fire, "never: Fire", wave = 2), ByHand.ruled(fire, "never: Fire", mode = "auto-wave"), ByHand.ruled(emptyMap(), "plain"), ByHand.ruled(mapOf("--first-wave-no" to "w"), "never: Water"))) {
+            rig = script("session/start" to START, "session/rules" to answer) { run(start, rules, mark("--first-wave-no", "f"), use) }
+            assertEquals(answer, listOf(Phase.OFF, "other_session"), rig.last.let { listOf(it.phase, it.code) })
+        }
+        // (5) the wave has changed at the service: only Next wave is open, as after each `wave_step`
+        rig = script("session/start" to START, "session/rules" to ByHand.refused("wave_step", "The wave changed. Read the enemy, then tap Next wave.", line = null), "session/stop" to "{}") {
+            run(start, rules, use, { v ->
+                assertEquals(listOf(Phase.CHANGED, "wave_step", false, false), listOf(v.phase, v.code, v.takes(Button.RULES), v.unknown))
+                Tap.End
+            })
+        }
+    }
+
+    // ---- auto
+
+    @Test
+    fun `rules_check - auto stops at rest with the key Rules alive, Use starts nothing, and only the tap on Auto goes on`() {
+        val stopped = """{"may_continue": false, "reason": "the rules of the wave changed", "code": "rules_changed", "phone": "The rules were set. Tap Auto to go on."}"""
+        val had = "{\"--first-wave-no\": \"f\"}" // the wave has a rule, and the HP bar of the enemy ended: the rule is to check
+        val rig = script(
+            "session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES, flags = had, line = "never: Fire"), "plan" to ByHand.refused("rules_check", ByHand.CHECK, line = "never: Fire", open = true),
+            "session/rules" to ByHand.ruled(fire, "never: Fire", mode = "auto-wave", auto = stopped), "session/wave" to step(mode = "auto-wave", auto = GOES, flags = had, line = "never: Fire"), "plan" to "!", "session/stop" to "{}",
+        ) {
+            run(start, auto, { v ->
+                assertEquals(listOf(Phase.IDLE, "rules_check", ByHand.CHECK, false, Rules("never: Fire", true)), listOf(v.phase, v.code, v.said, v.auto, v.rules))
+                assertTrue("the key Rules is alive", v.takes(Button.RULES))
+                Tap.Rules
+            }, { v ->
+                assertEquals("the panel has the rule that is to check", fire, v.panel!!.flags())
+                for (tap in listOf(Tap.Auto, Tap.Plan, Tap.Yes)) assertFalse("auto never starts from the panel: ${tap.button}", turns.tap(tap))
+                Tap.Use(v.panel!!.flags()) // no change: "it is still right"
+            }, { v ->
+                // the service is in auto-wave and stops auto with the set. The app rests: no step, no plan, no picture follows by itself
+                assertEquals(listOf(Phase.IDLE, "rules_changed", "The rules were set. Tap Auto to go on.", false, Rules("never: Fire", false)), listOf(v.phase, v.code, v.said, v.auto, v.rules))
+                assertEquals(listOf(4, 1, 0), counts())
+                Tap.Auto
+            })
+        }
+        assertEquals("the tap on Auto makes its own wave step, and the turns follow it", listOf("session/wave", "plan"), rig.service.calls.drop(4).take(2))
+        assertEquals(0, rig.plays.size)
+        // a refusal `rules_check` that names no line: the rules that the app knows are to check all the same
+        val bare = script("session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to ByHand.refused("rules_check", ByHand.CHECK, line = null), "session/stop" to "{}") { run(start, auto) }
+        assertEquals(listOf(Phase.IDLE, Rules("plain", true)), bare.last.let { listOf(it.phase, it.rules) })
+    }
+
+    @Test
+    fun `the line of the rules follows the last answer of the service - a plan, a result, a wave step and a refusal`() {
+        val lines = ArrayList<Pair<Phase, Rules?>>()
+        val rig = script(
+            "session/start" to START, "plan" to path("a", open = true), "ticket" to TICKET, "confirm" to GO_ON, "result" to WAIT, "result" to same("b"), "plan" to ByHand.refused("no_plan", "No path meets the rules of this wave.", line = "c"),
+            "session/wave" to step(wave = 2, line = "plain"), "session/stop" to "{}",
+        ) {
+            onView = { v -> if (lines.lastOrNull() != v.phase to v.rules) lines += v.phase to v.rules }
+            run(start, plan, { v -> Tap.Go(v.plan!!.id) }, { Tap.Wave(WaveStep(next = true)) }, yes)
+        }
+        assertEquals(
+            listOf(
+                Phase.OFF to null, Phase.STARTING to null, Phase.IDLE to Rules("plain", false), Phase.PLANNING to Rules("plain", false), Phase.READY to Rules("a", true), Phase.CHECKING to Rules("a", true), Phase.MOVING to Rules("a", true),
+                Phase.WATCHING to Rules("a", true), Phase.PLANNING to Rules("b", false), Phase.IDLE to Rules("c", false), Phase.ASKING to Rules("c", false), Phase.STEPPING to Rules("c", false), Phase.IDLE to Rules("plain", false),
+                Phase.CLOSED to Rules("plain", false),
+            ),
+            lines,
+        )
+        assertEquals(1, rig.plays.size)
+    }
+
+    private companion object {
+        val TURN = recorded("uncertain") // start, plan, ticket, confirm, result (not settled), result (settled), stop
+        val START = ByHand.with(TURN[0].answer)
+        val TICKET = TURN[2].answer
+        val GO_ON = TURN[3].answer
+        val WAIT = TURN[4].answer
+        val CHANGED = ByHand.with(TURN[5].replace("\"wave\": \"same\"", "\"wave\": \"changed\"").answer)
+        val ID = TURN[1].fields.text("plan")
+        const val GOES = """{"may_continue": true, "reason": null}"""
+
+        /** The recorded plan: it asks about the enemy icon, which the PC cannot name. */
+        fun asks(line: String = "plain") = ByHand.with(TURN[1].answer, line)
+
+        /** The same plan without the question about the enemy. */
+        fun path(line: String = "plain", open: Boolean = false) = ByHand.with(TURN[1].answer.replace(Regex("\"warnings\": \\[.*?]"), "\"warnings\": []").also { check(it != TURN[1].answer) }, line, open)
+
+        fun same(line: String) = ByHand.with(TURN[5].answer, line)
+
+        /** The answer of a wave step, in the form of the recorded ones, with the line of the rules. */
+        fun step(wave: Int = 1, mode: String = "preview", flags: String = "{}", line: String = "plain", auto: String = "null") =
+            """{"wave": $wave, "mode": "$mode", "flags": $flags, "auto": $auto, "rules": ${ByHand.rules(line)}}"""
+    }
+}

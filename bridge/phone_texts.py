@@ -87,7 +87,8 @@ STOPS = {
     'bar_ended': 'An enemy HP bar ended. The same enemy: tap Auto. A new enemy: tap Next wave.',
     'bar_unreadable': 'An effect hides an enemy HP bar. Auto cannot see it end.',
     'bar_unclear': 'An enemy HP bar is not where it was, or it rose. Look at the game.',
-    'no_damage': 'The enemy HP bar is still full. Did the move do damage? Look at the game.',
+    # review 138 round 2 (R2-M1): a kill in ONE move with the next enemy behind it (the same bar place, a small picture) looks like a move without damage. The text names both readings and both keys
+    'no_damage': 'The enemy HP bar is still full. No damage: tap Auto. A NEW enemy: tap Next wave.',
     'picture_moved': 'The enemy picture changed. Is it the same enemy? Look at the game.',
     'count_stepped': 'The coin count went up: an enemy died. Look at the game.',
     'count_scene': 'The picture behind the coin count moved. Is it the same enemy? Look at the game.',
@@ -98,6 +99,11 @@ STOPS = {
     'team_hp_low': 'The HP of the team is low. Auto has stopped.',
     'hard_hit': 'The last hit was hard. Auto has stopped.',
 }
+
+
+# Review 138 round 2 (R2-M1): the last line of `warnings` of the first preview plan after a move that read `the same wave` with an HP bar that was full before and after it (core.make_plan). No
+# code: it is a warning, not a refusal and not a stop. test_phone_texts.py holds it to the rules of the short texts.
+STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave.'
 
 
 class Why(str):

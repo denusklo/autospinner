@@ -156,6 +156,7 @@ class Session:
         self.wave, self.turn, self.ended = 1, 0, False
         self.stop = None           # why auto-wave stopped (auto mode only; a phone_texts.Why)
         self.need_step = None      # the wave changed: no plan before the wave step (a Why)
+        self.still_full = False    # review 138 round 2 (R2-M1): the last judged move read `the same wave` with an HP bar that was full before and after it. A TEXT only: one line with the next preview plan
         self.looks = 0             # how often the next plan has asked for more captures of a hidden enemy
         self.plan = self.move = None
         self.frames = 0            # frames that came in this session: their IDs are f1, f2, ...
@@ -435,6 +436,8 @@ class Bridge:
             self._exit_line(s, 3, 'no judged frame after the move: the user made a wave step')
         s.stop = s.need_step = s.plan = s.move = s.last = s.played = s.text = None
         s.looks = 0
+        if step == 'next' or read:   # the user said that a new enemy stands there, or read it: the line about a bar that is still full is answered
+            s.still_full = False
         if read:   # as with spin.sh, the next move has its own capture after the read; auto-wave compares it with the frame that was read
             s.kept, s.last = {}, read.pop('frame')
         self._log(s, f'bridge | wave step {step} | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} defender={s.defender or "-"} icon_read={s.icon if s.icon is not None else "-"}')
@@ -592,6 +595,12 @@ class Bridge:
                 if s.plan['first_live'] and s.mode == 'auto-wave':   # work order 138, point 5: every stop of auto-wave takes the word about the icon away, this one too (after the icon was judged with it)
                     self._doubt(s, 'auto-wave stopped for a kind of board without a live proof')
                 answer['warnings'] = ([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + warnings + about + self._join_text(s)
+                # Review 138 round 2 (R2-M1), a TEXT only: the last judged move read `the same wave` with an HP bar that was full before and after it. A kill in ONE move with a next enemy
+                # behind it (the same bar place, a small picture) reads so too, and this path is then a path for the NEW enemy. One more line, the LAST one (the first line can belong to
+                # another sentence that a client reads by its place), one time: with the first plan after that move, in preview. It changes nothing that is played or asked.
+                full, s.still_full = s.still_full, False
+                if full and s.mode == 'preview':
+                    answer['warnings'].append(phone_texts.STILL_FULL)
             except Refusal:
                 s.plan = None
                 raise
@@ -634,7 +643,8 @@ class Bridge:
         if s.move:   # preview without a result: this frame is the frame after the move
             verdict, _ = wave_change.update(s.folder, frame, before=s.move['frame'])   # a stage (the arena was refused above)
             sub = verdict.sub_wave, verdict.sub_reason   # work order 126: the HP-bar answer is part of the one wave signal of the tools
-            hidden = not (rules.readable(s.move['bars']) and rules.readable(rules.bars(frame)))   # a bar that the service cannot read, before or after the move
+            before = s.move['bars']
+            hidden = not (rules.readable(before) and rules.readable(rules.bars(frame)))   # a bar that the service cannot read, before or after the move
             self._exit_line(s, 3, 'no settled frame after the move; the next planning frame was judged')
             s.move = None
             self._doubt(s, 'a move without a result: only the next planning frame was judged')
@@ -646,6 +656,7 @@ class Bridge:
                 s.need_step = Why('wave_unsure', f'the frame after the last move does not show surely that the same enemy stands there (wave {verdict.changed}: {verdict.reason}; HP bar {sub[0]}: {sub[1]})')
             elif sub[0] != 'same':
                 out.append(f'wave {verdict.changed}: {verdict.reason}; HP bar {sub[0]}: {sub[1]}')
+                s.still_full = self._enemy_code(verdict, (rules.stack(before), rules.stack(rules.bars(frame)))) == 'no_damage'   # the line of `make_plan` for a bar that is still full
         if s.need_step and s.need_step.code == 'wave_step':
             raise Refusal('wave_step', f'{s.need_step}. Read the enemy, then make the wave step (its own flags' + (', the name of the defender and a new frame)' if self._arena(s, frame) else ')'))
         # Work order 138, point 11: in preview and in auto-wave, until the user has said `same` or `next`. In the arena the tools ask for the read of the defender after such a frame (a bar that is
@@ -1039,6 +1050,9 @@ class Bridge:
             # Review 138, M1: with a bar that cannot be read before or after the move the service cannot see a bar end, so the same picture would decide alone here too. In a stage the rule
             # says `the same wave` from the bar places and the picture (in the arena it says `unsure`). The answer is `unknown`, and the user says which enemy stands there.
             wave, why_wave = 'unknown', f'{why_sub}: the service cannot see if a bar ended. The same enemy, or a new one'
+        full = verdict.changed == 'no' and sub == 'unknown' and self._enemy_code(verdict, bars) == 'no_damage'
+        if full:   # review 138 round 2 (R2-M1): the words of the tools name no new enemy. `why` goes to the log and to the bar of a rest
+            why_sub += ', or a NEW enemy with a full bar (a kill in one move looks the same)'
         plan, took = m['plan'], m['took']
         stop = next((Why(code, text) for wrong, code, text in (
             (not settled, 'board_unsettled', 'the board did not settle'), (touch != 'sent', 'touch_unsure', 'the app is not sure of its touch'),
@@ -1063,6 +1077,7 @@ class Bridge:
         self._exit_line(s, 0 if settled and changed and touch == 'sent' else 3, f'The app reports: {touch}. settled={settled} board_changed={changed} down_to_up_ms={took}')
         s.move, s.last = None, frame
         s.kept = {self.ids[-1]: ([shot], received)} if settled and stop is None else {}
+        s.still_full = full and wave == 'same'   # (a frame that is no battle screen is `unknown` and has its own question)
         if wave == 'changed':
             s.need_step = Why('wave_step', 'the wave changed: ' + verdict.reason)
         elif sub == 'ended':   # work order 138, point 11: no plan in either mode before the user has said `same` or `next`

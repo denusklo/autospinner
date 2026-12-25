@@ -2019,6 +2019,7 @@ class StillFull(Http):
     preview plan after such a move has one more line, the LAST of `warnings`, `why` of the result names the new enemy, and the stop of auto-wave names both readings and both keys. Nothing
     that is played or asked changes: the plan and its GO come as before."""
     ICON = 'the enemy icon reads `unknown` and the flags of this wave do not cover it: read the enemy text and set the flags'
+    LINE = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave.'
 
     def shot(self, percent=100, board=None, name=None):
         picture = filled(percent)
@@ -2032,18 +2033,18 @@ class StillFull(Http):
 
     def test_the_first_preview_plan_after_the_move_says_both_readings(self):
         answer = self.moved()
-        self.assertEqual((answer['wave'], answer['sub_wave'], self.session.need_step, self.session.still_full), ('same', 'unknown', None, True), answer)
-        self.assertIn('no damage, or the next bar, or a NEW enemy with a full bar', answer['why'][1])
+        self.assertEqual((answer['wave'], answer['sub_wave'], self.session.need_step), ('same', 'unknown', None), answer)
         plan = self.app.plan(self.shot(100, other_board()))   # no wave step is asked, as before: the path comes, with the line
-        self.assertEqual(plan['warnings'], [self.ICON, phone_texts.STILL_FULL], plan)   # the LAST line; the sentence about the icon keeps its place
+        self.assertEqual(plan['warnings'], [self.ICON, self.LINE], plan)   # the LAST line; the sentence about the icon keeps its place
+        self.assertEqual(phone_texts.STILL_FULL, self.LINE)
+        self.assertIn('no damage, or the next bar, or a NEW enemy with a full bar', answer['why'][1])
         self.assertTrue(self.app.confirm(plan['plan'], lambda: self.shot(100, other_board()))['go'])   # a text only: the GO is the one of before
-        self.assertFalse(self.session.still_full)
         self.app.start()   # one time: the second plan of the same board does not repeat it
         plan = self.go(self.shot(), self.shot())
         self.judged(plan, self.shot(100, other_board()))
         first = self.app.plan(self.shot(100, other_board()))
         second = self.app.plan(self.shot(100, other_board()))
-        self.assertEqual((first['warnings'][-1], second['warnings']), (phone_texts.STILL_FULL, [self.ICON]), second)
+        self.assertEqual((first['warnings'][-1], second['warnings']), (self.LINE, [self.ICON]), second)
 
     def test_it_is_the_only_new_line(self):
         """With rules that leave no other sentence (the icon is covered by the flags of the wave) the line stands alone; a plan that is refused first does not use it up."""
@@ -2052,36 +2053,39 @@ class StillFull(Http):
         self.assertEqual((answer['wave'], answer['sub_wave']), ('same', 'unknown'), answer)
         self.assertEqual(self.app.plan(frame='f999')['refused']['code'], 'frame_gone')   # a refused plan
         plan = self.app.plan(self.shot(100, other_board(), 'combo5'))
-        self.assertEqual(plan['warnings'], [phone_texts.STILL_FULL], plan)
+        self.assertEqual(plan['warnings'], [self.LINE], plan)
         self.assertEqual(self.app.plan(self.shot(100, other_board(), 'combo5'))['warnings'], [])
 
     def test_only_a_bar_that_is_full_before_and_after_with_the_same_wave(self):
         for name, before, after, expect in (('a lower bar', 80, 60, ('same', 'same')), ('damage from a full bar', 100, 60, ('same', 'same')), ('a bar that ended', 80, 99, ('unknown', 'ended'))):
             with self.subTest(name):
                 answer = self.moved(before, after)
-                self.assertEqual((answer['wave'], answer['sub_wave'], self.session.still_full), (*expect, False), answer)
+                self.assertEqual((answer['wave'], answer['sub_wave']), expect, answer)
                 self.assertNotIn('NEW enemy', ' '.join(answer['why']))
                 plan = self.app.plan(self.shot(after, other_board()), wave_step=dict(step='same'))
-                self.assertNotIn(phone_texts.STILL_FULL, plan['warnings'])
+                self.assertNotIn(self.LINE, plan['warnings'])
         type(self).screen = {}
         self.app.start()   # no battle screen: `unknown`, and the question `wave_unsure` stands there, not this line
         plan = self.go(self.shot(), self.shot())
         type(self).screen = dict(dialog=['ok'])
         answer = self.judged(plan, self.shot(100, other_board()))
         type(self).screen = {}
-        self.assertEqual((answer['wave'], self.session.need_step.code, self.session.still_full), ('unknown', 'wave_unsure', False), answer)
+        self.assertEqual((answer['wave'], self.session.need_step.code), ('unknown', 'wave_unsure'), answer)
+        self.assertEqual(self.app.plan(self.shot(100, other_board()))['refused']['code'], 'wave_unsure')
+        self.assertEqual(self.app.plan(self.shot(100, other_board()), wave_step=dict(step='same'))['warnings'], [self.ICON])   # the user answered the question; no line
 
     def test_the_wave_steps(self):
         """The step `same` (the user looked) keeps the line for the path that follows; the step `next` and a new move answer it."""
         self.moved()
         plan = self.app.plan(self.shot(100, other_board()), wave_step=dict(step='same'))
-        self.assertEqual(plan['warnings'][-1], phone_texts.STILL_FULL, plan)
+        self.assertEqual(plan['warnings'][-1], self.LINE, plan)
         self.moved()
         plan = self.app.plan(self.shot(100, other_board()), wave_step=dict(step='next'))
         self.assertEqual((plan['wave'], plan['warnings']), (2, [self.ICON]), plan)
         self.moved()   # the plan of an auto-wave turn never has the line, and it uses it up
         plan = self.app.plan(self.shot(100, other_board()), wave_step=dict(step='same', mode='auto-wave', icon_read='unknown'))
-        self.assertEqual((plan['warnings'], plan['auto']['may_continue'], self.session.still_full), ([], True, False), plan)
+        self.assertEqual((plan['warnings'], plan['auto']['may_continue']), ([], True), plan)
+        self.assertEqual(self.app.plan(self.shot(100, other_board()), wave_step=dict(step='same', mode='preview'))['warnings'], [self.ICON])
 
     def test_a_planning_frame_after_a_move_without_a_result(self):
         """Preview, a client that sends no result: the next planning frame is judged as the frame after the move, and the line is the last one there too."""
@@ -2090,7 +2094,7 @@ class StillFull(Http):
         plan = self.app.plan(self.shot(100, other_board()))
         self.assertEqual(len(plan['warnings']), 3, plan)
         self.assertIn('was full before and after the move', plan['warnings'][0])   # the words of the tools, as before
-        self.assertEqual(plan['warnings'][1:], [self.ICON, phone_texts.STILL_FULL], plan)
+        self.assertEqual(plan['warnings'][1:], [self.ICON, self.LINE], plan)
 
     def test_the_stop_of_auto_wave_names_both_readings_and_both_keys(self):
         self.auto(self.shot())

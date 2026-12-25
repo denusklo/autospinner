@@ -23,7 +23,7 @@ const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'platform-
 process.on('exit', () => { try { fs.rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js goes with the run */ } });
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
-class Skip extends Error {}   // thrown by a test that cannot run on this platform: the line is `SKIP name :: reason`, and the runner counts it as a test that did not run
+class Skip extends Error {}   // thrown by a test that cannot run on WINDOWS (no entry of the list can say that): the line is `SKIP name :: reason`, and the runner counts it as a skipped test
 
 // ---- the list ----------------------------------------------------------------------------------------------------------------------
 const PY = 'x/test_a.py';
@@ -216,8 +216,8 @@ test('descendants are found through every level, without the process itself, and
   assert.deepStrictEqual(platform.descendantsOf(30, table).map(x => x.pid), [31]);
 });
 
+// A test that runs on Windows only stands in platform-skips.json (the loop below asks the list): a plain SKIP on the second machine would make every remote run INCOMPLETE (review 135, M2).
 test('on Windows the process table is empty (`ps` does not know the options there)', () => {
-  if (process.platform !== 'win32') throw new Skip('the answer of Windows; the table of this platform is the next test');
   assert.deepStrictEqual(platform.processTable(), []);
 });
 
@@ -258,6 +258,8 @@ test('the stand-in for timeout: 124 when the time runs out, 127 for a program th
 
 let failed = 0;
 for (const [name, fn] of tests) {
+  const reason = platform.platformSkip(__filename, name);   // the tests of this file that the list names for this platform (never on Windows)
+  if (reason) { console.log(`SKIP ${name} :: ${reason}`); continue; }
   try { fn(); console.log(`ok   ${name}`); }
   catch (error) { if (error instanceof Skip) console.log(`SKIP ${name} :: ${error.message}`); else { failed++; console.log(`FAIL ${name}\n${error.stack}`); } }
 }

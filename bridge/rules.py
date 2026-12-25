@@ -1,5 +1,6 @@
 """Work order 120: the solver flags that the app may send, and the reading of the enemy HP bars as sub-waves. Work order 138: the enemy icon against the rules of a wave, the choices that
-an answer offers, and the reasons after which the word of the user about the icon still counts."""
+an answer offers, and the reasons after which the word of the user about the icon still counts. Work order 154: which of these reasons are no sign for the rules of a wave (NO_SIGN); the
+class of each flag and the choices of the app are in options.py."""
 import fnmatch
 import re
 from types import SimpleNamespace
@@ -42,6 +43,15 @@ NOT_HERE = ('--sticky', '--shocked-series')
 # says the word again at each step, only while its own list says that it counts, gets the answers that it got before.
 KEEPS_WORD = ('capture_too_old', 'old_frame', 'no_stamp', 'bad_frame', 'base_gone', 'format_refused', 'ticket', 'busy', 'plan_expired', 'plan_gone', 'frame_gone', 'solver_timeout', 'no_alternative',
               'read_not_recorded')
+# Work order 154: every refusal that takes the word about the icon away (every code that is not in KEEPS_WORD) is also a sign that the rules of the wave are to check (core._doubt), except these:
+#   enemy_rule                       a question of the service about the enemy icon, which the user answers with a new word or with flags. With it as a sign, a wave with rules and an icon that
+#                                    the PC cannot name could never be played by auto-wave: the question would open the rules, and the look at the rules takes the word away
+#   read_defender                    the same question in the arena: the tools want a read of the defender, and no plan comes before a read step is recorded on a frame. It comes on the
+#                                    first wave of each battle too: as a sign, a session that starts with its rules (the way of spin.sh) would wait at its first plan after the read
+#   auto_stopped, rules_check        the echo of a stop that was a sign, or was none, when it came
+#   rules_refused, options_changed   a `session/rules` that is refused for what the REQUEST holds says nothing about the enemy. (They are not in KEEPS_WORD: that list is the list `KEPT` of the
+#                                    app, and an app drops its word at a code that its list does not have; the service must not keep a word that the app took for gone)
+NO_SIGN = ('enemy_rule', 'read_defender', 'auto_stopped', 'rules_check', 'rules_refused', 'options_changed')
 # Work order 138, point 3: the decisions of a wave for shielded runes that FLAGS permits, in the order of special_cells.SHIELD_RULES, each with its words for the phone. `keep:1` is `keep_one`.
 SHIELD_RULES = (('clear_all', 'Clear every shielded rune in the first batch.'), ('keep_one', 'Keep at least one shielded rune on the board.'),
                 *((f'keep:{n}', f'Keep at least {n} shielded runes on the board.') for n in range(2, 10)), ('clear_none', 'Clear no shielded rune.'))

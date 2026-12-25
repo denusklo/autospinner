@@ -167,16 +167,21 @@ def _members(value):
     return [_NAMES.get(part, part) for part in value.split(',')]
 
 
-def check(flags):
-    """FLAGS of `session/rules` as the service takes them, or NotTaken: only class A rules of a wave, each value a choice of its row (a set: one or more choices, each one time, in the order of
-    the list), no pair of NOT_TOGETHER, and nothing that rules.check_flags refuses. A ValueError is a request that is not valid (status 400)."""
+def valid(flags):
+    """FLAGS of `session/rules` have the form of a request: an object of short names and short texts. Else a ValueError (status 400). What the names and the texts say is judged by `check`."""
     if not isinstance(flags, dict):
         raise ValueError('flags: an object of flag names and texts')
     for name, value in flags.items():
         if len(name) > 40:
             raise ValueError('flags: a name of at most 40 characters')
         if not isinstance(value, str) or len(value) > 80:
-            raise ValueError(f'flags: the value of {name} is a text of at most 80 characters')
+            raise ValueError(f'flags: the value of {name[:40]} is a text of at most 80 characters')
+
+
+def check(flags):
+    """FLAGS of `session/rules` as the service takes them, or NotTaken: only class A rules of a wave, each value a choice of its row (a set: one or more choices, each one time, in the order of
+    the list), no pair of NOT_TOGETHER, and nothing that rules.check_flags refuses. A ValueError is a request that is not valid (status 400)."""
+    valid(flags)
     for name, value in flags.items():
         r = row(name)
         if r is None or r['cls'] != A or r['where'] != 'wave' or name != r['id']:
@@ -195,6 +200,16 @@ def check(flags):
     except ValueError as error:
         named = re.search(r'--[a-z-]+', str(error))
         raise NotTaken(named[0] if named else None, str(error)) from error
+
+
+def in_order(flags):
+    """FLAGS of a typed command as the list writes them: the members of a set as letters, each one time, in the order of the list. Nothing else changes: `check` judges the result."""
+    out = {}
+    for name, value in flags.items():
+        r = row(name) or {}
+        order = [c['value'] for c in r.get('choices', ())] if r.get('kind') == 'set' else []
+        out[name] = r['join'].join(v for v in order if v in _members(value)) if order and set(_members(value)) <= set(order) else value
+    return out
 
 
 def _set_text(value):

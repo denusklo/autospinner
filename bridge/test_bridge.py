@@ -31,6 +31,7 @@ import drag  # noqa: E402
 import enemy  # noqa: E402
 import nodepool  # noqa: E402
 import numpy as np  # noqa: E402
+import options  # noqa: E402
 import phone_texts  # noqa: E402
 import replay_client  # noqa: E402
 import replay_session  # noqa: E402
@@ -1187,6 +1188,306 @@ class Preview(Http):
         self.assertEqual(self.app.plan(frame='f1')['refused']['code'], 'frame_gone')
 
 
+class WaveRules(Http):
+    """Work order 154 (the options design, sections 4 and 5): the list of the choices, `session/rules`, the rules in the answers, and the rules that are to check after a sign. A rule is the word
+    of the user about ONE enemy: after each sign that takes the word about the icon away, auto-wave waits until he has said the rules again; they are never dropped in silence."""
+    RULE = {'--total-combos': '5+'}   # a rule about the enemy that the gallery board can meet
+
+    def shot(self, percent=80, board=PLAIN, **look):
+        return raw(filled(percent, **look), board)
+
+    def ruled(self, flags=None, mode='auto-wave'):
+        """A session in MODE whose wave has the rules FLAGS, said with `session/rules`, and then the word about the icon of the fixture."""
+        self.app.start(mode=mode)
+        answer = self.app.rules(self.RULE if flags is None else flags)
+        self.app.post('session/wave', dict(step='same', icon_read='unknown'))
+        return answer
+
+    def word(self, **step):
+        """The tap on Auto of an app that still has its word about the icon."""
+        return self.app.post('session/wave', dict(dict(step='same', mode='auto-wave', icon_read='unknown'), **step))
+
+    def check(self, answer):
+        """ANSWER is the refusal of auto-wave for rules that are to check."""
+        refused = answer['refused']
+        self.assertEqual((refused['code'], refused['phone'], refused['again'], refused['cells']), ('rules_check', phone_texts.LATER['rules_check'], 'look', []), answer)
+        self.assertEqual((answer['auto']['may_continue'], answer['auto']['code'], answer['auto']['phone']), (False, 'rules_check', phone_texts.LATER['rules_check']), answer)
+        self.assertEqual(answer['rules_now'], dict(line=options.line(self.session.flags), open=True))
+        self.assertNotIn('search', answer)
+
+    def state(self):
+        s = self.session
+        return dict(s.flags), s.plan and s.plan['id'], s.rules_sign, s.stop, s.need_step, s.move and s.move['id'], s.wave, s.mode, id(s.last), sorted(s.kept)
+
+    def test_the_list_and_the_feature(self):
+        health = self.app.get('health')
+        self.assertEqual(health, dict(service='bridge', protocol=1, features=['options']))
+        self.assertLess(len(json.dumps(health)), 1000)   # the limit of `Test connection` in the app
+        found = self.app.get('options')
+        self.assertEqual((found['service'], found['protocol'], found['options']), ('bridge', 1, options.listing('full')))
+        self.assertEqual([entry['id'] for entry in found['options']['wave']], ['--first-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--shield-rule', '--max-moves'])
+        for path in ('/v1/options', '/v1/health'):   # the token, as every call
+            self.app.http.request('GET', path)
+            reply = self.app.http.getresponse()
+            self.assertEqual((reply.status, json.loads(reply.read())), (401, dict(error='token')))
+            self.app.http.close()
+        with self.assertRaisesRegex(ValueError, '^404 '):
+            self.app.get('options/wave')
+
+    def test_an_accepted_set_is_the_whole_set_and_makes_the_open_plan_void(self):
+        self.app.start()
+        self.assertEqual(self.app.rules(), dict(wave=1, mode='preview', flags={}, rules=dict(line='plain', open=False), rules_now=dict(line='plain', open=False), auto=None))
+        first = self.app.plan(self.shot())
+        chosen = {'--max-moves': '32', '--total-combos': '5+'}
+        now = dict(line='total 5+ \u00b7 path 32', open=False)
+        self.assertEqual(self.app.rules(chosen), dict(wave=1, mode='preview', flags=chosen, rules=now, rules_now=now, auto=None))
+        self.assertEqual(self.app.post('ticket', dict(plan=first['plan']))['refused']['code'], 'plan_gone')
+        again = self.app.plan(frame=first['frame_ids'][0])   # the kept frames of the session stay: no second upload
+        self.assertEqual({r['rule']: r['value'] for r in again['rules'] if r['source'] == 'the user, this wave'}, chosen)   # the long list of a plan keeps its name, and the solver got the rules
+        self.assertEqual(again['rules_now'], now)
+        self.assertGreaterEqual(again['combos'], 5)
+        self.assertLessEqual(again['moves'], 32)
+        self.assertEqual(self.app.rules(chosen)['flags'], chosen)   # the same set again: the user looked, and the open plan is void all the same
+        self.assertEqual(self.app.post('ticket', dict(plan=again['plan']))['refused']['code'], 'plan_gone')
+        third = self.app.plan(frame=first['frame_ids'][0])
+        before = self.state()
+        self.assertEqual(self.app.rules(), dict(wave=1, mode='preview', flags=chosen, rules=now, rules_now=now, auto=None))   # without `flags`: only the question (after a lost answer)
+        self.assertEqual(self.state(), before)
+        self.assertTrue(self.app.confirm(third['plan'], self.shot)['go'])
+        log = (self.session.folder / 'actions.log').read_text(encoding='utf-8')
+        self.assertEqual(len(re.findall(r'bridge \| rules \| wave=1 mode=preview flags=\{"--max-moves": "32", "--total-combos": "5\+"\}', log)), 2)
+        self.assertEqual(log.count('bridge | rules | '), 2)   # the question without `flags` writes no such line
+        self.assertEqual(re.findall(r'\| the plan (t\d+) is void', log), ['t001', 't002'])
+        self.app.start()
+        self.app.rules(chosen)
+        self.assertEqual((self.app.rules({})['rules'], self.session.flags), (dict(line='plain', open=False), {}))   # an empty object is the plain wave
+        self.assertEqual([json.loads(row)['call'] for row in (self.session.folder / 'bridge.jsonl').read_text(encoding='utf-8').splitlines()], ['session/start', 'session/rules', 'session/rules'])
+
+    def test_an_accepted_set_takes_the_word_about_the_icon_away_and_stops_auto_wave(self):
+        self.auto()
+        plan = self.app.plan(self.shot())
+        self.assertTrue(plan['auto']['may_continue'])
+        answer = self.app.rules(self.RULE)
+        self.assertEqual((answer['auto']['may_continue'], answer['auto']['code'], answer['auto']['phone']), (False, 'rules_changed', phone_texts.STOPS['rules_changed']), answer)
+        self.assertIsNone(self.session.icon)   # the word was `no rule beside THESE rules`
+        self.assertEqual(self.app.post('ticket', dict(plan=plan['plan']))['refused']['code'], 'plan_gone')
+        self.assertEqual(self.app.plan(self.shot())['refused']['code'], 'auto_stopped')   # only a wave step starts auto-wave again
+        self.app.post('session/wave', dict(step='same'))
+        refused = self.app.plan(self.shot())['refused']
+        self.assertEqual((refused['code'], refused['icon']['code']), ('enemy_rule', 'icon_unnamed'), refused)   # the next auto plan asks about the icon again
+        plan = self.app.plan(self.shot(), wave_step=dict(step='same', icon_read='unknown'))   # and that question is no sign: the answer to it opens the wave
+        self.assertEqual((plan['auto']['may_continue'], plan['rules_now']), (True, dict(line='total 5+', open=False)), plan)
+        self.assertEqual(self.app.plan(*(frame(bars=None) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable')
+        answer = self.app.rules(self.RULE)   # a stop that is there stays
+        self.assertEqual((answer['auto']['may_continue'], answer['auto']['code']), (False, 'enemy_bar_unreadable'), answer)
+
+    def test_a_refused_set_changes_nothing(self):
+        self.ruled(mode='preview')
+        plan = self.app.plan(self.shot())
+        before = self.state()
+        self.assertEqual((before[:3], self.session.icon), ((self.RULE, plan['plan'], None), 'unknown'))
+        now = dict(line='total 5+', open=False)
+        general = phone_texts.LATER['rules_refused']
+        titled = lambda name: f'The PC does not take this rule: {options.title(name)}. The rules did not change.'   # noqa: E731
+        for name, flags, option, phone in (
+                ('an option of ONE_BOARD', {'--start': '0,0'}, '--start', general), ('an option of MECHANIC', {'--l-groups': '2'}, '--l-groups', general), ('an option of NOT_HERE', {'--sticky': ''}, '--sticky', general),
+                ('a search internal', {'--beam': '800'}, '--beam', general), ('a value outside the choices', {'--first-combos': 'max'}, '--first-combos', titled('--first-combos')),
+                ('a good rule and a bad one', {'--max-moves': '32', '--shield-rule': 'keep:9'}, '--shield-rule', titled('--shield-rule')),
+                ('a set in another order', {'--clear-all': 'f,w'}, '--clear-all', titled('--clear-all')), ('a pair of not_together', {'--first-wave-have': 'w,f', '--first-wave-no': 'f'}, '--first-wave-have', titled('--first-wave-have'))):
+            with self.subTest(name):
+                answer = self.app.rules(flags)
+                refused = answer['refused']
+                self.assertEqual({k: refused[k] for k in ('code', 'option', 'phone', 'again', 'cells')}, dict(code='rules_refused', option=option, phone=phone, again='look', cells=[]), refused)
+                self.assertLessEqual(len(refused['phone']), 90)
+                self.assertTrue(refused['text'].endswith('Nothing changed') or refused['text'].endswith('In the app: ' + phone), refused['text'])
+                self.assertEqual((answer['rules'], answer['rules_now'], answer['auto']), (now, now, None), answer)
+                self.assertEqual(self.state(), before)
+                self.assertIsNone(self.session.icon)   # the one thing that a refusal takes: the word about the icon, as every refusal that the list of the app does not keep
+        version = self.app.get('options')['options']['version']
+        for name, body in (('an old version of the list', dict(options='0' * 12, flags={})), ('no version', dict(flags={})), ('the version of a list with another team', dict(options=options.listing('full', [])['version'], flags={}))):
+            with self.subTest(name):
+                answer = self.app.post('session/rules', body)
+                self.assertEqual((answer['refused']['code'], answer['refused']['phone'], answer['rules']), ('options_changed', phone_texts.LATER['options_changed'], now), answer)
+                self.assertEqual(self.state(), before)
+        self.assertNotEqual(version, '0' * 12)
+        self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])   # the plan of before the refusals is still the open plan
+        self.ruled()   # auto-wave: a refusal stops it, as every refusal does; it changes no rule and is no sign for the rules
+        answer = self.app.rules({'--beam': '800'})
+        self.assertEqual((answer['refused']['code'], answer['auto']['may_continue'], answer['auto']['code'], self.session.flags, self.session.icon, self.session.rules_sign), ('rules_refused', False, 'rules_refused', self.RULE, None, None), answer)
+
+    def test_a_request_that_is_not_valid(self):
+        self.app.start()
+        version = self.app.get('options')['options']['version']
+        for body in (dict(options=version, flags=[]), dict(options=version, flags='--first-combos=5+'), dict(options=version, flags={'--first-combos': 5}), dict(options=version, flags={'--first-combos': '5' * 81}),
+                     dict(options=5, flags={}), dict(options='0' * 65), dict(options=version, flags={}, mode='auto-wave'), dict(options=version, flags={}, step='same')):
+            with self.subTest(body=body):
+                with self.assertRaisesRegex(ValueError, '^400 '):
+                    self.app.post('session/rules', body)
+                self.assertEqual(self.session.flags, {})
+        with self.assertRaisesRegex(ValueError, '^400 .*no such session'):
+            self.app.send('session/rules', dict(session='0' * 16, options=version, flags={}))
+
+    def test_with_an_open_move_and_after_a_wave_change(self):
+        self.app.start()
+        self.app.rules(self.RULE)
+        plan = self.go(self.shot(), self.shot())
+        answer = self.app.rules({})
+        self.assertEqual((answer['refused']['code'], answer['refused']['phone'], answer['rules']['line']), ('result_missing', core.PHONE['result_missing'], 'total 5+'), answer)
+        self.assertEqual((self.session.flags, self.session.move['id']), (self.RULE, plan))
+        judged = self.judged(plan, frame(other_board(), bars='one_a100', art=200))   # the move is still open, and its result is judged as always
+        self.assertEqual((judged['wave'], judged['rules'], judged['rules_now']), ('changed', dict(line='total 5+', open=True), dict(line='total 5+', open=True)), judged)
+        for _ in range(2):
+            answer = self.app.rules({})
+            self.assertEqual((answer['refused']['code'], answer['refused']['phone'], answer['rules']), ('wave_step', core.PHONE['wave_step'], dict(line='total 5+', open=True)), answer)
+            self.assertEqual((self.session.flags, self.session.need_step.code), (self.RULE, 'wave_step'))
+            self.assertEqual(self.app.plan(frame(other_board(), bars='one_a100', art=200))['refused']['code'], 'wave_step')   # the step is still necessary
+        stepped = self.app.post('session/wave', dict(step='next'))
+        self.assertEqual((stepped['wave'], stepped['flags'], stepped['rules']), (2, {}, dict(line='plain', open=False)), stepped)   # each wave starts plain
+        self.assertEqual(self.app.rules(self.RULE)['rules'], dict(line='total 5+', open=False))
+
+    def test_after_an_ended_bar_the_step_comes_first_and_the_rules_stay_open_over_it(self):
+        self.app.start()
+        self.app.rules(self.RULE)
+        plan = self.go(self.shot(), self.shot())
+        judged = self.judged(plan, self.shot(99, other_board()))
+        self.assertEqual((judged['sub_wave'], judged['rules']), ('ended', dict(line='total 5+', open=True)), judged)
+        answer = self.app.rules(self.RULE)
+        self.assertEqual((answer['refused']['code'], answer['refused']['phone']), ('wave_step', phone_texts.LATER['hp_bar_ended']), answer)   # the one code of the design, the words of this state
+        self.assertEqual(self.app.plan(self.shot(99, other_board()))['refused']['code'], 'hp_bar_ended')
+        stepped = self.app.post('session/wave', dict(step='same'))   # `it is still this wave` is no look at the rules
+        self.assertEqual(stepped['rules'], dict(line='total 5+', open=True))
+        warned = self.app.plan(self.shot(99, other_board()))
+        self.assertEqual((warned['warnings'][0], warned['rules_now']), ('the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set', dict(line='total 5+', open=True)), warned)
+        self.assertTrue(self.app.confirm(warned['plan'], lambda: self.shot(99, other_board()))['go'])   # preview: the user sees the path and the warning, and taps Go himself
+        plan = warned['plan']
+        judged = self.judged(plan, self.shot(70, PLAIN))
+        self.assertEqual((judged['wave'], judged['sub_wave'], judged['rules']['open']), ('same', 'same', True), judged)
+        last, kept = self.session.last, {name: id(shots) for name, shots in self.session.kept.items()}
+        self.assertTrue(last is not None and len(kept) == 1)
+        self.assertEqual(self.app.rules(self.RULE)['rules'], dict(line='total 5+', open=False))
+        self.assertIs(self.session.last, last)   # an accepted set is not the word `it is still this wave`: the last judged frame and the kept frames stay
+        self.assertEqual({name: id(shots) for name, shots in self.session.kept.items()}, kept)
+        self.assertEqual(self.app.plan(frame=judged['frame_ids'][-1])['warnings'][:1], ['the enemy icon reads `unknown` and the flags of this wave do not cover it: read the enemy text and set the flags'])
+
+    def test_each_sign_opens_the_rules_and_auto_wave_waits(self):
+        """The signs of work order 138, point 5 (the ONE function `_doubt`): an HP-bar answer that is not `same`, a wave that is not `same`, `wave_not_same`, a bar that cannot be read, each stop
+        after a move. After each: `rules_check` at the next plan of auto-wave, and the same rules again open it."""
+        def after_a_move(before, after, expect):
+            plan = self.go(self.shot(before), self.shot(before))
+            answer = self.judged(plan, after)
+            self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']['may_continue'], answer['rules']), (*expect, False, dict(line='total 5+', open=True)), answer)
+        cases = {
+            'the HP bar ended': lambda: after_a_move(80, self.shot(99, other_board()), ('unknown', 'ended')),
+            'the HP bar is full before and after': lambda: after_a_move(100, self.shot(100, other_board()), ('same', 'unknown')),
+            'the wave changed': lambda: after_a_move(80, frame(other_board(), bars='one_a100', art=200), ('changed', 'ended')),
+            'a bar that cannot be read after the move': lambda: after_a_move(80, frame(other_board(), bars=None), ('unknown', 'unknown')),
+            'the board did not change': lambda: after_a_move(80, self.shot(60), ('same', 'same')),
+            'wave_not_same at the confirm': lambda: self.assertEqual(self.app.confirm(self.app.plan(self.shot(60))['plan'], lambda: self.shot(75))['refused']['code'], 'wave_not_same'),
+            'a bar that cannot be read at the plan': lambda: self.assertEqual(self.app.plan(*(frame(bars=None) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable'),
+        }
+        for name, sign in cases.items():
+            with self.subTest(name):
+                picture = lambda: self.shot(60, other_board())   # noqa: E731
+                self.assertEqual(self.ruled()['rules'], dict(line='total 5+', open=False))
+                sign()
+                self.assertEqual((self.session.flags, self.session.rules_sign is not None), (self.RULE, True))   # never dropped: to check
+                self.assertEqual(self.word()['rules'], dict(line='total 5+', open=True))
+                self.check(self.app.plan(picture()))
+                self.assertEqual(self.app.rules(self.RULE)['rules'], dict(line='total 5+', open=False))   # the user looked: the same set
+                self.word()
+                plan = self.app.plan(picture())
+                self.assertEqual((plan.get('auto'), plan.get('rules_now')), (dict(may_continue=True, reason=None), dict(line='total 5+', open=False)), plan)
+
+    def test_only_the_rules_again_or_a_step_with_flags_close_them(self):
+        picture = lambda: self.shot(60, other_board())   # noqa: E731
+        self.ruled()
+        plan = self.go(self.shot(), self.shot())
+        self.judged(plan, self.shot(99, other_board()))
+        for _ in range(2):   # the tap on Auto, again and again
+            self.word()
+            self.check(self.app.plan(picture()))
+        self.assertEqual(self.app.rules()['rules'], dict(line='total 5+', open=True))   # the question alone is no look
+        self.assertEqual(self.app.rules({'--total-combos': '11+'})['refused']['code'], 'rules_refused')   # a refused set is none either
+        self.word()
+        self.check(self.app.plan(picture()))
+        preview = self.app.plan(picture(), wave_step=dict(step='same', mode='preview', icon_read='unknown'))   # preview warns in the first line and plans
+        self.assertEqual((preview['warnings'], preview['rules_now']), (['the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set'], dict(line='total 5+', open=True)), preview)
+        self.word()
+        self.check(self.app.plan(picture()))
+        stepped = self.word(flags=self.RULE)   # a wave step that names the flags says the rules (`Use rule` of the app of work order 132)
+        self.assertEqual(stepped['rules'], dict(line='total 5+', open=False))
+        self.assertTrue(self.app.plan(picture())['auto']['may_continue'])
+
+    def test_a_plain_wave_and_a_wave_with_only_path_rules_are_never_open(self):
+        for flags, line in (({}, 'plain'), ({'--max-moves': '32'}, 'path 32')):
+            with self.subTest(line):
+                self.ruled(flags)
+                plan = self.go(self.shot(), self.shot())
+                judged = self.judged(plan, self.shot(99, other_board()))
+                self.assertEqual((judged['sub_wave'], judged['auto']['may_continue'], judged['rules']), ('ended', False, dict(line=line, open=False)), judged)
+                self.word()
+                plan = self.app.plan(self.shot(60, other_board()))
+                self.assertEqual((plan.get('auto'), plan.get('rules_now')), (dict(may_continue=True, reason=None), dict(line=line, open=False)), plan)
+        self.app.start(mode='auto-wave', flags={'--first-attr-combos': '3+'})   # a flag of another call that the list does not offer counts as a rule about the enemy
+        self.word()
+        self.assertEqual(self.app.plan(*(frame(bars=None) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable')
+        self.assertEqual(self.word()['rules'], dict(line='other: 1', open=True))
+        self.check(self.app.plan(self.shot()))
+
+    def test_the_question_about_the_icon_is_no_sign(self):
+        """With `enemy_rule` as a sign no wave with a rule and an icon that the PC cannot name could be played by auto-wave: the question would open the rules, and the look at the rules takes
+        the word about the icon away."""
+        self.app.start(mode='auto-wave')
+        self.app.rules(self.RULE)
+        self.app.post('session/wave', dict(step='same'))
+        for _ in range(2):
+            answer = self.app.plan(self.shot())
+            self.assertEqual((answer['refused']['code'], answer['rules_now']), ('enemy_rule', dict(line='total 5+', open=False)), answer)
+            self.assertEqual(self.app.plan(self.shot())['refused']['code'], 'auto_stopped')   # the echo of that stop is none either
+            self.app.post('session/wave', dict(step='same'))
+        plan = self.app.plan(self.shot(), wave_step=dict(step='same', icon_read='unknown'))
+        self.assertEqual((plan['auto']['may_continue'], plan['rules_now']), (True, dict(line='total 5+', open=False)), plan)
+        self.app.start()   # preview: the plan with the question about the icon
+        self.app.rules(self.RULE)
+        for _ in range(2):
+            plan = self.app.plan(self.shot())
+            self.assertEqual((plan['icon']['code'], len(plan['warnings']), plan['rules_now']), ('icon_unnamed', 1, dict(line='total 5+', open=False)), plan)
+
+    def test_no_go_in_auto_wave_while_the_rules_are_to_check(self):
+        """A sign that sets no stop: a request of another call that the service could not read. The plan of before it gets no GO."""
+        self.ruled()
+        plan = self.app.plan(self.shot())
+        self.assertTrue(plan['auto']['may_continue'])
+        with self.assertRaisesRegex(ValueError, '^400 .*unknown field'):
+            self.app.post('session/wave', dict(step='same', rules='plain'))
+        self.assertEqual((self.session.plan['id'], self.session.stop), (plan['plan'], None))
+        answer = self.app.confirm(plan['plan'], self.shot)
+        self.assertEqual(answer['go'], False)
+        self.assertEqual((answer['refused']['code'], answer['auto']['code']), ('rules_check', 'rules_check'), answer)
+
+    def test_the_rules_in_the_answers_and_the_calls_of_before(self):
+        """`rules` = `rules_now` = {line, open} in a session start, a wave step, `session/rules` and a result; a plan answer keeps its long list `rules` and has `rules_now`. The calls of before take
+        what they took: a pair that `session/rules` refuses, a flag that the list does not offer."""
+        old = {'--first-wave-have': 'f', '--first-wave-no': 'f', '--beam': '800'}
+        now = dict(line='must: Fire \u00b7 never: Fire \u00b7 other: 1', open=False)
+        started = self.app.post('session/start', dict(mode='preview', flags=old))
+        self.assertEqual((started['rules'], started['rules_now']), (now, now), started)
+        self.app.session = started['session']
+        stepped = self.app.post('session/wave', dict(step='same', flags={'--first-combos': '3+'}))
+        self.assertEqual((stepped['flags'], stepped['rules'], stepped['rules_now']), ({'--first-combos': '3+'}, dict(line='first 3+', open=False), dict(line='first 3+', open=False)), stepped)
+        plan = self.app.plan(self.shot())
+        self.assertEqual((type(plan['rules']), plan['rules_now']), (list, dict(line='first 3+', open=False)), plan)
+        ticket = self.app.post('ticket', dict(plan=plan['plan']))
+        self.assertEqual(set(ticket), {'ticket'})
+        self.assertEqual(self.app.post('ticket', dict(plan='0' * 16))['refused']['code'], 'plan_gone')
+        answer = self.app.confirm(plan['plan'], self.shot)
+        self.assertNotIn('rules_now', answer)
+        result = self.app.result(plan['plan'], None, touch='not_sent')
+        self.assertEqual((result['rules'], result['rules_now']), (dict(line='first 3+', open=False), dict(line='first 3+', open=False)), result)
+        refused = self.app.plan(self.shot(), flags={'--first-combos': '30+'})   # a refused plan has no long list
+        self.assertEqual((refused['refused']['code'], refused['rules_now'], 'rules' in refused), ('no_plan', dict(line='first 3+', open=True), False), refused)   # and a refusal that is no question is a sign
+
+
 class OldFrames(Http):
     """Review 120 round 1: an old picture never counts as a new capture."""
 
@@ -1372,6 +1673,8 @@ class Arena(Http):
         self.assertIn('the wave is unknown', answer['auto']['reason'])
         self.assertEqual(self.code(self.app.plan(self.shot(100))), 'auto_stopped')
         self.app.read(self.shot(100))
+        self.assertEqual(self.code(self.app.plan(self.other())), 'rules_check')   # work order 154: this session has a rule (`first 3+`), and the bar that was full again was a sign. The read alone is no look at the rules
+        self.app.read(self.shot(100), flags={'--first-combos': '3+'})   # the read with the rules of the wave, as spin.sh takes both in one command
         self.assertEqual(self.code(self.app.plan(self.other())), 'wave_not_same')   # another enemy than the one that was read
 
     def test_the_skill_icon_is_no_witness_in_auto_wave(self):

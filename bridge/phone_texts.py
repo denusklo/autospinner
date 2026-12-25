@@ -61,6 +61,11 @@ LATER = {
     'too_old_go': 'The picture was too old. Tap Go again.',
     'too_old_plan': 'The picture was too old again. This plan is closed: tap Plan.',
     'too_old_auto': 'The picture was too old. Auto has stopped: tap Auto to go on.',
+    # work order 154 (the options design, section 4.5): the refusals of `session/rules`, and of a plan in auto-wave while the rules of the wave are to check. `rules_refused` names the title of
+    # the rule in the answer (`The PC does not take this rule: TITLE. The rules did not change.`: core.Bridge.set_rules); this is its text for a flag that has no title
+    'rules_refused': 'The PC does not take this rule. The rules did not change.',
+    'options_changed': 'The list of rules on the PC is new. Tap Rules again.',
+    'rules_check': 'The enemy may have changed. Check the rules of this wave, then tap Auto.',
 }
 
 ICONS = {
@@ -94,6 +99,8 @@ STOPS = {
     'team_hp_unread': 'The HP of the team cannot be read. Look at the game.',
     'team_hp_low': 'The HP of the team is low. Auto has stopped.',
     'hard_hit': 'The last hit was hard. Auto has stopped.',
+    # work order 154: an accepted `session/rules` in auto-wave. Only a wave step starts auto-wave again, as after every stop
+    'rules_changed': 'The rules of this wave were set. Tap Auto to go on.',
 }
 
 

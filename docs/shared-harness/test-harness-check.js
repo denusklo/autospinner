@@ -171,7 +171,9 @@ test('review 135 M3: the last line adds up what the test step left out and the s
   const steps = [...STEPS, ['tests (full tier)', 'node', ['tests']]];
   const second = await capture(() => check.all(steps, { mode: 'full', run, state: { ok: true, declared: true, why: '' }, platform: 'darwin' }));
   assert.strictEqual(second.printed[second.printed.length - 1], 'HARNESS_CHECK PASS (full, second machine: an early check, NOT the merge check; 5 platform skips: 1 files, 3 tests, 1 steps)', 'the step is counted once: by this run, not from the line of the runner');
-  for (const last of ['RUN_TESTS PASS (full)', 'RUN_TESTS PASS (full; 9 platform skips: 1 files, 3 tests, 1 steps)', '']) {   // the old line, a sum that does not fit, no line
+  const warned = await capture(() => check.all([['tests (full tier)', 'node', ['tests']]], { run: () => ({ status: 0, stdout: 'x\nRUN_TESTS PASS (full; 2 platform skips: 1 files, 1 tests, 0 steps)\n', stderr: '(node:1) Warning: a warning of the runtime after the last line\n' }), ok: () => true, platform: 'darwin' }));
+  assert.strictEqual(warned.printed[warned.printed.length - 1], 'HARNESS_CHECK PASS (steps; 2 platform skips: 1 files, 1 tests, 0 steps)', 'the line of the runner is found also when stderr has a line after it');
+  for (const last of ['RUN_TESTS PASS (full)', 'RUN_TESTS PASS (full; 9 platform skips: 1 files, 3 tests, 1 steps)', '', 'all tests fine; 2 platform skips: 1 files, 1 tests, 0 steps)']) {   // the old line, a sum that does not fit, no line, a line that is not the one of the runner
     const errors = [];
     const saved = console.error;
     console.error = text => { errors.push(String(text)); };

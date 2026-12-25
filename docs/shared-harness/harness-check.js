@@ -104,8 +104,9 @@ function all(checks, deps = {}) {
       return 1;
     }
     if (/^tests/.test(label)) {   // review 135, M3: what the test step left out goes into the last line of this run; a test step that does not say it is not a pass
-      const told = readSkipCount(last);
-      if (!told) { console.error(`HARNESS_CHECK FAIL ${label}: its last line gives no number of platform skips: ${last}`); return 1; }
+      const verdict = [...lines, last].reverse().find(line => /^RUN_TESTS /.test(line)) || '';   // the line of the runner, also when a warning of the runtime came after it on stderr
+      const told = readSkipCount(verdict);
+      if (!told) { console.error(`HARNESS_CHECK FAIL ${label}: its last line gives no number of platform skips: ${verdict || last}`); return 1; }
       count.files += told.files;
       count.tests += told.tests;
     }

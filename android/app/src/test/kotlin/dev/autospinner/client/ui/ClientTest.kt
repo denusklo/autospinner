@@ -469,6 +469,7 @@ class ClientTest {
                     taps += "Stop without a word: ${key(bar, "Stop") || tap(Tap.Stop)}"
                     tap("Auto")
                 }
+                alive(bar).any { it != "Stop" } && bar.status != "Not connected" -> close().also { taps += "not expected: ${bar.status}" } // the app rests in a view that this user does not know: no wait for the time limit
             }
         }
         service.use { c.run() }

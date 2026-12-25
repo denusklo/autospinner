@@ -13,7 +13,23 @@ Record (one JSON per line, one per review item; the newest judge answer replaces
   status: provisional | confirmed | wrong | superseded
 Other files in the review folder: provisional-use.jsonl (one line per use in a pre-touch check: run, turn, device class),
 provisional-flagged.jsonl (the moves that used an answer the user then called wrong).
+
+Work order 145 (issue #123): a second SOURCE of a provisional record, the phone app. It is the word of the user about ONE cell of ONE frame, given
+under play (design DESIGN-EDITOR-20261225, sections 4.1 to 4.4). It is provisional for the same reasons as a judge answer: it trains nothing and is no
+exemplar until the user confirms it on the PC (pane, page or terminal).
+  Record of the app: key, who 'app', time, base, states, handling, status, session (the session folder of the service that took the answer),
+  session_frame (the frame as that service names it), cell ('col,row'). It has NO model and NO confidence; a record with who 'app' and one of them is not valid.
+  What counts: judge_policy.decide_source (the entry `sources.app` of judge-policy.json: device class, one state of its list, the ordinary handling, a colour),
+  without the colour test of the reader. Without the entry it counts nothing. The entry ships CLOSED (`open: false`, decision of the commander of 2026-12-25
+  after the table of work order 136): then a record of the app counts for nothing at the gate on any device class, and is stored for the confirm on the PC only.
+  Scope: ONLY the cell and the board of the answer. provisional_entries gives such a record to the reader of ONE board (rule b, board_answers.recent: the cell,
+  the pixels of the saved crop and the unchanged board) and NEVER to the store-wide reader (known_states.KnownStates: equal pixels on every later board, the
+  kind of a state, a handling). So it opens no kind, no handling and no pixels of another board.
+  Order: a record of the app replaces a provisional judge record of the same item; a judge record never replaces a record of the app, and the judge is not
+  asked about such an item (pixel_block). A user answer wins over both (the same refusals as for a judge record). `wrong` and `confirmed` are final for an item,
+  for both sources. withdraw_app (the user takes the answer back in the app) sets `wrong` with the note 'by the user in the app'.
 """
+import re
 import json
 import math
 import os
@@ -30,6 +46,13 @@ USE_LOG = 'provisional-use.jsonl'
 FLAGGED = 'provisional-flagged.jsonl'
 STATUSES = ('provisional', 'confirmed', 'wrong', 'superseded')
 RUN_ENV, TURN_ENV = 'TOS_JUDGE_RUN', 'TOS_JUDGE_TURN'
+APP = 'app'                              # `who` of a record that the phone app made (work order 145)
+APP_NOTE = 'by the user in the app'      # the note of a record that withdraw_app set to `wrong`
+APP_CELL = re.compile(r'[0-5],[0-4]')
+# The gate reader board_answers.match (not changed by work order 145) formats `model` and `confidence` of a provisional record into the note of rule b. A record
+# of the app has neither. The VIEW that the readers get (usable) carries this text and not-a-number, so that the note names the app and no reader can take a
+# number from it (every comparison with not-a-number is false).
+APP_SHOWN = 'app (the answer of the user in the phone app; no judge model)'
 
 
 class StoreError(ValueError):
@@ -99,6 +122,42 @@ def make_record(key, model, answer, when=None, enemy_skill=''):
                 enemy_skill=str(enemy_skill or '').strip()[:3000])
 
 
+def is_app(record):
+    """True for a record of the phone app (who 'app'); every other record is a judge record."""
+    return isinstance(record, dict) and record.get('who') == APP
+
+
+def kind_text(record):
+    """'app answer' or 'judge answer': the words that the lines of this module use for a record."""
+    return 'app answer' if is_app(record) else 'judge answer'
+
+
+def _origin(value, name):
+    """VALUE as the text of an origin field of an app record (the session folder, the frame): a text of 1 to 300 characters without a control character."""
+    if not isinstance(value, str) or not value.strip() or len(value) > 300 or value != value.strip() or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise StoreError(f'a record of the app needs {name}: a text of 1 to 300 characters, no control character, no space at its ends')
+    return value
+
+
+def origin_text(record):
+    """'session folder S, frame F, cell C,R' of a record of the app: where the answer came from (the confirm views, the remark, the use line)."""
+    return f'session folder {record["session"]}, frame {record["session_frame"]}, cell {record["cell"]}'
+
+
+def make_app_record(key, answer, session, frame, cell, when=None):
+    """The record of an answer that the user gave in the PHONE APP for the review item KEY (work order 145). ANSWER: base, states, handling (the same clean
+    form as a judge answer; nothing else is read from it). SESSION: the session folder of the service that took the answer; FRAME: the frame as that service
+    names it; CELL: (col, row) or 'col,row', the cell that the service asked about (put() refuses a record whose cell is not the cell of the item).
+    The record has who 'app', no model and no confidence."""
+    base, states, handling = clean_answer(answer.get('base'), answer.get('states'), answer.get('handling'))
+    if isinstance(cell, (tuple, list)) and len(cell) == 2 and all(isinstance(n, int) and not isinstance(n, bool) for n in cell):
+        cell = f'{cell[0]},{cell[1]}'
+    if not isinstance(cell, str) or not APP_CELL.fullmatch(cell):
+        raise StoreError('a record of the app needs its cell: col,row with col 0 to 5 and row 0 to 4')
+    return dict(key=key, who=APP, time=when or timestamp(), base=base, states=states, handling=handling, status='provisional',
+                session=_origin(session, 'the session folder'), session_frame=_origin(frame, 'the frame'), cell=cell)
+
+
 def label_of(record):
     return q.rune_label(record['base'], ';'.join(record['states']))
 
@@ -118,6 +177,16 @@ def _valid(record):
     base, states, handling = clean_answer(record.get('base'), record.get('states'), record.get('handling'))
     if (base, states, handling) != (record['base'], list(record['states']), record['handling']):
         raise StoreError('record is not in its canonical form')
+    if is_app(record):   # work order 145: the word of the user in the phone app. No model and no confidence: a record that claims both sources is not valid
+        if 'model' in record or 'confidence' in record:
+            raise StoreError('a record of the app has no model and no confidence')
+        _origin(record.get('session'), 'the session folder')
+        _origin(record.get('session_frame'), 'the frame')
+        if not isinstance(record.get('cell'), str) or not APP_CELL.fullmatch(record['cell']):
+            raise StoreError('a record of the app needs its cell: col,row')
+        if datetime.fromisoformat(record.get('time') or '').utcoffset() is None:
+            raise StoreError('the time needs an offset')
+        return clean
     if not str(record.get('who', '')).startswith('judge:') or record['who'] != 'judge:' + str(record.get('model')):
         raise StoreError('who must be judge:<model>')
     if datetime.fromisoformat(record.get('time') or '').utcoffset() is None:
@@ -187,23 +256,40 @@ def _locked(review, update):
 def put(review, record):
     """Store (replace) the provisional answer of one item. The item must be a rune question without free text. Work order 76 round 2: a verdict
     of the user is final. An item whose answer the user called wrong, or that the user answered, takes no new provisional answer (StoreError):
-    the judge cannot bring a rejected answer back, not even from its cache."""
+    the judge cannot bring a rejected answer back, not even from its cache.
+    Work order 145: a record of the app (make_app_record) is stored by the same rules (a user answer wins: the same refusals; `wrong` and `confirmed` are
+    final, also after a withdraw in the app). It replaces a provisional judge record of the item. A judge record never replaces a record of the app. The cell
+    of the record must be the cell of the item. When the replaced record (of the judge, or an older one of the app) said ANOTHER answer (type, states or
+    handling), the moves that used it are written to the flagged list at once (_flag_replaced): the older record is gone after this call, and the word of
+    the user in the app contradicts what those moves used. (A judge record that replaces a judge record: as before, nothing is flagged.)"""
     record = _valid(record)
     meta = q.item(review, record['key'])
     if meta['kind'] != 'cells' or q.QuestionIndex(review).prompt(record['key'], meta):
         raise StoreError('a provisional answer exists only for a plain rune question')
+    if is_app(record) and record['cell'] != f'{meta.get("col")},{meta.get("row")}':
+        raise StoreError(f'the record of the app names the cell {record["cell"]}, but the item is the cell {meta.get("col")},{meta.get("row")}')
     if user_row(review, record['key']) is not None:
         raise StoreError('the user has answered this item')
     why = pixel_block(review, record['key'], record)
     if why:
         raise StoreError(why)
 
+    replaced = []
+
     def add(rows):
         old = rows.get(record['key'])
         if old and old['status'] in ('wrong', 'confirmed'):
-            raise StoreError(f'the user already settled the judge answer of this item ({old["status"]}); it takes no new one')
+            raise StoreError(f'the user already settled the {kind_text(old)} of this item ({old["status"]}); it takes no new one')
+        if old and is_app(old) and not is_app(record):
+            raise StoreError('the user answered this item in the phone app: a judge answer does not replace the answer of the app')
+        if old and is_app(record):
+            replaced.append(old)
         rows[record['key']] = record
-    return _locked(review, add)
+    result = _locked(review, add)
+    for old in replaced:
+        if (old['base'], old['states'], old['handling']) != (record['base'], record['states'], record['handling']):
+            _flag_replaced(review, old, record)
+    return result
 
 
 def user_answered(row):
@@ -340,17 +426,25 @@ def pixel_block(review, key, record=None):
       - the user gave a rune answer for an item with the same crop pixels (same_input, any board): the cache rule;
       - RECORD (when given) repeats the type and states of an answer that the user called WRONG for the same rune, or for the same crop pixels (same_input,
         any board: the judge cache would hand the rejected answer back): a rejected answer does not come back.
-    A frame that cannot be compared refuses."""
+    A frame that cannot be compared refuses.
+    Work order 145: the same three rules refuse a RECORD of the app (the stricter side: the answer on the PC decides; the text then says that the answer of the
+    app is not taken). And for the judge (RECORD is None or a judge record): the item holds an open record of the app: the user answered it there, so the judge
+    is not asked (no model call)."""
     try:
         q.item(review, key)
     except (OSError, ValueError, KeyError):
         return ''
+    stays_out = 'the answer of the app is not taken' if is_app(record) else 'the judge is not asked'
+    if not is_app(record):
+        mine = load(review).get(key)
+        if mine is not None and is_app(mine) and mine['status'] == 'provisional':
+            return 'the user answered this item in the phone app (not confirmed on the PC yet): the judge is not asked'
     rows = q.sheet(review)
     for other, row in rows.items():
         if other != key and user_answered(row) and same_rune(review, key, other, unreadable=True):
-            return f'the user answered the same rune on another capture of this board (item {other[:12]}): the user decides, the judge is not asked'
+            return f'the user answered the same rune on another capture of this board (item {other[:12]}): the user decides, {stays_out}'
         if other != key and row.get('label') and not row.get('answer') and same_input(review, key, other):
-            return f'the user answered the same pixels (item {other[:12]}): the answer covers them, the judge is not asked'
+            return f'the user answered the same pixels (item {other[:12]}): the answer covers them, {stays_out}'
     if record is not None:
         for other, old in load(review).items():
             if other != key and old['status'] == 'wrong' and (old['base'], old['states']) == (record['base'], record['states']) and (same_rune(review, key, other, unreadable=True) or same_input(review, key, other)):
@@ -390,11 +484,22 @@ def pending(review):
 
 
 def describe(review, record):
-    """What the confirm views show: the record, its crop file, the frame, the cell and the number of uses so far."""
+    """What the confirm views show: the record, its crop file, the frame, the cell and the number of uses so far, and `source` ('judge' or 'app').
+    Work order 145: for a record of the app, `origin` says where it came from. The confirm view of the pi pane (.pi/extensions/ask-user, not changed by that
+    order) prints `model`, `confidence`, `reason` and `enemy_skill` of every item under judge words: for a record of the app these three texts name the app
+    and say that no judge was asked (the record itself has no such field, and no confidence is given)."""
     meta = q.item(review, record['key'])
-    return dict(record, crop=str(Path(review) / 'items' / record['key'] / 'crop.png'), frame=meta['files'].get('pre', ''),
-                col=meta.get('col'), row=meta.get('row'), label=label_of(record), uses=len(uses(review, record['key'])),
-                enemy_skill=record.get('enemy_skill', ''), stamp=record['time'])
+    used = uses(review, record['key'])
+    if is_app(record):   # the use log is kept by item: the uses of a record that this answer of the app replaced (a judge record, an older answer) are not its uses
+        used = [use for use in used if use.get('source') == APP and (use.get('answer'), use.get('handling')) == (label_of(record), record['handling'])]
+    out = dict(record, crop=str(Path(review) / 'items' / record['key'] / 'crop.png'), frame=meta['files'].get('pre', ''),
+               col=meta.get('col'), row=meta.get('row'), label=label_of(record), uses=len(used),
+               enemy_skill=record.get('enemy_skill', ''), stamp=record['time'], source=APP if is_app(record) else 'judge')
+    if is_app(record):
+        out.update(origin=origin_text(record), model='The phone app (YOUR answer in the app, not a judge model)',
+                   reason=f'This is not a judge answer: you gave it in the phone app ({origin_text(record)}). It has no confidence.',
+                   enemy_skill='nothing: no judge was asked, the answer is from the phone app')
+    return out
 
 
 CHANNELS = ('pane', 'page', 'terminal')   # the places where the user themselves confirms (the pi pane, the review page, a terminal)
@@ -402,14 +507,21 @@ CHANNELS = ('pane', 'page', 'terminal')   # the places where the user themselves
 
 def confirm_form(record, channel='', remark=''):
     """The pane_answer payload (key, base, states, handling, remarks) that stores this answer as the USER's answer. The caller runs
-    pane_answer.save, the normal path: human_label, then learn.py. Only the user's 'correct' reaches here; the channel is written into the remark."""
+    pane_answer.save, the normal path: human_label, then learn.py. Only the user's 'correct' reaches here; the channel is written into the remark.
+    Work order 145: the remark of a record of the app names the app, the session folder, the frame and the cell."""
+    if is_app(record):
+        source = f'answer of the user in the phone app ({origin_text(record)})'
+    else:
+        source = f'judge answer of {record["model"]} (confidence {record["confidence"]:.2f})'
     return dict(key=record['key'], base=record['base'], states=list(record['states']), handling=record['handling'],
-                remarks=remark or f'confirmed by the user in the {channel or "unknown channel"}: judge answer of {record["model"]} (confidence {record["confidence"]:.2f})')
+                remarks=remark or f'confirmed by the user in the {channel or "unknown channel"}: {source}')
 
 
 def check_stamp(record, stamp):
-    """The verdict must be about the judge answer that the user saw: STAMP is the time of that record. Raises StoreError otherwise."""
+    """The verdict must be about the judge answer (or the answer of the app) that the user saw: STAMP is the time of that record. Raises StoreError otherwise."""
     if not stamp or stamp != record['time']:
+        if is_app(record):
+            raise StoreError('The answer of the app changed (or the verdict has no stamp): look at the answer again before you confirm it.')
         raise StoreError('The judge answer changed (or the verdict has no stamp): look at the answer again before you confirm it.')
 
 
@@ -436,8 +548,17 @@ def _append(review, name, line):
 
 
 def log_use(review, record, klass, what, where=None):
-    """Log and print ONE line for a use of a provisional answer in a pre-touch check. Returns the printed line."""
+    """Log and print ONE line for a use of a provisional answer in a pre-touch check. Returns the printed line. Work order 145: the line and the log entry
+    of a record of the app name the app and where the answer came from (source 'app'; no model, no confidence)."""
     where = where or context()
+    if is_app(record):
+        line = (f'PROVISIONAL app answer used ({klass}): item {record["key"][:12]} {label_of(record)} / {record["handling"]} given by the user in the phone app '
+                f'({origin_text(record)}), NOT confirmed by the user on the PC; {what}')
+        print(line, file=sys.stderr, flush=True)
+        _append(review, USE_LOG, dict(time=timestamp(), key=record['key'], source=APP, session=record['session'], session_frame=record['session_frame'],
+                                      cell=record['cell'], device_class=klass, what=what, run=where['run'], turn=where['turn'], answer=label_of(record),
+                                      handling=record['handling']))
+        return line
     line = (f'PROVISIONAL judge answer used ({klass}): item {record["key"][:12]} {label_of(record)} / {record["handling"]} by {record["model"]} '
             f'confidence {record["confidence"]:.2f}, NOT confirmed by the user; {what}')
     print(line, file=sys.stderr, flush=True)
@@ -466,10 +587,51 @@ def flagged(review):
     return [json.loads(x) for x in path.read_text(encoding='utf-8').splitlines() if x.strip()] if path.is_file() else []
 
 
-def mark_wrong(review, key, user=None):
+def _flag_line(key, use, record, user, note):
+    """One line of the flagged list: the use USE of the record RECORD (item KEY) that is wrong now. A judge record keeps the fields of work order 76; a record
+    of the app (work order 145) has source 'app', its answer and where it came from, and no judge field. The use log is kept by item: a use line WITHOUT the
+    source app under a record of the app is a use of the judge record that the app answer replaced (the same answer, else put() flagged it at the replacement):
+    its line has the judge fields as the use line holds them, and `replaced_by` app."""
+    line = dict(flagged=timestamp(), key=key, run=use.get('run'), turn=use.get('turn'), used_at=use.get('time'), device_class=use.get('device_class'))
+    if is_app(record) and use.get('source') == APP:
+        line.update(source=APP, answer=label_of(record), handling=record['handling'], session=record['session'], session_frame=record['session_frame'],
+                    cell=record['cell'])
+    elif is_app(record):
+        line.update(judge_answer=use.get('answer'), judge_handling=use.get('handling'), judge_model=use.get('model'), judge_confidence=use.get('confidence'),
+                    replaced_by=APP)
+    else:
+        line.update(judge_answer=label_of(record), judge_handling=record['handling'], judge_model=record['model'], judge_confidence=record['confidence'])
+    line['user_answer'] = user or None
+    if note:
+        line['note'] = note
+    return line
+
+
+REPLACED_NOTE = 'replaced by another answer of the user in the phone app (not confirmed on the PC yet)'
+
+
+def _flag_replaced(review, old, record):
+    """put(): the record RECORD of the app replaced the provisional record OLD of the same item (a judge record, or an older record of the app), with ANOTHER
+    answer. Every use of the item that is not flagged yet goes to the flagged list (the fields of OLD, the note REPLACED_NOTE, the new answer of the app as
+    `app_answer`; `user_answer` stays empty: the answer of the app is not confirmed). Returns the number of flagged uses."""
+    done = {(f.get('key'), f.get('used_at')) for f in flagged(review)}
+    hits = 0
+    for use in uses(review, old['key']):
+        if (old['key'], use.get('time')) in done:
+            continue
+        _append(review, FLAGGED, dict(_flag_line(old['key'], use, old, None, REPLACED_NOTE), app_answer=label_of(record), app_handling=record['handling']))
+        hits += 1
+    if hits:
+        print(f'{hits} move(s) used the {kind_text(old)} {old["key"][:12]} ({label_of(old)}) that the user replaced in the phone app with {label_of(record)}: '
+              f'listed in {paths(review)[2]}', file=sys.stderr)
+    return hits
+
+
+def mark_wrong(review, key, user=None, note=''):
     """The user says the judge was wrong: the answer stops counting at once, and every move that used it is written to the flagged
-    list (run folder, turn) for the commander. USER: the user's answer (a dict) when known. Returns the list of flagged uses."""
-    record = set_status(review, key, 'wrong')
+    list (run folder, turn) for the commander. USER: the user's answer (a dict) when known. Returns the list of flagged uses.
+    Work order 145: the same for a record of the app. NOTE (withdraw_app: 'by the user in the app') is stored in the record and in each flagged line."""
+    record = set_status(review, key, 'wrong', **(dict(note=note) if note else {}))
     if record is None:
         return []
     hits = []
@@ -477,21 +639,41 @@ def mark_wrong(review, key, user=None):
     # Work order 79 round 2 (review 79 M2): "wrong" is about the rune, not about one capture. A sibling record (another item with the same crop pixels
     # and the same type and states, asked on another capture of the unchanged board) is the same answer: it stops too, and its uses are flagged.
     for other in [key] + siblings(review, key, record):
+        shown = record
         if other != key:
-            old = set_status(review, other, 'wrong')
+            old = set_status(review, other, 'wrong', **(dict(note=f'the same answer for the same rune (item {key[:12]}) was called wrong {note}') if note else {}))
             if old is None:
                 continue
+            if is_app(old) or is_app(record):
+                shown = old   # the two records are of different sources: the line of a sibling names its own source (two judge records: as before)
         for use in uses(review, other):
             if (other, use.get('time')) in done:
                 continue   # a use is flagged once
             done.add((other, use.get('time')))
             hits.append(use)
-            _append(review, FLAGGED, dict(flagged=timestamp(), key=other, run=use.get('run'), turn=use.get('turn'), used_at=use.get('time'),
-                                           device_class=use.get('device_class'), judge_answer=label_of(record), judge_handling=record['handling'],
-                                           judge_model=record['model'], judge_confidence=record['confidence'], user_answer=user or None))
+            _append(review, FLAGGED, _flag_line(other, use, shown, user, note))
     if hits:
         print(f'{len(hits)} move(s) used the wrong provisional answer {key[:12]}: listed in {paths(review)[2]}', file=sys.stderr)
     return hits
+
+
+def withdraw_app(review, key, session):
+    """The user takes an answer back IN THE APP (work order 145; design 4.4: Fix, Clear, Send): the open record of the app for the item KEY gets the status
+    `wrong` with the note 'by the user in the app'. It stops counting at once and every use of it is flagged, as for each `wrong`. SESSION: the session folder
+    of the service that asks; only an answer of THAT session can be taken back there. Returns the list of flagged uses ([] also for a record that this call
+    already withdrew). Raises StoreError when the item has no record of the app, when it is of another session, or when the user settled it on the PC
+    (confirmed: it is the user's answer now; wrong: nothing is left to take back). A judge record is never touched by this call. Like every `wrong` it is
+    final: the item takes no new provisional answer afterwards (put), from the app or from the judge."""
+    record = load(review).get(key)
+    if record is None or not is_app(record):
+        raise StoreError('there is no answer of the app for this item')
+    if record['session'] != session:
+        raise StoreError('the answer of the app for this item is of another session: it can be taken back only there, or on the PC')
+    if record['status'] == 'wrong' and record.get('note') == APP_NOTE:
+        return []
+    if record['status'] != 'provisional':
+        raise StoreError(f'the user already settled the answer of the app for this item on the PC ({record["status"]})')
+    return mark_wrong(review, key, note=APP_NOTE)
 
 
 def siblings(review, key, record=None):
@@ -531,12 +713,15 @@ def reconcile(review, key, row):
 def decide(review, record, policy, klass):
     """(True, '') when the provisional RECORD may count like a user answer on a device of class KLASS: judge_policy.decide (device class, model, threshold,
     states) and, when the class says `reader_colour` (the real phone), the colour that the judge names must be the colour that the reader sees in the
-    crop of the item (cell_colour.py). A cell without a readable colour, or another colour, does not count: the form stays with the user."""
+    crop of the item (cell_colour.py). A cell without a readable colour, or another colour, does not count: the form stays with the user.
+    Work order 145: a record of the app is decided by its source entry (judge_policy.decide_source) and has NO colour test here: its one reader, rule b, compares
+    the colour of the answer with the colour that the reader of the board gave (turn.ordinary). One case has no such comparison and is the design as approved
+    (DESIGN-EDITOR 4.2, point 4): a cell that the reader flags as a glow (`X^`) with the answer `enhanced` (turn.enhanced_marks)."""
     import judge_policy
     ok, why = judge_policy.decide(record, policy, klass)
     if not ok:
         return ok, why
-    if policy['classes'][klass].get('reader_colour'):
+    if not is_app(record) and policy['classes'][klass].get('reader_colour'):
         import cell_colour
         import cv2
         crop = cv2.imread(str(Path(review) / 'items' / record['key'] / 'crop.png'))
@@ -551,7 +736,10 @@ def decide(review, record, policy, klass):
 def usable(review, policy, klass):
     """[(record, row)]: provisional answers that the POLICY lets count like a user answer on a device of class KLASS. ROW is shaped
     like a labels.csv row (so the pre-touch readers can validate it like one) and carries _provisional = the record, who judge:<model>,
-    source 'judge'. An item with a user answer, a wrong / confirmed answer, or a record that does not pass the policy is left out."""
+    source 'judge'. An item with a user answer, a wrong / confirmed answer, or a record that does not pass the policy is left out.
+    Work order 145: a record of the app that its source entry lets count is in the list too: who and source 'app', `_scope` 'board' (a judge row: 'store').
+    provisional_entries gives a 'board' row to the reader of one board only (rule b), never to KnownStates. The RECORD of such a pair is a view of the stored
+    record with two more keys, `model` (a text that names the app) and `confidence` (not-a-number), because board_answers.match formats both."""
     import judge_policy
     out = []
     rows = index = None
@@ -568,28 +756,45 @@ def usable(review, policy, klass):
             continue
         if rows is None:   # read the sheet and the questions once, and only when a record passes the policy
             rows, index = q.sheet(review), q.QuestionIndex(review)
+        app = is_app(record)
+        shown = dict(record, model=APP_SHOWN, confidence=float('nan')) if app else record
         try:
             meta = q.item(review, key)
             if meta['kind'] != 'cells' or index.prompt(key, meta) or user_row(review, key, rows) is not None:
                 continue
-            row = dict(id=key, label=label_of(record), source='judge', who=record['who'], time=record['time'], base=record['base'],
+            if app and record['cell'] != f'{meta.get("col")},{meta.get("row")}':
+                continue   # put() refuses such a record; a line written by hand counts nothing
+            row = dict(id=key, label=label_of(record), source=APP if app else 'judge', who=record['who'], time=record['time'], base=record['base'],
                        state=';'.join(record['states']), handling=record['handling'], answer='', remarks='', extra='',
-                       evidence=meta['files']['pre'], _provisional=record)
+                       evidence=meta['files']['pre'], _provisional=shown, _scope='board' if app else 'store')
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        out.append((record, row))
+        out.append((shown, row))
     return out
 
 
-def provisional_entries(review, entries, provisional, portable=()):
+def board_scoped(record, row):
+    """True when the pair (record, row) of usable() counts only for the cell and the board of its answer: a record of the app (work order 145). Each sign of the
+    app decides alone (the record, the row, the view inside the row), so that a pair that lost one mark is still kept away from the store-wide reader."""
+    return bool(is_app(record) or row.get('_scope') == 'board' or row.get('who') == APP or row.get('source') == APP or is_app(row.get('_provisional')))
+
+
+def provisional_entries(review, entries, provisional, portable=None):
     """[(key, row)] of the PROVISIONAL (record, row) pairs (usable()) to read next to ENTRIES, the (key, row) pairs of the review sheet.
+    Work order 145, THE SCOPE of a record of the app (the approval in judge-policy.json: only the cell and the board of the answer). This function has two
+    callers. board_answers.recent (rule b of the turn) calls it WITHOUT `portable`: it is the reader of ONE board, and it takes an answer only for its cell,
+    with the pixel test of its saved crop, on the unchanged board. known_states.user_answers (KnownStates) calls it WITH `portable`: it is the store-wide
+    reader, where an answer covers equal pixels on every later board and names the kind and the handling of a state. A board-scoped pair (board_scoped) is
+    returned ONLY when `portable` is not given. The test `Scope` of test_judge_145_app.py reads both call lines in the two files and fails when another
+    caller appears; a new reader must be reviewed for the scope before it gets such a pair.
     Only for a cell that has no user answer in ENTRIES and none in PORTABLE (the portable labelled rows, by sample key): a user answer
     always wins, and a user answer that is invalid or held blocks the cell for the judge answer too (the callers block that sample).
     Work order 79 round 4: ONE identity rule (same_rune). A provisional answer is left out, with one line, when the user answered, in ANY way (any state,
     any handling, held or not, free text), an item that is THE SAME RUNE (the same cell and the same board), in any order of time. An answer for another
     rune, another board or another run is never touched; a card item never counts."""
     import labelled
-    have = set(portable)
+    store_wide = portable is not None
+    have = set(portable or ())
     labelled_keys = set()   # the user's rune answers (not free text): their crop pixels are covered everywhere (same_input)
     answered = []   # the keys of the user's rows for rune items (any state, any handling, held or not, free text)
     for key, row in entries:
@@ -607,6 +812,8 @@ def provisional_entries(review, entries, provisional, portable=()):
             continue
     out = []
     for record, row in provisional:
+        if store_wide and board_scoped(record, row):
+            continue   # work order 145: never a kind, a handling or the pixels of another board from an answer of the app
         try:
             sample = labelled.sample_key(q.item(review, row['id']))
         except (OSError, ValueError, KeyError, TypeError):
@@ -616,7 +823,7 @@ def provisional_entries(review, entries, provisional, portable=()):
         mine = next((k for k in answered if k != row['id'] and (same_rune(review, row['id'], k, unreadable=True)
                                                               or (k in labelled_keys and same_input(review, row['id'], k)))), None)
         if mine:
-            print(f'PROVISIONAL judge answer {row["id"][:12]} ({label_of(record)}) dropped: the user answered the same rune on another capture of '
+            print(f'PROVISIONAL {kind_text(record)} {row["id"][:12]} ({label_of(record)}) dropped: the user answered the same rune on another capture of '
                   f'this board (item {mine[:12]}); the answer of the user decides', file=sys.stderr)
             continue
         out.append((row['id'], row))

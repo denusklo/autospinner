@@ -45,6 +45,9 @@ A run never takes the machine away from the owner, who plays through it (work or
     connections. The last line has the number and the test. A loop opens 15,000 to 25,500 connections a second there. Computed peak: 2,000 + 14 ms of a loop (one look and its
     delay) = 2,360 at the stop, and 2,800 + 3 ms = 2,880 with the question. A quarter of the 16,384 ports is 4,096. NOT covered: a process that is younger than the last process
     list (0.3 s), and a slow loop (below 3,300 connections a second) in a process of the run that is no test process.
+    Shown on the real machine with a test in a loop (2026-12-26): 2,219 connections at the stop, 10 ms after 1,719; 2,831 at most; 1,442 ports in use at most. The test was NOT
+    named there: the question (SIGQUIT) goes to a JVM that stands still, and such a JVM did not answer before 2,800. In a loop on a Mac the last line says "the test that ran is
+    not known". (At a lowered bound without a loop, and with a JVM in a loop in WSL, the test is named.)
   - The limit (--limit): the agent holds it too, and names the test that ran.
   In each case the agent ends its own processes by process ID, first the one of the tests, and the call is INCOMPLETE.
 Exit codes: 0 PASS; 1 FAIL: a test failed, or Gradle failed in a task that is no test task (a compile error); 2 refused here (wrong use, no settings, no such commit, a test that cannot

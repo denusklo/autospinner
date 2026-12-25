@@ -34,7 +34,7 @@ A run never takes the machine away from the owner, who plays through it (work or
     `--owner-plays on` makes the file and waits until no test run is there (30 s at most), `off` removes it, `status` looks. Exit 0: the state is as asked, and with the sign the machine is
     free. Exit 3: not free yet, or no answer.
   - The ports: 20 times a second the agent reads the number of all TCP connections of that machine (`sysctl net.inet.tcp.pcbcount`, no sudo). It counts also the closed ones that still
-    hold a port (30 s). Above 3,000 the run ends itself, and the last line has the number and the test that ran. A usual run came to 1,289 at most. A loop opens 15,000 to 25,000
+    hold a port (30 s). Above 3,000 the run ends itself, and the last line has the number and the test that ran. A usual run came to 1,295 at most. A loop opens 15,000 to 25,000
     connections a second there, and half of the ports are 8,192: so the look is this often.
   - The limit (--limit): the agent holds it too, and names the test that ran.
   In each case the agent ends its own processes by process ID, first the one of the tests, and the call is INCOMPLETE.
@@ -291,7 +291,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const FOLDER = '.autospinner-android';
 const SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
 const JDK_MAJOR = '17';   // android/README.md, "Toolchain"
-const MOST = 3000;   // TCP connections of the whole second machine: above it a run ends itself. A normal run came to 1,289 at most, and half of the ports is 8,192 (work order 151)
+const MOST = 3000;   // TCP connections of the whole second machine: above it a run ends itself. A normal run came to 1,295 at most, and half of the ports is 8,192 (work order 151)
 const SKIPS = 'docs/shared-harness/android-skips.json';   // the permitted skips, for each `class :: test` a reason
 
 class Refused extends Error {}

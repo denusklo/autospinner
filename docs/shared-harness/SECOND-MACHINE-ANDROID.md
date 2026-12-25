@@ -24,7 +24,7 @@ node docs/shared-harness/remote-android.js [COMMIT] [--build]
 - Exit 0 PASS, 1 FAIL (a test failed, or the commit does not build), 2 refused here, 3 INCOMPLETE. The header of the file has the full rules.
 - One call at a time runs there. A second call waits (`--wait`). A test tier of `run-tests.js` can run beside it. The output names the load.
 - A run has 5 minutes from its start there (`--limit`). A usual run takes 45 to 50 s. The longest one took 99 s, beside a full test tier. The first one after an empty Gradle cache took 71 s.
-- A run ends itself when that machine has more than 3,000 TCP connections. A usual run comes to 1,289 at most. Section 9 tells why.
+- A run ends itself when that machine has more than 3,000 TCP connections. A usual run comes to 1,295 at most. Section 9 tells why.
 - When a run ends itself, the last line is `INCOMPLETE` with the reason and the test that ran. The lines `STACK` show where this test was.
 - The PC counts the tests of the commit by itself, by name. These are never a PASS: a test without a result, a result of another test, a skipped test that is not on the list (below), another commit, a changed tree, settings of its own in the Gradle folder there (`gradle.properties`, `init.d`) and a lost connection.
 - The last line has the first three names of each gap. The output has one line for each name: `FAILED`, `SKIPPED`, `NO RESULT`, `NOT PLANNED`. If no result came at all, only the JSON file has the names.

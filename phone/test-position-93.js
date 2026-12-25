@@ -20,10 +20,11 @@ function rawPixel(file) {   // a 540x1170 RGB raw frame as the 1080x2340 pixels 
   return (x, y) => { const i = ((y >> 1) * W + (x >> 1)) * 3; return [data[i], data[i + 1], data[i + 2]]; };
 }
 const have = fs.existsSync(path.join(B, 'cd130.ref.raw'));
+const NO_DATA = 'the recordings are not on this machine (set TOS_SHOTS)';   // work order 135: a test that gives back a text did not run (or not as a whole): SKIP, never ok
 const cellIndex = (x, y) => y * 6 + x;
 
 test('dim end of the pulse: both W1 bracket cells are found on every recorded W1 capture (before: 2 of 8 captures gave both)', () => {
-  if (!have) { console.log('     skipped: the recordings are not on this machine'); return; }
+  if (!have) return NO_DATA;
   const files = ['cd90', 'cd110', 'cd130', 'cd150', 'cd170', 'cd190', 'cd210'].map(n => `${n}.ref.raw`).concat(['drag-gate-1797320399235565500.raw']);   // the last: the dim live capture of m90
   for (const f of files) {
     assert.deepStrictEqual([...detectBrackets(rawPixel(path.join(B, f)))].sort((a, b) => a - b), [cellIndex(0, 4), cellIndex(5, 4)], f);
@@ -31,15 +32,17 @@ test('dim end of the pulse: both W1 bracket cells are found on every recorded W1
 });
 
 test('no bracket on the other recorded boards (frost, burn, grid, buoy, glass shields, GO and END)', () => {
-  if (!have) { console.log('     skipped: the recordings are not on this machine'); return; }
+  if (!have) return NO_DATA;
+  const gone = [];
   for (const f of ['cd373.ref.raw', 'cd375.ref.raw', 'cd390.ref.raw', 'cd391.ref.raw', 'cd368.ref.raw', 'cd392.ref.raw', 'cd396.ref.raw', 'cd399.ref.raw', 'cd355.ref.raw', 'cd400.ref.raw']) {
-    if (!fs.existsSync(path.join(B, f))) continue;
+    if (!fs.existsSync(path.join(B, f))) { gone.push(f); continue; }
     assert.deepStrictEqual([...detectBrackets(rawPixel(path.join(B, f)))], [], f);
   }
+  if (gone.length) return `${gone.length} of the recordings are not on this machine: ${gone.join(', ')}`;
 });
 
 test('with the brackets owned the dim W1 board has no outline (no refusal), and an unowned lone glow line would not be called a bracket', () => {
-  if (!have) { console.log('     skipped: the recordings are not on this machine'); return; }
+  if (!have) return NO_DATA;
   const pixel = rawPixel(path.join(B, 'drag-gate-1797320399235565500.raw'));
   assert.strictEqual(detectOutline(pixel, { allowMissing: true, brackets: detectBrackets(pixel) }), null);
 });
@@ -70,7 +73,7 @@ test('constructed corners: three corner blocks (as before) or both top blocks wi
 
 let failed = 0;
 for (const { name, fn } of tests) {
-  try { fn(); console.log('ok   ' + name); } catch (error) { failed++; console.log('FAIL ' + name + '\n' + (error.stack || error)); }
+  try { const left = fn(); console.log(left ? `SKIP ${name} :: ${left}` : 'ok   ' + name); } catch (error) { failed++; console.log('FAIL ' + name + '\n' + (error.stack || error)); }
 }
 console.log(`${tests.length - failed}/${tests.length} passed`);
 process.exit(failed ? 1 : 0);

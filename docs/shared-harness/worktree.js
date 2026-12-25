@@ -20,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { touchedSolverFiles } = require('./solver-files.js');
+const { DECLARATION } = require('./platform.js');
 
 class Refused extends Error {}
 
@@ -92,14 +93,15 @@ function check(repo, order) {
 
 function merge(repo, order, base, ignoreUntracked, fixes) {
   const { main, dir, branch } = locate(repo, order);
+  if (fs.existsSync(path.join(main, DECLARATION))) throw new Refused(`${main} is declared as a second machine (${DECLARATION}): its checks are early checks. The merge and its full check run on the PC`);   // work order 135
   if (git(main, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).status !== 0) throw new Refused(`branch ${branch} does not exist`);
   const status = git(main, ['status', '--porcelain', ignoreUntracked ? '--untracked-files=no' : '--untracked-files=normal']).stdout.trim();
   if (status) throw new Refused(`the main folder is dirty; nothing merged:\n${status}`);
   const current = git(main, ['branch', '--show-current']).stdout.trim();
   if (current !== base) throw new Refused(`the main folder is on ${JSON.stringify(current)}, not ${base}; nothing merged`);
-  if (fs.existsSync(dir) && git(dir, ['status', '--porcelain']).stdout.trim()) throw new Refused(`the worktree ${dir} has uncommitted changes; the builder must commit first`);
-  const links = fs.existsSync(dir) ? findLinks(dir) : [];
+  const links = fs.existsSync(dir) ? findLinks(dir) : [];   // before the status: outside Windows git lists a link as an untracked file, and the message must name the link (work order 135)
   if (links.length) throw new Refused(`the worktree ${dir} holds ${links.length} junction(s) or symlink(s); nothing merged:\n  ${links.join('\n  ')}`);
+  if (fs.existsSync(dir) && git(dir, ['status', '--porcelain']).stdout.trim()) throw new Refused(`the worktree ${dir} has uncommitted changes; the builder must commit first`);
   const message = ['-m', `Merge ${branch}`, ...(fixes ? ['-m', `Fixes #${fixes}`] : [])];
   const before = git(main, ['rev-parse', 'HEAD']).stdout.trim();
   const done = git(main, ['merge', '--no-ff', ...message, branch], { allowFail: true });

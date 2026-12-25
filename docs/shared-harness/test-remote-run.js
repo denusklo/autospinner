@@ -1,0 +1,502 @@
+/*
+Status: COMPLETE
+Purpose: Tests of remote-run.js (work order 135, issue #86): the whole way of a commit to a second machine and back, with a stand-in for ssh that runs the command on this machine in a folder
+         that plays the home folder there. The main point: whatever goes wrong with the connection or the report, the call is INCOMPLETE (exit 3), never a pass, and nothing goes on there.
+         No network, no phone. The test runner that "runs there" is a stub that writes a real report (per-test.js).
+         Review 135 (M2, M3): missing local data there (a skip without a witness of the PC, a folder with fewer recordings, a layout that is not the one of the merge check) and fewer
+         jobs than the commit holds are INCOMPLETE too; the jobs and the platform skips are counted on this side from git.
+Usage: node docs/shared-harness/test-remote-run.js
+*/
+'use strict';
+
+const assert = require('assert');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const zlib = require('zlib');
+const { spawn, spawnSync } = require('child_process');
+const remote = require('./remote-run.js');
+
+const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'remote-run-')));
+process.on('exit', () => { try { fs.rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js goes with the run */ } });
+const NODE = process.execPath;
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+
+/** Git's own bash (on a Windows PATH the first `bash` can be the one of WSL). */
+function findBash() {
+  if (process.platform !== 'win32') return 'bash';
+  let dir = spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim();
+  for (; dir && path.dirname(dir) !== dir; dir = path.dirname(dir)) if (fs.existsSync(path.join(dir, 'bin', 'bash.exe'))) return path.join(dir, 'bin', 'bash.exe');
+  return 'bash';
+}
+const BASH = findBash();
+
+// ---- the stand-in for ssh: `ssh [-o X]... HOST COMMAND`. SSH_MODE: `cut` ends it in the middle of the run (the pipes close, as when a connection breaks), `deaf` keeps the connection but
+// passes no sign of life on, `damage` changes one character of the report, `down` never connects.
+const FAKE_SSH = path.join(SCRATCH, 'fake-ssh.js');
+fs.writeFileSync(FAKE_SSH, `
+const { spawn } = require('child_process');
+const args = process.argv.slice(2);
+while (args[0] === '-o') args.splice(0, 2);
+const [host, ...command] = args;
+const mode = process.env.SSH_MODE || '';
+if (host !== 'second' || mode === 'down') { console.error('ssh: connect to host ' + host + ' port 22: Connection refused'); process.exit(255); }
+const agent = command.join(' ').includes('node -e');
+const child = spawn(${JSON.stringify(BASH)}, ['-c', command.join(' ')], { cwd: process.env.SSH_HOME, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, REMOTE_RUN_TEST_NO_PS: process.env.REMOTE_RUN_TEST_NO_PS || '1' } });
+child.stderr.on('data', chunk => process.stderr.write(chunk));   // not inherited: a program there never holds a pipe of this machine open
+if (!(agent && mode === 'deaf')) process.stdin.pipe(child.stdin);
+child.stdin.on('error', () => {});
+child.stdout.on('data', chunk => {
+  let text = chunk.toString('latin1');
+  if (agent && mode === 'damage') text = text.replace(/"gz":"(.{40})(.)/, (all, head, c) => '"gz":"' + head + (c === 'A' ? 'B' : 'A'));
+  process.stdout.write(Buffer.from(text, 'latin1'));
+  if (agent && mode === 'cut' && text.includes('IN THE MIDDLE')) process.exit(255);
+});
+child.on('close', code => process.exit(code === null ? 255 : code));
+`);
+
+// ---- the stub of run-tests.js in the commit: STUB says what it does ---------------------------------------------------------------------
+const STUB = `
+const fs = require('fs');
+const path = require('path');
+const perTest = require('./per-test.js');
+const argv = process.argv.slice(2);
+const mode = process.env.STUB || 'pass';
+const root = path.resolve(__dirname, '..', '..');
+const before = perTest.gitState(root);
+fs.writeFileSync(process.env.STUB_PID, String(process.pid));
+console.log('STUB ARGS ' + argv.join(' '));
+const missing = mode === 'missing' ? ['screenshots/run1/a.raw', 'screenshots/optional.png'] : [];
+const exit = { fail: 1, slow: 3 }[mode] || 0;
+// the modes of the review (M2, M3): skip = a test without its local data; thin = a folder with one recording there; worktree = another layout; fewer = one job of the commit is not
+// planned; unnamed = a test and a file left out without a name in the list; named = the same two with their names in the list of the commit (STUB_LIST)
+const second = mode === 'skip' ? [['A.two', 'skip', 'the recordings are not on this machine (set TOS_SHOTS)', []]] : ['unnamed', 'named'].includes(mode) ? [['A.two', 'platform-skip', 'made up', []]] : [['A.two', 'ok', '', []]];
+const files = [{ file: 'test_a.py', base: 'test_a.py', code: exit === 1 ? 1 : 0, ms: 5, kind: 'unittest', tests: [['A.one', exit === 1 ? 'fail' : 'ok', '', missing], ...second], missing: [], folders: mode === 'thin' ? { 'screenshots/run1': 1 } : {} }];
+if (mode !== 'fewer' && !['unnamed', 'named'].includes(mode)) files.push({ file: 'test-b.js', base: 'test-b.js', code: 0, ms: 5, kind: 'lines', tests: [['b', 'ok', '', []]], missing: [] });
+const only = argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : '';
+const ran = files.filter(f => f.file.includes(only));
+const left = ['unnamed', 'named'].includes(mode);
+const report = () => perTest.buildReport({ before, after: perTest.gitState(root), layout: mode === 'worktree' ? 'worktree' : 'main folder', tier: argv[0].slice(2), filter: only, started: new Date().toISOString(), wallMs: 1000, jobs: 1,
+  verdict: { code: exit, line: ['RUN_TESTS PASS (full)', 'RUN_TESTS FAIL (full)', '', 'RUN_TESTS INCOMPLETE: 1 files slow'][exit] }, planned: ran.map(f => f.file), notRun: left ? [{ file: 'test-b.js', why: 'platform', reason: 'made up' }] : [],
+  platformSkips: { files: left ? 1 : 0, tests: left ? 1 : 0, steps: 0 }, results: ran, statusOf: () => 'PASS' });
+if (mode === 'holder') {   // a process that outlives this one and keeps its output open
+  const holder = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: ['ignore', 'inherit', 'ignore'], detached: true });
+  fs.writeFileSync(process.env.STUB_PID + '.holder', String(holder.pid));
+}
+if (mode === 'wait' || mode === 'holder') { console.log('IN THE MIDDLE'); setTimeout(() => {}, 120000); }
+else {
+  if (mode === 'dirty') fs.writeFileSync(path.join(root, 'left-behind.txt'), 'x');
+  if (mode !== 'silent') perTest.writeReport(argv[argv.indexOf('--json') + 1], report());
+  console.log('STUB DONE');
+  process.exitCode = mode === 'liar' ? 1 : exit;
+}
+`;
+
+const run = (command, args, options = {}) => { const r = spawnSync(command, args, { encoding: 'utf8', ...options }); assert.strictEqual(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+const git = (dir, ...args) => run('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args]);
+
+let worlds = 0;
+/** This machine (`here`: a repository with remote-run.js and one commit) and the second one (`home` with an empty clone), each scenario with its own pair.
+ *  `list`: the entries of platform-skips.json of the commit; `tiers`: its test-tiers.json. */
+function makeWorld(list = [], tiers = { slow: [], skip: [] }) {
+  const dir = path.join(SCRATCH, `w${worlds++}`);
+  const here = path.join(dir, 'here');
+  const home = path.join(dir, 'home');
+  const clone = path.join(home, 'code', 'clone');
+  const shared = path.join(here, 'docs', 'shared-harness');
+  fs.mkdirSync(shared, { recursive: true });
+  fs.mkdirSync(clone, { recursive: true });
+  fs.mkdirSync(path.join(here, 'phone', 'screenshots'), { recursive: true });   // the recordings of this machine (an empty folder: git does not see it)
+  for (const name of ['remote-run.js', 'per-test.js', 'platform.js', 'tier-names.js', 'watch-job.js']) fs.copyFileSync(path.join(__dirname, name), path.join(shared, name));
+  fs.writeFileSync(path.join(shared, 'platform-skips.json'), JSON.stringify({ skips: list }));
+  fs.writeFileSync(path.join(shared, 'test-tiers.json'), JSON.stringify(tiers));
+  for (const name of ['test_a.py', 'test-b.js']) fs.writeFileSync(path.join(here, name), '');   // the two test files of the commit: the stub "runs" them
+  fs.writeFileSync(path.join(shared, 'run-tests.js'), STUB);
+  git(here, 'init', '-q', '-b', 'master');
+  git(here, 'add', '-A');
+  git(here, 'commit', '-q', '-m', 'base');
+  git(here, 'checkout', '-q', '-b', 'wo/t1');
+  fs.writeFileSync(path.join(here, 'work.txt'), '1');
+  git(here, 'add', '-A');
+  git(here, 'commit', '-q', '-m', 'work');
+  git(clone, 'init', '-q', '-b', 'master');
+  const settings = path.join(dir, 'settings.json');
+  fs.writeFileSync(settings, JSON.stringify({ host: 'second', repo: 'code/clone', ssh: [NODE, FAKE_SSH] }));
+  const pidFile = path.join(dir, 'pid');
+  const watch = path.join(dir, 'watch');
+  const world = { dir, here, clone, settings, pidFile, watch, commit: git(here, 'rev-parse', 'HEAD') };
+  /** One call of remote-run.js: {code, out}. */
+  world.call = (args = [], env = {}) => new Promise(resolve => {
+    const child = spawn(NODE, [path.join(shared, 'remote-run.js'), ...args, '--config', settings, '--beat', '0.3', '--wait', '0'],
+      { cwd: here, env: { ...process.env, WATCHDOG_DIR: watch, SSH_HOME: home, STUB_PID: pidFile, SSH_MODE: '', STUB: '', ...env } });
+    let out = '';
+    child.stdout.on('data', chunk => { out += chunk; });
+    child.stderr.on('data', chunk => { out += chunk; });
+    child.on('close', code => resolve({ code, out }));
+  });
+  world.gitFiles = () => fs.readdirSync(path.join(clone, '.git')).filter(name => name.startsWith('remote-run'));
+  world.reports = () => { const dirOf = path.join(watch, 'results'); return fs.existsSync(dirOf) ? fs.readdirSync(dirOf) : []; };
+  return world;
+}
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+async function gone(pid, limitMs = 60000) { for (const end = Date.now() + limitMs; Date.now() < end;) { if (!alive(pid)) return true; await new Promise(resolve => setTimeout(resolve, 100)); } return !alive(pid); }
+const lastLine = out => out.trim().split(/\r?\n/).pop();
+
+test('a passing run: the commit arrives without a branch, the report comes back, exit 0 and the words `NOT the merge check`; the job file says it ended', async () => {
+  const w = makeWorld();
+  const { code, out } = await w.call(['--only', 'test_a', '--jobs', '3']);
+  assert.strictEqual(code, 0, out);
+  assert.match(lastLine(out), new RegExp(`^REMOTE_RUN PASS \\(full, only test_a; 0 platform skips: 0 files, 0 tests, 0 steps\\) of ${w.commit.slice(0, 12)} on ${process.platform}: 1 jobs, 2 tests, 1 s\\. An early check, NOT the merge check$`));
+  assert.match(out, /^STUB ARGS --full --only test_a --jobs 3 --json /m);
+  assert.strictEqual(git(w.clone, 'rev-parse', 'HEAD'), w.commit);
+  assert.strictEqual(git(w.clone, 'branch', '--list', '--format=%(refname)').replace(/^\(.*\)$/m, ''), '', 'no branch there');
+  assert.strictEqual(git(w.clone, 'for-each-ref', '--format=%(refname)'), 'refs/remote-run/t1');
+  assert.deepStrictEqual(w.gitFiles(), [], 'no lock and no report stay there');
+  const [name, ...more] = w.reports();
+  assert.deepStrictEqual([more.length, name.startsWith(`${w.commit.slice(0, 12)}-full-`)], [0, true]);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(w.watch, 'results', name), 'utf8')).commit, w.commit);
+  const job = JSON.parse(fs.readFileSync(path.join(w.watch, 'jobs', 'remote-t1.json'), 'utf8'));
+  assert.deepStrictEqual([job.status, job.exit, /REMOTE_RUN PASS/.test(job.last_line)], ['ended', 0, true]);
+});
+
+test('a failed test is exit 1, a slow file is INCOMPLETE; --changed sends the merge base, so an old master there does not matter', async () => {
+  const w = makeWorld();
+  const failed = await w.call([], { STUB: 'fail' });
+  assert.deepStrictEqual([failed.code, /^REMOTE_RUN FAIL /.test(lastLine(failed.out))], [1, true], failed.out);
+  const slow = await w.call(['--changed'], { STUB: 'slow' });
+  assert.deepStrictEqual([slow.code, /^REMOTE_RUN INCOMPLETE: .*exit 3/.test(lastLine(slow.out))], [3, true], slow.out);
+  assert.match(slow.out, new RegExp(`^STUB ARGS --changed ${git(w.here, 'rev-parse', 'master')} --json `, 'm'));
+});
+
+test('the connection breaks in the middle of the run: INCOMPLETE, no report, and the run there ends by itself; the next call works', async () => {
+  const w = makeWorld();
+  const { code, out } = await w.call(['--silence', '600'], { STUB: 'wait', SSH_MODE: 'cut' });   // 600 s: only the end of the connection can stop the run there, not the silence
+  assert.strictEqual(code, 3, out);
+  assert.match(lastLine(out), /^REMOTE_RUN INCOMPLETE: the connection ended before the result came \(ssh: exit 255\)\. Not a pass and not a failure: run again$/);
+  assert.doesNotMatch(out, /REMOTE_RUN (PASS|FAIL)/);
+  assert.deepStrictEqual(w.reports(), []);
+  assert.ok(await gone(Number(fs.readFileSync(w.pidFile, 'utf8'))), 'the runner there was ended (it would have waited two minutes)');
+  for (let n = 0; n < 100 && w.gitFiles().length; n++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepStrictEqual(w.gitFiles(), [], 'the lock is given back');
+  assert.strictEqual((await w.call()).code, 0, 'the next call');
+});
+
+test('after a lost connection the lock comes back also when a process there still holds the output of the runner', async () => {
+  const w = makeWorld();
+  const { code, out } = await w.call(['--silence', '600'], { STUB: 'holder', SSH_MODE: 'cut' });
+  const holder = Number(fs.readFileSync(`${w.pidFile}.holder`, 'utf8'));
+  try {
+    assert.strictEqual(code, 3, out);
+    for (let n = 0; n < 300 && w.gitFiles().length; n++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.deepStrictEqual(w.gitFiles(), []);
+    assert.ok(alive(holder), 'the holder still lives: the agent did not wait for it');
+  } finally { if (alive(holder)) process.kill(holder); }   // the process that this test started, by its ID, seen alive one line before
+});
+
+test('a connection that stays open but silent, and a run over the time limit, end the run there too: INCOMPLETE', async () => {
+  const [deaf, late] = [makeWorld(), makeWorld()];
+  const [a, b] = await Promise.all([deaf.call(['--silence', '3'], { STUB: 'wait', SSH_MODE: 'deaf' }), late.call(['--limit', '0.15'], { STUB: 'wait' })]);
+  assert.strictEqual(a.code, 3, a.out);
+  assert.match(lastLine(a.out), /^REMOTE_RUN INCOMPLETE: the connection ended before the result came/);
+  assert.strictEqual(b.code, 3, b.out);
+  assert.match(lastLine(b.out), /^REMOTE_RUN INCOMPLETE: no result within 0\.15 minutes/);
+  for (const w of [deaf, late]) assert.ok(await gone(Number(fs.readFileSync(w.pidFile, 'utf8'))));
+});
+
+test('a damaged report, no report, a tree that changed during the run and an exit code that does not fit are INCOMPLETE, also when the runner said PASS', async () => {
+  const cases = [
+    [{ SSH_MODE: 'damage' }, /the report is damaged/], [{ STUB: 'silent' }, /ended with exit 0 and wrote no report/], [{ STUB: 'dirty' }, /was not clean, or it changed during the run/],
+    [{ STUB: 'liar' }, /exit 0 in the report, 1 of the program/], [{ SSH_MODE: 'down' }, /the commit could not be sent \(git push, exit 128\)/],
+  ];
+  const answers = await Promise.all(cases.map(([env]) => makeWorld().call([], env)));
+  answers.forEach(({ code, out }, n) => {
+    assert.strictEqual(code, 3, out);
+    assert.match(lastLine(out), /^REMOTE_RUN INCOMPLETE: /);
+    assert.match(lastLine(out), cases[n][1]);
+  });
+});
+
+test('one tier at a time: a live lock is busy (nothing is checked out), the lock of an ended process is taken over; a clone that is not clean is refused', async () => {
+  const w = makeWorld();
+  const lock = path.join(w.clone, '.git', 'remote-run.lock');
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, commit: 'c'.repeat(40), started: 'today' }));
+  const busy = await w.call();
+  assert.strictEqual(busy.code, 3, busy.out);
+  assert.match(lastLine(busy.out), new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock \\(commit cccccccccccc, since today\\)`));
+  assert.strictEqual(spawnSync('git', ['-C', w.clone, 'rev-parse', '--verify', '--quiet', 'HEAD']).status, 1, 'the commit was not checked out under the run that holds the lock');
+  assert.ok(fs.existsSync(lock), 'the lock of another process stays');
+  const ended = spawnSync(NODE, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(lock, JSON.stringify({ pid: Number(ended), commit: 'c', started: 'yesterday' }));
+  assert.strictEqual((await w.call()).code, 0);
+  fs.writeFileSync(path.join(w.clone, 'somebody.txt'), 'x');
+  const dirty = await w.call();
+  assert.deepStrictEqual([dirty.code, /the clone is not clean .*somebody\.txt/.test(lastLine(dirty.out))], [3, true], dirty.out);
+  assert.ok(fs.existsSync(path.join(w.clone, 'somebody.txt')), 'nothing there is cleaned up by force');
+});
+
+// ---- review 135, M2 and M3: missing local data there and fewer jobs than the commit holds, through the whole call ------------------------------
+test('review 135 M2: a test that was skipped there for its local data is INCOMPLETE with the number and the name; the same skip in a report of the PC for this commit makes it count', async () => {
+  const w = makeWorld();
+  const out = path.join(w.dir, 'out');
+  fs.mkdirSync(out);
+  const first = await w.call(['--out', out], { STUB: 'skip' });   // the case of the review: 1 file, a skip with the reason "the recordings are not on this machine": it was PASS
+  assert.strictEqual(first.code, 3, first.out);
+  assert.match(lastLine(first.out), /^REMOTE_RUN INCOMPLETE: .*; 1 test\(s\) did not run there, without a name in docs\/shared-harness\/platform-skips\.json and without the same skip in a report of the PC for this commit: test_a\.py :: A\.two \(the recordings are not on this machine \(set TOS_SHOTS\)\)\. Not a pass and not a failure$/);
+  assert.doesNotMatch(first.out, /REMOTE_RUN PASS/);
+  const there = JSON.parse(fs.readFileSync(path.join(out, fs.readdirSync(out)[0]), 'utf8'));
+  assert.strictEqual(there.remote, true, 'the saved report says that it came from the second machine: it is never its own witness, also when that machine runs Windows');
+  fs.writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ ...there, platform: 'win32', remote: undefined }));   // what the full check of the PC writes with RUN_TESTS_JSON
+  const excused = await w.call(['--out', out], { STUB: 'skip' });
+  assert.strictEqual(excused.code, 0, excused.out);
+  assert.match(lastLine(excused.out), /^REMOTE_RUN PASS \(full; 0 platform skips: 0 files, 0 tests, 0 steps\) of \w{12} on \w+: 2 jobs, 3 tests, 1 skipped as on the PC, 1 s\. An early check, NOT the merge check$/);
+});
+
+test('review 135 M2: a folder with fewer recordings there than here, a run in another layout, and no recordings folder on this machine are INCOMPLETE, each with its name', async () => {
+  const [thin, other, blind] = [makeWorld(), makeWorld(), makeWorld()];
+  fs.mkdirSync(path.join(thin.here, 'phone', 'screenshots', 'run1'));
+  for (const name of ['a.raw', 'b.png', 'notes.md']) fs.writeFileSync(path.join(thin.here, 'phone', 'screenshots', 'run1', name), 'x');   // two recordings here, the stub listed one there
+  fs.rmSync(path.join(blind.here, 'phone'), { recursive: true });
+  const [fewer, layout, none] = await Promise.all([thin.call([], { STUB: 'thin' }), other.call([], { STUB: 'worktree' }), blind.call()]);
+  assert.strictEqual(fewer.code, 3, fewer.out);
+  assert.match(fewer.out, /^FEWER THERE phone\/screenshots\/run1: 1 recording\(s\) there, 2 here$/m);
+  assert.match(lastLine(fewer.out), /^REMOTE_RUN INCOMPLETE: .*; 1 folder\(s\) hold fewer recordings there than here .*: phone\/screenshots\/run1 \(1 there, 2 here\)\. Not a pass and not a failure$/);
+  assert.strictEqual(layout.code, 3, layout.out);
+  assert.match(lastLine(layout.out), /^REMOTE_RUN INCOMPLETE: .*; the run there was in a worktree: not comparable with the merge check/);
+  assert.strictEqual(none.code, 3, none.out);   // review 135 L3: before, no folder here meant "no recording is old there"
+  assert.match(lastLine(none.out), /^REMOTE_RUN INCOMPLETE: .*; the recordings of this machine were not found \(no phone\/screenshots beside the git folder\)/);
+});
+
+test('review 135 M3: this side counts the jobs of the commit from git: a job that was not planned there, and a file or a test left out without its name in the list, are INCOMPLETE', async () => {
+  const runsOn = ['win32', ...['darwin', 'linux'].filter(p => p !== process.platform)].slice(0, 2);
+  const entry = (file, test) => ({ file, test, runsOn, reason: 'made up for the test of the call' });
+  const [fewer, fits] = await Promise.all([makeWorld().call([], { STUB: 'fewer' }), makeWorld([entry('test-b.js', '(whole file)'), entry('test_a.py', 'A.two')]).call([], { STUB: 'named' })]);
+  assert.strictEqual(fewer.code, 3, fewer.out);
+  assert.match(lastLine(fewer.out), /^REMOTE_RUN INCOMPLETE: \(full; 0 platform skips: 0 files, 0 tests, 0 steps\) of \w{12} on \w+: 1 jobs, 2 tests, 1 s; 1 of 2 job\(s\) that the commit holds were not planned there: test-b\.js\. Not a pass and not a failure$/);
+  // a run that left a file and a test out, both named in the list of the commit for the platform of the report: a pass, and the last line carries the numbers, counted here
+  if (process.platform === 'win32') {   // the "second machine" of this test is this PC: for win32 the list names nothing, so what the stub left out has no name (review 135, H1)
+    assert.strictEqual(fits.code, 3, fits.out);
+    assert.match(lastLine(fits.out), /2 file\(s\) or test\(s\) were left out there without their name in docs\/shared-harness\/platform-skips\.json of the commit: test-b\.js \(whole file\), test_a\.py :: A\.two/);
+    return;
+  }
+  assert.strictEqual(fits.code, 0, fits.out);
+  assert.match(lastLine(fits.out), /^REMOTE_RUN PASS \(full; 2 platform skips: 1 files, 1 tests, 0 steps\) of \w{12} on \w+: 1 jobs, 2 tests, 1 s\. An early check, NOT the merge check$/);
+});
+
+test('review 135 L3 and L5: no answer of `ps` there is a refusal; --changed against a ref that holds the commit itself is refused before anything is sent', async () => {
+  const w = makeWorld();
+  const blind = await w.call([], { REMOTE_RUN_TEST_NO_PS: 'no answer' });
+  assert.strictEqual(blind.code, 3, blind.out);
+  assert.match(lastLine(blind.out), /^REMOTE_RUN INCOMPLETE: the second machine refused: `ps` gave no answer there: a run of run-tests\.js that somebody started by hand could not be seen/);
+  assert.deepStrictEqual(w.gitFiles(), [], 'the lock is given back');
+  const same = await w.call(['--changed', 'wo/t1']);   // HEAD is wo/t1: the merge base is the commit
+  assert.strictEqual(same.code, 2, same.out);
+  assert.match(same.out, /REMOTE_RUN REFUSED --changed: wo\/t1 holds \w{12} itself, so no file is changed against it/);
+  assert.doesNotMatch(same.out, /STUB ARGS/);
+});
+
+test('a pass there without a recording that THIS machine has is INCOMPLETE; a file that neither machine has does not matter', async () => {
+  const w = makeWorld();
+  const without = await w.call([], { STUB: 'missing' });
+  assert.strictEqual(without.code, 0, without.out);
+  fs.mkdirSync(path.join(w.here, 'phone', 'screenshots', 'run1'), { recursive: true });
+  fs.writeFileSync(path.join(w.here, 'phone', 'screenshots', 'run1', 'a.raw'), 'x');
+  const { code, out } = await w.call([], { STUB: 'missing' });
+  assert.strictEqual(code, 3, out);
+  assert.match(out, /^NOT FOUND THERE phone\/screenshots\/run1\/a\.raw: 1 look\(s\), first test_a\.py :: A\.one$/m);
+  assert.match(lastLine(out), /; 1 recording\(s\) of this machine were not found there \(send them: remote-data\.js\): phone\/screenshots\/run1\/a\.raw\. Not a pass and not a failure$/);
+});
+
+// ---- without a connection ------------------------------------------------------------------------------------------------------------
+const NONCE = 'abcd';
+const good = () => ({ schema: 2, commit: 'a'.repeat(40), clean: true, platform: 'darwin', layout: 'main folder', tier: 'full', filter: null, exit: 0, verdict: 'v', wallMs: 1, planned: ['a.py'], notRun: [], platformSkips: { files: 0, tests: 0, steps: 0 },
+  files: [{ file: 'a.py', base: 'a.py', status: 'PASS', exit: 0, kind: 'unittest', tests: [], missing: [] }], complete: true });
+const pack = (report, over = {}) => { const raw = Buffer.from(JSON.stringify(report)); return { exit: report.exit, bytes: raw.length, sha256: crypto.createHash('sha256').update(raw).digest('hex'), gz: zlib.gzipSync(raw).toString('base64'), ...over }; };
+const ASKED = { commit: 'a'.repeat(40), tier: 'full', only: '', nonce: NONCE };
+
+test('a report counts only when it belongs to this call and is whole', () => {
+  assert.strictEqual(remote.openReport(pack(good()), ASKED).exit, 0);
+  const file = good().files[0];
+  for (const [over, message] of [
+    [{ commit: 'b'.repeat(40) }, /commit b/], [{ clean: false }, /not clean/], [{ complete: false }, /end mark/], [{ schema: 1 }, /schema/], [{ schema: 3 }, /schema/], [{ tier: 'fast' }, /tier fast/], [{ filter: 'x' }, /filter x/],
+    [{ planned: ['a.py', 'b.py'] }, /1 planned file\(s\) without exactly one result, first b\.py/], [{ files: [file, file] }, /without exactly one result/],
+    [{ files: [{ ...file, exit: 1 }] }, /exit 0, but 1 file\(s\) failed/], [{ exit: 1 }, /exit 1, but 0 file\(s\) failed/],
+  ]) assert.throws(() => remote.openReport(pack({ ...good(), ...over }), ASKED), message);
+  for (const over of [{ bytes: 1 }, { sha256: '0'.repeat(64) }, { gz: 'AAAA' }, { gz: undefined }]) assert.throws(() => remote.openReport(pack(good(), over), ASKED), /damaged/);
+  assert.throws(() => remote.openReport(pack(good(), { exit: 1 }), ASKED), /exit 0 in the report, 1 of the program/);
+});
+
+test('only a whole line with the number of this call is read as a line of the agent', () => {
+  assert.deepStrictEqual(remote.agentLine(`${remote.MARK} ${NONCE} start {}`, NONCE), { kind: 'start', data: {} });
+  for (const line of [`${remote.MARK} other start {}`, ` ${remote.MARK} ${NONCE} start {}`, `${remote.MARK} ${NONCE} result {"exit":0`, `${remote.MARK} ${NONCE} `, 'RUN_TESTS PASS (full)']) assert.strictEqual(remote.agentLine(line, NONCE), null, line);
+});
+
+const MINE = { jobs: ['a.py'], whole: [], steps: 0, entries: [], exact: true };
+const DATA = { found: true, stale: [], thin: [], witness: null };
+const found = (report, mine = MINE, data = DATA) => remote.gaps(report, mine, data);
+
+test('the verdict: no report, another exit code, an empty run or a gap is never a pass', () => {
+  assert.deepStrictEqual(remote.judge(good(), found(good()), ''), { code: 0, line: 'REMOTE_RUN PASS (full; 0 platform skips: 0 files, 0 tests, 0 steps) of aaaaaaaaaaaa on darwin: 1 jobs, 0 tests, 0 s. An early check, NOT the merge check' });
+  const stale = { ...DATA, stale: [{ file: 'a', name: '', recording: 'r' }] };
+  for (const [report, data, code] of [[null, DATA, 3], [{ ...good(), exit: 3 }, DATA, 3], [{ ...good(), exit: 2 }, DATA, 3], [{ ...good(), planned: [], files: [] }, DATA, 3], [good(), stale, 3], [{ ...good(), exit: 1 }, DATA, 1]]) {
+    const verdict = remote.judge(report, report ? found(report, report.planned.length ? MINE : { ...MINE, jobs: [] }, data) : null, 'the reason');
+    assert.strictEqual(verdict.code, code);
+    assert.doesNotMatch(verdict.line, /REMOTE_RUN PASS/);
+  }
+  const failedToo = remote.judge({ ...good(), exit: 1 }, found({ ...good(), exit: 1 }, MINE, stale), '');
+  assert.match(failedToo.line, /^REMOTE_RUN FAIL .*; v; and not complete: 1 recording\(s\) of this machine were not found there/, 'a failed run names its gaps too');
+});
+
+test('review 135 M2 and M3: every gap of a report that passed there, one sentence each (the cases of the review in memory)', () => {
+  assert.deepStrictEqual(found(good()), { reasons: [], skips: { files: 0, tests: 0, steps: 0 }, excused: 0 });
+  const file = (rows, over = {}) => ({ ...good().files[0], tests: rows, ...over });
+  // the case of the review (M2): exit 0, one file, 4 tests, 3 of them skipped with "the recordings are not on this machine (set TOS_SHOTS)": it was `REMOTE_RUN PASS ... 3 did not run`
+  const reason = 'the recordings are not on this machine (set TOS_SHOTS)';
+  const skipped = { ...good(), files: [file([['one', 'ok', '', []], ['two', 'skip', reason, []], ['three', 'skip', reason, []], ['four', 'skip', reason, []]], { kind: 'lines' })] };
+  const m2 = found(skipped);
+  assert.strictEqual(m2.reasons.length, 1);
+  assert.match(m2.reasons[0], /^3 test\(s\) did not run there, without a name in docs\/shared-harness\/platform-skips\.json and without the same skip in a report of the PC for this commit: a\.py :: two \(the recordings are not on this machine \(set TOS_SHOTS\)\), a\.py :: three/);
+  assert.strictEqual(remote.judge(skipped, m2, '').code, 3);
+  assert.strictEqual(found(skipped, MINE, { ...DATA, witness: new Set(['a.py :: two', 'a.py :: three']) }).reasons.length, 1, 'two of three have a witness: one is left');
+  assert.deepStrictEqual([found(skipped, MINE, { ...DATA, witness: new Set(['a.py :: two', 'a.py :: three', 'a.py :: four']) })].map(f => [f.reasons, f.excused]), [[[], 3]]);
+  const notRun = { ...good(), files: [file([['one', 'not-run', 'the run ended before this test', []]])] };
+  assert.match(found(notRun).reasons.join(), /1 test\(s\) did not run there/);
+  for (const [report, mine, data, message] of [
+    [{ ...good(), layout: 'worktree' }, MINE, DATA, /^the run there was in a worktree: not comparable with the merge check/],
+    [good(), MINE, { ...DATA, thin: [['screenshots/a', 3, 4], ['datasets/cells', 10, 12]] }, /^2 folder\(s\) hold fewer recordings there than here .*: phone\/screenshots\/a \(3 there, 4 here\), phone\/datasets\/cells \(10 there, 12 here\)$/],
+    [good(), MINE, { ...DATA, found: false }, /^the recordings of this machine were not found/],
+    [good(), { ...MINE, jobs: ['a.py', 'b.py#1/2', 'b.py#2/2'] }, DATA, /^2 of 3 job\(s\) that the commit holds were not planned there: b\.py#1\/2, b\.py#2\/2$/],
+    [{ ...good(), planned: ['a.py', 'z.py'], files: [good().files[0], { ...good().files[0], file: 'z.py', base: 'z.py' }] }, MINE, DATA, /^1 job\(s\) ran there that the commit does not hold: z\.py$/],
+    [good(), { problem: 'git ls-tree gave no answer' }, DATA, /^this machine cannot count the jobs of the commit \(git ls-tree gave no answer\)$/],
+    [{ ...good(), notRun: [{ file: 'm.js', why: 'main folder', reason: 'needs the main folder' }] }, MINE, DATA, /^1 file\(s\) were left out there for another reason: m\.js \(needs the main folder\)$/],
+    [{ ...good(), notRun: [{ file: 'h.js', why: 'platform', reason: 'r' }], platformSkips: { files: 1, tests: 0, steps: 0 } }, MINE, DATA, /^1 file\(s\) or test\(s\) were left out there without their name in docs\/shared-harness\/platform-skips\.json of the commit: h\.js \(whole file\)$/],
+    [good(), { ...MINE, whole: ['h.js'], entries: [{ file: 'h.js', test: '(whole file)', runsOn: ['win32'], reason: 'r' }] }, DATA, /^1 file\(s\) that the list leaves out on darwin are not in the list of the run there: h\.js$/],
+    [{ ...good(), platformSkips: { files: 0, tests: 0, steps: 1 } }, MINE, DATA, /^the platform skips of the report \(0 files, 0 tests, 1 steps\) are not the ones counted here \(0, 0, 0\)$/],
+    [{ ...good(), platformSkips: undefined }, MINE, DATA, /^the platform skips of the report \(undefined files/],
+  ]) {
+    const gap = found(report, mine, data);
+    assert.strictEqual(gap.reasons.length, 1, `${message}: ${gap.reasons.join(' | ')}`);
+    assert.match(gap.reasons[0], message);
+    assert.strictEqual(remote.judge(report, gap, '').code, 3);
+  }
+  const pc = found({ ...good(), platform: 'win32', files: [file([['one', 'platform-skip', 'r', []]])], platformSkips: { files: 0, tests: 1, steps: 0 } }, { ...MINE, entries: [{ file: 'a.py', test: 'one', runsOn: ['darwin'], reason: 'r' }] });
+  assert.match(pc.reasons.join(), /left out there without their name/, 'review 135 H1: a report of Windows with a platform skip is never accepted, whatever the list says');
+});
+
+test('review 135 M3: the jobs of a tier are counted from git of this machine: the name rule, the tiers file and the list of the commit', () => {
+  const tree = ['test_a.py', 'x/test-b.js', 'x/test_slow.py', 'x/test_gone.py.bak', 'x/build/test_out.py', 'x/test_skip.py', 'x/test_sharded.py', 'x/helper.py', 'verify.js', 'hooks/test-hooks.js'];
+  const tiers = { slow: ['x/test_slow.py'], skip: ['x/test_skip.py'], shards: { 'x/test_sharded.py': 2 }, verifyShards: 2, smoke: ['test_a.py'] };
+  const list = { skips: [{ file: 'hooks/test-hooks.js', test: '(whole file)', runsOn: ['win32'], reason: 'r' }, { file: '.codex/hooks/validate-harness.js', test: '(whole file)', runsOn: ['win32'], reason: 'r' }] };
+  const text = args => {
+    if (args[0] === 'ls-tree') return `${tree.join('\0')}\0`;
+    if (args[0] === 'show' && args[1].endsWith('test-tiers.json')) return JSON.stringify(tiers);
+    if (args[0] === 'show') return JSON.stringify(list);
+    if (args[0] === 'diff') return 'x/test-b.js\0x/helper.py\0x/test_skip.py\0';
+    throw new Error(`git ${args[0]} gave no answer`);
+  };
+  const at = (tier, platform, only = '') => remote.plannedHere(text, 'c'.repeat(40), { tier, only, platform, base: 'b'.repeat(40) });
+  const full = at('full', 'darwin');
+  assert.deepStrictEqual(full.jobs, ['test_a.py', 'x/test-b.js', 'x/test_slow.py', 'x/test_sharded.py#1/2', 'x/test_sharded.py#2/2', 'verify.js#1/2', 'verify.js#2/2']);
+  assert.deepStrictEqual([full.whole, full.steps, full.exact], [['hooks/test-hooks.js'], 1, true]);
+  const pc = at('full', 'win32');
+  assert.deepStrictEqual([pc.jobs.includes('hooks/test-hooks.js'), pc.whole, pc.steps], [true, [], 0], 'on the PC the list leaves nothing out');
+  assert.deepStrictEqual(at('fast', 'darwin').jobs, ['test_a.py', 'x/test-b.js', 'x/test_sharded.py#1/2', 'x/test_sharded.py#2/2', 'verify.js']);
+  assert.deepStrictEqual(at('full', 'darwin', 'sharded.py#2').jobs, ['x/test_sharded.py#2/2']);
+  const changed = at('changed', 'darwin');
+  assert.deepStrictEqual([changed.jobs, changed.exact], [['test_a.py', 'x/test-b.js'], false], 'the smoke set and the changed test files; the rest is chosen there');
+  assert.throws(() => remote.plannedHere(() => { throw new Error('git show gave no answer'); }, 'c'.repeat(40), { tier: 'full', only: '', platform: 'darwin' }), /gave no answer/);
+});
+
+test('review 135 M2: only a whole report of the PC for the same commit, tier and filter is a witness of a skip; with two of them a skip must be in both', () => {
+  const dir = path.join(SCRATCH, 'witness');
+  fs.mkdirSync(dir);
+  const there = { ...good(), files: [{ ...good().files[0], tests: [['one', 'skip', 'r', []], ['two', 'skip', 'r', []], ['three', 'ok', '', []]] }] };
+  assert.strictEqual(remote.witnessSkips(dir, there), null, 'an empty folder');
+  assert.strictEqual(remote.witnessSkips(path.join(dir, 'none'), there), null);
+  fs.writeFileSync(path.join(dir, 'there.json'), JSON.stringify(there));   // the report of the second machine itself is no witness
+  fs.writeFileSync(path.join(dir, 'broken.json'), '{');
+  assert.strictEqual(remote.witnessSkips(dir, there), null);
+  fs.writeFileSync(path.join(dir, 'pc1.json'), JSON.stringify({ ...there, platform: 'win32' }));
+  assert.deepStrictEqual([...remote.witnessSkips(dir, there)].sort(), ['a.py :: one', 'a.py :: two']);
+  fs.writeFileSync(path.join(dir, 'pc2.json'), JSON.stringify({ ...there, platform: 'win32', files: [{ ...there.files[0], tests: [['one', 'skip', 'r', []], ['two', 'ok', '', []]] }] }));
+  assert.deepStrictEqual([...remote.witnessSkips(dir, there)], ['a.py :: one']);
+  assert.strictEqual(remote.witnessSkips(path.join(dir, 'pc1.json'), there), null, 'a file of --out is not a folder of reports');
+  for (const name of ['pc1.json', 'pc2.json']) fs.unlinkSync(path.join(dir, name));
+  const pc = { ...there, platform: 'win32' };
+  for (const [name, over] of [['another commit', { commit: 'f'.repeat(40) }], ['a tree that was not clean', { clean: false }], ['a worktree', { layout: 'worktree' }], ['another tier', { tier: 'fast' }], ['another filter', { filter: 'a' }],
+    ['no end mark', { complete: false }], ['an old schema', { schema: 1 }], ['a report that remote-run.js saved (a second machine with Windows)', { remote: true }]]) {
+    fs.writeFileSync(path.join(dir, 'pc.json'), JSON.stringify({ ...pc, ...over }));
+    assert.strictEqual(remote.witnessSkips(dir, there), null, `${name} is no witness`);
+  }
+});
+
+test('two processes find the lock of an ended process at the same moment: the slower one gives the new lock back and is busy', () => {
+  const file = path.join(SCRATCH, 'race.lock');
+  const ended = Number(spawnSync(NODE, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' }).stdout);
+  const faster = JSON.stringify({ pid: process.ppid, commit: 'd'.repeat(40), started: 'now' });   // a live process: the one that started this test
+  fs.writeFileSync(file, JSON.stringify({ pid: ended, commit: 'c', started: 'yesterday' }));
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => { fs.renameSync = rename; fs.writeFileSync(file, faster); return rename(from, to); };   // the other process takes the lock between the look and the rename
+  try { assert.match(remote.takeLock(file, { commit: 'x', started: 'now' }).busy, new RegExp(`process ${process.ppid} holds the lock`)); } finally { fs.renameSync = rename; }
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), faster);
+  assert.deepStrictEqual(fs.readdirSync(SCRATCH).filter(name => name.startsWith('race.lock')), ['race.lock']);
+  fs.writeFileSync(file, JSON.stringify({ pid: ended, commit: 'c', started: 'yesterday' }));
+  const give = remote.takeLock(file, { commit: 'x', started: 'now' });
+  assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid);
+  give();
+  assert.ok(!fs.existsSync(file));
+});
+
+test('a folder with fewer recordings there than here is named; one with the same number, or more there, is not', () => {
+  const report = { files: [{ folders: { 'screenshots/a': 3, 'screenshots/b': 5 } }, { folders: { 'screenshots/a': 3, 'screenshots/c': 1 } }, {}] };
+  assert.deepStrictEqual(remote.thinFolders(report, folder => ({ 'screenshots/a': 4, 'screenshots/b': 5, 'screenshots/c': 0 }[folder])), [['screenshots/a', 3, 4]]);
+});
+
+test('the list of recording types is the same in remote-run.js and py_report.py', () => {
+  const [here, there] = ['remote-run.js', 'py_report.py'].map(name => fs.readFileSync(path.join(__dirname, name), 'utf8'));
+  const names = [...new Set(/^RECORDINGS = \((.*)\)$/m.exec(there)[1].match(/\w+/g))].sort();
+  const rule = new RegExp(/^const RECORDINGS = \/(.*)\/i;/m.exec(here)[1], 'i');
+  for (const name of names) assert.ok(rule.test(`x.${name}`), name);
+  assert.strictEqual(/^const RECORDINGS = \/(.*)\/i;/m.exec(here)[1].replace('jpe?g', 'jpeg|jpg').match(/\w+/g).length, names.length);
+});
+
+test('a run that somebody started by hand is seen by its command line; a shell that only names it is not', () => {
+  const p = command => [{ pid: 7, ppid: 1, start: 'Fri', command }];
+  for (const command of ['node docs/shared-harness/run-tests.js --full', '/opt/x/bin/node run-tests.js', 'C:\\n\\node.exe C:\\r\\run-tests.js --fast', 'node docs/shared-harness/py-report-ab.js --jobs 10 --out x']) assert.match(remote.runByHand(p(command)), /process 7, since Fri/, command);
+  for (const command of ['zsh -c grep run-tests', 'node docs/shared-harness/test-run-tests.js', 'vim run-tests.js', 'node run-tests.json', 'node docs/shared-harness/test-py-report-ab.js']) assert.strictEqual(remote.runByHand(p(command)), '', command);
+});
+
+test('the settings: an address, a name or a folder only from the local file, and nothing in them can become a command there', () => {
+  const file = path.join(SCRATCH, 's.json');
+  const read = data => { fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); return remote.readSettings(file); };
+  const ok = { host: 'second', repo: 'code/clone/', path: ['/opt/x/bin'] };
+  assert.deepStrictEqual(read(ok), { host: 'second', repo: 'code/clone', path: ['/opt/x/bin'], ssh: ['ssh'] });
+  for (const bad of ['{', 'null', {}, { ...ok, host: '-oProxyCommand=x' }, { ...ok, host: 'a b' }, { ...ok, repo: '$(x)' }, { ...ok, repo: '-x' }, { ...ok, repo: "a'b" }, { ...ok, repo: 'a b' }, { ...ok, repo: 'a/../../b' }, { ...ok, path: '/x' }, { ...ok, path: ['/x;y'] }, { ...ok, ssh: [] }, { ...ok, ssh: ['a"b'] }]) {
+    assert.throws(() => read(bad), remote.Refused, JSON.stringify(bad));
+  }
+  assert.throws(() => remote.readSettings(path.join(SCRATCH, 'none.json')), /no settings of the second machine/);
+  assert.match(remote.settingsFile('', {}).replace(/\\/g, '/'), /\/\.git\/info\/remote-run\.json$/, 'inside the git folder: it cannot be tracked');
+});
+
+test('the command line and the name: wrong use is refused before anything is sent', async () => {
+  assert.deepStrictEqual(remote.parse(['abc', '--changed', 'main', '--jobs', '4', '--limit', '2.5']), { ...remote.parse([]), commit: 'abc', tier: 'changed', ref: 'main', jobs: '4', limitMin: 2.5 });
+  for (const bad of [['--only'], ['--jobs', 'x'], ['--nonsense'], ['a', 'b'], ['--out', '--full'], ['-x']]) assert.throws(() => remote.parse(bad), remote.Refused, bad.join(' '));
+  assert.strictEqual(remote.nameOf({ commit: 'wo/135', name: '' }), '135');
+  assert.strictEqual(remote.nameOf({ commit: 'refs/heads/wo/135b', name: '' }), '135b');
+  assert.strictEqual(remote.nameOf({ commit: 'a'.repeat(40), name: '' }), 'run');
+  for (const name of ['../x', 'a b', '-x', 'a..b', 'x.lock']) assert.throws(() => remote.nameOf({ commit: '', name }), remote.Refused, name);
+  const w = makeWorld();
+  const unknown = await w.call(['no-such-commit']);
+  assert.deepStrictEqual([unknown.code, /REFUSED no-such-commit is not a commit/.test(unknown.out)], [2, true], unknown.out);
+});
+
+(async () => {
+  let failed = 0;
+  for (const [name, fn] of tests) {
+    const began = Date.now();
+    try { await fn(); console.log(`ok   ${name}${process.env.TEST_TIMES ? ` (${Date.now() - began} ms)` : ''}`); } catch (error) { failed++; console.log(`FAIL ${name}\n${error.stack}`); }
+  }
+  console.log(failed ? `${failed} of ${tests.length} failed` : `all ${tests.length} tests passed`);
+  process.exit(failed ? 1 : 0);
+})();

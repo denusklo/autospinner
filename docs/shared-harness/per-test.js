@@ -113,6 +113,14 @@ function looksForMissing(files) {
   return out;
 }
 
+/** One line about looksForMissing, or ''. Some code looks for a file that is optional, so this machine alone cannot tell a hole: remote-run.js and compare-results.js can. */
+function recordingsLine(results) {
+  const looks = looksForMissing(results.map(r => ({ file: r.base, tests: r.tests || [], missing: r.missing || [] })));
+  if (!looks.length) return '';
+  const passed = looks.filter(l => l.name).length;
+  return `RECORDINGS: ${passed} test(s) that ran and ${new Set(looks.map(l => l.file)).size} file(s) in all looked in vain for ${new Set(looks.flatMap(l => l.missing)).size} recording(s) that are not on this machine (the JSON of --json names them; some are optional files)`;
+}
+
 // ---- JSON ------------------------------------------------------------------------------------------------------------------------
 /** The commit and the state of the working tree: {commit, dirty: [lines of git status]}. commit '' when git gives no answer. */
 function gitState(root) {
@@ -127,7 +135,7 @@ function gitState(root) {
  * The JSON of a run. `before` and `after`: gitState at the start and at the end; a tree that is not clean at both, or another commit at the end, gives clean: false.
  * {schema, commit, clean, platform, node, tier: full|fast|changed, filter (the text of --only, or null), started (ISO), wallMs, jobs, exit, verdict,
  *  planned: [job names], notRun: [{file, why: platform|main folder, reason}], files: [{file, base, status, exit, ms, kind, tests: [rows], missing, folders}], complete: true}
- *  folders: the recording folders that the file listed, with the number of their entries (py_report.py)
+ *  folders: the folders below phone/ that the file listed, with the number of recordings in them (py_report.py)
  */
 function buildReport({ before, after, tier, filter, started, wallMs, jobs, verdict, planned, notRun, results, statusOf }) {
   return {
@@ -141,12 +149,15 @@ function buildReport({ before, after, tier, filter, started, wallMs, jobs, verdi
 const stamp = date => date.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 const reportName = ({ commit, tier, platform, started }) => `${(commit || 'no-commit').slice(0, 12)}-${tier}-${platform}-${stamp(new Date(started))}.json`;
 
-/** `target` is a file, or a folder that exists: then the name is made from the commit, the tier, the platform and the time. A file that exists is never written over. Returns the path. */
+/** `target` is a file, or a folder that exists: then the name is made from the commit, the tier, the platform and the time (a second report of the same second gets `-2`). A file that
+ *  exists is never written over. Returns the path. */
 function writeReport(target, report) {
   const folder = fs.existsSync(target) && fs.statSync(target).isDirectory();
-  const file = folder ? path.join(target, reportName(report)) : target;
-  fs.writeFileSync(file, JSON.stringify(report), { flag: 'wx' });
-  return file;
+  for (let n = 1; ; n++) {
+    const file = folder ? path.join(target, reportName(report).replace(/\.json$/, n > 1 ? `-${n}.json` : '.json')) : target;
+    try { fs.writeFileSync(file, JSON.stringify(report), { flag: 'wx' }); return file; }
+    catch (error) { if (!folder || error.code !== 'EEXIST' || n >= 100) throw error; }
+  }
 }
 
 /** A sentence when the target cannot take a report (asked before a long run), else ''. */
@@ -155,4 +166,4 @@ function targetProblem(target) {
   return fs.existsSync(path.dirname(path.resolve(target))) ? '' : `the folder of ${target} does not exist`;
 }
 
-module.exports = { SCHEMA, REPORT_NAME, rowsFromOutput, collect, applyPlatformRows, allSkipped, skipLines, looksForMissing, gitState, buildReport, reportName, writeReport, targetProblem, DID_NOT_RUN };
+module.exports = { SCHEMA, REPORT_NAME, rowsFromOutput, collect, applyPlatformRows, allSkipped, skipLines, looksForMissing, recordingsLine, gitState, buildReport, reportName, writeReport, targetProblem, DID_NOT_RUN };

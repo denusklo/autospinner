@@ -174,7 +174,7 @@ class Looks(unittest.TestCase):
         for root in (Path('phone/screenshots'), SHOTS):             # not in the first folder, but in the second
             if (root / 'here' / 'c.raw').is_file(): return
         self.fail()
-    def test_windows_path(self): Path(r'C:\\\\Projects\\\\x\\\\phone\\\\screenshots\\\\run2\\\\d.png').exists()
+    def test_windows_path(self): Path(r'C:\\Projects\\x\\phone\\screenshots\\run2\\d.png').exists()
     def test_a_made_up_repository_in_the_temp_folder(self):
         with tempfile.TemporaryDirectory() as tmp: (Path(tmp) / 'phone' / 'screenshots' / 'z.png').exists()
     def test_other_files(self): Path('no-recording.txt').exists()
@@ -193,6 +193,7 @@ class Recordings(Rig):
         (shots / 'here').mkdir(parents=True)
         (shots / 'here' / 'c.raw').write_bytes(b'c')
         (shots / 'here' / 'd.raw').write_bytes(b'd')
+        (shots / 'here' / 'notes.md').write_bytes(b'not a recording')
         temp = self.dir / 'temp'
         temp.mkdir()
         code, output, report = self.run_file(LOOKS, env={'TOS_SHOTS': str(shots), 'TMPDIR': str(temp), 'TEMP': str(temp), 'TMP': str(temp)})

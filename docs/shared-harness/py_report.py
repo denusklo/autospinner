@@ -5,7 +5,7 @@ Usage: python -B docs/shared-harness/py_report.py FILE [ARGS...]     (by hand it
 Environment, read once and then removed, so that no process that a test starts sees it:
   RUN_TESTS_REPORT  the path of the report
   RUN_TESTS_SKIPS   JSON {"Class.method": reason}: the names of platform-skips.json for this file on this platform. They do not run; every other test does
-Report: {"kind": "unittest" or "script", "tests": [[name, status, detail, missing], ...], "missing": [...], "folders": {folder: entries}}
+Report: {"kind": "unittest" or "script", "tests": [[name, status, detail, missing], ...], "missing": [...], "folders": {folder: recordings}}
   name     Class.method
   status   ok, fail, error, skip, xfail, xpass, platform-skip, not-run (its class or module set-up failed, or the run stopped before it)
   detail   the reason of a skip, or the last line of a failure
@@ -13,8 +13,9 @@ Report: {"kind": "unittest" or "script", "tests": [[name, status, detail, missin
            look did not test what it tests on the PC; the reader of the report decides (some code looks for a file that is optional). The list of the file holds the looks
            outside of a test (module level, setUpClass). Seen: os.stat (so Path.exists, is_file, is_dir), os.path.exists and its kin, open, and the listing of a folder. NOT
            seen: a file that a library opens by itself (cv2.imread) and everything in a child process.
-  folders  the recording folders that the file listed (glob, iterdir, os.walk) with the number of their entries: a test that reads "every capture of this folder" passes on a copy
-           that lacks some of them, so the number must be equal on two machines.
+  folders  the folders below phone/ that the file listed (glob, iterdir, os.walk) with the number of recordings directly in them (RECORDINGS below; a folder without one is not here): a
+           test that reads "every capture of this folder" passes on a copy that lacks some of them, so the number must be equal on two machines. Reports, logs and notes in the same
+           tree change every hour and are not counted.
 A suite that a test runs itself (a test of the test tools) is not part of the report. The exit code, the output and the order of the tests are those of `python FILE`.
 """
 import builtins
@@ -28,7 +29,8 @@ import unittest
 
 MAX_MISSING = 20      # per test: enough to see the folder; the count is not the point
 MAX_DETAIL = 300
-DATA = re.compile(r'(?:^|[\\/])phone[\\/](screenshots|datasets)(?:[\\/](.*))?$', re.I | re.S)
+RECORDINGS = ('.png', '.jpg', '.jpeg', '.webp', '.raw', '.mp4', '.mkv', '.h264', '.npz', '.npy', '.plan', '.taptest', '.board')
+DATA = re.compile(r'(?:^|[\\/])phone[\\/]+(screenshots|datasets)(?:[\\/]+(.*))?$', re.I | re.S)
 
 
 class Looks:
@@ -65,7 +67,9 @@ class Looks:
     def listed(self, path):
         name = self.recording(path)
         if name is not None:
-            self.folders[name] = len(self.entries(path))
+            count = sum(entry.lower().endswith(RECORDINGS) for entry in map(os.fsdecode, self.entries(path)))
+            if count:
+                self.folders[name] = count
 
     def take(self):
         lost = sorted(self.lost - self.found)

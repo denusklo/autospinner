@@ -6,7 +6,7 @@ Purpose: Are the results of the two machines EQUAL, test by test? (work order 13
 Usage: node docs/shared-harness/compare-results.js PC.json OTHER.json                 compare two reports
        node docs/shared-harness/compare-results.js --proof FOLDER [--base BRANCH]     the proof over the reports in FOLDER (default branch master)
 Equal means: the same files ran, each file ended the same way (passed or not), and every single test has the same status on both machines. A test that looked in vain for a recording on
-one machine only (`missing`, see py_report.py) is a difference, also when it passed on both; so is a recording folder that a file listed with another number of entries. The only difference that is allowed is a test that platform-skips.json names FOR THAT PLATFORM in
+one machine only (`missing`, see py_report.py) is a difference, also when it passed on both; so is a folder that a file listed with another number of recordings. The only difference that is allowed is a test that platform-skips.json names FOR THAT PLATFORM in
 that commit (read from git, not from the report): it is counted and printed. A test that both machines skipped is equal and is counted: neither machine showed anything about it.
 Not comparable (exit 2, never `equal`): another commit, tier or filter; a tree that was not clean; a report without its end mark; a file that is no report.
 The proof: take the full runs of the PC on the first-parent line of the branch, newest first. The LAST THREE commits that have one must each have a full run of the second machine too, all
@@ -92,7 +92,7 @@ function compare(a, b, entries) {
     const [m, n] = [x, y].map(f => [...(f.missing || [])].sort().join(', '));
     if (m !== n) say(file, `outside of the tests it looked in vain for ${m || 'nothing'} on ${a.platform} and ${n || 'nothing'} on ${b.platform}`);
     const [f, g] = [x, y].map(one => one.folders || {});
-    for (const folder of new Set([...Object.keys(f), ...Object.keys(g)])) if (f[folder] !== g[folder]) say(file, `it listed phone/${folder} with ${f[folder] ?? 'no'} entries on ${a.platform} and ${g[folder] ?? 'no'} on ${b.platform}`);
+    for (const folder of new Set([...Object.keys(f), ...Object.keys(g)])) if (f[folder] !== g[folder]) say(file, `it listed phone/${folder} with ${f[folder] ?? 'no'} recordings on ${a.platform} and ${g[folder] ?? 'no'} on ${b.platform}`);
   }
   return out;
 }

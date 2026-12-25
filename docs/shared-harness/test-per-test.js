@@ -62,6 +62,12 @@ test('the names of platform-skips.json are printed one by one with the reason, a
   ]);
 });
 
+test('one line tells how many tests ran without a recording that they looked for; a skipped test is not in it', () => {
+  assert.strictEqual(perTest.recordingsLine([result('a.py', [row('A.a')]), result('b.py', [row('B.a', 'skip', 'no x', ['screenshots/x'])])]), '');
+  const line = perTest.recordingsLine([result('a.py', [row('A.a', 'ok', '', ['screenshots/x', 'screenshots/y']), row('A.b', 'fail', '', ['screenshots/x'])]), result('b.py', [row('B.a')], { missing: ['datasets/z'] })]);
+  assert.match(line, /^RECORDINGS: 2 test\(s\) that ran and 2 file\(s\) in all looked in vain for 3 recording\(s\)/);
+});
+
 test('a name of the list that the file did not report as skipped comes back: it ran, or it is gone; a name in another shard is found', () => {
   const list = file => ({ tests: new Map(file === 's.py' ? [['A.a', 'r'], ['A.b', 'r'], ['A.c', 'r']] : []) });
   const results = [result('s.py', [row('A.a', 'platform-skip')], { file: 's.py#1/2' }), result('s.py', [row('A.b', 'skip', 'own reason'), row('A.c')], { file: 's.py#2/2' }), result('t.py', [row('A.a')])];
@@ -126,6 +132,8 @@ test('a whole run: named and other skips, the JSON with commit and clean tree, t
   assert.match(path.basename(file), new RegExp(`^${report.commit.slice(0, 12)}-full-${process.platform}-\\d{8}-\\d{6}\\.json$`));
   const second = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepStrictEqual([second.clean, second.filter, second.files.length], [false, 'test-b', 1]);
+  const names = [1, 2, 3].map(() => path.basename(perTest.writeReport(SCRATCH, { ...second, commit: 'b'.repeat(40) })));   // three reports of one second
+  assert.deepStrictEqual(names.map(name => name.replace(/^b{12}-full-\w+-\d{8}-\d{6}/, '')), ['.json', '-2.json', '-3.json']);
 });
 
 test('a name of the list that its file does not report as skipped makes the run fail; a stale entry stops it before the first test, on every platform', () => {

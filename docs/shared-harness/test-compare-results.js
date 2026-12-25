@@ -45,7 +45,7 @@ test('every kind of difference is found, one line each', () => {
     [[...base, row('A.x')], /A\.x: ok on win32, ok \+ ok on darwin/],              // the same name twice
     [[row('A.x'), row('A.y', 'ok', ['screenshots/r/a.raw'])], /A\.y: ok on both, but it looked in vain for nothing on win32 and screenshots\/r\/a\.raw on darwin/],
     [base, /outside of the tests it looked in vain for nothing on win32 and screenshots\/q on darwin/, { missing: ['screenshots/q'] }],
-    [base, /listed phone\/screenshots\/r with no entries on win32 and 7 on darwin/, { folders: { 'screenshots/r': 7 } }],
+    [base, /listed phone\/screenshots\/r with no recordings on win32 and 7 on darwin/, { folders: { 'screenshots/r': 7 } }],
     [base, /exit 0 on win32, 70 on darwin/, { exit: 70 }],                         // strict cache: every test passed, the file did not
     [base, /read in two ways/, { kind: 'lines' }],
   ]) {
@@ -58,10 +58,10 @@ test('every kind of difference is found, one line each', () => {
   assert.match(differences(pc([file('a.py', base)]), mac([file('a.py', base), file('b.py', [])])).join(), /^b\.py: no result on win32$/);
 });
 
-test('a folder that both listed with another number of entries is a difference', () => {
+test('a folder that both listed with another number of recordings is a difference', () => {
   const at = n => [file('a.py', [row('A.x')], { folders: { 'screenshots/r': n } })];
   assert.deepStrictEqual(differences(pc(at(7)), mac(at(7))), []);
-  assert.match(differences(pc(at(7)), mac(at(5))).join(), /listed phone\/screenshots\/r with 7 entries on win32 and 5 on darwin/);
+  assert.match(differences(pc(at(7)), mac(at(5))).join(), /listed phone\/screenshots\/r with 7 recordings on win32 and 5 on darwin/);
 });
 
 test('a named skip is allowed only when the list of the commit names it for that platform; the word in the report is not enough', () => {

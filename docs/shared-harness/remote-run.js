@@ -20,7 +20,8 @@ What happens:
      somebody started by hand), refuses a clone that is not clean, checks the commit out, starts `run-tests.js ... --json`, passes the output on and sends the report with its length, its
      SHA-256 and the one-time number of this call.
   3. Here the report is checked: number, hash, commit, clean tree, tier, one result for each planned file, the same exit code from the program and in the report. Then the recordings: a test
-     that looked in vain for a recording that THIS machine has did not test what it tests here (the copy there is old: remote-data.js).
+     that looked in vain for a recording that THIS machine has did not test what it tests here (the copy there is old: remote-data.js). A folder that the tests listed and that holds fewer
+     recordings there is a NOTE: the sweeps over that folder saw fewer cases.
 A lost connection is INCOMPLETE, never a pass: a sign of life goes to the agent every 10 s. When its input ends or stays silent for 60 s, the agent ends its own run (SIGTERM to the runner
 that it started: the runner ends its own children by process ID and removes their temp folders), so nothing keeps the second machine busy.
 Exit codes: 0 every test that ran passed; 1 a test failed; 2 refused here (wrong use, no settings, unknown commit); 3 INCOMPLETE: no valid result (connection, limit, busy, a damaged or
@@ -61,7 +62,7 @@ function takeLock(file, note) {
 
 /** A run-tests.js that somebody started without this tool: it knows no lock. '' when there is none. */
 function runByHand(table) {
-  const other = table.find(p => /(^|[\\/\s])node(\.exe)?\s.*\brun-tests\.js(\s|$)/.test(p.command));
+  const other = table.find(p => /(^|[\\/\s])node(\.exe)?\s(.*[\\/\s])?run-tests\.js(\s|$)/.test(p.command));
   return other ? `run-tests.js runs already (process ${other.pid}, since ${other.start})` : '';
 }
 
@@ -83,7 +84,7 @@ async function agent(a, table) {
     if (folder.status !== 0) return await refuse('"repo" of the settings is no git repository there');
     for (let told = 0, until = Date.now() + a.waitMin * 60000; ;) {   // one tier at a time
       const lock = takeLock(path.join(folder.stdout.trim(), 'remote-run.lock'), { commit: a.commit, started: new Date().toISOString() });
-      const hand = typeof lock === 'function' ? runByHand(table()) : '';
+      const hand = typeof lock === 'function' && !process.env.REMOTE_RUN_TEST_NO_PS ? runByHand(table()) : '';   // the variable: test-remote-run.js, which can itself run inside a tier
       if (typeof lock === 'function') { if (hand) lock(); else { release.push(lock); break; } }
       if (lost) return 1;
       if (Date.now() >= until) return await refuse(`busy: ${hand || lock.busy}`);
@@ -202,6 +203,14 @@ function staleRecordings(report, folder, exists = fs.existsSync) {
   const looks = f => [...f.tests.map(([name, , , missing]) => ({ name, missing })), { name: '', missing: f.missing }];
   return report.files.flatMap(f => looks(f).flatMap(({ name, missing }) => (missing || []).filter(here).map(recording => ({ file: f.file, name, recording }))));
 }
+
+/** Folders that the tests there listed and that hold more recordings here: [[folder, there, here]]. `count(folder)`: the recordings directly in the folder of this machine. */
+function thinFolders(report, count) {
+  const there = new Map();
+  for (const f of report.files) for (const [folder, n] of Object.entries(f.folders || {})) there.set(folder, n);
+  return [...there].map(([folder, n]) => [folder, n, count(folder)]).filter(([, n, here]) => here > n);
+}
+const RECORDINGS = /\.(png|jpe?g|webp|raw|mp4|mkv|h264|npz|npy|plan|taptest|board)$/i;   // the same list as in py_report.py
 
 /** The verdict: {code, line}. `problem`: why there is no valid report. */
 function judge(report, stale, problem) {
@@ -339,12 +348,15 @@ async function main(argv) {
   let stale = [];
   if (answer.report) {
     const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir']).stdout.trim();
-    stale = staleRecordings(answer.report, path.join(path.dirname(common), 'phone'));
+    const phone = path.join(path.dirname(common), 'phone');
+    stale = staleRecordings(answer.report, phone);
+    const thin = thinFolders(answer.report, folder => { try { return fs.readdirSync(path.join(phone, folder)).filter(name => RECORDINGS.test(name)).length; } catch (_) { return 0; } });
+    if (thin.length) console.log(`NOTE the copy there is old: ${thin.length} folder(s) that the tests listed hold fewer recordings than here, first phone/${thin[0][0]} (${thin[0][1]} there, ${thin[0][2]} here); see remote-data.js check`);
     for (const recording of [...new Set(stale.map(s => s.recording))].slice(0, 20)) {
       const users = stale.filter(s => s.recording === recording);
       console.log(`NOT FOUND THERE phone/${recording}: ${users.length} look(s), first ${users[0].file}${users[0].name ? ` :: ${users[0].name}` : ' (outside of a test)'}`);
     }
-    console.log(`REPORT: ${perTest.writeReport(target, answer.report)}`);
+    try { console.log(`REPORT: ${perTest.writeReport(target, answer.report)}`); } catch (error) { answer = { report: null, problem: `the report cannot be saved here (${error.message})` }; }
   }
   const verdict = judge(answer.report, stale, answer.problem);
   console.log(verdict.line);
@@ -363,4 +375,4 @@ if (require.main === module) {
     });
   }
 }
-module.exports = { agentLine, openReport, staleRecordings, judge, settingsFile, readSettings, sshCall, nodeThere, takeLock, runByHand, parse, nameOf, Refused, MARK };
+module.exports = { agentLine, openReport, staleRecordings, thinFolders, judge, settingsFile, readSettings, sshCall, nodeThere, takeLock, runByHand, parse, nameOf, Refused, MARK };

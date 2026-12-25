@@ -36,7 +36,8 @@ Single tests (work order 135, issue #86): every Python file runs through py_repo
     skipped shows SKIP, not PASS, and the last line gives the number. The exit code does not change.
   - platform-skips.json names the tests that cannot run on this platform (platform.js: exact names, a reason, no patterns). They are left out, counted and printed (`PLATFORM SKIP`). The list is
     checked at the start of every run, on every platform: an entry without its file or test stops the run (exit 2); a name that its file did not report as skipped is a failure.
-  - `RECORDINGS` line: tests that passed although they looked for a recording that is not on this machine (py_report.py, `missing`); the JSON names them.
+  - `RECORDINGS` line: how many tests ran although they looked in vain for a recording (py_report.py, `missing`); the JSON names them. Some code looks for an optional file, so this is a number to
+    compare, not a failure: remote-run.js and compare-results.js judge it.
   --json PATH (or env RUN_TESTS_JSON, which harness-check.js passes on): the result of every test, the commit and the state of the working tree as JSON. PATH is a new file, or a folder
     (then the name is made from the commit, the tier, the platform and the time). compare-results.js compares two of them; remote-run.js brings one from the second machine.
   --skipped-on PLATFORM (win32, darwin, linux): only the files that hold a test which platform-skips.json leaves out on that platform (what the second machine cannot show).
@@ -156,11 +157,13 @@ function testEnv(tempRoot) {
   if (tempRoot) { env.TEMP = tempRoot; env.TMP = tempRoot; env.TMPDIR = tempRoot; }   // work order 106: the temp root of this child
   for (const name of ['RUN_TESTS_JSON', 'RUN_TESTS_REPORT', 'RUN_TESTS_SKIPS']) delete env[name];   // work order 135: they belong to one runner and one child, not to what a test starts
   if (!env.FREEZE_CACHE) env.FREEZE_CACHE = 'strict';
-  // Work order 135: the shell tools of the phone skill call the GNU program `timeout`, which macOS does not have. The stand-in stands at the END of the PATH: a real one wins.
-  if (process.platform !== 'win32') env.PATH = `${env.PATH || ''}${path.delimiter}${path.join(__dirname, 'posix-bin')}`;
+  // Work order 135, outside Windows: some tests start `python` by name, so the interpreter of the run comes first on the PATH. The shell tools of the phone skill call the GNU program
+  // `timeout`, which macOS does not have: the stand-in stands at the END of the PATH, so that a real one wins.
+  if (process.platform !== 'win32') env.PATH = [...(path.isAbsolute(pythonCommand()) ? [path.dirname(pythonCommand())] : []), env.PATH || '', path.join(__dirname, 'posix-bin')].join(path.delimiter);
   env.TOS_EVAL_SANDBOX = '1';   // tests never write the real review store (review_queue.store refuses it)
   for (const name of ['OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS']) if (!env[name]) env[name] = '1';
   const main = mainFolder();
+  if (process.platform !== 'win32' && !env.TOS_SHOTS) env.TOS_SHOTS = path.join(main, 'phone', 'screenshots');   // work order 135: the default of several test files is the path of the PC
   if (main !== ROOT) {
     if (!env.TOS_SHOTS) env.TOS_SHOTS = path.join(main, 'phone', 'screenshots');
     if (!env.TOS_CELLS_DATA) env.TOS_CELLS_DATA = path.join(main, 'phone', 'datasets', 'cells');
@@ -885,7 +888,7 @@ async function main() {
     results.push({ file: platformList.LIST_NAME, base: platformList.LIST_NAME, code: 1, ms: 0, output: text, kind: 'lines', tests: [], missing: [] });
   }
   console.log(table(results, wall, { load: loadLine(before, machineTimes(), wall, concurrency, priority) }));
-  for (const line of perTest.skipLines(results, notRun)) console.log(line);
+  for (const line of [...perTest.skipLines(results, notRun), perTest.recordingsLine(results)].filter(Boolean)) console.log(line);
   if (tempState.pending.length) await new Promise(resolve => setTimeout(resolve, 1500));   // a root with a file that was still open: one more try at the end
   await retryPending();
   await recheckRoots();   // work order 109: a root that a late process made again

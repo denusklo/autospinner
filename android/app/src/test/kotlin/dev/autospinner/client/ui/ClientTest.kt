@@ -139,9 +139,12 @@ class ClientTest {
         var rest: Bar? = null
         var back: Bar? = null
         var callsAtFold = -1
+        var shown = 0
         lateinit var seen: FakeService
         val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else rows[if (r.call == "plan") 1 else i].answer) }) { bar, drawing -> // no assertion here: the machine would go on after it
             when {
+                ++shown > 30 -> close().also { taps += "too many views" } // the app does another thing: the test must not go on for ever
+                bar.folded && step != 1 -> close().also { taps += "a folded bar that nobody asked for" }
                 bar.folded -> {
                     step = 2
                     // each key that the bar had, the taps themselves past the bar, and the switch for the speed

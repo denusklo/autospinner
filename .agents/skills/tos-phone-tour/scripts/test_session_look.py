@@ -24,7 +24,6 @@ import drag  # noqa: E402, F401  (loaded here, so that no test loads a tool whil
 import enemy  # noqa: E402, F401
 import helptext  # noqa: E402
 import marks  # noqa: E402
-import replay_session  # noqa: E402, F401
 import session_look  # noqa: E402
 import status  # noqa: E402, F401
 import test_session_report as app  # noqa: E402
@@ -34,6 +33,31 @@ GALLERY = cv2.imread(str(HERE / 'fixtures/turn-plain.png'))                     
 GOEND = cv2.imread(str(ROOT / 'phone/tools/fixtures/goend-108/free-b28-a.png'))           # the free stage, team 1-28: GO 0,0 and END 5,4 on enhanced Hearts
 # The board at the release of a made-up plan: column 0 has three Dark runes at the bottom. They dissolve, the two Water runes above them fall, and what is left is the gallery without three cells.
 RELEASE = ('Water,Dark,Water,Heart,Light,Fire', 'Water,Water,Fire,Water,Light,Light', 'Dark,Dark,Water,Fire,Wood,Water', 'Dark,Wood,Heart,Light,Dark,Dark', 'Dark,Light,Light,Heart,Fire,Light')
+PATH = '2,1 2,0 1,0 1,1 1,2 1,3 2,3 3,3 3,4 4,4 4,3 5,3'                                 # 11 moves (dmg-1218, n2)
+# The 22 recorded names of review 139, row H1 (gods-night/b, arena-t1, relic-run, story-1217): the plan file, the first cell and the number of moves, then each run: the reference picture, the exit code of
+# drag.py, and for a run that touched the board the number of its pictures. The first run was refused and the newest one touched the board, and `move NAME` said `no move was sent` for all of them.
+RECORDED = '''m37.plan 4,3 45 m37.ref.png:1 c37.ref.raw:0:10
+m41.plan 0,0 1 m41.ref.png:1 c41.ref.raw:0:10
+m44.plan 0,0 1 m44.ref.png:1 c44.ref.raw:1 c44.ref.raw:1 c44.ref.raw:0:6
+m90.plan 4,4 65 m90.ref.png:1 cd90.ref.raw:1 cd90b.ref.raw:0:12
+m150.plan 4,4 65 cd150.ref.raw:1 cd150.ref.raw:1 cd150.ref.raw:1 cd150.ref.raw:1 cd150.ref.raw:0:15
+m158.plan 1,3 95 m158.ref.png:1 cd158.ref.raw:3:15
+m170.plan 4,4 65 cd170.ref.raw:1 cd170.ref.raw:1 cd170.ref.raw:0:13
+m210.plan 4,4 65 cd210.ref.raw:1 cd210.ref.raw:0:12
+m312.plan 0,1 60 m312.ref.png:1 cd312.ref.raw:3:32
+m355.plan 2,4 87 m355.ref.png:1 cd355.ref.raw:3:16
+m368.plan 1,4 97 m368.ref.png:1 cd368.ref.raw:0:10
+m377.plan 5,0 94 m377.ref.png:1 cd377.ref.raw:3:11
+m390.plan 2,1 48 m390.ref.png:1 cd390.ref.raw:3:12
+m399.plan 3,4 29 m399.ref.png:1 cd399.ref.raw:3:14
+m400.plan 3,0 44 m400.ref.png:1 cd400.ref.raw:0:11
+t11.log 5,4 26 t11.ref.raw:1 bB.ref.raw:3:5
+f1.log 4,2 30 f1.ref.raw:1 f1c.ref.raw:3:12
+w2plan.log 0,2 46 w2ref.png:1 w2ref.png:1 w2ref.png:1 w2ref.png:1 w2ref.png:0:15
+w4plan.log 3,4 31 w4ref.png:1 w4ref.png:0:15
+w7plan.log 5,0 19 w7ref.png:1 w7ref.png:1 w7ref.png:0:10
+w8plan.log 3,3 34 w8ref.png:1 w8ref.png:0:15
+tT.plan 1,4 8 t1.ref.png:1 t2.ref.png:0:8'''.split('\n')
 
 
 def run(*args):
@@ -62,6 +86,11 @@ def raw(image):
 
 def png(image, scale=1):
     return cv2.imencode('.png', image.repeat(scale, 0).repeat(scale, 1))[1].tobytes()
+
+
+def shot(n):
+    """(bytes, ID) of a whole raw capture for a session of the app."""
+    return bytes([n]) * RAW_BYTES, f'f{n}'
 
 
 class Folder(unittest.TestCase):
@@ -188,10 +217,20 @@ class Marks(Folder):
         self.assertEqual((marks.find_go(image), marks.base_colour(image, 0, 0, tag=True)), ((0, 4), 'Heart'))
         self.assertRegex(run('marks', self.file('s2.png', png(image)))[1], r' \| GO 0,4 \| .* \| median Dark \| under GO Dark \(median\)\n$')
 
-    def test_a_board_without_a_go_tag_has_no_colours(self):
-        code, out, _ = run('marks', self.file('s1.raw', raw(frame(GALLERY))))
-        self.assertEqual(code, 0)
-        self.assertRegex(out, r' \| GO \? \| END \S+ \| ring \? \| median \? \| under GO \? \(no GO tag was found\)\n$')
+    def test_no_value_at_all_without_a_go_tag(self):
+        """Review 139, M2. marks.py: END is only looked for after a GO tag was found, so a false END cannot arise alone. The red lines of a usual board (arena-1217/b1/w1d.png) and of the cards in the backpack
+        (only the red pixels of the crop are in the fixture) look like the sparks of END: `marks` named an END cell on both."""
+        for name, end in ((None, None), ('end-board', (2, 1)), ('end-cards', (1, 1))):
+            image = frame(GALLERY if name is None else None)
+            if name:   # 150 x 150 px around the middle of the cell
+                x, y = 90 * end[0] - 30, 620 + 90 * end[1] - 30
+                image[y:y + 150, x:x + 150] = cv2.imread(str(HERE / f'fixtures/wo139/{name}.png'))
+            with self.subTest(name):
+                self.assertIsNone(marks.find_go(image))
+                if name:
+                    self.assertEqual(marks.find_end(image), end)   # the reader alone names an END here
+                path = self.file('s1.raw', raw(image))
+                self.assertEqual(run('marks', path), (0, f'{path} | GO ? | END ? | ring ? | median ? | under GO ? (no GO tag was found)\n', ''))
 
 
 class Captures(Folder):
@@ -217,7 +256,7 @@ class SameShots(Folder):
         self.service = app.Service(self.tmp / 'session')
         self.service.start()
         for n in (1, 2, 3):
-            self.service.plan(f't00{n}', f'plan {n}', app.picture(n))
+            self.service.plan(f't00{n}', f'plan {n}', shot(n))
 
     def look(self):
         self.service.write()
@@ -228,12 +267,12 @@ class SameShots(Folder):
 
     def test_a_second_plan_on_one_picture_is_no_fault(self):
         self.service.plan('t004', 'plan 4', frame='f3')
-        (self.service.folder / 't004.ref.raw').write_bytes(app.picture(3)[0])   # core.py gives the kept picture to the solver again, and spin_one.py saves it under the new name
+        (self.service.folder / 't004.ref.raw').write_bytes(shot(3)[0])   # core.py gives the kept picture to the solver again, and spin_one.py saves it under the new name
         self.assertEqual(self.look(), (0, 't003.ref.raw = t004.ref.raw: ONE picture came, and the service planned on it again (Re-plan, or the second search of `fast`). No fault\n', ''))
 
     def test_a_picture_that_the_phone_sent_two_times(self):
         """The service refuses it before it saves it: the saved files are all different, and the typed line of the plan (sha256sum, uniq) prints nothing."""
-        self.service.refuse('plan', 'old_frame', 'This session has seen the same picture before (`plan`): it is no new capture.', (app.picture(2)[0], 'f4'), device={})
+        self.service.refuse('plan', 'old_frame', 'This session has seen the same picture before (`plan`): it is no new capture.', (shot(2)[0], 'f4'), device={})
         code, out, err = self.look()
         self.assertEqual(len({p.read_bytes() for p in self.service.folder.glob('t*.ref.raw')}), 3)
         self.assertEqual((code, err), (1, ''))
@@ -243,17 +282,32 @@ class SameShots(Folder):
         """The worst case of the step: each later plan is refused, so ONE picture is saved. That is not `nothing to compare`."""
         self.service = app.Service(self.tmp / 'stuck')
         self.service.start()
-        self.service.plan('t001', 'plan 1', app.picture(1))
+        self.service.plan('t001', 'plan 1', shot(1))
         for n in (2, 3):
-            self.service.refuse('plan', 'old_frame', 'This session has seen the same picture before', (app.picture(1)[0], f'f{n}'), device={})
+            self.service.refuse('plan', 'old_frame', 'This session has seen the same picture before', (shot(1)[0], f'f{n}'), device={})
         code, out, err = self.look()
         self.assertEqual((code, out.count('\n'), err), (1, 1, ''))
         self.assertRegex(out, r'^f1 \(\S+ plan\) = f2 \(\S+ plan, refused old_frame\) = f3 \(\S+ plan, refused old_frame\): the phone sent ONE picture more than one time\n$')
 
-    def test_equal_files_that_the_journal_does_not_explain(self):
-        for name in ('t004', 't005'):
-            (self.service.folder / f'{name}.ref.raw').write_bytes(b'nobody sent this')
-        self.assertEqual(self.look(), (1, 't004.ref.raw = t005.ref.raw: bridge.jsonl does not say why\n', ''))
+    def test_two_plans_on_a_picture_that_came_two_times(self):
+        """The service refuses the second one today. With a service that does not, both lines are faults."""
+        self.service.plan('t004', 'plan 4', (shot(3)[0], 'f4'))
+        code, out, err = self.look()
+        self.assertEqual((code, err), (1, ''))
+        self.assertRegex(out, r'^t003\.ref\.raw = t004\.ref\.raw: bridge\.jsonl has this picture 2 times\nf3 \(\S+ plan\) = f4 \(\S+ plan\): the phone sent ONE picture more than one time\n$')
+
+    def test_a_file_that_is_no_picture_of_this_session(self):
+        """Review 139, L2: a cut, an empty or a foreign file is different from every other one, so the command printed nothing and had exit 0."""
+        path = self.service.folder / 't003.ref.raw'
+        for data, words in ((shot(3)[0][:1000], 'a file of 1,000 bytes, no whole picture (1,895,400 bytes)'), (b'', 'a file of 0 bytes, no whole picture'), (b'a text', 'a file of 6 bytes, no whole picture'),
+                            (shot(9)[0], 'bridge.jsonl has no picture with these bytes. ')):
+            with self.subTest(words):
+                path.write_bytes(data)
+                self.service.write()
+                self.no_answer(('same-shots', self.service.folder), f'{path}: {words}')
+        self.service.refuse('plan', 'old_frame', 'x', (shot(2)[0], 'f4'), device={})   # the fault that the step looks for is said here too
+        self.service.write()
+        self.no_answer(('same-shots', self.service.folder), 'And 1 pictures came more than one time')
 
     def test_a_line_that_cannot_be_read_is_no_pass(self):
         self.service.journal.append('{"time": ')
@@ -279,15 +333,15 @@ class Session:
     def say(self, name, text):
         self.lines.append(f'2026-12-28T10:{len(self.lines) // 60:02d}:{len(self.lines) % 60:02d}+08:00 | {name} | {text}')
 
-    def plan(self, file, rows=RELEASE, combos=7, more=''):
+    def plan(self, file, rows=RELEASE, combos=7, more='', path=PATH):
         (self.folder / file).write_text(''.join(f'[TOS] {line}\n' for line in (
-            *(f'BOARD_ROW{n}=Light,Dark,Water,Heart,Light,Fire' for n in range(5)), f'SOLVE ms=3811 engine=DoraSolver(beam=300) start=2,1 moves=11 first=4 firstAttr=3 combos={combos} chains=4 weight=41', 'PATH=2,1 2,0 1,0',
+            *(f'BOARD_ROW{n}=Light,Dark,Water,Heart,Light,Fire' for n in range(5)), f'SOLVE ms=3811 engine=DoraSolver(beam=300) start=2,1 moves=11 first=4 firstAttr=3 combos={combos} chains=4 weight=41', f'PATH={path}',
             *(f'BOARD_AFTER_ROW{n}={row}' for n, row in enumerate(rows)), *([more] if more else []), 'DRY_RUN=1 (no touch sent)')), encoding='utf-8')
 
-    def drag(self, ref, plan, code=0, message='Changed board remained stable; screen check passed.', samples=15, changed=True, taps='', launch='', picture=None):
-        """The lines of one guarded drag. PICTURE: the board of the last capture after the move; None: no such file."""
+    def drag(self, ref, plan, code=0, message='Changed board remained stable; screen check passed.', samples=15, changed=True, taps='', launch='', picture=None, route=('2,1', 11)):
+        """The lines of one guarded drag. PICTURE: the board of the last capture after the move; None: no such file. ROUTE: the first cell and the number of moves."""
         gate = f'drag-gate-{len(self.lines)}.raw'
-        self.say(gate, f'{ref} | {plan} | animated=none | guard one drag from (2, 1), 11 moves')
+        self.say(gate, f'{ref} | {plan} | animated=none | guard one drag from ({route[0].replace(",", ", ")}), {route[1]} moves')
         self.say(gate, f'capture_age_s=0.782000 | down_attempted={code != 1} | profile=fast-hold | profile_why=given by the caller | schedule=host | stream_exit=137 | observer=raw | '
                        f'samples={samples} changed={changed} stable_s=1.219000 | down_to_up_ms=2375.0{taps}{launch}')
         if code is not None:
@@ -308,13 +362,24 @@ class Session:
             self.say(name, f'STATUS wave_changed=no wave_seen=1 hp=90/100 (90%) enemy_hp=100% enemy_cd=1 board=ordinary screen=battle {status} defender=unknown')
         return (self.folder / gate).with_suffix('.post.raw')
 
+    def stop(self, name, options, code):
+        """A run of spin.sh that made no drag: a dry run, or a stop before the gate."""
+        self.say(name, f'guarded spin {options} | {name}.log')
+        self.say(name, f'guarded spin exit {code} | do not retry automatically')
+
+    def refused(self, ref, plan, **more):
+        return self.drag(ref, plan, 1, 'Refused before touch. GuardRefusal: The reason. No touch.', samples=0, changed=False, **more)
+
+    def write(self):
+        (self.folder / 'actions.log').write_text('\n'.join(self.lines) + '\n', encoding='utf-8')
+
     def look(self, name='n2'):
         """(exit code, {check: (word, text)}, stdout)."""
-        (self.folder / 'actions.log').write_text('\n'.join(self.lines) + '\n', encoding='utf-8')
+        self.write()
         code, out, err = run('move', self.folder, name)
         if err:
             raise AssertionError(err)
-        return code, {line[:10].rstrip(): (line[11:19].rstrip(), line[20:]) for line in out.splitlines()[1:] if not line.startswith((' ', 'BOARD'))}, out
+        return code, {line[:10].rstrip(): (line[11:19].rstrip(), line[20:]) for line in out.splitlines()[1:] if not line.startswith((' ', 'BOARD', 'NOT A PASS'))}, out
 
 
 class Move(Folder):
@@ -334,20 +399,24 @@ class Move(Folder):
         self.assertTrue(checks['as planned'][1].startswith('27 of the 27 runes that the plan leaves lie at their places on drag-gate-1.post.raw. All of them: a good sign, no proof.'), checks['as planned'])
         self.assertEqual(checks['launched'], ('-', 'no launch tap in this move'))
         self.assertEqual(checks['combos'], ('?', 'combos_seen=? combos_planned=7: not read'))
-        self.assertTrue(out.startswith('MOVE n2 | spin.sh | 2026-12-28T10:00:00\n'))
-        self.assertTrue(out.endswith('BOARD_AFTER_ROW, the board at the release:\n' + ''.join('  ' + ' '.join(f'{rune:<6}' for rune in row.split(',')).rstrip() + '\n' for row in RELEASE)), out)
+        self.assertTrue(out.startswith('MOVE n2, run 1 of 1 | spin.sh n2.log | 2026-12-28T10:00:00\n'))
+        self.assertTrue(out.endswith('BOARD_AFTER_ROW, the board at the release:\n' + ''.join('  ' + ' '.join(f'{rune:<6}' for rune in row.split(',')).rstrip() + '\n' for row in RELEASE)
+                                     + 'NOT A PASS: as planned ?, combos ?. Look at the screen\n'), out)
 
     def test_the_exit_code_against_the_board(self):
-        """RESULT 1 for `?` too: nobody knows if the move landed, and a caller that reads the exit code only must not go on."""
+        """RESULT 1 for `?` too: nobody knows if the move landed, and a caller that reads the exit code only must not go on. Exit 3 is never `ok` (review 139, L4): a touch-down was tried, and nobody knows what
+        it did, also when the board did not change."""
         for n, (code, samples, changed, status, word, result) in enumerate((
                 (0, 15, True, 'yes', 'ok', 0), (0, 15, True, None, 'ok', 0), (0, 15, False, 'no', 'DIFFERS', 1), (0, 15, True, 'no', '?', 1), (0, 0, False, None, '?', 1), (0, 0, False, 'yes', 'ok', 0),
-                (3, 15, True, None, 'DIFFERS', 1), (3, 15, False, None, 'ok', 0), (3, 0, False, None, '?', 1), (4, 15, True, None, 'STOP', 1), (5, 15, True, None, 'STOP', 1), (None, 15, True, None, '?', 1))):
+                (3, 15, True, None, 'DIFFERS', 1), (3, 15, False, None, '?', 1), (3, 0, False, None, '?', 1), (4, 15, True, None, 'STOP', 1), (5, 15, True, None, 'STOP', 1), (None, 15, True, None, '?', 1))):
             with self.subTest(code=code, samples=samples, changed=changed, status=status):
                 self.session.spin(f'm{n}', code, status=f'{f"changed={status} " if status else ""}combos_seen=7 combos_planned=7', samples=samples, changed=changed, message='The reason.')
-                got, checks, _ = self.session.look(f'm{n}')
+                got, checks, out = self.session.look(f'm{n}')
                 self.assertEqual((checks['exit'][0], got), (word, result), checks)
                 if code != 0:
                     self.assertIn('The reason.' if code in (4, 5) else 'Never send it again', checks['exit'][1])
+                left = [*([] if word == 'ok' else [f'exit {word}']), *(['as planned ?'] if code in (0, 3) else []), *([] if code == 0 else ['combos ?'])]   # the last line names every word that is no pass
+                self.assertEqual(out.splitlines()[-1], f'NOT A PASS: {", ".join(left)}. Look at the screen')
 
     def test_a_changed_wave_is_no_changed_board(self):
         """`wave_changed=yes` and `bar_changed=yes` stand in the same line as `changed=no`."""
@@ -391,57 +460,109 @@ class Move(Folder):
 
     def test_moves_that_nobody_sent(self):
         s = self.session
-        s.say('g1', 'guarded spin --dry | g1.log')
-        s.say('g1', 'guarded spin exit 0 | do not retry automatically')
-        s.say('g2', 'guarded spin --combo-policy=auto | g2.log')
-        s.say('g2', 'guarded spin exit 1 | do not retry automatically')
+        s.stop('g1', '--dry', 0)
+        s.stop('g2', '--combo-policy=auto', 1)
         s.spin('g3', 1, message='Refused before touch. GuardRefusal: Board comparison refused [(2, 3)].', samples=0, changed=False)
         s.say('g4', 'guarded spin --combo-policy=auto | g4.log')
-        for name, word, words in (('g1', '-', 'exit=0: a dry run. No move was sent'), ('g2', '-', 'exit=1: it stopped before the touch'), ('g3', '-', 'exit=1: no move was sent. Refused before touch. GuardRefusal: Board comparison refused [(2, 3)].'),
+        for name, word, words in (('g1', '-', 'exit=0, a dry run. No move was sent'), ('g2', '-', 'exit=1, it stopped before the touch. No move was sent'),
+                                  ('g3', '-', 'exit=1, it stopped before the touch. No move was sent. Refused before touch. GuardRefusal: Board comparison refused [(2, 3)].'),
                                   ('g4', '?', 'exit=?, and drag.py wrote no line. Look at the phone')):
             with self.subTest(name):
-                code, checks, _ = s.look(name)
+                code, checks, out = s.look(name)
                 self.assertEqual((code, list(checks), checks['exit'][0]), (int(word == '?'), ['exit'], word))
                 self.assertTrue(checks['exit'][1].startswith(words), checks)
+                self.assertEqual('NOT A PASS: exit ?. Look at the screen\n' in out, word == '?')
 
-    def test_a_name_that_was_used_again(self):
-        """The newest run of a name wrote over the log of the older one, and replay_session gives it the gate of the older one. `A dry run, no move was sent` would be a wrong answer there."""
-        s = self.session
-        s.spin('d1')
-        s.say('d1', 'guarded spin --dry | d1.log')
-        s.say('d1', 'guarded spin exit 0 | do not retry automatically')
-        s.spin('d2', 3, message='Touch-down attempted; drag outcome uncertain.')
-        s.say('d2', 'guarded spin --combo-policy=auto | d2.log')
-        s.say('d2', 'guarded spin exit 1 | do not retry automatically')
-        s.spin('d3')
-        s.spin('d3')
-        (s.folder / 'actions.log').write_text('\n'.join(s.lines) + '\n', encoding='utf-8')
-        for name in ('d1', 'd2', 'd3'):
+    # ---- a name with more than one run (review 139, H1)
+    def test_the_22_recorded_names_of_the_review(self):
+        """The usual flow of a typed plan: the gate refuses, somebody captures again and sends the same file again."""
+        self.assertEqual(len(RECORDED), 22)
+        for line in RECORDED:
+            plan, cell, moves, *tries = line.split()
+            name, of, s = plan.partition('.')[0], len(tries), Session(self.tmp / plan)
+            x, y = map(int, cell.split(','))
+            s.plan(plan, path=' '.join((cell, f'{x - 1 if x else 1},{y}')[n % 2] for n in range(int(moves) + 1)))
+            for one in tries:
+                ref, exit_code, *samples = one.split(':')
+                if samples:
+                    s.drag(ref, plan, int(exit_code), {'0': 'Changed board remained stable; screen check passed.', '3': 'Touch-down attempted; drag outcome uncertain.'}[exit_code], int(samples[0]), route=(cell, moves))
+                else:
+                    s.refused(ref, plan, route=(cell, moves))
             with self.subTest(name):
-                self.no_answer(['move', s.folder, name], f'`{name}` ran more than one time', 'is the gate of an older run')
-        s.say('d4', 'guarded spin --dry | d4.log')   # the usual order: the dry run first, then the move
-        s.say('d4', 'guarded spin exit 0 | do not retry automatically')
-        s.spin('d4')
-        self.assertEqual(s.look('d4')[1]['exit'][0], 'ok')
+                code, checks, out = s.look(name)
+                self.assertTrue(out.startswith(f'MOVE {name}, run {of} of {of} | drag.py {plan} | 2026-12-28T10:00:{3 * of - 3:02d}\n'), out)
+                self.assertEqual([checks[f'run {n} of {of}'][0] for n in range(1, of)], ['-'] * (of - 1))
+                self.assertEqual((code, checks['exit'][0]), {'0': (0, 'ok'), '3': (1, 'DIFFERS')}[exit_code])
+                self.assertNotIn('no move was sent', out.lower())
+                self.assertEqual(run('move', s.folder, f'{name}#{of}'), (code, out, ''))   # the number of the newest run is the same question
+                self.no_answer(('move', s.folder, f'{name}#1'), f'the newest run of `{name}` is run {of}. `move` answers for the newest run only, not for run 1')
 
-    def test_a_typed_plan_that_drag_py_sent(self):
+    def test_an_older_run_that_touched_the_board_is_never_hidden(self):
+        """The other order: the move was sent, and the newest run sent nothing. `No move was sent` would be a wrong answer, for a move of spin.sh and for one of drag.py."""
+        for n, (first, code) in enumerate((first, code) for first in ('spin.sh', 'drag.py') for code in (0, 3, None)):
+            for newest in ('refused', 'stopped', 'dry'):
+                name, s = f'd{n}{newest}', Session(self.tmp / f'd{n}{newest}')
+                if first == 'spin.sh':
+                    s.spin(name, code, message='The reason.')
+                else:
+                    s.plan(f'{name}.log')
+                    s.drag('ref.raw', f'{name}.log', code, 'The reason.')
+                if newest == 'refused':
+                    s.refused('ref2.raw', f'{name}.log')
+                else:
+                    s.stop(name, *(('--combo-policy=auto', 1) if newest == 'stopped' else ('--first-combos=5+ --dry', 0)))
+                with self.subTest(first=first, code=code, newest=newest):
+                    got, checks, out = s.look(name)
+                    self.assertTrue(out.startswith(f'MOVE {name}, run 2 of 2 | {"drag.py" if newest == "refused" else "spin.sh"} {name}.log | '), out)
+                    self.assertEqual((got, list(checks)), (1, ['run 1 of 2', 'exit']))
+                    self.assertEqual((checks['run 1 of 2'][0], checks['exit'][0]), ('?' if code is None else 'SENT', '-'))
+                    self.assertTrue(checks['run 1 of 2'][1].startswith(f'{first} {name}.log | 2026-12-28T10:00:00 | exit={"?" if code is None else code}, the board changed: yes ('), checks)
+                    self.assertIn('This run sent nothing, but run 1 of 2 ' + ('can have been sent' if code is None else 'WAS SENT'), checks['exit'][1])
+                    self.assertNotIn('no move was sent', out.lower())
+                    self.assertEqual(out.splitlines()[-1], f'NOT A PASS: run 1 of 2 {checks["run 1 of 2"][0]}. Look at the screen')
+
+    def test_two_runs_that_touched_the_board(self):
+        """The checks are those of the newest one. The exit code is 1, because the older one is not checked here."""
         s = self.session
-        s.plan('p1.log')
-        s.drag('ref.raw', 'p1.log', 1, 'Refused before touch.')
-        s.drag('ref2.raw', 'p1.log', 3, 'Touch-down attempted; drag outcome uncertain.', changed=False)
-        code, checks, out = s.look('p1#2')
-        self.assertTrue(out.startswith('MOVE p1#2 | drag.py | '))
-        self.assertIn(' | also in this log: p1\n', out)
-        self.assertEqual((code, checks['exit'][0], checks['combos'][0]), (0, 'ok', '?'))
-        self.assertIn('exit=1: no move was sent', s.look('p1')[2])
+        s.spin('d3', status='changed=yes combos_seen=5 combos_planned=7')
+        s.spin('d3', status='changed=yes combos_seen=7 combos_planned=7', picture=GALLERY)
+        code, checks, _ = s.look('d3')
+        self.assertEqual((code, [checks[part][0] for part in ('run 1 of 2', 'exit', 'combos')]), (1, ['SENT', 'ok', 'ok']))
+        self.assertTrue(checks['as planned'][1].startswith('27 of the 27 runes'), checks)
+
+    def test_only_runs_that_sent_nothing(self):
+        s = self.session
+        s.stop('p2', '--dry', 0)
+        for n in range(2):
+            s.refused(f'ref{n}.raw', 'p2.plan')
+        code, checks, out = s.look('p2')
+        self.assertEqual((code, [word for word, _ in checks.values()]), (0, ['-', '-', '-']))
+        self.assertIn('exit=1, it stopped before the touch. No move was sent, in none of the 3 runs of this name. Refused before touch.', checks['exit'][1])
+        self.assertNotIn('NOT A PASS', out)
+
+    def test_a_dry_run_and_then_the_same_plan_by_hand(self):
+        """Review 139, L8: the most usual typed send (53 recorded moves). The dry run is not the answer for the move that went out after it."""
+        s = self.session
+        s.stop('n2', '--first-combos=5+ --dry', 0)
+        s.plan('n2.log')
+        s.drag('n2.ref.raw', 'n2.log')
+        code, checks, out = s.look()
+        self.assertTrue(out.startswith('MOVE n2, run 2 of 2 | drag.py n2.log | 2026-12-28T10:00:02\n'), out)
+        self.assertEqual(checks['run 1 of 2'], ('-', 'spin.sh n2.log | 2026-12-28T10:00:00 | exit=0, a dry run'))
+        self.assertEqual((code, checks['exit']), (0, ('ok', 'exit=0, the board changed: yes (drag.py on 15 pictures: yes)')))
+        self.assertNotIn('no move was sent', out.lower())
 
     def test_a_move_that_went_out_by_hand_after_the_refusal_of_spin_sh(self):
         s = self.session
         s.spin(code=1, samples=0, changed=False)
         s.drag('n2.ref.raw', 'n2.log')
         code, checks, out = s.look()
-        self.assertIn('MOVE n2 | drag.py by hand, after exit 1 of spin.sh | ', out)
+        self.assertIn('MOVE n2, run 2 of 2 | drag.py n2.log | ', out)
         self.assertEqual((code, checks['exit']), (0, ('ok', 'exit=0, the board changed: yes (drag.py on 15 pictures: yes)')))
+        s.refused('n2.ref.raw', 'n2.log')   # one more try: replay_session keeps only the last typed drag of a name of spin.sh
+        code, checks, _ = s.look()
+        self.assertEqual((code, [word for word, _ in checks.values()]), (1, ['-', 'SENT', '-']))
+        self.assertIn('This run sent nothing, but run 2 of 3 WAS SENT', checks['exit'][1])
 
     def test_the_status_line_belongs_to_the_move_of_spin_sh(self):
         """The same plan went out two times: by spin.sh, and then by hand. STATUS came before the second one and says nothing about it."""
@@ -450,9 +571,53 @@ class Move(Folder):
         self.assertEqual(s.look()[1]['combos'], ('ok', 'combos_seen=7 combos_planned=7'))
         s.drag('n2.ref.raw', 'n2.log', 3, 'Touch-down attempted; drag outcome uncertain.', changed=False)
         _, checks, out = s.look()
-        self.assertIn('MOVE n2 | drag.py by hand, after exit 0 of spin.sh | ', out)
-        self.assertEqual((checks['exit'][0], checks['combos'][0]), ('ok', '?'))
+        self.assertIn('MOVE n2, run 2 of 2 | drag.py n2.log | ', out)
+        self.assertEqual((checks['exit'][0], checks['combos'][0]), ('?', '?'))
         self.assertIn('the board changed: no (drag.py on 15 pictures: no)', checks['exit'][1])
+
+    def test_a_run_that_was_ended_in_the_middle_of_a_drag(self):
+        """drag.py began and has no exit line. The exit code 1 of spin.sh is no proof that nothing was sent: Windows gives it to a program that somebody ended."""
+        self.session.spin(code=None, spin_code=1)
+        code, checks, out = self.session.look()
+        self.assertEqual((code, checks['exit'][0]), (1, '?'))
+        self.assertIn('There is no exit line', checks['exit'][1])
+        self.assertNotIn('no move was sent', out.lower())
+
+    def test_a_log_that_could_hide_a_newer_run(self):
+        s = self.session
+        s.spin()
+        s.write()
+        log = s.folder / 'actions.log'
+        good = log.read_bytes()
+        log.write_bytes(good + b'2026-12-28T10:01:00+08:00 | drag-gate-99.raw | n2.ref.raw | n2.lo')
+        self.no_answer(('move', s.folder, 'n2'), 'actions.log: the last line is cut (it has no line feed). It can be a newer run of this move')
+        log.write_bytes(good + b'2026-12-28T10:01:00+08:00 | drag-gate-99.raw | another form of the first line\n')
+        self.no_answer(('move', s.folder, 'n2'), f'actions.log line {len(s.lines) + 1}: the first line of drag-gate-99.raw cannot be read. It can be a newer run of this move')
+
+    # ---- the plan file
+    def test_a_plan_file_with_another_ending(self):
+        """Review 139, L5: `it has no move r30`, and the log had it. 154 of 1,055 recorded drags had a .txt plan. The second one is a route that a person wrote."""
+        s = self.session
+        s.plan('r30.txt')
+        (s.folder / 'r31.txt').write_text(f'# hand route\npath={PATH}\n', encoding='utf-8')
+        for name, combos in (('r30', '7'), ('r31', '?')):
+            with self.subTest(name):
+                s.drag(f'{name}.ref.raw', f'{name}.txt')
+                code, checks, out = s.look(name)
+                self.assertTrue(out.startswith(f'MOVE {name}, run 1 of 1 | drag.py {name}.txt | '), out)
+                self.assertEqual((code, checks['exit'][0], checks['combos'][1]), (0, 'ok', f'combos_seen=? combos_planned={combos}: not read'))
+
+    def test_a_plan_that_somebody_made_again(self):
+        """gods-night/b, w4h: three plans with one name. The board and the combos of another plan say nothing about the move that was sent."""
+        s = self.session
+        for name, path, words in (('a1', PATH.replace('2,1', '3,1', 1), 'a path from 3,1 with 11 moves'), ('a2', PATH + ' 5,4', 'a path from 2,1 with 12 moves'), ('a3', '', 'not one path'), ('a4', f'{PATH}\npath={PATH}', 'not one path')):
+            with self.subTest(name):
+                s.spin(name)
+                self.assertEqual(s.look(name)[0], 0)
+                s.plan(f'{name}.log', path=path)
+                self.no_answer(('move', s.folder, name), f'{name}.log: this is not the plan that was sent. actions.log says from 2,1 with 11 moves, and the file has {words}. ')
+                s.refused('ref2.raw', f'{name}.log')   # a run that sent nothing needs no plan
+                self.assertEqual(s.look(name)[1]['exit'][0], '-')
 
     def test_when_nobody_can_count_the_runes(self):
         s = self.session
@@ -557,6 +722,21 @@ class Note(Folder):
         self.page.write_bytes('old\n'.encode('utf-16'))
         self.no_answer(('note', self.tmp, '2.4', 'stop'), 'UTF-16')
 
+    def test_proven_needs_something_that_shows_it(self):
+        """Review 139, L1: an empty shell variable in quotes and an empty step folder were taken as evidence. The plan makes every step folder before the session."""
+        (self.tmp / '2.5').mkdir()
+        for name, words in (('', 'an empty name shows nothing'), (' ', 'an empty name shows nothing'), ('2.5', '2.5: this folder has no file'), (self.tmp, 'this folder holds the whole run'), (self.tmp.parent, 'this folder holds the whole run'),
+                            ('../' + self.tmp.name, 'this folder holds the whole run')):
+            with self.subTest(name):
+                self.no_answer(('note', self.tmp, '2.5', 'proven', '2.4/g1.log', name), words, 'Nothing was written')
+        self.no_answer(('note', self.tmp, '2.5', 'stop', ''), 'an empty name shows nothing')   # an empty name is a mistake with each result
+        self.assertFalse(self.page.exists())
+        self.assertTrue(self.note('2.5', 'stop', ('2.5',)).endswith(' | stop | 2.5'))   # a stop claims nothing
+        self.assertTrue(self.note('2.4', files=('2.4',)).endswith(' | proven | 2.4'))      # a folder with a file
+        (self.tmp / '2.5/deep').mkdir()
+        (self.tmp / '2.5/deep/x.log').write_bytes(b'')   # `same-shots` prints nothing when all is right: an empty file can be the evidence
+        self.assertTrue(self.note('2.5', files=('2.5',)).endswith(' | proven | 2.5'))
+
     def test_the_command_takes_the_time_of_the_pc(self):
         os.utime(self.log, (datetime(2020, 1, 2, 3, 4, 5).timestamp(),) * 2)
         code, out, err = run('note', self.tmp, '2.4', 'proven', self.log)
@@ -572,14 +752,14 @@ class OnlyFiles(Folder):
         session.look()
         service.start()
         for n in (1, 2):
-            service.plan(f't00{n}', f'plan {n}', app.picture(n))
+            service.plan(f't00{n}', f'plan {n}', shot(n))
         service.write()
-        shot, other = self.file('a.raw', raw(frame(GOEND, 'two_a81'))), self.file('b.raw', raw(frame(GOEND, 'one_b5')))
+        one, other = self.file('a.raw', raw(frame(GOEND, 'two_a81'))), self.file('b.raw', raw(frame(GOEND, 'one_b5')))
         files = lambda: {p: p.read_bytes() for p in self.tmp.rglob('*') if p.is_file()}   # noqa: E731
         before = files()
         refuse = mock.Mock(side_effect=AssertionError('a program or a connection'))
         with mock.patch.object(subprocess, 'Popen', refuse), mock.patch.object(subprocess, 'run', refuse), mock.patch.object(os, 'system', refuse), mock.patch.object(socket, 'socket', refuse):
-            for args in (('rows', shot, other), ('hp', shot), ('marks', shot), ('same-shots', service.folder), ('move', session.folder, 'n2')):
+            for args in (('rows', one, other), ('hp', one), ('marks', one), ('same-shots', service.folder), ('move', session.folder, 'n2')):
                 with self.subTest(args[0]):
                     self.assertEqual(run(*args)[::2], (0, ''))
             self.assertEqual(files(), before)
@@ -593,6 +773,19 @@ class OnlyFiles(Folder):
             self.assertEqual(run('hp', self.tmp / 'a.png'), (2, '', 'session_look hp: fault: RuntimeError: x\n'))
 
 
+class Words(unittest.TestCase):
+    def test_the_tools_still_write_the_lines_that_move_reads(self):
+        """A line of another form would hide a run, and `move` would answer for an older one."""
+        for tool, lines in (('spin.sh', ('record "$d" "$name | guarded spin ${options[*]} | $name.log"', 'record "$d" "$name | guarded spin exit $rc | do not retry automatically"', 'record "$d" "$name | $status"')),
+                            ('drag.py', ('gate = run / f"drag-gate-{time.time_ns()}.raw"', '{gate.name} | {ref.name} | {plan.name} | animated={listed} | guard one drag from {path[0]}, {len(path)-1} moves',
+                                         "record(log, f'{gate.name} | exit={code} | {message}')", 'samples={attempt.samples} ', "f'changed={attempt.saw_change} ")),
+                            ('taps.py', (' launched={result[\'launched\']}/{result[\'planned\']} still_charged={result[\'still_charged\']}',))):
+            source = (HERE / tool).read_text(encoding='utf-8')
+            for line in lines:
+                with self.subTest(tool):
+                    self.assertIn(line, source)
+
+
 class Help(unittest.TestCase):
     def test_the_help_names_each_command_and_the_exit_codes(self):
         code, out, err = run('--help')
@@ -603,7 +796,7 @@ class Help(unittest.TestCase):
         for command in ('rows A.raw B.raw', 'hp FRAME', 'marks FRAME', 'same-shots SESSION-FOLDER', 'move RUN NAME', 'note RUN STEP proven|not-proven|stop'):
             self.assertIn(command, text)
             self.assertIn(command, session_look.__doc__)
-        for word in ('EXIT CODES', 'DIFFERS', 'STOP', 'NOT proven in a phone session'):
+        for word in ('EXIT CODES', 'DIFFERS', 'STOP', 'SENT', 'NOT A PASS', 'run 2 of 2', 'NOT proven in a phone session'):
             self.assertIn(word, text)
         self.assertEqual(run()[0], 2)
 

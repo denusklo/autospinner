@@ -7,16 +7,19 @@ One line for each event, in the order of time:
 
   start, wave step, end   what the user set; each wave step with its `icon_read` (`-`: the step named none)
   plan                    the path that the service offered
-  refused                 the call, the code and the text of a refusal
+  refused                 the call, the code and the text of a refusal, and if the service asks for another picture for this `confirm`
   again                   the service asks for another picture: `looks again` after a move, `plan looks again` before a plan
-  note                    `a reading that decides nothing`, with the two pictures that were compared
+  note                    `a reading that decides nothing`, with the two pictures that the service compared:
+                            after a move       the LIVE picture that got the GO (drag-gate-NUMBER.raw), and the picture after the move (drag-gate-NUMBER.post.raw)
+                            before the touch   the planning picture (tNNN.ref.raw), and the live picture
+                            before a plan      the last picture that was judged, and the new planning picture
   GO                      the permission for one touch: `age_ms`, and which confirm of its plan it was
   result                  the judgement of a move: the touch, DOWN to UP against the event list, the wave and the HP bars
-  auto stop               why auto-wave stopped: the code, then the whole reason
+  auto stop               why auto-wave stopped: the code, then the whole reason. A `confirm` that asks for another picture is no stop: nobody has to tap. It has its own count
   failed                  a request that was not valid, or a fault of the service (bridge.jsonl has no line for it)
 
 Under the table: the counts that the checklists of work orders 130 and 132 ask for. What both files say is counted in both, and a difference is said. `?` = the files do not say it. NOT SAVED = the service
-judged this picture, and no file of the folder has it. A line that cannot be read is counted and shown.
+judged this picture, and no file of the folder has it. A line that cannot be read is counted and shown, also a last line that is cut.
 
 Exit codes: 0 the table was printed; 2 no table, the reason is on stderr (no such folder, no session folder, no line of the right form).
 """
@@ -36,6 +39,7 @@ WHEN = re.compile(r'(\d{4})-([01]\d)-([0-3]\d)T([0-2]\d):([0-5]\d):([0-5]\d)(?:\
 OBJECTS = ('refused', 'auto', 'again', 'need', 'touch', 'search', 'first_batch')   # of an answer: an object or nothing
 # The words of core.py that this report looks for in actions.log. test_session_report.py reads core.py: a word that is not there any more fails there, not in the session.
 SPIN, NOTE, LOOK, PLAN_LOOK, GO_LINE, FAILED = 'guarded spin ', 'a reading that decides nothing: ', 'looks again (', 'plan looks again: ', 'GO given to the app', ' failed: '
+CUT = 'the line is cut (no line feed at its end)'
 SHOWN = 200   # characters of a line that cannot be read
 
 
@@ -53,8 +57,10 @@ def moment(text):
 
 
 def lines_of(path):
-    """[(line number, text)] without the empty lines. Only the line feed ends a line: a text can hold other characters that `splitlines` takes for an end."""
-    return [(n, text) for n, text in enumerate(path.read_text(encoding='utf-8', errors='replace').split('\n'), 1) if text.strip()]
+    """[(line number, text, whole)] without the empty lines. Only the line feed ends a line: a text can hold other characters that `splitlines` takes for an end. WHOLE: False for a last line without a line
+    feed. The service writes each line with one, so this line is cut, also when what is left of it looks like a good line."""
+    lines = path.read_text(encoding='utf-8', errors='replace').split('\n')
+    return [(n, text, n < len(lines)) for n, text in enumerate(lines, 1) if text.strip()]
 
 
 def failed(name, text):
@@ -63,9 +69,10 @@ def failed(name, text):
 
 
 class Row:
-    """One request: a line of bridge.jsonl, and the lines of actions.log that were written while it ran."""
+    """One request: a line of bridge.jsonl, and the lines of actions.log that were written while it ran. NUMBER: of the line in the journal. GAP: the line before it cannot be read, so lines of the log that
+    stand here can belong to that request."""
 
-    def __init__(self, line):
+    def __init__(self, line, number=0, gap=False):
         try:
             data = json.loads(line)
         except (ValueError, RecursionError) as error:
@@ -79,7 +86,7 @@ class Row:
         if (any(not isinstance(self.answer.get(key) or {}, dict) for key in OBJECTS) or any(not isinstance(f, dict) for f in self.frames)
                 or not isinstance(self.answer.get('frame_ids') or [], list) or not isinstance(self.request.get('wave_step') or {}, dict)):
             raise ValueError('a part of the request or of the answer has another form')
-        self.at, self.clock = moment(data['time']), data['time'][11:19]
+        self.at, self.clock, self.number, self.gap = moment(data['time']), data['time'][11:19], number, gap
         self.lines = []    # [(time, clock, name, text)] of actions.log
         self.before = []   # the same, of requests before this one that have no line in the journal
         self.name = '-'    # tNNN: the plan that this request is about; `?` = a plan that no line of the journal gave
@@ -114,16 +121,23 @@ class Session:
         if not log.is_file():
             raise NoSession(f'{log}: there is no such file')
         self.rows, self.log, self.unread, self._files = [], [], [], None
-        for number, text in lines_of(journal):
+        self.open_end = False   # True: the last line of the journal cannot be read, so nobody knows what the last request was
+        for number, text, whole in lines_of(journal):
             try:
-                self.rows.append(Row(text))
+                if not whole:
+                    raise ValueError(CUT)
+                self.rows.append(Row(text, number, self.open_end))
+                self.open_end = False
             except ValueError as error:
                 self.unread.append((journal.name, number, str(error), text))
+                self.open_end = True
         if not self.rows:
             raise NoSession(f'{journal}: no line of it is a request of the service')
-        for number, text in lines_of(log):
+        for number, text, whole in lines_of(log):
             parts = text.split(' | ', 2)
             try:
+                if not whole:
+                    raise ValueError(CUT)
                 if len(parts) != 3:
                     raise ValueError('not `TIME | NAME | TEXT`')
                 self.log.append((moment(parts[0]), parts[0][11:19], parts[1], parts[2]))
@@ -182,9 +196,20 @@ class Session:
         name = f'{row.name}.ref.raw'
         return '?' if row.name in ('-', '?') else name if (self.folder / name).is_file() else f'{name}: NOT SAVED'
 
+    def _live(self, row):
+        """The live picture of the move that this `result` is about (core.Session.move): the one of the `confirm` that got the GO for its plan. The service compares the picture after a move with THIS one, not
+        with the planning picture."""
+        for earlier in reversed(self.rows[:self.rows.index(row)]):
+            if earlier.call == 'confirm' and earlier.answer.get('go') is True and earlier.frames and earlier.request.get('plan') == row.request.get('plan'):
+                return self.picture(earlier, 0)
+        return '?'
+
     def _last_judged(self, row):
         """The picture that auto-wave compares the next planning picture with (core.Session.last): the one of the last judged move or of the last read step. A wave step takes it away."""
+        lost = max((number for name, number, *_ in self.unread if name == 'bridge.jsonl' and number < row.number), default=0)
         for earlier in reversed(self.rows[:self.rows.index(row)]):
+            if earlier.call == 'session/start' or earlier.number < lost:   # a file with two sessions; a line that cannot be read can be a later judgement
+                break
             if earlier.call == 'session/wave' and earlier.part('refused'):   # a read that did not count changes nothing
                 continue
             if earlier.call == 'session/wave' or earlier.request.get('wave_step'):
@@ -194,9 +219,9 @@ class Session:
         return '?'
 
     def compared(self, row, n=None):
-        """The two pictures of a note: after a move and before the touch the planning picture is the first one; before a plan it is the last judged picture. N: which picture of the request the note is about,
-        None when the files do not say it."""
-        first = self._last_judged(row) if row.call == 'plan' else self._planning(row)
+        """The two pictures that the service compared (core.py: _judge, _gate, _before_plan). The first one is the live picture of the move for a `result`, the planning picture for a `confirm`, and the last
+        judged picture for a `plan`. N: which picture of the request the note is about, None when the files do not say it."""
+        first = {'result': self._live, 'confirm': self._planning, 'plan': self._last_judged}.get(row.call, lambda _: '?')(row)
         if n is None and len(row.frames) != 1:
             return first, 'one of ' + ', '.join(self.picture(row, k) for k in range(len(row.frames))) if row.frames else '?'
         return first, self.picture(row, n or 0)
@@ -245,10 +270,10 @@ class Session:
 
     @staticmethod
     def stop_of(row):
-        """(code, reason) when the answer says that auto-wave has stopped, else None. Two answers say `may_continue: false` and are no stop: after a GO the move is open (no reason), and the wait for the next
-        picture of a move has the code of its wish."""
+        """(code, reason) when the answer says that auto-wave has stopped, else None. Three answers say `may_continue: false` and are no stop: after a GO the move is open (no reason), the wait for the next
+        picture of a move has the code of its wish, and a refused `confirm` can ask for one more live picture (`again`): that one can still get the GO. If it does not come, the next answer has the stop."""
         auto = row.part('auto')
-        if auto.get('may_continue') is not False or auto.get('reason') is None:
+        if auto.get('may_continue') is not False or auto.get('reason') is None or row.call == 'confirm' and row.part('again'):
             return None
         if row.call == 'result' and row.answer.get('again_ms') is not None and auto.get('code') == row.part('again').get('code'):
             return None
@@ -262,7 +287,7 @@ class Session:
                 out += self._line_event(clock, name, text)
             notes, n = sum(text.startswith(NOTE) for *_, text in row.lines), 0
             for _, clock, name, text in row.lines:   # the service looks at the pictures of a request in their order: as many notes as pictures = one for each
-                out += self._line_event(clock, name, text, row, n if notes == len(row.frames) else None)
+                out += self._line_event(clock, name, text, None if row.gap else row, n if notes == len(row.frames) else None)
                 n += text.startswith(NOTE)
             if row.call == 'confirm' and isinstance(row.request.get('plan'), str):
                 tries[row.request['plan']] += 1
@@ -283,7 +308,7 @@ class Session:
         for _, clock, name, text in self.rest:   # of a request that has no line yet, or never got one
             out += self._line_event(clock, name, text)
             if text == 'session stop' and self.rows[-1].call != 'session/stop':   # the service writes it again when the next session begins
-                out.append((clock, '-', 'end', 'a new session began'))
+                out.append((clock, '-', 'end', '?: the last line of bridge.jsonl cannot be read' if self.open_end else 'a new session began'))
         return out
 
     def _line_event(self, clock, name, text, row=None, n=None):
@@ -324,6 +349,7 @@ class Session:
         refused = [str(row.refused or '?') for row in self.rows if row.part('refused')]
         looks = [row.part('again').get('code') for row in self.rows if row.call == 'result' and not row.part('refused') and row.part('again').get('code') not in (None, 'board_moves')]
         plan_looks = [row.part('need')['code'] for row in self.rows if row.call == 'plan' and row.part('need').get('code')]
+        asks = [str(row.part('again').get('code', '?')) for row in confirms if row.part('refused') and row.part('again')]
         return [
             ('GO', both(len(gos), re.escape(GO_LINE)) + (f'; one confirm for each GO: {"no (" + "; ".join(more) + ")" if more else "yes"}' if gos else '')),
             ('age_ms of each GO', ', '.join(f'{row.name} {row.answer.get("age_ms", "?")}' for row in gos) or '-'),
@@ -337,6 +363,7 @@ class Session:
             ('icon_read', str(len(reads)) + names(reads)),
             ('enemy_rule', both(refused.count('enemy_rule'), r'\S+ refused enemy_rule: ')),
             ('auto stop', kinds('auto stop')),
+            ('asks for another picture', str(len(asks)) + names(asks)),
             ('refused', str(len(refused)) + names(refused)),
             ('failed', str(sum(word == 'failed' for _, _, word, _ in events))),
             ('pictures that came', f'{sum(len(row.frames) for row in self.rows)}, ' + (f'{len(twice)} MORE THAN ONE TIME: {"; ".join(twice)}' if twice else 'no picture two times')),
@@ -347,6 +374,8 @@ class Session:
         events = self.events()
         out = [f'SESSION {self.folder.resolve().name} | {self.rows[0].clock} to {self.rows[-1].clock} | {len(self.rows)} requests: ' + ', '.join(f'{call} {n}' for call, n in calls.items()), '',
                f'{"time":<9} {"plan":<5} {"event":<10} what']
+        if calls['session/start'] > 1:   # the service cannot write such a file, a person can
+            out.insert(1, f'NOTE bridge.jsonl holds {calls["session/start"]} sessions: each count is a sum, and a name (t001, f1, a file) can belong to another one of them')
         out += [f'{clock:<9} {name:<5} {word:<10} {text}' for clock, name, word, text in events]
         out += ['', 'COUNTS'] + [f'{label:<31} {text}' for label, text in self.counts(events)]
         out += [f'  {name} line {number}: {why}: {text[:SHOWN]}{" ..." if len(text) > SHOWN else ""}' for name, number, why, text in self.unread]

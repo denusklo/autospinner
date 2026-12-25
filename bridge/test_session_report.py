@@ -1,4 +1,5 @@
-"""Work order 139 (issue #89): the table of one session. Typed lines in the form of core.py, pictures of a few bytes: no service, no recording, no device (skipped without the recordings: none)."""
+"""Work order 139 (issue #89): the table of one session. Typed lines in the form of core.py and pictures of a few bytes. One class runs the real service on the frames of test_bridge.py. No recording, no
+device (skipped without the recordings: none)."""
 import contextlib
 from hashlib import sha256
 import io
@@ -68,7 +69,7 @@ class Service:
     def go(self, name, plan, picture, age=141, auto=None, ticket=None):
         ticket = ticket or f'ticket-{self.tenths}'
         self.row('ticket', dict(plan=plan), dict(ticket=ticket))
-        gate = f'drag-gate-{self.tenths}.raw'
+        gate = f'drag-gate-{1798423200 * 10 ** 9 + self.tenths * 10 ** 8}.raw'   # the time in nanoseconds, as core.py names it
         self.say(gate, f'{name}.ref.raw | {name}.log | animated=none | guard one drag from (2, 2), 27 moves')
         self.say(gate, f'GO given to the app, {age / 1000:.3f} s after the ticket; the app touches within {3000 - age} ms or not at all')
         (self.folder / gate).write_bytes(picture[0])
@@ -93,9 +94,11 @@ class Service:
         (self.folder / gate).with_suffix('.post.raw').write_bytes(picture[0])
         self.row('result', dict(plan=plan, touch='sent', down_to_up_ms=took), dict(wave=wave, sub_wave=sub, settled=True, board_changed=True, why=why or SAME, enemy_hp='81%', auto=auto, frame_ids=[picture[1]]), picture[0])
 
-    def write(self):
-        (self.folder / 'bridge.jsonl').write_text(''.join(line + '\n' for line in self.journal), encoding='utf-8')
-        (self.folder / 'actions.log').write_text(''.join(line + '\n' for line in self.log), encoding='utf-8')
+    def write(self, cut_journal=None, cut_log=None):
+        """CUT_JOURNAL, CUT_LOG: how many characters of the last line stay; it has no line feed then."""
+        for name, lines, cut in (('bridge.jsonl', self.journal, cut_journal), ('actions.log', self.log, cut_log)):
+            text = ''.join(line + '\n' for line in lines)
+            (self.folder / name).write_text(text if cut is None else text[:len(text) - len(lines[-1]) - 1 + cut], encoding='utf-8')
         return session_report.Session(self.folder)
 
 
@@ -232,13 +235,30 @@ class AutoWave(Folders):
         s.judged('aa', gate, picture(7), 'unknown', 'same', ['wave unknown: ' + MOVED, SAME[1]], stopped('picture_moved', 'the wave is unknown: ' + MOVED))
         s.refuse('plan', 'auto_stopped', 'auto-wave has stopped', picture(8), auto=stopped('picture_moved', 'the wave is unknown: ' + MOVED), device={})
         post = gate.replace('.raw', '.post.raw')
-        self.assertEqual(self.events('again', 'note', 'result', 'auto stop'), [
+        self.assertEqual(self.events('again', 'note', 'result', 'auto stop'), [   # core._judge compares the picture after the move with the LIVE picture (f2), not with the planning picture t001.ref.raw
             *(('t001', 'again', f'looks again ({n} of 3): picture_moves: the enemy is not clear: {MOVED}') for n in (1, 2, 3)),
-            ('t001', 'note', f'coins: t001.ref.raw AND {post} (f7) | wave unsure: {MOVED}'),
-            ('t001', 'result', f'touch sent, DOWN to UP 980 ms (the list has 944 ms), board changed yes, enemy HP 81%; wave unknown: {MOVED}; {SAME[1]} | pictures: t001.ref.raw and {post} (f7)'),
+            ('t001', 'note', f'coins: {gate} (f2) AND {post} (f7) | wave unsure: {MOVED}'),
+            ('t001', 'result', f'touch sent, DOWN to UP 980 ms (the list has 944 ms), board changed yes, enemy HP 81%; wave unknown: {MOVED}; {SAME[1]} | pictures: {gate} (f2) and {post} (f7)'),
             ('t001', 'auto stop', 'picture_moved: the wave is unknown: ' + MOVED)])   # the refused plan after it repeats the same stop: one line
         counts = self.counts()
         self.assertEqual((counts['looks again'], counts['a reading that decides nothing'], counts['auto stop']), ('3 (picture_moves 3)', '1 (coins 1)', '1 (picture_moved 1)'))
+
+    def test_the_live_picture_of_a_move_is_the_one_that_got_the_go(self):
+        """A live picture that was refused, and the GO of an older move, are not the picture of this move. Without the line of the GO nobody knows it: `?`."""
+        s = self.service
+        s.start('auto-wave')
+        s.plan('t001', 'aa', picture(1), auto=GOES)
+        s.judged('aa', s.go('t001', 'aa', picture(2), auto=OPEN), picture(3))
+        s.plan('t002', 'bb', picture(4), auto=GOES)
+        s.refuse('confirm', 'gate_refused', 'x', picture(5), name='t002', plan='bb')
+        gate = s.go('t002', 'bb', picture(6), auto=OPEN)
+        s.say('t002', NOTE)
+        s.judged('bb', gate, picture(7), 'unknown', 'same', ['wave unknown: ' + MOVED, SAME[1]], stopped('picture_moved', 'the wave is unknown: ' + MOVED))
+        post = gate.replace('.raw', '.post.raw')
+        self.assertEqual(self.events('note'), [('t002', 'note', f'coins: {gate} (f6) AND {post} (f7) | wave unsure: {MOVED}')])
+        s.journal = [line for line in s.journal if not ('"go": true' in line and '"plan": "bb"' in line)]
+        self.assertEqual(self.events('note'), [('t002', 'note', f'coins: ? AND {post} (f7) | wave unsure: {MOVED}')])
+        self.assertTrue(self.events('result')[-1][2].endswith(f' | pictures: ? and {post} (f7)'))
 
     def test_a_note_before_the_touch_names_a_picture_that_nobody_saved(self):
         """core._gate refuses the live picture before drag.py can save it."""
@@ -251,8 +271,26 @@ class AutoWave(Folders):
                  again={'code': 'picture_moves', 'phone': 'x', 'after_ms': 400, 'try': 1, 'of': 5}, plan='aa', ticket='k')
         self.assertEqual(self.events('note', 'refused', 'auto stop'), [
             ('t001', 'note', 'coins: t001.ref.raw AND f2: NOT SAVED | wave unsure: ' + MOVED),
-            ('t001', 'refused', 'confirm wave_not_same: the enemy is not surely the one of the last frame | asks for another picture (1 of 5): picture_moves'),
-            ('t001', 'auto stop', 'wave_not_same: confirm was refused: wave_not_same')])
+            ('t001', 'refused', 'confirm wave_not_same: the enemy is not surely the one of the last frame | asks for another picture (1 of 5): picture_moves')])
+
+    def test_a_confirm_that_asks_for_another_picture_is_no_stop(self):
+        """Review 139, L7: the next picture gets the GO and nobody taps, so the count of the stops was higher than what the owner sees. The stop counts when it stays: the last try, or no other picture."""
+        late = stopped('capture_too_old', 'confirm was refused: capture_too_old')
+        for then, stops in (('go', '0'), ('last try', '1 (capture_too_old 1)'), ('no other picture', '1 (capture_too_old 1)')):
+            with self.subTest(then):
+                s = self.service = Service(self.tmp / then)
+                s.start('auto-wave')
+                s.plan('t001', 'aa', picture(1), auto=GOES)
+                for n in (1, 2):
+                    s.refuse('confirm', 'capture_too_old', 'x', picture(1 + n), name='t001', auto=late, again={'code': 'too_old', 'phone': 'x', 'after_ms': 400, 'try': n, 'of': 3}, plan='aa')
+                if then == 'go':
+                    s.judged('aa', s.go('t001', 'aa', picture(4), auto=OPEN), picture(5))
+                elif then == 'last try':
+                    s.refuse('confirm', 'capture_too_old', 'x', picture(4), name='t001', auto=late, plan='aa')
+                else:
+                    s.refuse('plan', 'auto_stopped', 'auto-wave has stopped', picture(4), auto=late, device={})
+                counts = self.counts()
+                self.assertEqual((counts['asks for another picture'], counts['auto stop'], len(self.events('auto stop'))), ('2 (too_old 2)', stops, int(stops[0])))
 
     def test_a_note_before_a_plan_has_the_last_judged_picture(self):
         s = self.service
@@ -401,6 +439,79 @@ class Lines(Folders):
         self.assertIn(': ' + 'x' * session_report.SHOWN + ' ...', out)
         self.assertIn('| 2 requests: session/start 1, plan 1\n', out)   # the good lines still count
 
+    def test_a_cut_last_line_is_counted_and_shown(self):
+        """Review 139, L3: a line of the log that was cut after its second bar still had three parts, so the report took it for a whole line and counted nothing."""
+        s = self.service
+        s.start('auto-wave')
+        s.plan('t001', 'aa', picture(1), auto=GOES)
+        s.say('t001', NOTE)
+        last = s.log[-1]
+        for keep in (len(last), last.index('decides n') + 9, last.index(' | ') + 1, 3):   # without its line feed only; in the text; in the name; in the time
+            with self.subTest(keep):
+                s.write(cut_log=keep)
+                code, out, err = run(s.folder)
+                self.assertEqual((code, err), (0, ''))
+                self.assertRegex(out, r'(?m)^a reading that decides nothing +0$')
+                self.assertRegex(out, r'(?m)^lines that cannot be read +1$')
+                self.assertIn(f'\n  actions.log line {len(s.log)}: the line is cut (no line feed at its end): {last[:min(keep, session_report.SHOWN)]}', out)
+        s.write()
+        self.assertRegex(run(s.folder)[1], r'(?m)^lines that cannot be read +0$')
+
+    def test_no_reason_for_an_end_that_the_journal_cannot_show(self):
+        """The last line of the journal is the `session/stop` of the app, and it is cut. No new session began."""
+        s = self.service
+        s.start()
+        s.say('bridge', 'session stop')
+        s.row('session/stop', {}, dict(stopped=True, folder='x'))
+        ends = lambda session: [text for _, _, word, text in session.events() if word == 'end']   # noqa: E731
+        for keep in (40, len(s.journal[-1])):
+            with self.subTest(keep):
+                session = s.write(cut_journal=keep)
+                self.assertEqual(ends(session), ['?: the last line of bridge.jsonl cannot be read'])
+                self.assertEqual([(name, number) for name, number, *_ in session.unread], [('bridge.jsonl', 2)])
+        self.assertEqual(ends(s.write()), ['the app ended the session'])
+        s.journal.insert(1, 'x')   # a bad line that is not the last one hides nothing about the end
+        self.assertEqual(ends(s.write()), ['the app ended the session'])
+
+    def test_a_line_that_cannot_be_read_hides_the_names_of_a_note(self):
+        """The line can be a later judgement or a wave step, and a line of the log before the next request can belong to it: `?`, and no name of an older picture."""
+        s = self.service
+        s.start('auto-wave')
+        s.plan('t001', 'aa', picture(1), auto=GOES)
+        gate = s.go('t001', 'aa', picture(2), auto=OPEN)
+        s.judged('aa', gate, picture(3))
+        good = len(s.journal)
+        s.row('ticket', dict(plan='aa'), dict(ticket='k'))
+        s.say('bridge', NOTE)
+        s.refuse('plan', 'wave_not_same', 'x', picture(4), device={})
+        first = lambda: [text.partition(' | ')[0] for _, _, text in self.events('note')]   # noqa: E731
+        self.assertEqual(first(), [f'coins: {gate.replace(".raw", ".post.raw")} (f3) AND f4: NOT SAVED'])
+        s.journal.insert(good, '{"time": ')         # before the ticket: the note belongs to the plan, and the judged picture is not sure
+        self.assertEqual(first(), ['coins: ? AND f4: NOT SAVED'])
+        s.journal[good:good + 2] = s.journal[good + 1:good - 1:-1]   # directly before the plan: the note can belong to this line
+        self.assertEqual(first(), ['coins: ? AND ?'])
+
+    def test_two_sessions_in_one_file(self):
+        """The service cannot write this, a person can. The counts are sums, and the last judged picture of the first session is none of the second one."""
+        s = self.service
+        for name, plan, n in (('t001', 'aa', 1), ('t002', 'bb', 4)):
+            s.start('auto-wave')
+            if n > 1:
+                s.say('bridge', NOTE)
+                s.refuse('plan', 'wave_not_same', 'x', picture(9), device={})
+            s.plan(name, plan, picture(n), auto=GOES)
+            s.judged(plan, s.go(name, plan, picture(n + 1), auto=OPEN), picture(n + 2))
+        s.write()
+        code, out, err = run(s.folder)
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(out.split('\n')[1], 'NOTE bridge.jsonl holds 2 sessions: each count is a sum, and a name (t001, f1, a file) can belong to another one of them')
+        self.assertRegex(out, r'(?m)^GO +2; ')
+        self.assertRegex(out, r' note +coins: \? AND f9: NOT SAVED \| ')
+        one = self.service = Service(self.tmp / 'one')
+        one.start()
+        one.write()
+        self.assertNotIn('NOTE bridge.jsonl holds', run(one.folder)[1])
+
     def test_two_files_that_do_not_agree(self):
         """A line that one file has lost is said, it is not taken for a zero."""
         s = self.service
@@ -537,6 +648,66 @@ class NoTable(Folders):
         self.service.row('result', dict(plan='aa', touch='sent'), dict(wave='changed', sub_wave='same', why=[1], board_changed=[]))   # a list where the service has yes, no or nothing
         self.service.write()
         self.refused(self.service.folder, 'fault: TypeError')
+
+
+class RealService(unittest.TestCase):
+    """The two names of a note against the two pictures that core.py really gave to its rule: the service of this repository over HTTP, with the frames and the helpers of test_bridge.py."""
+
+    @classmethod
+    def setUpClass(cls):
+        import test_bridge   # it loads the tools: only this class needs them
+        cls.real = test_bridge
+        test_bridge.Looks.setUpClass()
+        cls.addClassCleanup(test_bridge.Looks.tearDownClass)
+
+    def setUp(self):
+        self.rig, self.noted = self.real.Looks(), []
+        self.rig.setUp()
+        self.addCleanup(self.rig.doCleanups)
+        core, rule, note = self.real.core, self.real.wave_look.judge_frames, self.real.core.Bridge._note
+
+        def judge(before, after, **more):
+            verdict = rule(before, after, **more)
+            verdict.pictures = before, after
+            return verdict
+
+        def noted(bridge, session, name, verdict):
+            if verdict.note:
+                self.noted.append(verdict.pictures)
+            return note(bridge, session, name, verdict)
+        for owner, name, new in ((self.real.wave_look, 'judge_frames', judge), (core.Bridge, '_note', noted)):
+            self.enterContext(self.real.patch.object(owner, name, new))
+
+    def names(self):
+        """[(first, second)] of the notes of this session: the files that hold the pictures that the rule got, and what the report says."""
+        folder = self.rig.session.folder
+        files = {path.name: self.real.drag.raw_frame(path.read_bytes()) for path in folder.glob('*.raw')}
+        true = [tuple(next((name for name, frame in files.items() if (frame == picture).all()), 'NOT SAVED') for picture in pictures) for pictures in self.noted]
+        said = [text.partition(' | ')[0].partition(': ')[2].split(' AND ') for _, _, word, text in session_report.Session(folder).events() if word == 'note']
+        return true, [tuple('NOT SAVED' if text.endswith('NOT SAVED') else text.partition(' (')[0] for text in pair) for pair in said]
+
+    def test_the_two_pictures_after_a_move(self):
+        """Review 139, M1: the report named the planning picture, and the service had compared the live one."""
+        look, rig = dict(count=(1, 250)), self.rig
+        plan = rig.move(80, **look)
+        self.assertEqual(rig.judged(plan, rig.shot(60, self.real.other_board(), art=200, **look))['auto']['code'], 'picture_moved')
+        true, said = self.names()
+        self.assertEqual((len(true), said), (1, true))
+        self.assertRegex(' '.join(true[0]), r'^(drag-gate-\d{19})\.raw \1\.post\.raw$')
+
+    def test_the_two_pictures_before_a_touch_and_before_a_plan(self):
+        look, rig = dict(count=(1, 250)), self.rig
+        rig.auto(rig.shot(80, **look))
+        plan = rig.app.plan(rig.shot(80, **look))['plan']
+        self.assertEqual(rig.app.confirm(plan, lambda: rig.shot(80, sky=230, **look))['refused']['code'], 'wave_not_same')
+        self.assertEqual(self.names(), ([('t001.ref.raw', 'NOT SAVED')],) * 2)
+        self.noted.clear()
+        plan = rig.move(80, **look)
+        self.assertTrue(rig.after(plan, rig.shot(60, self.real.other_board(), **look))['auto']['may_continue'])
+        self.assertEqual(rig.app.plan(rig.shot(60, self.real.other_board(), art=200, **look))['need']['code'], 'picture_moves')
+        true, said = self.names()
+        self.assertEqual((len(true), said), (1, true))
+        self.assertRegex(' '.join(true[0]), r'^drag-gate-\d{19}\.post\.raw NOT SAVED$')
 
 
 class Words(unittest.TestCase):

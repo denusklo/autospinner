@@ -167,7 +167,7 @@ def too_old(t):
     """The first picture is too old for the service; the second Go of the user has a new ticket and a new picture."""
     t.start()
     plan = t.plan(raw(filled(80)))
-    assert t.confirm(plan, raw(filled(80)), late=3.0)['refused']['again'] == 'fresh_frame'
+    assert t.confirm(plan, raw(filled(80)), late=3.01)['refused']['again'] == 'fresh_frame'
     said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
     assert said['settled']
     t.plan(frame=said['frame_ids'][-1])
@@ -379,7 +379,7 @@ def auto_again_slow(t):
     picture gets the GO."""
     t.auto()
     plan = t.plan(raw(filled(80)))
-    said = t.confirm(plan, raw(filled(80)), late=3.0)
+    said = t.confirm(plan, raw(filled(80)), late=3.01)
     assert (said['refused']['code'], said['again']['code'], said['again']['try']) == ('capture_too_old', 'too_old', 1), said
     assert t.move(plan, raw(filled(80)), frame(other(), **NEW_WAVE))['wave'] == 'changed'
     t.say('session/stop')

@@ -378,7 +378,8 @@ class HelperTest {
     @Test
     fun `after the list has gone out every broken answer is uncertain, never not sent`() {
         val broken = listOf(
-            "sent", "sent 1 2", "sent a b c d e f g", "sent 5 105 100 100000 0 0", "sent 5 105 100 100000 0 0 8000 1", "sent -5 105 100 100000 0 0 8000", "sent +5 105 100 100000 0 0 8000", "sent 5 105 100 100000 0 0 99999999999999999999",
+            "sent", "sent 1 2", "sent a b c d e f g h", "sent 5 105 100 100000 0 0 8000", "sent 5 105 100 100000 0 0 8000 8000 1", "sent -5 105 100 100000 0 0 8000 8000", "sent +5 105 100 100000 0 0 8000 8000",
+            "sent 5 105 100 100000 0 0 8000 99999999999999999999", // seven numbers: the line of a helper from before work order 137 (the smallest gap before a MOVE is the eighth)
             "done", "frame recorder true true x", "fault the finger", "", "late", "late 5 105 100",
         )
         for (answer in broken) {
@@ -387,8 +388,8 @@ class HelperTest {
         }
         // The app asks the rule of the times itself: `sent` with times that are late is not sent, and `late` is never sent.
         fun said(answer: String) = start(says("${Loop.HELLO} 0", WHERE, answer)).play(list, Long.MAX_VALUE)
-        assertEquals(5L to 105L, (said("sent 5 105 100 100000 0 0 8000") as Played.Sent).let { it.downMs to it.upMs })
-        for (late in listOf("sent 5 105 100 100000 8001 0 8000", "sent 5 114 100 108001 0 0 8000", "sent 5 4856 4850 4850001 0 0 8000", "sent 5 4856 4850 4850000 0 0 8000", "late 5 105 100 100000 0 0 8000", "late 5 105 100 100000 9000 0 8000"))
+        assertEquals(5L to 105L, (said("sent 5 105 100 100000 0 0 8000 8000") as Played.Sent).let { it.downMs to it.upMs })
+        for (late in listOf("sent 5 105 100 100000 8001 0 8000 8000", "sent 5 114 100 108001 0 0 8000 8000", "sent 5 4856 4850 4850001 0 0 8000 8000", "sent 5 4856 4850 4850000 0 0 8000 8000", "late 5 105 100 100000 0 0 8000 8000", "late 5 105 100 100000 9000 0 8000 8000"))
             assertTrue(late, (said(late) as Played.Uncertain).why.startsWith("late: "))
     }
 

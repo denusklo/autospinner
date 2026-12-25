@@ -368,7 +368,7 @@ class ClientTest {
         assertEquals(2, touches())
         assertEquals(listOf("sent", "sent", "sent", "sent"), told(service))
         assertEquals("the windows go and come for each move", listOf(2, 2), listOf(log.count { it == "away" }, log.indices.count { log[it] == "UP" && log[it - 1] == "away" && log[it + 1] == "unhide" }))
-        assertTrue(last!!.status, last!!.status.startsWith("W1 | The wave has changed"))
+        assertEquals("the short text of the answer (`auto.phone`), not a text of the app", "W1 | The wave changed. Read the enemy, then tap Next wave.", last!!.status)
     }
 
     @Test
@@ -430,7 +430,7 @@ class ClientTest {
         assertEquals(listOf(Tone.LOOK, "W1 | Look at the game. No rule: I read the enemy text, and it has no rule for this wave (the PC cannot name the icon)"), listOf(question.tone, question.status))
         assertNull("the place of the key that asked is dead in the question", question.enemy)
         assertEquals(listOf("W2 | Look at the game. The PC cannot name the enemy icon. Read the enemy text. Then tap Enemy read.", "Enemy read"), listOf(last!!.status, last!!.enemy!!.label))
-        assertTrue("the wave changed: the bar said that the word about the enemy is gone", said.any { it.startsWith("W1 | ${Presenter.UNREAD} The wave has changed") })
+        assertTrue("the wave changed: the bar said that the word about the enemy is gone", "W1 | ${Presenter.UNREAD} The wave changed. Read the enemy, then tap Next wave." in said)
         assertTrue(said.toString(), "Wave 1. Enemy read: no rule" in said)
     }
 

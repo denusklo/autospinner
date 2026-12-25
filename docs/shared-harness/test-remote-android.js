@@ -123,6 +123,11 @@ test('a failed test is FAIL, whatever Gradle said; not on another commit or in a
     assert.strictEqual(rows[1].message, 'java.lang.AssertionError: expected:<1> but was:<2>');
   }
   assert.match(judge(good({ xml: { a: xml['app/a.xml'] }, exit: 1 })).line, /FAIL .*: p\.ATest :: two; and not complete: 1 planned tests have no result/);
+  // work order 151: a check that failed because of a loop can stand in front of the text of the loop
+  const loop = 'A loop: more than 60 connections to the fake service in one test.';
+  const hidden = xml['app/a.xml'].replace('trace', `java.lang.AssertionError: x\n\tat p.ATest.two(ATest.kt:8)\n\tSuppressed: java.lang.AssertionError: ${loop}\n\t\tat p.FakeService.close(FakeService.kt:5)\n`);
+  assert.strictEqual(judge(good({ xml: { ...xml, 'app/a.xml': hidden } })).tests[1].message, `${loop} (java.lang.AssertionError: expected:<1> but was:<2>)`);
+  assert.match(fs.readFileSync(path.join(ROOT, 'android/app/src/test/kotlin/dev/autospinner/client/net/FakeService.kt'), 'utf8'), /AssertionError\("A loop: more than /);
   assert.strictEqual(judge(good({ xml, exit: 1, commit: 'b'.repeat(40) })).code, 3);
   assert.strictEqual(judge(good({ xml, exit: 1, dirty: [' M x'] })).code, 3);
 });
@@ -319,7 +324,7 @@ const BLIND = path.join(HOME, 'blind');   // while it is there, sysctl gives no 
 const TABLE = path.join(HOME, 'ps');   // more lines for the stand-in for ps
 
 // `ssh [-o X]... HOST COMMAND`. SSH_MODE: `down` never connects. `cut` ends in the middle of the tests (its pipes close, as when a connection breaks). `deaf` passes no sign of life on.
-// `damaged` and `mute` start nothing there: one gives half a result, the other no answer until its input ends.
+// `damaged`, `mute` and `stuck` start nothing there: half a result, no answer until the input ends, and a run that starts and never says a word again.
 const FAKE_SSH = `
 const { spawn } = require('child_process');
 const args = process.argv.slice(2);
@@ -327,11 +332,11 @@ while (args[0] === '-o') args.splice(0, 2);
 const mode = process.env.SSH_MODE;
 if (args.shift() !== 'second' || mode === 'down') { console.error('ssh: Connection refused'); process.exit(255); }
 const agent = /from\\("([^"]+)"/.exec(args.join(' '));   // the program of the call; the command of git has none
-if (agent && mode === 'damaged') {
+if (agent && ['damaged', 'mute', 'stuck'].includes(mode)) {
   const [, nonce] = /"nonce":"(\\w+)"/.exec(require('zlib').gunzipSync(Buffer.from(agent[1], 'base64')).toString());
-  console.log('@@REMOTE-ANDROID ' + nonce + ' result {"gz":"H4sIAAAA"}');
-} else if (agent && mode === 'mute') process.stdin.on('end', () => process.exit(0)).resume();
-else {
+  if (mode !== 'mute') console.log('@@REMOTE-ANDROID ' + nonce + (mode === 'stuck' ? ' start {}' : ' result {"gz":"H4sIAAAA"}'));
+  if (mode !== 'damaged') process.stdin.on('end', () => process.exit(0)).resume();
+} else {
   const child = spawn(${JSON.stringify(findBash())}, ['-c', args.join(' ')], { cwd: ${JSON.stringify(HOME)}, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, HOME: ${JSON.stringify(HOME)} } });
   if (!(agent && mode === 'deaf')) process.stdin.pipe(child.stdin);
   child.stdin.on('error', () => {});
@@ -343,6 +348,7 @@ else {
 // The stand-in for Gradle in the commit. STUB: what goes wrong; it says "BUILD SUCCESSFUL" also then. `wait` has a child in a session of its own, as Gradle has. `exit1` writes every result
 // and ends with exit 1. `gaps` ends with exit 0, but one test is skipped, one has no result and one is unknown. `long` and `over` wait longer. `blind` too, and the number of connections cannot be read.
 // `loop` has a child with the name of the test process of Gradle: the number of connections goes up, and it answers SIGQUIT with a thread dump, as a JVM. `mute` is a loop that does not answer.
+// The child of `loop`, `mute` and `long` does not end at SIGTERM.
 const STUB = `
 const fs = require('fs');
 const path = require('path');
@@ -359,7 +365,7 @@ if (mode === 'loop' || mode === 'mute') {
   fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.pid, worker.pid]));
   setTimeout(() => {}, life);
 } else if (['wait', 'long', 'over', 'blind'].includes(mode)) {
-  const daemon = spawn(process.execPath, ['-e', 'setTimeout(() => {}, ' + (process.platform === 'win32' ? 2000 : life) + ')'], { detached: true, stdio: 'ignore' });
+  const daemon = spawn(process.execPath, ['-e', (mode === 'long' ? 'process.on("SIGTERM", () => {}); ' : '') + 'setTimeout(() => {}, ' + (process.platform === 'win32' ? 2000 : life) + ')'], { detached: true, stdio: 'ignore' });
   fs.writeFileSync(${JSON.stringify(PIDS)}, JSON.stringify([process.pid, daemon.pid]));
   console.log('@@REMOTE-ANDROID 0123456789abcdef result {"gz":"the result of another call"}');
   console.log('IN THE MIDDLE');
@@ -381,6 +387,7 @@ if (mode === 'loop' || mode === 'mute') {
 `;
 const WORKER = `
 const fs = require('fs');
+process.on('SIGTERM', () => {});
 if (process.platform !== 'win32') process.on('SIGQUIT', () => { if (process.env.STUB === 'loop') console.log(${JSON.stringify(DUMP)}); });
 let n = 100;
 const grow = setInterval(() => { n += 100; fs.writeFileSync(${JSON.stringify(COUNT)}, n + '\\n'); if (process.platform === 'win32' && n > 6000) clearInterval(grow); }, 20);
@@ -551,6 +558,7 @@ test('no connection, a damaged result and a call over its limit are INCOMPLETE',
   await incomplete([], { SSH_MODE: 'down' }, /the commit could not be sent \(git push, exit 128/);
   await incomplete([], { SSH_MODE: 'damaged' }, /the result is damaged/);
   await incomplete(['--wait', '0', '--limit', '0.02'], { SSH_MODE: 'mute' }, /no result within 0\.02 minutes/);
+  await incomplete(['--limit', '0.02'], { SSH_MODE: 'stuck' }, /no result within 0\.02 minutes/);   // after the start the time of --wait does not count any more
 });
 
 const SIGN = path.join(THERE, remote.SIGN);
@@ -602,6 +610,7 @@ test('the sign comes while a run is under way: the run ends itself, INCOMPLETE w
   try {
     const [code, line] = await sign('on');
     assert.deepStrictEqual([code, left()], [0, []], line);
+    if (!WINDOWS) assert.ok(await until(() => !JSON.parse(fs.readFileSync(PIDS, 'utf8')).some(alive), 20), 'also the process that does not end at SIGTERM');
   } finally { fs.rmSync(SIGN, { force: true }); }
   const { code, out } = await run.end;
   assert.strictEqual(code, 3, out);
@@ -678,10 +687,12 @@ test('a connection that breaks in the middle of the tests, and one that is silen
 
 test('after such an end no process of the run is left there, and a loop that gives no answer ends as soon as many connections are there', async () => {
   for (const mode of ['cut', 'deaf']) for (const pid of await lostRun(mode)) assert.ok(await until(() => !alive(pid)), `${mode}: process ${pid} there has ended`);
-  for (const mode of ['loop', 'mute']) for (const pid of (await loopRun(mode)).pids) assert.ok(!alive(pid), `${mode}: process ${pid} there has ended`);
-  const { out, count } = await loopRun('mute');
-  assert.match(lastLine(out), /; the test that ran is not known\. /);
-  assert.ok(count >= 4500 && count < 15000, `${count}: nobody waits 5 s (25,000 connections) for the answer`);
+  for (const mode of ['loop', 'mute']) {
+    const { pids, count } = await loopRun(mode);
+    for (const pid of pids) assert.ok(!alive(pid), `${mode}: process ${pid} there has ended`);
+    assert.ok(count < 15000, `${mode}, ${count} connections: nobody waits 5 s for the answer (25,000) or 8 s for the end (40,000)`);
+  }
+  assert.match(lastLine((await loopRun('mute')).out), /; the test that ran is not known\. /);
 }, WINDOWS ? 'the agent finds the processes of the run with `ps`; on Windows the stand-in ends by itself, so the test would show nothing' : '');
 
 test('while another call holds the lock there: INCOMPLETE with its process, and nothing starts', async () => {

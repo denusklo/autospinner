@@ -406,11 +406,15 @@ function readResults(xml, started) {
     const cases = [...text.matchAll(/<testcase\b((?:\s+[\w:.-]+="[^"]*")*)\s*(?:\/>|>([\s\S]*?)<\/testcase>)/g)];
     if (!/<\/testsuite>\s*$/.test(text) || attribute(suite, 'tests') !== String(cases.length)) throw new Error(`the result file ${file} is not whole`);
     if (!(Date.parse(attribute(suite, 'timestamp')) >= started)) throw new Error(`the result file ${file} is not of this run`);
-    return cases.map(([, tag, body = '']) => ({
-      key: `${attribute(tag, 'classname')} :: ${attribute(tag, 'name')}`, className: attribute(tag, 'classname'), seconds: Number(attribute(tag, 'time')),
-      status: /<(failure|error)\b/.test(body) ? 'failed' : /<skipped\b/.test(body) ? 'skipped' : 'passed',
-      message: attribute((/<(?:failure|error|skipped)\b((?:\s+[\w:.-]+="[^"]*")*)/.exec(body) || [])[1] || '', 'message').split('\n')[0].slice(0, 300),
-    }));
+    return cases.map(([, tag, body = '']) => {
+      const said = attribute((/<(?:failure|error|skipped)\b((?:\s+[\w:.-]+="[^"]*")*)/.exec(body) || [])[1] || '', 'message').split('\n')[0];
+      const loop = /^\s*Suppressed: \S+ (A loop: .*)/m.exec(plain(body));   // FakeService.kt: a check that failed because of the loop can stand in front of it
+      return {
+        key: `${attribute(tag, 'classname')} :: ${attribute(tag, 'name')}`, className: attribute(tag, 'classname'), seconds: Number(attribute(tag, 'time')),
+        status: /<(failure|error)\b/.test(body) ? 'failed' : /<skipped\b/.test(body) ? 'skipped' : 'passed',
+        message: (loop ? `${loop[1]} (${said})` : said).slice(0, 300),
+      };
+    });
   });
 }
 

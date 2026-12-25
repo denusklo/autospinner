@@ -27,7 +27,7 @@ class RulesView(context: Context, private val fingers: Fingers, private val rest
     private val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
     init {
-        setBackgroundColor(0xF0101820.toInt())
+        setBackgroundColor(0xFF101820.toInt()) // not transparent: the board behind it has many colours, and nothing of the game must look like a part of the panel
         isClickable = true // a touch beside a key ends here
         val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         content.addView(head, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, HEAD_HEIGHT))
@@ -63,6 +63,7 @@ class RulesView(context: Context, private val fingers: Fingers, private val rest
                     text = key.label
                     maxLines = 2
                     gravity = Gravity.CENTER
+                    setPadding(6, 0, 6, 0)
                     setAutoSizeTextTypeUniformWithConfiguration(20, 34, 1, TypedValue.COMPLEX_UNIT_PX)
                     // marked: bright, with dark bold text; not marked: the blue of a key of the bar; grey: it cannot go with a marked value
                     setTextColor(if (key.tap == null) Color.GRAY else if (key.on) Color.BLACK else Color.WHITE)

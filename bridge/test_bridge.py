@@ -1464,6 +1464,10 @@ class WaveRules(Http):
         answer = self.app.confirm(plan['plan'], self.shot)
         self.assertEqual(answer['go'], False)
         self.assertEqual((answer['refused']['code'], answer['auto']['code']), ('rules_check', 'rules_check'), answer)
+        self.assertEqual((answer['rules_now'], 'rules' in answer), (dict(line='total 5+', open=True), False), answer)   # review 153, L11: a refused confirm says the rules too
+        self.ruled()
+        answer = self.app.confirm(self.app.plan(self.shot(60))['plan'], lambda: self.shot(75))   # a refused confirm that is the sign itself
+        self.assertEqual((answer['refused']['code'], answer['rules_now']), ('wave_not_same', dict(line='total 5+', open=True)), answer)
 
     def test_the_rules_in_the_answers_and_the_calls_of_before(self):
         """`rules` = `rules_now` = {line, open} in a session start, a wave step, `session/rules` and a result; a plan answer keeps its long list `rules` and has `rules_now`. The calls of before take

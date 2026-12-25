@@ -33,6 +33,7 @@ COLOURS = (('w', 'Water'), ('f', 'Fire'), ('g', 'Wood'), ('l', 'Light'), ('d', '
 FIVE = ('w', 'f', 'g', 'l', 'd')              # the five colours of a five-colour shield: Heart is no colour of it
 LINE, PLAIN, JOIN = 40, 'plain', ' \u00b7 '   # `rules.line`: its longest text, its text for no rule, and what stands between two rules
 HP_FLOORS = (35, 40, 50, 60, 70)             # percent of the team HP below which auto-wave stops (35 is the lowest that the service takes)
+ALWAYS = '--shield-rule'                      # the rule that `rules.line` always names when it is set
 LEFT_OUT = ('--move-time-ms', '--beam', '--max-path', '--start', '--end', '--arena')   # typed 469 times in the recorded commands; the PC tools do the same by themselves today (the design, section 2.4)
 
 
@@ -244,13 +245,16 @@ def parts(flags):
 
 
 def line(flags):
-    """`rules.line`: the rules of a wave in at most 40 characters for the status line of the app; `plain` for no rule. More rules than fit: the first ones and `+N` for the rest."""
+    """`rules.line`: the rules of a wave in at most 40 characters for the status line of the app; `plain` for no rule. More rules than fit: the first ones and `+N` for the rest.
+    The shield rule is never one of the rest (ALWAYS: a wrong shield rule hurts the most, and the owner must read it at each plan): it stands before the `+N`."""
     texts = parts(flags)
     if not texts:
         return PLAIN
-    for kept in range(len(texts), 0, -1):
-        text = JOIN.join(texts[:kept]) + (f'{JOIN}+{len(texts) - kept}' if kept < len(texts) else '')
-        if len(text) <= LINE or kept == 1:
+    named = [t for t in texts if ALWAYS in flags and t == parts({ALWAYS: flags[ALWAYS]})[0]]
+    for kept in range(len(texts), -1, -1):
+        shown = texts[:kept] + [t for t in named if t not in texts[:kept]]
+        text = JOIN.join(shown) + (f'{JOIN}+{len(texts) - len(shown)}' if len(shown) < len(texts) else '')
+        if shown and (len(text) <= LINE or kept <= 1 and not named):
             return text[:LINE]
 
 

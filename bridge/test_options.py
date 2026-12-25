@@ -194,8 +194,23 @@ class Line(unittest.TestCase):
 
     def test_more_rules_than_fit(self):
         flags = {'--first-combos': '5+', '--total-combos': '8+', '--first-wave-have': 'w,f', '--first-wave-no': 'g', '--clear-all': 'd', '--shield-rule': 'clear_none', '--max-moves': '16'}
-        self.assertEqual(options.line(flags), 'first 5+ \u00b7 total 8+ \u00b7 +5')
+        self.assertEqual(options.line(flags), 'first 5+ \u00b7 shield: clear none \u00b7 +5')
+        self.assertEqual(options.line({k: v for k, v in flags.items() if k != '--shield-rule'}), 'first 5+ \u00b7 total 8+ \u00b7 +4')
         self.assertEqual(options.line({'--first-wave-have': 'w,l,h', '--first-wave-no': 'f,g,d'}), 'must: Water, Light, Heart \u00b7 +1')
+
+    def test_the_shield_rule_is_always_named(self):
+        """Review 153, point 11: `first 8+ . never: 5 colours . +2` hid the shield rule. A wrong shield rule hurts the most (the design, section 5.2): the line names it at each plan."""
+        self.assertEqual(options.line({'--first-combos': '8+', '--first-wave-no': 'w,f,g,l,d', '--shield-rule': 'keep_one', '--max-moves': '32'}), 'first 8+ \u00b7 shield: keep 1 \u00b7 +2')
+        self.assertEqual(options.line({'--first-wave-have': 'w,f,g,d', '--first-wave-no': 'l,h', '--clear-all': 'w,f,g,d', '--shield-rule': 'clear_none'}), 'shield: clear none \u00b7 +3')
+        shields, rest = [c['value'] for c in WAVE['--shield-rule']['choices']], [r for r in WAVE.values() if r['id'] != '--shield-rule']
+        for shield in shields:   # each shield rule, with the longest text of each other row
+            flags = {'--shield-rule': shield}
+            for row in rest:
+                flags[row['id']] = max(values(row), key=lambda value: len(options.line({row['id']: value})))   # noqa: B023
+                text = options.line(flags)
+                self.assertIn(options.line({'--shield-rule': shield}), text.split(' \u00b7 '), text)
+                self.assertLessEqual(len(text), options.LINE, text)
+        self.assertEqual(options.line({'--shield-rule': 'keep:5', '--first-wave-have': 'w,f,g,d', '--first-wave-no': 'l,h'}), 'shield: keep:5 \u00b7 +2')   # also a value of another call
 
     def test_at_most_40_characters(self):
         """The longest text of each row alone, of each two rows, and of all rows."""

@@ -519,11 +519,11 @@ class Bridge:
     def _with_rules(self, s, name, answer):
         """The rules that count, in the answers of a session start, a wave step, `session/rules`, a plan and a result (also in a refusal): `{line, open}`. LINE: the rules in at most 40
         characters, made here (options.line), so that an app needs no table. OPEN: they are to check (`_rules_open`). The name is `rules_now` in each of these answers. `rules` has the same
-        object where no answer of before had that name; a plan answer keeps its long list `rules` of every option that the solver got."""
-        if s is None or name not in ('session/start', 'session/wave', 'session/rules', 'plan', 'result'):
+        object where no answer of before had that name; a plan answer keeps its long list `rules` of every option that the solver got. A refused confirm has `rules_now` too."""
+        if s is None or name not in ('session/start', 'session/wave', 'session/rules', 'plan', 'result') and not (name == 'confirm' and 'refused' in answer):
             return
-        answer['rules_now'] = dict(line=options.line(s.flags), open=self._rules_open(s))
-        if name != 'plan':
+        answer['rules_now'] = dict(line=options.line(s.flags), open=self._rules_open(s))   # (review 153, L11: also in a refused confirm, which can be the sign)
+        if name not in ('plan', 'confirm'):
             answer['rules'] = dict(answer['rules_now'])
 
     def set_rules(self, s, body, _frames, _received):

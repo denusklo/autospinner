@@ -248,6 +248,9 @@ class Desk:
         flags = fields['flags']
         for typed in ('--beam', '--max-path'):   # the size of the old search
             flags.pop(typed, None)
+        if '--use-team-ignores' in left and 'team' in fields:   # a field of the session, as --team
+            left.remove('--use-team-ignores')
+            fields['use_team_ignores'] = True
         if not rules:
             left, fields = left + [f'{k}={v}' for k, v in flags.items()], dict(flags={'--shield-rule': 'keep_one'})
         try:
@@ -265,7 +268,7 @@ class Desk:
         """The answer of the service for the planning frame of CASE in a new session."""
         raw = pixels(self.shots / case['file'])
         left = self.start(case, rules)
-        if replay_client.arena(raw):   # the first wave of the arena: the user has read the enemy
+        if replay_client.arena(raw) or 'defender' in self.fields:   # the first wave of the arena, or a defender that the operator named: the user has read the enemy
             self.app.read(self.another(raw), self.fields.get('defender', 'unlisted'))
         return dict(self.told(lambda: self.app.plan(raw), raw), left=left)
 
@@ -380,7 +383,7 @@ def chain(desk, answers, raw, start, colour_of, state, live=None, most=MOST):
     return rounds
 
 
-# ---- the commands ---------------------------------------------------------------------------------------------------------------------
+# ---- the passes (1) and (2) -------------------------------------------------------------------------------------------------------------
 def quiet():
     """This process and every process that it starts run below normal priority."""
     if sys.platform == 'win32':

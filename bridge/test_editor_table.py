@@ -282,6 +282,16 @@ class Opened(unittest.TestCase):
         self.assertIn('enhanced is not in the list of states', row['enhanced'][0]['answers'][0]['today'])
         self.assertEqual(content(self.review), before)
 
+    def test_the_recorded_options_that_the_app_can_set(self):
+        left = self.desk.start(dict(options=['--team=1-28', '--use-team-ignores', '--first-combos=5+', '--beam=800', '--dry']))
+        session = self.desk.session
+        self.assertEqual((session.team, session.ignores, session.flags, left), ('1-28', True, {'--first-combos': '5+'}, ['--dry']))
+        left = self.desk.start(dict(options=['--team=no-such-team', '--first-combos=5+']))   # the service does not take the team: the frame is asked without it, and the row says so
+        self.assertEqual((self.desk.session.team, self.desk.session.flags, left[0]), (None, {'--first-combos': '5+'}, 'team=no-such-team'))
+        self.assertFalse(session.folder.exists())   # 2 MB for each plan
+        self.desk.start(dict(options=['--first-combos=5+']), rules=False)
+        self.assertEqual(self.desk.session.flags, {'--shield-rule': 'keep_one'})
+
     def test_the_next_cell(self):
         start = self.start('two')
         rounds = self.chain('two', start, 'normal')

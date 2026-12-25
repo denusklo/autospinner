@@ -90,7 +90,7 @@ Puzzle waves (the old ladder 5+, 4+, 3+, shape only against the new floors; live
 Two ways to run it, both on the 86 boards (round 2 of review 70: the first version of this page gave only the first way, which is not what the tool runs live):
 
 - **With the work budget only** (4 000 000 states, no time cap, 8 workers). Repeatable.
-- **With the 8 s wall cap and cores - 1 workers (15 here), as `spin.sh` and `turn.py` run it** (`solver_bench.py run --targets autocap`, one run at a time on an idle machine). It depends on the machine and its load.
+- **With the 8 s wall cap and 15 workers, as `spin.sh` and `turn.py` run it** (work order 134: the split is 15 on every machine, see [platforms.md](platforms.md); the bench passes `cores - 1`, which is 15 on the development machine) (`solver_bench.py run --targets autocap`, one run at a time on an idle machine). It depends on the machine and its load.
 
 | Run | Limit | Boards with a plan | Live route fits the limit | Better than live | Same | Worse | No plan | Median states (max) | Median moves | Median first / total |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -117,7 +117,7 @@ Puzzle (`--combo-policy auto`, 7+ tried first, then the old ladder): `b1w3` 3 co
 - Waves with `--stop-rows`, `--stop-cell`, `--enhanced-cell`, `--avoid-clear`, `--no-solvable` or `--shock-bases` count as plain for the table (their flags go into every step), and no recorded board has them: unmeasured, like start/end.
 - Start/end waves: no recorded board (the turns were refused because of a special cell). The table for this kind is the same as for clear-all and is unproven. Sealed columns: no recorded board has them.
 - 27 turns without a plain board are not in the data (enhanced or special runes). `--mark-cells` boards are plain boards for the solver.
-- The numbers depend on the worker count (8 here, the tool uses one worker less than the number of cores) and on the work budget. A plan can differ with another count of workers. A constrained wave (colours, clear-all, start/end) needs about 1 million states for its typed 5+ step (relic wave 1: 2.7 to 3.3 s of the 8 s): on a slow or loaded machine that step is cut and the result is the wave's own plan, the old default. The wall time of the tool (8 s cap) is a second guard: on a slow machine the policy stops earlier and prints the best plan so far.
+- The numbers depend on the worker count (8 here; the tool uses a split of 15 on every machine since work order 134, before: one worker less than the number of cores) and on the work budget. A plan can differ with another count of workers. A constrained wave (colours, clear-all, start/end) needs about 1 million states for its typed 5+ step (relic wave 1: 2.7 to 3.3 s of the 8 s): on a slow or loaded machine that step is cut and the result is the wave's own plan, the old default. The wall time of the tool (8 s cap) is a second guard: on a slow machine the policy stops earlier and prints the best plan so far.
 - `reachable` is what the search found inside the budget. It is a lower bound and not a proof, except when the log says `NOT_FOUND by count`.
 - One team, one phone, ten sessions, mostly arena towers and one relic stage. Other stages can have other boards.
 

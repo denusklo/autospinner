@@ -73,8 +73,8 @@ async function endFamily(child) {
   send(alive(), 'SIGKILL');
 }
 
-/** '' when the Gradle version of the tree is installed in the store, else its name. The wrapper does not know --offline: a version that is not there it would download without a question.
- *  Its folder for an address has the MD5 of the address in base 36 as its name, and `ZIP.ok` in it when the version is whole. Another form of the settings than the usual one: not installed. */
+/** '' when the Gradle version of the tree is installed in the store, else its name. The wrapper does not know --offline: it would download a version that is not there.
+ *  The folder of a version has the MD5 of its address in base 36 as its name. `ZIP.ok` in it says that the version is whole. Settings in another form than the usual one count as "not installed". */
 function gradleMissing(tree, store) {
   let own = {};
   try { own = Object.fromEntries(fs.readFileSync(path.join(tree, 'android', 'gradle', 'wrapper', 'gradle-wrapper.properties'), 'utf8').split(/\r?\n/).map(line => line.split(/=(.*)/))); } catch (_) { /* no file: no version */ }

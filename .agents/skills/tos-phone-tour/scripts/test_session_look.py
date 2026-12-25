@@ -126,6 +126,18 @@ class Rows(Folder):
         self.assertEqual(code, 1)
         self.assertIn('NOTE the two files hold the same picture', out)
 
+    def test_two_pictures_of_the_app_prove_nothing_about_its_bar(self):
+        """The bar could be in both. One of the two must come from drag.py, with the overlay closed."""
+        for folder in ('one', 'two', 'run'):
+            (self.tmp / folder).mkdir()
+        (self.tmp / 'one/bridge.jsonl').write_text('{}\n', encoding='utf-8')
+        (self.tmp / 'two/bridge.jsonl').write_text('{}\n', encoding='utf-8')
+        a, b = self.a.read_bytes(), self.other(300).read_bytes()
+        for first, second, code in (('one/t001.ref.raw', 'one/t002.ref.raw', 1), ('one/t001.ref.raw', 'two/t001.ref.raw', 1), ('one/t001.ref.raw', 'run/ref.raw', 0), ('run/ref.raw', 'two/t001.ref.raw', 0)):
+            got, out, _ = run('rows', self.file(first, a), self.file(second, b))
+            with self.subTest(second):
+                self.assertEqual((got, 'NOTE both files are pictures of the app' in out), (code, bool(code)), out)
+
     def test_other_files(self):
         for name, data, words in (('x.png', png(frame(GALLERY)), 'a PNG of 540x1170'), ('n.png', png(frame(GALLERY), 2), 'a PNG of 1080x2340'), ('x.jpg', b'\xff\xd8\xff\xe0' + bytes(50), 'a JPEG'),
                                   ('x.log', b'text\n', 'a file of 5 bytes'), ('native.raw', bytes(16 + 1080 * 2340 * 4), 'a file of 10,108,816 bytes'), ('cut.raw', self.a.read_bytes()[:-1], 'a file of 1,895,399 bytes'),
@@ -144,7 +156,7 @@ class Enemy(Folder):
     def test_the_bars_as_status_prints_them(self):
         for bars, text in (('two_a81', '81%+100%'), ('two_b100', '100%+100%'), ('one_b5', '5%'), ('alone_pair', '100%,100%'), ('video_a', '?+100%'), (None, '?')):
             image = frame(bars=bars)
-            for name, data in (('a.raw', raw(image)), ('a.png', png(image)), ('native.png', png(image, 2))):
+            for name, data in (('a.raw', raw(image)), *([('a.png', png(image)), ('native.png', png(image, 2))] if bars == 'two_a81' else [])):   # one picture in each form that the tool takes
                 with self.subTest(bars=bars, name=name):
                     path = self.file(name, data)
                     self.assertEqual(run('hp', path), (0, f'{path} | enemy_hp={text}\n', ''))
@@ -224,6 +236,17 @@ class SameShots(Folder):
         self.assertEqual((code, err), (1, ''))
         self.assertRegex(out, r'^f2 \(10:00:\d\d plan\) = f4 \(10:00:\d\d plan, refused old_frame\): the phone sent ONE picture more than one time\n$')
 
+    def test_a_phone_that_sends_only_one_picture(self):
+        """The worst case of the step: each later plan is refused, so ONE picture is saved. That is not `nothing to compare`."""
+        self.service = app.Service(self.tmp / 'stuck')
+        self.service.start()
+        self.service.plan('t001', 'plan 1', app.picture(1))
+        for n in (2, 3):
+            self.service.refuse('plan', 'old_frame', 'This session has seen the same picture before', (app.picture(1)[0], f'f{n}'), device={})
+        code, out, err = self.look()
+        self.assertEqual((code, out.count('\n'), err), (1, 1, ''))
+        self.assertRegex(out, r'^f1 \(\S+ plan\) = f2 \(\S+ plan, refused old_frame\) = f3 \(\S+ plan, refused old_frame\): the phone sent ONE picture more than one time\n$')
+
     def test_equal_files_that_the_journal_does_not_explain(self):
         for name in ('t004', 't005'):
             (self.service.folder / f'{name}.ref.raw').write_bytes(b'nobody sent this')
@@ -258,8 +281,8 @@ class Session:
             *(f'BOARD_ROW{n}=Light,Dark,Water,Heart,Light,Fire' for n in range(5)), f'SOLVE ms=3811 engine=DoraSolver(beam=300) start=2,1 moves=11 first=4 firstAttr=3 combos={combos} chains=4 weight=41', 'PATH=2,1 2,0 1,0',
             *(f'BOARD_AFTER_ROW{n}={row}' for n, row in enumerate(rows)), *([more] if more else []), 'DRY_RUN=1 (no touch sent)')), encoding='utf-8')
 
-    def drag(self, ref, plan, code=0, message='Changed board remained stable; screen check passed.', samples=15, changed=True, taps='', launch='', picture=GALLERY):
-        """The lines of one guarded drag. PICTURE: the board of the last capture after the move, or None."""
+    def drag(self, ref, plan, code=0, message='Changed board remained stable; screen check passed.', samples=15, changed=True, taps='', launch='', picture=None):
+        """The lines of one guarded drag. PICTURE: the board of the last capture after the move; None: no such file."""
         gate = f'drag-gate-{len(self.lines)}.raw'
         self.say(gate, f'{ref} | {plan} | animated=none | guard one drag from (2, 1), 11 moves')
         self.say(gate, f'capture_age_s=0.782000 | down_attempted={code != 1} | profile=fast-hold | profile_why=given by the caller | schedule=host | stream_exit=137 | observer=raw | '
@@ -299,7 +322,7 @@ class Move(Folder):
         self.session = Session(self.tmp / 'run')
 
     def test_a_move_as_planned(self):
-        self.session.spin()
+        self.session.spin(picture=GALLERY)
         code, checks, out = self.session.look()
         self.assertEqual(code, 0)
         self.assertEqual(list(checks), ['exit', 'as planned', 'launched', 'combos'])
@@ -404,7 +427,7 @@ class Move(Folder):
                 (lambda name, last: s.plan(f'{name}.log', rows=(RELEASE[0].replace('Heart', 'Heart+'), *RELEASE[1:])), 'the board has marked runes'),
                 (lambda name, last: s.plan(f'{name}.log', more='NO_SOLVABLE=Water'), 'the board has marked runes'))):
             with self.subTest(words):
-                change(f'u{n}', s.spin(f'u{n}'))
+                change(f'u{n}', s.spin(f'u{n}', picture=GALLERY))
                 code, checks, _ = s.look(f'u{n}')
                 self.assertEqual((code, checks['as planned'][0]), (0, '?'))
                 self.assertIn(words, checks['as planned'][1])
@@ -510,7 +533,7 @@ class OnlyFiles(Folder):
     def test_no_command_starts_a_program_opens_a_connection_or_writes(self):
         """`note` writes one file. Nothing else changes a file, and none of them could reach a phone."""
         session, service = Session(self.tmp / 'run'), app.Service(self.tmp / 'session')
-        session.spin()
+        session.spin(picture=GALLERY)
         session.look()
         service.start()
         for n in (1, 2):

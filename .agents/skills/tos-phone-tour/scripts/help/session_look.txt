@@ -19,6 +19,8 @@ rows A.raw B.raw          (session plan step 1.3, README step A1.6: is the bar o
   - The enemy rows always differ: the game moves there. On 13 recorded pairs of still boards the last row was 590 to 615.
   - `bar of the app ... DIFFER ... STOP`: the bar is in the capture. Stop the session.
   - `board ... DIFFER ... LOOK`: the path of the app, another board, or runes that glow. Look at the two captures.
+  - `NOTE both files are pictures of the app`: a bar that is in both of them makes no difference. One of the two must come from `drag.py --capture-ref`, with the overlay closed.
+  On 62 recorded still pairs the rows of the bar were equal to the last bit. The rows of the board too, except on a stage with glowing runes (14 of 20 pairs there).
   It takes raw captures of the recorder only (1,895,400 bytes). It refuses one file given two times, and a screen with one flat color.
 
 hp FRAME [FRAME ...]      (step 2.18, wave 5)
@@ -35,7 +37,7 @@ marks FRAME [FRAME ...]   (step 2.24, and 2.31 for the two cells)
 
 same-shots SESSION-FOLDER (step 1.3, record: the pictures of the ten plans must all be different)
   $P $S/session_look.py same-shots phone/screenshots/bridge/SESSION
-  Prints nothing when all is right. Else one line for each group of equal pictures:
+  Prints nothing when all is right. Give it a session with two plans or more. Else one line for each group of equal pictures:
   - `t001.ref.raw = t002.ref.raw: ONE picture came, and the service planned on it again`: a Re-plan, or the second search of `fast`. No fault, exit 0.
   - `f3 (11:22:12 plan) = f7 (11:22:20 plan, refused old_frame): the phone sent ONE picture more than one time`: this is the fault that the step looks for.
     The service refuses such a picture before it saves it. So no pair of saved files can show it, and `sha256sum | uniq` prints nothing. Only bridge.jsonl shows it.
@@ -47,9 +49,9 @@ move RUN NAME             (the table "Checks on each guarded move")
   exit        The exit code against what drag.py and STATUS say about the board. `ok` = exit 0 and the board changed, or exit 3 and it did not change.
               `DIFFERS` = exit 0 and nothing changed, or exit 3 and the board changed (issue #66). Exit 3: look at the phone, and never send the move again.
   as planned  How many of the runes that the plan leaves on the board lie at their places on the last capture. This is always `?`: it is a sign, no proof.
-              All of them (measured on 547 recorded plans with new runes by chance, 5 or more runes left): 60 of 100 moves as planned look so, 11 of 100 moves that end one step
-              early, and 3 to 5 of 100 moves that end 2 to 5 steps early. Fewer of them is no sign against the move: new runes dissolve with old ones and move them.
-              Sure is only the look at the release in the video, against the five rows of BOARD_AFTER_ROW that the command prints.
+              A simulation on 513 recorded plans that leave 5 or more runes (new runes by chance) had all of them at their places for 60 of 100 moves as planned, for 11 of 100
+              moves that end one step early, and for 3 to 5 of 100 moves that end 2 to 5 steps early. Fewer of them is no sign against the move: new runes dissolve with old ones
+              and move them. Only the look at the release in the video is sure, against the five rows of BOARD_AFTER_ROW that the command prints.
   launched    `launched=n/m` of the portraits. `DIFFERS` = a planned launch did not go. No file has the banner, so the line says which number it must show (n x 100兆).
   combos      `combos_seen` against `combos_planned`. `?` = not read: the counter is on the screen for about 2 seconds only.
   A session folder of the app needs `python bridge/session_report.py FOLDER`. A turn-loop folder of turn.py has its numbers in the STATUS line and in turns.jsonl.

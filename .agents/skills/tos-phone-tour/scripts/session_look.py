@@ -98,6 +98,9 @@ def rows(a):
     if not (one != two).any():
         print('NOTE the two files hold the same picture, pixel for pixel. Two captures of a running game are never that: is one file a copy of the other?')
         found = True
+    if all((path.parent / 'bridge.jsonl').is_file() for path in (a.first, a.second)):
+        print('NOTE both files are pictures of the app. A bar that is in both of them makes no difference: step A1.6 needs one capture of drag.py with the overlay closed')
+        found = True
     return int(found)
 
 
@@ -131,8 +134,8 @@ def same_shots(a):
         session = session_report.Session(a.folder)
     except session_report.NoSession as error:
         raise Wrong(str(error)) from error
-    shots = sorted(a.folder.glob('t*.ref.raw'))
-    if len(shots) < 2:
+    shots, repeated = sorted(a.folder.glob('t*.ref.raw')), session.repeated()
+    if len(shots) < 2 and not repeated:   # a phone that sends one picture again and again leaves ONE saved picture
         raise Wrong(f'{a.folder}: it has {len(shots)} saved pictures `tNNN.ref.raw`: there is nothing to compare')
     came, groups, faults = Counter(entry.get('sha256') for row in session.rows for entry in row.frames), defaultdict(list), 0
     for shot in shots:
@@ -142,7 +145,7 @@ def same_shots(a):
             once = came[digest[:16]] == 1
             print(' = '.join(names) + (': ONE picture came, and the service planned on it again (Re-plan, or the second search of `fast`). No fault' if once else ': bridge.jsonl does not say why'))
             faults += not once
-    for places in session.repeated():
+    for places in repeated:
         print(' = '.join(f'{row.tag(n)} ({row.clock} {row.call}{f", refused {row.refused}" if row.refused else ""})' for row, n in places) + ': the phone sent ONE picture more than one time')
         faults += 1
     for name, number, why, text in session.unread:

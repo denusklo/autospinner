@@ -117,8 +117,9 @@ def readable(found):
 
 
 def known(found):
-    """True when there is a bar and each active bar of `bars` has a number or limits (work order 167): the service will see after the next move if that bar is lower, or it will say that it cannot."""
-    return bool(found) and all('?' not in (b['lower'], b['upper']) or b['limits'] is not None for b in found)
+    """True when there is a bar and each active bar of `bars` has a number, or limits that say that it is surely below full (work order 167). That is enough for a plan of auto-wave: the answer after the
+    move says if the bar is lower, or that nobody can say it. Another capture can still help a bar that may be full."""
+    return bool(found) and all('?' not in (b['lower'], b['upper']) or (b['limits'] is not None and b['limits'][1] < b['x1'] - b['x0']) for b in found)
 
 
 def sub_wave(before, after, moved=True):

@@ -10,10 +10,9 @@ on the 2,554 on which the tools read whole bars it has the same ones, except on 
 this reader has the whole ones; on 510 the tools had no bar or a `?`, and this reader has every bar. Two bosses behind a ring over 24 and 25 moves: 100, 91, 85, 80 ... 8 percent and 100, 95, 79, 74 ... 1 percent, never higher.
 The place of this reader is enemy.hp_bars (new issue of work order 130): when the tools read so, this file goes.
 
-Work order 167 (issue #146), the LIMITS of a bar (`seen`, `_limits`): how far the fill goes at least and at most, in columns, from the part of the bar that is free. A sign that turns in front of the enemy
-hides the edge of the fill on some captures, and the arc of a shield ring hides it on every capture while the edge stands behind it: there `_percent` has no number, and the free part still says that
-the bar is below full, or lower than before. Nothing is guessed: a limit needs columns that show the fill, or the empty track inside its gold frame. Measured on the 7,499 recorded captures with a
-bar or an ornament (REPORT, work order 167): each of the 8,002 numbers of `read` lies inside the limits, and 112 of the 127 bars without a number have limits.
+Work order 167 (issue #146), the LIMITS of a bar (`seen`, `_limits`): how far the fill goes at least and at most, in columns, from the part of the bar that is free. A sign that turns in front of the
+enemy hides the edge of the fill on some captures, and the arc of a shield ring hides it on every capture while the edge stands behind it: there `_percent` has no number, and the free part still says
+that the bar is below full, or lower than before. Nothing is guessed: a limit needs columns that show the fill, or the empty track inside its gold frame. Measured: REPORT, work order 167.
 """
 from collections import namedtuple
 from math import ceil, floor
@@ -27,8 +26,9 @@ FOUND = 0.75                    # share of the pixels of an ornament that match:
 COLOURED = 45                   # difference between the strongest and the weakest colour channel: the fill has more, also under a white ring; grey and black have less
 EDGE = 3                        # columns on each side of the edge of the fill that must be clear
 NARROW = 2                      # percent of the bar: when the two limits are not farther apart, their middle is a number (it errs by 1 percent at most, as the rounding does)
-REST = 2                        # percent
-BARS = dict(lower=(enemy.FILL_ROWS, enemy.FRAME_ROWS[0][0], enemy.FRAME_ROWS[2][0]), upper=(enemy.UPPER_FILL, *(row for row, _ in enemy.UPPER_ROWS)))   # the rows of the fill; a row of the gold frame above it and one below it
+REST = 2                        # percent: a rest of HP that has fewer than EDGE columns on a narrow bar
+# the rows of the fill, a row of the gold frame above them and one below them
+BARS = dict(lower=(enemy.FILL_ROWS, enemy.FRAME_ROWS[0][0], enemy.FRAME_ROWS[2][0]), upper=(enemy.UPPER_FILL, *(row for row, _ in enemy.UPPER_ROWS)))
 Look = namedtuple('Look', 'level colour fill empty tinted')   # what the columns of a bar show (`_look`)
 BEHIND = 4                      # the fill of a full bar goes on for 4 columns behind X1, up to the ornament: a bar at 99 percent shows five empty columns there and not one
 THIRD_TOP = enemy.CAP_ROWS['lower'] - 33   # an enemy with three bars (gods-night/b, m43): the third one has the ornaments of an upper bar here. The bars are 33 rows of the screen apart, 16.5 of this frame
@@ -65,8 +65,9 @@ def _look(small, x0, x1, rows):
     """What each column of the bar X0 to X1 shows: its brightness, its colour, and if it is `fill`, `empty` or `tinted`.
 
     The left end of the bar shows the fill: its hue, its brightness, and its shade (one of the four rows is bright, one is dark; nothing that flies in front of the bar has this shade). A column is `fill`
-    when it has all three, `empty` when it is dark, `tinted` when it has the hue without the shade and is darker than the fill (a circle in the colour of the fill in front of the empty track: 0.50 to 0.86
-    of the brightness; white in front of the fill makes it brighter: 0.98 and more). Everything else (a white ring, a circle in another colour) is something in front of the bar and says nothing. FILL, EMPTY and TINTED are None when the left end does not show the fill (an empty bar, or something in front of the end)."""
+    when it has all three, `empty` when it is dark, `tinted` when it has the hue without the shade and is darker than the fill (a circle in the colour of the fill in front of the empty track has 0.50 to
+    0.86 of the brightness; white in front of the fill makes it brighter: 0.98 and more). Everything else (a white ring, a circle in another colour) is something in front of the bar and says nothing.
+    FILL, EMPTY and TINTED are None when the left end does not show the fill (an empty bar, or something in front of the end)."""
     part = small[rows, x0:x1].astype(float)
     column = np.median(part, axis=0)
     level, colour = column.max(axis=1), column.max(axis=1) - column.min(axis=1)
@@ -102,10 +103,10 @@ def _limits(small, x0, x1, bar):
     a full bar ends there.
 
     LOW is the end of the last EDGE columns side by side that are fill (`_look`), in front of the first EDGE columns that are dark or only tinted: behind those the rim of a circle in the colour of the
-    fill can look like fill (yz-1217, a green circle in front of a green bar). HIGH is the start of the first EDGE columns side by side that are the empty track, or the end of the bar when none is seen (a
-    HIGH below the width is a bar that is SURELY below full). Dark
-    is not enough for the track: the pale gold frame must stand above and below the column, lighter than the track, and yellow. So something dark in front of a full bar is no empty track, and behind a
-    white ring (it makes the track and the frame lighter together) the track is still seen. An empty track left of a fill is a contradiction: no answer."""
+    fill can look like fill (yz-1217, a green circle in front of a green bar). HIGH is the start of the first EDGE columns side by side that are the empty track, or the end of the bar when none is seen:
+    a HIGH below the width is a bar that is SURELY below full. Dark is not enough for the track: the pale gold frame must stand above and below the column, lighter than the track, and yellow. So
+    something dark in front of a full bar is no empty track, and behind a white ring (it makes the track and the frame lighter together) the track is still seen. An empty track left of a fill is a
+    contradiction: no answer."""
     rows, above, below = BARS[bar]
     width, stop = x1 - x0, min(x1 + BEHIND, small.shape[1])
     level, colour, fill, empty, tinted = _look(small, x0, stop, rows)
@@ -148,8 +149,8 @@ def _agreed(said, own):
 
 
 def _active_limits(small, bar, said):
-    """The limits of the ACTIVE bar of the enemy BAR (x0, x1, lower, upper: a whole bar), or None. SAID: the number that the tools have for this active bar, or '?'. Two readers that do not agree have no limits, as they have no
-    number (`_agreed`). A rest of one or two columns is no run of EDGE columns: a number of REST percent or less without own limits has the limits of its rounding."""
+    """The limits of the ACTIVE bar of the enemy BAR (x0, x1, lower, upper: a whole bar), or None. SAID: the number that the tools have for this active bar, or '?'. Two readers that do not agree have
+    no limits, as they have no number (`_agreed`). A rest of one or two columns is no run of EDGE columns: a number of REST percent or less without own limits has the limits of its rounding."""
     x0, x1, lower, upper = bar
     if upper is not None and (lower == '?' or any(_has_end(small, x, side, name, THIRD_TOP) for name in ('upper', 'lower') for x, side in ((x0, -1), (x1, 1)))):
         return None         # two bars and one of them is not readable, or a third bar is the active one
@@ -168,8 +169,8 @@ def seen(frame, arena=False):
 
     LOWER and UPPER are the reading of the tools (enemy.hp_stack), completed from the ends when these have every bar that the tools saw (or saw a piece of). Where both have a number for one bar and the
     numbers differ, the bar is `?`. A drawn ring does that: one gold column of the right end inside the bar makes it `100%` for the tools. No recorded capture does.
-    LIMITS (work order 167) are those of the active bar, (low, high) in columns from X0, or None (`_active_limits`). An active bar without a number whose limits are NARROW gets their middle as its number.
-    ARENA: the reading of the tools alone, and no limits. There the next move is opened by the run state of the tools (wave_change.update), and that state must not say less than the answer of the service."""
+    LIMITS (work order 167) are those of the active bar, (low, high) in columns from X0, or None (`_active_limits`). An active bar without a number whose limits are NARROW gets their middle as number.
+    ARENA: the reading of the tools alone, and no limits. There the next move is opened by the run state of the tools (wave_change.update), and that state must not say less than the service."""
     small = enemy.small_frame(frame)
     tools = [(int(x0), int(x1), lower, upper) for x0, x1, lower, upper in enemy.hp_stack(small)]
     if arena:
@@ -182,13 +183,13 @@ def seen(frame, arena=False):
     for x0, x1, lower, upper in ends:
         whole = next((bar for bar in tools if abs(bar[0] - x0) <= enemy.CAP_SHIFT and abs(bar[1] - x1) <= enemy.CAP_SHIFT), None)
         bar = (*whole[:2], _agreed(whole[2], lower), _agreed(whole[3], upper)) if whole else (x0, x1, lower, upper)   # a piece of a bar has no number of its own
-        limits = _active_limits(small, bar, enemy.active(*whole[2:]) if whole and whole[3] is upper is None or whole and None not in (whole[3], upper) else enemy.active(*bar[2:]))
+        limits = None if whole and (whole[3] is None) != (upper is None) else _active_limits(small, bar, enemy.active(*(whole or bar)[2:]))   # None: one bar for the one reader, two for the other
         out.append((*_numbered(bar, limits), limits))
     return out
 
 
 def _numbered(bar, limits):
-    """BAR (x0, x1, lower, upper) with a number for its active bar when that has none and its LIMITS are NARROW: the edge of the fill stands between two columns that are 2 percent of the bar apart at most."""
+    """BAR (x0, x1, lower, upper) with a number for its active bar when that has none and its LIMITS are NARROW: the edge of the fill stands between two columns that are 2 percent of the bar apart or less."""
     x0, x1, lower, upper = bar
     width = x1 - x0
     if enemy.active(lower, upper) != '?' or limits is None or limits[1] >= width or 100 * (limits[1] - limits[0]) > NARROW * width:

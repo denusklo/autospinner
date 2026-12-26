@@ -121,6 +121,10 @@ test('the planners of the first batch: lines of two only when the first batch cl
     const sim = found === null ? null : BoardSimulator.resolve(found.board, { twoMatch: [H] });
     assert.strictEqual(sim !== null && sim.firstClearedByType[H] === 2, when !== 'later', when);
   });
+  // with a third Heart in the far corner the search for `later` must bring all three into one line (with lines of two it looks at the pair and finds nothing)
+  const far = board('hhfgld/wfgldw/fgldwf/gldwfg/ldwfgh');
+  const cleared = each(() => { const found = new HaveSearch(far, { twoMatch: [H], firstWaveHaveTypes: [H], maxPath: 16, haveBeamWidth: 40, maxStates: 120000 }).solve(); return found === null ? null : BoardSimulator.resolve(found.board, { twoMatch: [H] }).firstClearedByType[H]; });
+  assert.deepStrictEqual(cleared, [2, 2, 3]);
 });
 
 test('ExactRunesSearch counts the first batch, and its answer is the count of the simulator', () => {

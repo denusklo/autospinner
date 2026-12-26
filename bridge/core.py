@@ -292,7 +292,7 @@ class Bridge:
         frame_id, seen = s.read_as or (None, None)
         new = board_pane.to_learn(seen, p['cells']) if seen else {}
         if not new or self.records is None:
-            return self._log(s, f'{p["name"]} | app record | none: ' + ('this service writes no records' if new else 'every rune that the owner set is what the PC reads itself'))
+            return self._log(s, f'{p["name"]} | app record | none: ' + ('this service writes no records' if new else 'every rune that the owner set is what the PC reads itself, or has a mark that the tools name'))
 
         def write():
             for cell, letter, why in board_pane.write(self.records, s.folder.name, frame_id, p['frame'], new):
@@ -739,6 +739,8 @@ class Bridge:
                 self._log(s, f'{name} | guarded spin {" ".join(options)} | {name}.log')
                 answer = self._run_plan(s, name, options, second, f'full after {s.speed}', merged, flags, shots, received, icon)
         except Refusal as refusal:
+            if refusal.code == 'owner_cell_mark' and not any(cells.get(cell, ('', False))[1] for cell in refusal.cells):   # work order 161: `Tap Don't touch` is not true for a cell that has it already
+                refusal.why = Why('owner_cell_closed', refusal.text)
             if ends and refusal.code == 'no_plan':
                 s.plan = earlier   # the plan that the user saw is still open
                 raise Refusal('no_alternative', 'no other plan with another end cell meets the rules of this wave: ' + refusal.text, cells=ends) from refusal

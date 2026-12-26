@@ -27,28 +27,33 @@ import numpy as np  # noqa: E402
 import phone_texts  # noqa: E402
 import review_queue  # noqa: E402
 import special_cells  # noqa: E402
-import spin_one  # noqa: E402
 import state_kinds  # noqa: E402
 import turn  # noqa: E402
 
 LETTERS = [''.join(turn.PLAIN[6 * y:6 * y + 6]) for y in range(5)]   # of the gallery board tb.PLAIN
 
 
-def crop(name):
-    """A tracked crop of a rune state (phone/tools/fixtures/state-kinds) as a cell of the frame."""
-    return cv2.resize(cv2.imread(str(state_kinds.FIXTURES / f'{name}.png')), (90, 90), interpolation=cv2.INTER_AREA)
+RECORDED = {entry['name']: n for n, entry in enumerate(json.loads((tb.FIX / 'wo160' / 'cells.json').read_text(encoding='utf-8')))}   # the recorded cells of work order 160, one row of 90x90 pictures
 
 
-def with_crop(name, *cells, board=tb.PLAIN):
+def with_cell(name, *cells, board=tb.PLAIN):
+    """BOARD with the recorded cell NAME at each place of CELLS: a cell of fixtures/wo160, or a crop of a rune state (phone/tools/fixtures/state-kinds)."""
     out = board.copy()
+    if name in RECORDED:
+        n = RECORDED[name]
+        picture = cv2.imread(str(tb.FIX / 'wo160' / 'cells.png'))[:90, 90 * n:90 * n + 90]
+    else:
+        picture = cv2.resize(cv2.imread(str(state_kinds.FIXTURES / f'{name}.png')), (90, 90), interpolation=cv2.INTER_AREA)
     for cell in cells:
-        te.cell_of(out, *cell)[:] = crop(name)
+        te.cell_of(out, *cell)[:] = picture
     return out
 
 
 SPOT, SPOTS = te.spotted((2, 2)), te.spotted((2, 2), (4, 3))   # a mark that no reader names on a plain rune: the check of the cells refuses it after the search
+WEATHERED = with_cell('weathered-wood', (3, 0))                # the reader of the board says `Wood+`: a mark without a name, and no colour of the PC
 GLOW = te.holding('run8-c2-board.png', (3, 0), 3, 0)           # a glowing rune: the reader of the board says `Water^`, whatever its colour is
-FROZEN = with_crop('frozen-full1', (1, 3))
+FROZEN = with_cell('frozen-full1', (1, 3))
+SKULL = with_cell('skull-water', (4, 1))
 
 
 def with_square(picture, left_out=()):
@@ -59,39 +64,6 @@ def with_square(picture, left_out=()):
     for n in left_out:
         out[board_pane.POINTS[n]] = (45, 45, 45)
     return tb.raw(out)
-
-
-@contextlib.contextmanager
-def stand_in():
-    """In the place of `owner_cells` of spin_one.run until work order 160 is merged: the frozen interface (PROTOCOL-NOTES-BOARD, section 7) in the least that the service needs. A set cell goes to the
-    solver as its colour, no check looks at it, `touch: false` keeps the route out, and a frozen rune that may be touched is `owner_cell_mark`."""
-    real_run, real_info, real_ordinary, real_init, real_marks = spin_one.run, turn.info_marks, turn.ordinary, special_cells.PreTouch.__init__, special_cells.PreTouch.known_marks
-    names = lambda: {cell: turn.NAMES[letter] for cell, (letter, _) in (special_cells.OWNER_CELLS or {}).items()}   # noqa: E731
-
-    def run(folder, name, flags, owner_cells=None):
-        if not owner_cells:
-            return real_run(folder, name, flags)
-        special_cells.OWNER_CELLS = dict(owner_cells)
-        kept = [cell for cell, (_, touch) in owner_cells.items() if not touch]
-        try:
-            return real_run(folder, name, turn.sticky_flags(flags, kept))
-        finally:
-            special_cells.OWNER_CELLS = None
-
-    def info(frame, found=None):
-        plain, notes, kinds = real_info(frame, found)
-        marked = sorted(cell for cell, seen in state_kinds.recognise(frame).cells.items() if (special_cells.OWNER_CELLS or {}).get(cell, ('', False))[1] and seen[0].state == 'frozen')
-        if marked:
-            raise turn.Stop('owner_cell_mark:' + ' '.join(f'{x},{y} frozen' for x, y in marked))
-        return {**plain, **names()}, notes, kinds
-
-    def init(pre, *a, **kw):
-        real_init(pre, *a, **kw)
-        pre.owner = dict(special_cells.OWNER_CELLS or {})
-    with patch.object(special_cells, 'OWNER_CELLS', None, create=True), patch.object(spin_one, 'run', run), patch.object(turn, 'info_marks', info), patch.object(special_cells.PreTouch, '__init__', init), \
-            patch.object(turn, 'ordinary', lambda board, labels, gallery, exempt=(), **kw: real_ordinary(board, labels, gallery, {**dict(exempt), **names()}, **kw)), \
-            patch.object(special_cells.PreTouch, 'known_marks', lambda pre, frame, cells: real_marks(pre, frame, [cell for cell in cells if cell[:2] not in pre.owner])):
-        yield
 
 
 def cell(at, base, touch=True):
@@ -117,7 +89,6 @@ class Pane(tb.Http):
     def setUpClass(cls):
         cls.stack = contextlib.ExitStack()
         cls.addClassCleanup(cls.stack.close)
-        cls.stack.enter_context(stand_in())
         super().setUpClass()
         cls.service.bridge.speeds['full'] = (('--search-ms=0', '--search-states=5000'), None)   # what a path is worth is no matter here
         cls.service.bridge.seam.pool.close()
@@ -164,8 +135,9 @@ class Reading(Pane):
         self.assertEqual(again['reading'], plan['reading'])
 
     def test_a_refusal_after_the_reading_has_it(self):
-        for board, cell_, letter, word in ((SPOT, (2, 2), 'w', '?'), (GLOW, (3, 0), '?', '?'), (FROZEN, (1, 3), '?', 'frozen')):   # by the check of the cells after the search, by the reader before it, by no answer of the user for the state
-            with self.subTest(word=word, cell=cell_):
+        for name, board, cell_, letter, word in (('the check of the cells, after the search', SPOT, (2, 2), 'w', '?'), ('the reader of the board', WEATHERED, (3, 0), '?', '?'), ('a glow', GLOW, (3, 0), '?', 'glow'),
+                                                 ('a state without an answer of the owner', FROZEN, (1, 3), '?', 'frozen')):
+            with self.subTest(name):
                 self.app.start()
                 answer = self.app.plan(tb.frame(board))
                 self.assertIn('refused', answer)
@@ -295,19 +267,31 @@ class Cells(Pane):
         self.assertNotIn('GO given', self.log())
 
     def test_a_named_mark(self):
-        self.app.start()
-        first = self.app.plan(tb.frame(FROZEN))
-        answer = self.set(first, cell('1,3', 'f'))
-        refused = self.refused(answer, 'owner_cell_mark')
-        self.assertEqual((refused['cells'], refused['again'], refused['phone']), (['1,3'], 'look', phone_texts.LATER['owner_cell_mark']))
-        self.assertEqual((answer['reading']['marks'], answer['reading']['cells']), ({'1,3': 'frozen'}, [cell('1,3', 'f')]))
+        """The word of the reading is the name with which the tool refuses the set cell. With "Don't touch" a skull is taken and the route keeps out; a frozen rune and a glow are not, and then the text does not
+        send the owner to the box that he has ticked already."""
+        for board, at, letter, word, taken in ((FROZEN, '1,3', 'f', 'frozen', False), (GLOW, '3,0', 'l', 'glow', False), (SKULL, '4,1', 'w', 'skull', True)):
+            with self.subTest(word):
+                self.app.start()
+                first = self.app.plan(tb.frame(board))
+                self.assertEqual(first['reading']['marks'], {at: word})
+                answer = self.set(first, cell(at, letter))
+                refused = self.refused(answer, 'owner_cell_mark')
+                self.assertEqual((refused['cells'], refused['again'], refused['phone']), ([at], 'look', phone_texts.LATER['owner_cell_mark']))
+                self.assertIn(f'owner_cell_mark:{at} {word}: ', refused['text'])
+                self.assertEqual((answer['reading']['marks'], answer['reading']['cells']), ({at: word}, [cell(at, letter)]))
+                answer = self.set(first, cell(at, letter, False))
+                if taken:
+                    self.assertIn('plan', answer, answer)
+                    self.assertNotIn(at, answer['path'])
+                else:
+                    self.assertEqual(self.refused(answer, 'owner_cell_mark')['phone'], phone_texts.LATER['owner_cell_closed'])
 
     def test_every_other_stop_is_as_before(self):
         """A set cell opens no stop of the wave and no stop about the board: a shield without the decision of the wave, and fog (the reader names it, and no colour from outside goes behind it)."""
-        te.told_by_user(self.review, te.picture(Path(self.tmp.name) / 'old', 'shield', with_crop('blessed-w4b-14', (1, 1), board=tb.other_board(3))), '1,1', 'light', 'blessed')
+        te.told_by_user(self.review, te.picture(Path(self.tmp.name) / 'old', 'shield', with_cell('blessed-w4b-14', (1, 1), board=tb.other_board(3))), '1,1', 'light', 'blessed')
         fog = tb.PLAIN.copy()
         te.cell_of(fog, 5, 0)[:] = cv2.resize(cv2.imread(str(HERE.parent / 'phone' / 'tools' / 'fixtures' / 'review-states' / 'fogged.png')), (90, 90), interpolation=cv2.INTER_AREA)
-        for board, code, word, given in ((with_crop('blessed-w4b-12', (5, 0)), 'shield_decision', 'shield', cell('0,0', 'd')), (fog, 'unknown_rune', 'fog', cell('5,0', 'd', False))):
+        for board, code, word, given in ((with_cell('blessed-w4b-12', (5, 0)), 'shield_decision', 'shield', cell('0,0', 'd')), (fog, 'unknown_rune', 'fog', cell('5,0', 'd', False))):
             with self.subTest(code):
                 self.app.start()
                 before = self.app.plan(tb.frame(board))
@@ -460,16 +444,24 @@ class Records(Pane):
 
     def test_a_record_opens_nothing_and_comes_back_as_a_proposal(self):
         """The same board after a played set: the PC stops on the same rune (the entry `app` of the policy is closed) and proposes the colour that the owner named, for a cell without a colour of its own."""
-        self.play(cell('3,0', 'l'), board=GLOW)
-        answer = self.asked(GLOW)
+        self.assertEqual(self.asked(WEATHERED)['reading']['known'], [])
+        self.play(cell('3,0', 'g'), board=WEATHERED)
+        answer = self.asked(WEATHERED)
         self.assertEqual(answer['refused']['cells'], ['3,0'])
-        self.assertEqual((answer['reading']['rows'][0][3], answer['reading']['known']), ('?', [dict(cell='3,0', base='l')]))
+        self.assertEqual((answer['reading']['rows'][0][3], answer['reading']['known']), ('?', [dict(cell='3,0', base='g')]))
         self.assertEqual(answer['reading']['cells'], [])   # a proposal is no set cell
-        plan = self.set(answer, cell('3,0', 'l'))
-        self.assertEqual(plan['reading']['known'], [dict(cell='3,0', base='l')])
+        plan = self.set(answer, cell('3,0', 'g'))
+        self.assertEqual(plan['reading']['known'], [dict(cell='3,0', base='g')])
         key, = (key for key, record in judge_store.load(self.review).items() if record['cell'] == '3,0')
         judge_store.mark_wrong(self.review, key)   # the verdict of the owner on the PC
-        self.assertEqual(self.asked(GLOW)['reading']['known'], [])
+        self.assertEqual(self.asked(WEATHERED)['reading']['known'], [])
+
+    def test_a_skull_leaves_no_record(self):
+        """A record says `normal`. For a rune with a mark that the tools name that is not true, so a set skull (it can be set with "Don't touch") is not stored."""
+        before = set(judge_store.load(self.review))
+        self.play(cell('4,1', 'w', False), board=SKULL)
+        self.assertEqual(set(judge_store.load(self.review)), before)
+        self.assertIn('| app record | none: every rune that the owner set is what the PC reads itself, or has a mark that the tools name', self.log())
 
 
 GOLDEN = HERE / 'golden' / 'board-answers.json'   # real answers of this service for the tests of the app. `python bridge/test_board_service.py --record` writes it again
@@ -504,14 +496,18 @@ class Golden(Pane):
         case('the GO of a plan with set cells', 'confirm', dict(plan=plan['plan'], ticket=ticket, device=device, captured_ms_ago=0), picture(SPOTS))
         case('the square of the pane on a frame after the move', 'result', dict(plan=plan['plan'], touch='sent', down_to_up_ms=plan['touch']['ms'] + 40), with_square(picture(tb.other_board())))
         self.app.start()
-        case('a glowing rune (the reader of the board)', 'plan', dict(device=device), picture(GLOW))
-        plan = self.app.plan(frame='f1', cells=[cell('3,0', 'l')])
-        self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(GLOW))['go'])
+        case('a rune without a colour of the PC (the reader of the board)', 'plan', dict(device=device), picture(WEATHERED))
+        plan = self.app.plan(frame='f1', cells=[cell('3,0', 'g')])
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(WEATHERED))['go'])
         self.app.start()
-        case('the same rune again after a played set: a proposal', 'plan', dict(device=device), picture(GLOW))
+        case('the same rune again after a played set: a proposal', 'plan', dict(device=device), picture(WEATHERED))
         self.app.start()
-        case('a frozen rune without an answer of the owner', 'plan', dict(device=device), picture(FROZEN))
-        case('a set cell on a rune with a named mark', 'plan', dict(device=device, frame='f1', cells=[cell('1,3', 'f')]))
+        case('a skull on a rune that the PC reads', 'plan', dict(device=device), picture(SKULL))
+        case('a set cell on a rune with a named mark', 'plan', dict(device=device, frame='f1', cells=[cell('4,1', 'w')]))
+        case('the same cell with "Do not touch"', 'plan', dict(device=device, frame='f1', cells=[cell('4,1', 'w', False)]))
+        self.app.start()
+        case('a frozen rune', 'plan', dict(device=device), picture(FROZEN))
+        case('a frozen rune is not taken with "Do not touch" either', 'plan', dict(device=device, frame='f1', cells=[cell('1,3', 'f', False)]))
         case('the square of the pane on the planning frame', 'plan', dict(device=device), with_square(picture()))
         self.app.plan(picture())
         case('set cells on a frame that is gone', 'plan', dict(device=device, frame='f1', cells=[cell('1,3', 'f')]))

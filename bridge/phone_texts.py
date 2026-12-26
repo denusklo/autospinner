@@ -30,6 +30,10 @@ TOOLS = _by_code({
     'Sticky runes are on the board. Play this turn by hand.': 'sticky_declared_not_seen sticky_under_mark sticky_with_shocked sticky_refused plan_sticky_cell',
     'A shape and a special rune are on one board. Play this turn by hand.': 'outline_with_shocked_rune outline_with_sticky_rune',
     'The shape on the board is not clear. Play this turn by hand.': 'outline_ignored_refused',
+    # work order 160: the runes that the owner set in the app. (`owner_cell_mark` is in LATER: the frozen interface of the board pane names it there)
+    'The board shows a shape, and you set a rune. Play this turn by hand.': 'outline_with_owner_rune',
+    'The path does not keep to the runes that you set. Plan again.': 'plan_owner_cell',
+    'The PC cannot use the runes that you set. Set them again.': 'owner_cell_board',
     'The start or the end mark is not clear. Look at the game, then plan again.':
         'go_mark_without_end_mark end_mark_without_go_mark start_end_marks_not_seen start_end_marks_moved typed_start_differs_from_the_mark typed_end_differs_from_the_mark plan_not_go_to_end',
     'Some runes have the no-entry sign, and no path is safe. Play this turn by hand.':
@@ -71,6 +75,7 @@ LATER = {
     'rules_check': 'The enemy may have changed. Check the rules of this wave, then tap Auto.',
     # work order 161 (issue #144): a rune that the owner set carries a mark that the tools name (the tool gives the code), and a picture with the square of a window of the app on it
     'owner_cell_mark': "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.",
+    'owner_cell_closed': 'The PC cannot play a rune with this mark. Play this turn by hand.',   # the same refusal for a cell that has `Don't touch` already
     'overlay_on_frame': 'The board pane is on the picture. Close it, then tap Plan.',
 }
 

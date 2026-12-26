@@ -30,6 +30,7 @@ if __name__ == '__main__':   # the table: the service sets the import path of th
 import cv2
 import marks
 import numpy as np
+import owner_cells
 import special_cells
 import state_kinds
 import symbol_runes
@@ -104,33 +105,12 @@ def distances(frame):
 
 
 # ---- the reading: what the tools said about the frame ----------------------------------------------------------------------------------
-# The word on the screen of the phone (12 characters at most), and the names of the tools that it stands for. The first line that fits is the word of the cell. Who gives a name:
-#   kinds     state_kinds.recognise, a kind that it is sure of           marks     marks.analyse, marks.find_shocked, symbol_runes.monochrome_board
-#   reader    the label of phone/autospin.js (X: a colour)               turn      turn.enhanced_marks: a glow that is a confirmed enhanced rune
-WORDS = (
-    ('fog', ('kinds fogged', 'reader Fog')),
-    ('purify', ('kinds purify_mark', 'reader PurifyMark')),
-    ('GO', ('marks go',)),
-    ('END', ('marks end',)),
-    ('frozen', ('kinds frozen',)),
-    ('iced', ('kinds iced',)),
-    ('shield', ('kinds blessed',)),
-    ('shot row', ('kinds shot',)),
-    ('shocked', ('marks shocked',)),
-    ('sticky', ('kinds sticky',)),
-    ('skull', ('marks skulls',)),
-    ('no-entry', ('marks noentry',)),
-    ('lock', ('marks locked',)),
-    ('thorns', ('reader X*',)),
-    ('black/white', ('marks monochrome',)),
-    ('hurricane', ('reader Hurricane',)),
-    ('badge', ('reader Badge?',)),
-    ('enhanced', ('turn enhanced',)),
-    ('position', ('marks position',)),
-)
-# What the tools say and the screen shows as `?`: the reader of the board has a sign for these looks, but on the recorded boards it puts the same sign on other looks too (REPORT, work order 161: a weathered
-# rune, a frost over the whole board, a story dialog), so none of them is a name.
-NO_NAME = ('kinds unclear_fog', 'kinds unclear_ice', 'reader Fog?', 'reader Shock?', 'reader X^', 'reader X~', 'reader X#', 'reader X%', 'reader X$', 'reader X+', 'reader X&', 'reader X!', 'reader X@')
+# The words for the screen of the phone (12 characters at most): word -> the label of the tools that it stands for. The names of the marks are those of the tools (owner_cells.MARKS, work order 160): they
+# decide with the same name if a set cell is taken, so a cell with one of these words is refused with `owner_cell_mark` when the owner sets it as a rune to touch, and a cell with `?` is not. The
+# first line that fits is the word of a cell: the board, then the mark, then a look that is no mark.
+BOARD_WORDS = {'fog': 'Fog (the reader of the board, state_kinds: fogged)', 'purify': 'PurifyMark (the same two: purify_mark)', 'black-white': 'symbol_runes.monochrome_board'}
+LOOK_WORDS = {'badge': 'Badge?A/B: an eye badge whose colour the reader of the board is not sure of', 'enhanced': 'turn.enhanced_marks: a glow that is a confirmed enhanced rune (its colour is in `rows`)'}
+WORDS = {**BOARD_WORDS, **{name: f'owner_cells.MARKS: {why}' for name, (_, why) in owner_cells.MARKS.items()}, **LOOK_WORDS}
 DARK = 'Dim'   # the label of each cell of a darkened board (a dialog, a fade): the PC reads no rune there, so there is no reading
 
 Look = namedtuple('Look', 'rows marks')   # rows: five texts of six letters (or `?`); marks: {(column, row): word}
@@ -173,11 +153,6 @@ def labels_of(text):
     return out if len(out) == len(BOARD) else None
 
 
-def kind_of(label):
-    """The LABEL of the reader without its colour: `X` (a plain rune), `X+`, `X*`, `Badge?`, `Hurricane` ..."""
-    return re.sub(r'^(Badge\?).*', r'\1', re.sub('^(?:' + '|'.join(special_cells.PLAIN) + ')', 'X', label))
-
-
 def letters_of(notes, frame):
     """{cell: letter} that the tools themselves gave to the solver for a cell that is no plain rune to the reader: an enhanced rune, a rune under a shield, ice, GO, END, a sign, a lock, brackets. (A frozen
     rune has none: its letter is a placeholder.)"""
@@ -195,37 +170,39 @@ def letters_of(notes, frame):
     return out
 
 
-def look(notes, frame, cells=(), words=WORDS):
+def look(notes, frame, cells=()):
     """The Look of FRAME from what the tools read of it in this plan (NOTES), or None: the tools did not come to the reading of its cells, or the reader names no cell there (a shape, a darkened board).
     CELLS: the cells that the owner set in this plan: a letter that a tool gives for one of them can be his, so only the reader of the board speaks there.
 
     A letter: the colour of a plain rune, or the colour that the tools gave to the solver for a marked one. `?`: neither. The base of every other label (`Water^`, `Fire#`) is no reading of a colour: on the
     recorded boards `Water^` stands for a glowing rune of any colour.
-    A word: the first line of WORDS that a reader names. `?`: the reader refuses the cell, or a reader sees something that it cannot name."""
+    A word: see WORDS. `?`: the reader refuses the cell, or a reader sees something that it cannot name."""
     text = notes.of('remember_badges', frame)
     labels = labels_of(text[0][0]) if text else None
     if labels is None or any(name == DARK for name, _ in labels):
         return None
     letters, by_name = {cell: letter for cell, letter in letters_of(notes, frame).items() if cell not in cells}, {name: letter for letter, name in turn.NAMES.items()}
     kinds, enhanced = notes.of('recognise', frame), notes.of('enhanced_marks', frame)
-    seen = (kinds[1] if kinds else state_kinds.recognise(frame)).cells
-    found, shocked, grey = marks.analyse(frame), marks.find_shocked(frame), bool(symbol_runes.monochrome_board(frame))   # the memory of the service has the first and the last one (memory.py)
+    seen, glowing = kinds[1] if kinds else state_kinds.recognise(frame), set(enhanced[1][0]) if enhanced else set()
+    found, badges = marks.analyse(frame), special_cells.badges_of(frame)   # both are there already: the memory of the service (memory.py), and the run of the reader that gave the labels
+    doubts, sparks = {**(getattr(badges, 'unsure', None) or {}), **badges.refused}, marks.spark_scores(frame)
+    grey, tiles = symbol_runes.monochrome_board(frame) is not None, state_kinds.to_board(frame)
+    known = dict(found=found, seen=seen, enhanced=glowing, shocked=marks.find_shocked(frame), lightning=marks.halo_cells(frame))
     rows, out = [], {}
     for n, (cell, (label, sure)) in enumerate(zip(BOARD, labels)):
-        kind = kind_of(label)
-        plain = kind == 'X' and sure
-        named = {f'reader {kind}'} if sure and not plain else set()
-        named |= {f'marks {name}' for name in ('skulls', 'noentry', 'locked', 'position') if cell in getattr(found, name)} | {f'marks {name}' for name in ('go', 'end') if cell == getattr(found, name)}
-        named |= ({'marks shocked'} if cell in shocked else set()) | ({'marks monochrome'} if grey else set())
-        named |= {f'kinds {one.state}' for one in seen.get(cell, ()) if one.confident}
-        if enhanced and cell in enhanced[1][0]:
-            named = (named - {f'reader {kind}'}) | ({'turn enhanced'} if kind == 'X^' else set())   # the tools explained the label: an enhanced rune, or the sparks of END beside it (then it is a plain rune)
-            plain = plain or kind != 'X^'
-        word = next((word for word, names in words if named & set(names)), None if plain else UNNAMED)
+        x, y = cell
+        plain = sure and label in special_cells.PLAIN
+        spill = cell in glowing and '^' not in label   # the sparks of END beside the rune: the tools explained the label, so it is a plain rune
+        why = doubts.get(cell, ('', ''))[1]
+        if 'END mark' in why and int(sparks[y][x]) < marks.SPARK_MIN:
+            why = ''   # the red glow of a Heart, as in special_cells.PreTouch._owner
+        states = {one.state for one in seen.cells.get(cell, ())}
+        word = 'fog' if label == 'Fog' or 'fogged' in states else 'purify' if label == 'PurifyMark' or 'purify_mark' in states else 'black-white' if grey else None
+        word = word or next(iter(owner_cells.named(cell, '' if plain or spill else label, rim=float(state_kinds.blessed_score(state_kinds.tile(tiles, x, y))), badge=why, **known)), None)
+        word = word or ('badge' if label.startswith('Badge?') else 'enhanced' if cell in glowing and not spill else None if plain or spill else UNNAMED)
         if word:
             out[cell] = word
-        letter = letters.get(cell) or (by_name[label] if kind == 'X' and sure else UNNAMED)
-        rows.append(UNNAMED if word == 'frozen' else letter)
+        rows.append(UNNAMED if word == 'frozen' else letters.get(cell) or (by_name[label] if plain else UNNAMED))
     return Look([''.join(rows[a:a + COLUMNS]) for a in range(0, len(BOARD), COLUMNS)], out)
 
 
@@ -262,8 +239,10 @@ PICTURES = 'app-frames'   # the folder of the review data with the picture of ea
 
 
 def to_learn(seen, cells):
-    """{cell: letter} of the set CELLS that say something new: the PC had no colour there, a mark, or another colour (SEEN: what it read by itself). A cell that repeats the PC leaves no record."""
-    return {cell: letter for cell, (letter, _) in cells.items() if letter_at(seen, cell) != letter or cell in seen.marks}
+    """{cell: letter} of the set CELLS that say something new: the PC had no colour there, a mark that it cannot name, or another colour (SEEN: what it read by itself). A cell that repeats the PC leaves no
+    record. A rune with a mark that the tools NAME leaves none either (a skull and the brackets can be set with `touch: false`): a record says `normal`, which is not true for such a rune, and a confirmed
+    one would be an example of a clean rune for the mark guard."""
+    return {cell: letter for cell, (letter, _) in cells.items() if seen.marks.get(cell) not in owner_cells.MARKS and (letter_at(seen, cell) != letter or cell in seen.marks)}
 
 
 def picture(review, frame):
@@ -301,7 +280,9 @@ def write(review, session, frame_id, frame, new):
 class Known:
     """The saved crops that the owner named: (a) the records of the app that are not `wrong` (a withdrawn one is `wrong` too), and (b) his own answers on the PC with the normal handling, each for one
     state alone (KnownStates.clean_exemplars: no conflict, no answer on hold). A changed sheet of (a) is read again at once. After a change of a sheet of (b) its crops are left out until a plan has read
-    the answers again: an answer that the owner has corrected never comes back as a proposal."""
+    the answers again: an answer that the owner has corrected never comes back as a proposal.
+    A crop whose own pixels read as ANOTHER colour than its answer (cell_colour.colour_of, the hue rule of the tools) is left out: a slip of the finger is not a memory. One of the 81 saved answers with the
+    normal handling is so (it says Light and shows a Heart); without this rule it gave each wrong proposal of the recorded boards (REPORT, work order 161)."""
 
     def __init__(self):
         self.made, self.crops = None, []
@@ -314,6 +295,7 @@ class Known:
 
     def read(self, review, answers):
         """[(letter, crop, ...)] as `near` takes them. ANSWERS: the saved answers of the service (answers.Store)."""
+        import cell_colour
         import judge_store
         import review_queue
         review = Path(review)
@@ -321,13 +303,13 @@ class Known:
         if self.made is None or self.made[0] is not rules or self.made[1:] != (review, records):
             letter_of, crops = {base: letter for letter, base in BASES.items()}, []
             for state in review_queue.STATES if rules else ():
-                crops += [(letter_of[base], crop) for base, crop in rules.clean_exemplars(state)]
+                crops += rules.clean_exemplars(state)
             for key, record in judge_store.load(review).items():
                 if judge_store.is_app(record) and record['status'] in ('provisional', 'confirmed') and record['base'] in letter_of:
                     crop = cv2.imread(str(review / 'items' / key / 'crop.png'))
                     if crop is not None and crop.shape == (180, 180, 3):
-                        crops.append((letter_of[record['base']], crop))
-            self.crops = [(letter, *_bounds(cv2.resize(crop, (CELL, CELL), interpolation=cv2.INTER_AREA))) for letter, crop in crops]
+                        crops.append((record['base'], crop))
+            self.crops = [(letter_of[base], *_bounds(cv2.resize(crop, (CELL, CELL), interpolation=cv2.INTER_AREA))) for base, crop in crops if cell_colour.colour_of(crop) in (None, base)]
             self.made = rules, review, records
         return self.crops
 

@@ -22,6 +22,7 @@ import test_bridge as tb  # noqa: E402  (the frames of the bridge tests)
 import test_editor_table as te  # noqa: E402  (the made-up boards and the made-up answer store)
 import answers  # noqa: E402
 import ask_user  # noqa: E402
+import badge_kind  # noqa: E402
 import board_answers  # noqa: E402
 import board_pane as bp  # noqa: E402
 import cv2  # noqa: E402
@@ -32,6 +33,7 @@ import judge_store  # noqa: E402
 import known_states  # noqa: E402
 import marks  # noqa: E402
 import numpy as np  # noqa: E402
+import owner_cells  # noqa: E402
 import pane_answer  # noqa: E402
 import review_queue  # noqa: E402
 import review_ui  # noqa: E402
@@ -101,78 +103,79 @@ class Square(unittest.TestCase):
 
 
 class Words(unittest.TestCase):
-    def names(self):
-        return [name for _, names in bp.WORDS for name in names]
-
     def test_the_table(self):
-        words = [word for word, _ in bp.WORDS]
-        self.assertEqual(len(words), len(set(words)))
-        self.assertEqual(len(self.names()), len(set(self.names())))
-        for word in words:
+        for word, label in bp.WORDS.items():
             self.assertLessEqual(len(word), 12)
-            self.assertRegex(word, r'^[A-Za-z][A-Za-z /-]*$')
-        self.assertFalse(set(self.names()) & set(bp.NO_NAME))
+            self.assertRegex(word, r'^[A-Za-z][A-Za-z-]*$')
+            self.assertGreater(len(label), 8, word)
+        self.assertEqual(set(owner_cells.MARKS) - set(bp.WORDS), set())
+        self.assertFalse(set(owner_cells.MARKS) & {*bp.BOARD_WORDS, *bp.LOOK_WORDS})
 
-    def test_every_name_of_the_tools_has_a_line(self):
-        """A new kind of a reader fails here until it has a word, or a line in NO_NAME with its reason."""
-        known = set(self.names()) | set(bp.NO_NAME)
-        self.assertEqual({f'kinds {state}' for state in (*state_kinds.RECOGNISED_STATES, 'unclear_ice')} - known, set())
-        self.assertEqual({f'marks {name}' for name in vars(marks.Marks(None, None, set()))} - known, set())
-        self.assertEqual({f'reader {label}' for label in special_cells.BLOCK_LABELS} - known, {f'reader {bp.DARK}'})
+    def test_every_name_of_the_tools_has_a_word(self):
+        """A new kind of a reader fails here until it has a word, or a place in the list of the names that are none."""
+        self.assertEqual(set(state_kinds.RECOGNISED_STATES) - set(owner_cells.KINDS), {'fogged', 'unclear_fog', 'purify_mark'})   # `look` has the first and the last one; an unclear fog is `?`
+        self.assertEqual(set(owner_cells.KINDS.values()) - set(owner_cells.MARKS), set())
+        self.assertEqual(set(special_cells.BLOCK_LABELS), {'Fog', 'Fog?', 'PurifyMark', bp.DARK})
+        self.assertEqual(set(vars(marks.Marks(None, None, set()))), {'go', 'end', 'skulls', 'noentry', 'locked', 'position'})
         source = (turn.PHONE / 'autospin.js').read_text(encoding='utf-8')
         label = re.search(r'const cellLabel = .*?;\n', source.replace('\r\n', '\n'), re.S)[0]
         signs = set(re.findall(r"\? '([^'\w])' : ''", label))
-        self.assertEqual(len(signs), 10)
-        names = {f'reader X{sign}' for sign in signs} | {f'reader {name}' for name in re.findall(r"'(Hurricane|Badge\?|Shock\?)'", label)}
-        self.assertEqual((len(names), names - known), (13, set()))
+        self.assertEqual(signs - set(owner_cells.SIGNS), {'^', '+', '@'})   # a glow and a rim are judged by more than the sign (owner_cells.named); the GO tag has its own reader
+        self.assertEqual(set(re.findall(r"'(Hurricane|Badge\?|Shock\?)'", label)), {'Hurricane', 'Badge?', 'Shock?'})
 
-    def look(self, labels, kinds=None, found=Marks(), shocked=(), grey=False, enhanced=None, shields=None, **more):
-        """The Look of a made-up reading: LABELS {cell: label, or (label, False)} on the gallery board, KINDS {cell: [Seen]}."""
-        cells = [(name, True) for name in PLAIN]
+    def look(self, labels, kinds=None, found=Marks(), shocked=(), halo=(), grey=None, enhanced=None, shields=None, badges=badge_kind.NONE, rims=None, cells=(), **more):
+        """The Look of a made-up reading: LABELS {cell: label, or (label, False)} on the gallery board, KINDS {cell: [Seen]}, RIMS {cell: the glass-shield score}."""
+        named = [(name, True) for name in PLAIN]
         for (x, y), label in labels.items():
-            cells[6 * y + x] = label if isinstance(label, tuple) else (label, True)
-        text = '[TOS] CELL_RGB=' + ','.join(f'{name}:1.2.3:{0 if sure else 1}' for name, sure in cells) + '\n'
+            named[6 * y + x] = label if isinstance(label, tuple) else (label, True)
+        text = '[TOS] CELL_RGB=' + ','.join(f'{name}:1.2.3:{0 if sure else 1}' for name, sure in named) + '\n'
         notes = bp.Notes()
         notes.said = dict(remember_badges=(FRAME, (text,), None), recognise=(FRAME, (), state_kinds.Recognised(kinds or {}, {})), enhanced_marks=(FRAME, (), (enhanced or {}, [])), shield_marks=(FRAME, (), (shields or {}, [])))
         notes.said.update(more)
-        with patch.object(marks, 'analyse', lambda frame: found), patch.object(marks, 'find_shocked', lambda frame: set(shocked)), patch.object(symbol_runes, 'monochrome_board', lambda frame: grey):
-            return bp.look(notes, FRAME.copy())
+        scores = iter([(rims or {}).get(cell, 0.1) for cell in bp.BOARD])
+        with patch.multiple(marks, analyse=lambda frame: found, find_shocked=lambda frame: set(shocked), halo_cells=lambda frame: set(halo)), patch.object(symbol_runes, 'monochrome_board', lambda frame: grey), \
+                patch.object(special_cells, 'badges_of', lambda frame: badges), patch.object(state_kinds, 'blessed_score', lambda tile: next(scores)):
+            return bp.look(notes, FRAME.copy(), cells)
 
     def test_a_plain_board(self):
         seen = self.look({})
         self.assertEqual((''.join(seen.rows), seen.marks), (''.join(turn.PLAIN), {}))
 
-    def test_a_word_only_from_a_reader_that_is_sure(self):
-        sure = lambda state: [Seen(state, True)]   # noqa: E731
-        letter = turn.PLAIN[8]   # cell 2,1
-        for labels, more, word, base in (
-                ({(2, 1): 'Water+'}, dict(kinds={(2, 1): sure('blessed')}, shields={(2, 1): 'd@'}), 'shield', 'd'),   # the colour under the shield is the one that the tools gave to the solver
-                ({(2, 1): 'Water+'}, {}, '?', '?'),                                                                  # the sign of the reader alone names nothing, and its base is no colour
-                ({(2, 1): 'Fire#'}, dict(kinds={(2, 1): sure('frozen')}, shocked=[(2, 1)]), 'frozen', '?'),
-                ({(2, 1): 'Water^'}, dict(kinds={(2, 1): [Seen('sticky', False)]}), '?', '?'),
-                ({(2, 1): 'Water^'}, dict(kinds={(2, 1): sure('sticky')}), 'sticky', '?'),
-                ({(2, 1): 'Water^'}, dict(shocked=[(2, 1)]), 'shocked', '?'),
-                ({(2, 1): 'Water^'}, dict(enhanced={(2, 1): 'h'}), 'enhanced', 'h'),
-                ({(2, 1): 'Light$'}, dict(enhanced={(2, 1): 'g'}), None, 'g'),                                       # the sparks of END beside it: a plain rune, by the tools
-                ({(2, 1): 'Dark*'}, {}, 'thorns', '?'),
-                ({(2, 1): ('Dark*', False)}, {}, '?', '?'),
-                ({(2, 1): ('Water', False)}, {}, '?', '?'),                                                          # a colour that the reader is not sure of
-                ({(2, 1): 'Badge?Heart/Fire'}, {}, 'badge', '?'),
-                ({(2, 1): 'Hurricane'}, {}, 'hurricane', '?'),
-                ({(2, 1): 'Hurricane'}, dict(grey=True), 'black/white', '?'),
-                ({(2, 1): 'Fog'}, {}, 'fog', '?'), ({(2, 1): 'Fog?'}, {}, '?', '?'), ({(2, 1): 'PurifyMark'}, {}, 'purify', '?'),
-                ({}, dict(found=Marks(skulls={(2, 1)})), 'skull', letter),                                           # a mark on a rune that the reader knows
-                ({(2, 1): 'Wood+'}, dict(found=Marks(go=(2, 1), end=(5, 4))), 'GO', '?'),
-                ({(2, 1): 'Fire#'}, dict(found=Marks(noentry={(2, 1): 'Water'})), 'no-entry', '?'),
-                ({(2, 1): 'Fire#'}, dict(found=Marks(noentry={(2, 1): 'Water'}), mark_info=(FRAME, (), dict(exempt={(2, 1): 'Water'}, plain={}))), 'no-entry', 'w'),
-                ({(2, 1): 'Wood+'}, dict(found=Marks(locked={(2, 1): 'Wood'})), 'lock', '?'),
-                ({(2, 1): 'Dark+'}, dict(found=Marks(position={(2, 1): 'Dark'}), info_marks=(FRAME, (), ({(2, 1): 'Dark'}, [], {}))), 'position', 'd'),
-                ({}, dict(kinds={(2, 1): sure('shot')}), 'shot row', letter)):
-            with self.subTest(labels=labels, more=more):
-                seen = self.look(labels, **more)
-                self.assertEqual((seen.marks.get((2, 1)), seen.rows[1][2]), (word, base))
-                others = [cell for cell in bp.BOARD if cell != (2, 1) and cell != more.get('found', Marks()).end]
-                self.assertEqual([(bp.letter_at(seen, (x, y)), seen.marks.get((x, y))) for x, y in others], [(turn.PLAIN[6 * y + x], 'black/white' if more.get('grey') else None) for x, y in others])
+    def test_a_letter_only_from_a_reader_that_reads_a_colour(self):
+        """The mark of one cell (2,1), and the letter beside it. The names are those of owner_cells.named; the base of a label that the reader flags is never a letter."""
+        sure = lambda state: {(2, 1): [Seen(state, True)]}   # noqa: E731
+        letter, at = turn.PLAIN[8], (2, 1)
+        for label, more, word, base in (
+                ('Water+', dict(kinds=sure('blessed'), shields={at: 'd@'}), 'shield', 'd'),          # the colour under the shield is the one that the tools gave to the solver
+                (None, dict(rims={at: 0.59}), 'shield', letter),                                     # a rim of glass on a rune that the reader calls plain
+                ('Water+', {}, '?', '?'),                                                             # the sign alone names nothing
+                ('Fire#', dict(kinds=sure('frozen'), shocked=[at]), 'frozen', '?'),
+                ('Water^', dict(kinds={at: [Seen('sticky', False)]}), 'glow', '?'),
+                ('Water^', dict(kinds=sure('sticky')), 'sticky', '?'),
+                ('Water^', dict(shocked=[at]), 'shocked', '?'),
+                ('Water^', dict(enhanced={at: 'h'}), 'enhanced', 'h'),
+                ('Light$', dict(enhanced={at: 'g'}), None, 'g'),                                      # the sparks of END beside it: a plain rune, by the tools
+                ('Light$', {}, 'fire', '?'),
+                ('Dark*', {}, 'thorn', '?'),
+                (('Water', False), {}, '?', '?'),                                                     # a colour that the reader is not sure of
+                ('Badge?Heart/Fire', dict(badges=badge_kind.Badges({}, {at: ('Heart/Fire', 'two colours')}, {}, {})), 'badge', '?'),
+                ('Badge?Heart/Fire', dict(badges=badge_kind.Badges({}, {at: ('Heart/Fire', 'a Pandora skull')}, {}, {})), 'skull', '?'),
+                ('Hurricane', {}, 'hurricane', '?'),
+                ('Hurricane', dict(grey={}), 'black-white', '?'),
+                ('Fog', {}, 'fog', '?'), ('Fog?', {}, '?', '?'), ('PurifyMark', {}, 'purify', '?'),
+                (None, dict(found=Marks(skulls={at})), 'skull', letter),                              # a mark on a rune that the reader knows
+                ('Wood+', dict(found=Marks(go=at, end=(5, 4))), 'GO', '?'),
+                ('Wood+', dict(found=Marks(go=at, end=(5, 4)), mark_info=(FRAME, (), dict(exempt={at: 'Wood', (5, 4): 'Light'}, plain={}))), 'GO', 'g'),
+                ('Fire#', dict(found=Marks(noentry={at: 'Water'}), mark_info=(FRAME, (), dict(exempt={at: 'Water'}, plain={}))), 'ice', 'w'),   # (the sign `#` comes first in the names of the tools)
+                (None, dict(found=Marks(noentry={at: 'Water'})), 'no-entry', letter),
+                (None, dict(found=Marks(locked={at: 'Wood'})), 'lock', letter),
+                ('Dark+', dict(found=Marks(position={at: 'Dark'}), info_marks=(FRAME, (), ({at: 'Dark'}, [], {}))), 'brackets', 'd'),
+                (None, dict(kinds=sure('shot')), 'shot', letter)):
+            with self.subTest(label=label, more=more):
+                seen = self.look({at: label} if label else {}, **more)
+                self.assertEqual((seen.marks.get(at), seen.rows[1][2]), (word, base))
+                others = [cell for cell in bp.BOARD if cell != at and cell != more.get('found', Marks()).end]
+                self.assertEqual([(bp.letter_at(seen, (x, y)), seen.marks.get((x, y))) for x, y in others], [(turn.PLAIN[6 * y + x], 'black-white' if 'grey' in more else None) for x, y in others])
 
     def test_no_reading(self):
         self.assertIsNone(self.look({(0, 0): 'Dim'}))   # a dark board
@@ -193,12 +196,9 @@ class Words(unittest.TestCase):
 
     def test_the_reader_of_the_set_cells_speaks_alone(self):
         """In a plan with set cells a letter that a tool gives for such a cell can be the one of the owner."""
-        notes = bp.Notes()
-        cells = PLAIN[:8] + ['Water^'] + PLAIN[9:]
-        notes.said = dict(remember_badges=(FRAME, ('[TOS] CELL_RGB=' + ','.join(f'{name}:1.2.3:0' for name in cells),), None), recognise=(FRAME, (), state_kinds.Recognised({}, {})),
-                          info_marks=(FRAME, (), ({(2, 1): 'Heart'}, [], {})))
-        with patch.object(marks, 'analyse', lambda frame: Marks()), patch.object(marks, 'find_shocked', lambda frame: set()), patch.object(symbol_runes, 'monochrome_board', lambda frame: False):
-            self.assertEqual((bp.look(notes, FRAME).rows[1][2], bp.look(notes, FRAME, {(2, 1): ('h', True)}).rows[1][2]), ('h', '?'))
+        said = dict(enhanced={(2, 1): 'h'}, info_marks=(FRAME, (), ({(3, 1): 'Heart'}, [], {})))
+        for cells, letters in (((), 'hh'), ({(2, 1): ('h', True), (3, 1): ('h', True)}, '??')):
+            self.assertEqual(self.look({(2, 1): 'Water^', (3, 1): 'Water+'}, cells=cells, **said).rows[1][2:4], letters)
 
 
 class Store(unittest.TestCase):
@@ -219,9 +219,10 @@ class Store(unittest.TestCase):
 
 class Records(Store):
     def test_what_is_new(self):
-        seen = bp.Look(['w?wwww'] + ['wwwwww'] * 4, {(1, 0): '?', (2, 0): 'skull', (3, 0): '?'})
-        cells = {(0, 0): ('w', True), (1, 0): ('w', True), (2, 0): ('w', True), (3, 0): ('w', False), (4, 0): ('d', False), (5, 0): ('w', False)}
-        self.assertEqual(bp.to_learn(seen, cells), {(1, 0): 'w', (2, 0): 'w', (3, 0): 'w', (4, 0): 'd'})   # no colour, a mark (two times), another colour; not the two that repeat the PC
+        seen = bp.Look(['w?wwww'] + ['w?wwww'] + ['wwwwww'] * 3, {(1, 0): '?', (2, 0): 'skull', (3, 0): '?', (0, 1): 'brackets', (1, 1): 'badge'})
+        cells = {(0, 0): ('w', True), (1, 0): ('w', True), (2, 0): ('w', False), (3, 0): ('w', False), (4, 0): ('d', False), (5, 0): ('w', False), (0, 1): ('h', False), (1, 1): ('h', True)}
+        # no colour, a mark that nobody names, another colour, a badge without a colour. Not the two that repeat the PC, and no `normal` for a skull or brackets
+        self.assertEqual(bp.to_learn(seen, cells), {(1, 0): 'w', (3, 0): 'w', (4, 0): 'd', (1, 1): 'h'})
 
     def test_the_record_and_its_picture(self):
         self.assertEqual(self.write({(3, 1): 'h', (0, 4): 'w'}), [((3, 1), 'h', ''), ((0, 4), 'w', '')])
@@ -359,33 +360,44 @@ class Memory(Store):
         return drag.raw_frame(tb.frame(board))
 
     def test_the_word_of_the_owner_comes_back_on_another_board(self):
+        """The rune at 3,1 of the gallery board is Water."""
         self.assertEqual(self.proposals(), {})
-        self.write({(3, 1): 'h'})   # what the owner said, whatever the rune is
+        self.write({(3, 1): 'w'})
         frame = self.looks_like(((1, 0), (3, 1)))
-        self.assertEqual(self.proposals(frame).get((1, 0)), 'h')
+        self.assertEqual(self.proposals(frame).get((1, 0)), 'w')
         self.assertNotIn((1, 1), self.proposals(self.looks_like(((1, 1), (3, 1)))))   # a cell with a colour of the PC gets no proposal
         judge_store.withdraw_app(self.review, self.record('3,1')['key'], SESSION)
         self.assertEqual(self.proposals(frame), {})
 
     def test_two_colours_are_no_proposal(self):
-        self.write({(3, 1): 'h'})
-        frame = self.looks_like(((1, 0), (3, 1)))
-        self.write({(1, 0): 'd'}, frame, 'f8')   # the same rune, another word
-        self.assertNotIn((1, 0), self.proposals(frame))
-        judge_store.mark_wrong(self.review, self.record('1,0')['key'])
-        self.assertEqual(self.proposals(frame).get((1, 0)), 'h')
+        """A pale rune, on which the hue rule reads no colour: two words of the owner for the same picture."""
+        frame = self.looks_like(((1, 0), (3, 1)), ((2, 3), (3, 1)))
+        for x, y in ((1, 0), (2, 3)):
+            te.cell_of(frame[620:], x, y)[15:75, 15:75] = 225
+        self.write({(1, 0): 'h'}, frame)
+        self.assertEqual(self.proposals(frame), {(1, 0): 'h'})
+        self.write({(2, 3): 'd'}, frame)
+        self.assertEqual(self.proposals(frame), {})
+        judge_store.mark_wrong(self.review, self.record('2,3')['key'])
+        self.assertEqual(self.proposals(frame), {(1, 0): 'h'})
+
+    def test_a_word_that_its_own_picture_denies_is_no_memory(self):
+        self.write({(3, 1): 'h'})   # a slip of the finger: the rune is Water
+        self.assertEqual(self.record('3,1')['base'], 'heart')   # it waits for the confirm on the PC as every record
+        self.assertEqual(self.proposals(self.looks_like(((1, 0), (3, 1)))), {})
 
     def test_the_answers_of_the_owner_on_the_pc(self):
         path = te.picture(self.tmp / 'run', 'old', tb.PLAIN)
-        key = te.told_by_user(self.review, path, '3,1', 'fire', 'weathered')
-        te.told_by_user(self.review, path, '4,1', 'fire', 'frozen', 'may be moved, does not dissolve')   # another handling: no plain colour
+        te.told_by_user(self.review, path, '3,1', 'water', 'weathered')
+        te.told_by_user(self.review, path, '4,1', 'light', 'frozen', 'may be moved, does not dissolve')   # another handling: no plain colour
         frame = self.looks_like(((1, 0), (3, 1)), ((2, 0), (4, 1)))
-        self.assertEqual({cell: base for cell, base in self.proposals(frame).items() if cell in ((1, 0), (2, 0))}, {(1, 0): 'f'})
-        te.told_by_user(self.review, path, '3,1', 'dark', 'weathered')   # he corrects it: the old word is gone at once, the new one comes with the next reading of the answers
+        self.assertEqual({cell: base for cell, base in self.proposals(frame).items() if cell in ((1, 0), (2, 0))}, {(1, 0): 'w'})
+        te.told_by_user(self.review, path, '3,1', 'water', 'weathered', 'do not touch')   # he corrects it: the old word is gone at once
+        self.assertNotIn((1, 0), self.proposals(frame))
+        te.told_by_user(self.review, path, '3,1', 'water', 'normal')                      # a new word comes with the next reading of the answers (each plan that comes to the check before the touch)
         self.assertNotIn((1, 0), self.proposals(frame))
         self.answers.KnownStates(self.review)
-        self.assertEqual(self.proposals(frame).get((1, 0)), 'd')
-        self.assertTrue(key)
+        self.assertEqual(self.proposals(frame).get((1, 0)), 'w')
 
     def test_the_short_way_is_the_comparison_of_rule_b(self):
         rng = np.random.default_rng(161)

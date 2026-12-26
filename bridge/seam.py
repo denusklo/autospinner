@@ -322,8 +322,7 @@ class Seam:
             pre = make(*a, **kw)
             self.kept = dict(made=(a, kw), pre=pre, files=files)
             return pre
-        drag.time, special_cells.PreTouch, declared = self.clock, pre_touch, special_cells.STICKY_DECLARED
-        owned = getattr(special_cells, 'OWNER_CELLS', None)
+        drag.time, special_cells.PreTouch, declared, owned = self.clock, pre_touch, special_cells.STICKY_DECLARED, special_cells.OWNER_CELLS
         if sticky is not None:
             special_cells.STICKY_DECLARED = dict(sticky)
         special_cells.OWNER_CELLS = dict(owner) if owner else None   # always set: a live frame of a plan without set cells is judged without them, whatever stood there

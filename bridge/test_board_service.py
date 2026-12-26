@@ -27,6 +27,7 @@ import numpy as np  # noqa: E402
 import phone_texts  # noqa: E402
 import review_queue  # noqa: E402
 import special_cells  # noqa: E402
+import spin_one  # noqa: E402
 import state_kinds  # noqa: E402
 import turn  # noqa: E402
 
@@ -66,6 +67,11 @@ def with_square(picture, left_out=()):
     return tb.raw(out)
 
 
+def under_grid(board=tb.PLAIN, phase=0.1):
+    """The raw bytes of a capture of BOARD under the green grid 結界地型 at PHASE of its pulse (work order 164: the measured picture of the grid)."""
+    return tb.raw(spin_one.grid_board.lay(drag.raw_frame(tb.frame(board)), phase))
+
+
 def cell(at, base, touch=True):
     return dict(cell=at, base=base, touch=touch)
 
@@ -91,6 +97,7 @@ class Pane(tb.Http):
         cls.addClassCleanup(cls.stack.close)
         super().setUpClass()
         cls.service.bridge.speeds['full'] = (('--search-ms=0', '--search-states=5000'), None)   # what a path is worth is no matter here
+        cls.service.bridge.speeds['shapes'] = (('--search-states=100000',), None)   # a rule for L shapes takes no --search-ms
         cls.service.bridge.seam.pool.close()
         cls.service.bridge.seam.pool = Pool()
         cls.stack.enter_context(patch.object(tb.nodepool, 'MEMORY', 40))
@@ -341,11 +348,83 @@ class Cells(Pane):
                 self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.frame())['go'])
         self.assertEqual(seen, [{}, {}])
 
+    def test_a_wave_with_a_rule_for_l_shapes(self):
+        """Work order 158: the solver for L shapes takes a set rune as any other one. It takes no cell that the route must keep out of, and the phone says so."""
+        self.app.start(flags={'--l-groups': '1'}, speed='shapes')
+        first = self.app.plan(tb.frame(SPOT))
+        self.refused(first, 'unknown_rune')
+        plan = self.set(first, cell('2,2', 'w'))
+        self.assertIn('plan', plan, plan)
+        self.assertEqual((plan['first_live_kind'], plan['results']['L_GROUPS']), ('l_shield+owner_cells', '1/1 ok'))
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.frame(SPOT))['go'])
+        self.app.start(flags={'--l-groups': '1'}, speed='shapes')
+        self.app.plan(tb.frame(SPOT))
+        refused = self.refused(self.app.plan(frame='f1', cells=[cell('2,2', 'w', False)]), 'no_plan')
+        self.assertEqual(refused['phone'], 'The PC cannot make L shapes on a board with these marks. Play this turn by hand.')
+
     def test_the_kind_is_held_until_a_live_proof(self):
         self.assertEqual(first_live.HELD['owner_cells'][1], 'runes that you set')
         self.assertEqual(first_live.kinds(dict(owner_cells={(1, 1): ('w', False)}), [], ''), ['owner_cells'])
         self.assertEqual(first_live.kinds(dict(owner_cells={(1, 1): ('w', False)}, animated=((2, 2),)), [], ''), ['sticky', 'owner_cells'])   # beside another kind
         self.assertEqual(first_live.kinds(dict(owner_cells=None), [], ''), [])
+
+
+class Grid(Pane):
+    """A board under the green grid (work order 164) with runes that the owner sets: the stricter way. His word is about the pixels of one picture, and the grid pulses."""
+    def test_the_reading_is_the_one_without_the_grid(self):
+        self.app.start()
+        plan = self.app.plan(under_grid())
+        self.assertIn('plan', plan, plan)
+        self.assertEqual((plan['first_live_kind'], plan['board'], plan['reading']), ('grid', LETTERS, dict(frame='f1', rows=LETTERS, marks={}, cells=[], known=[])))
+        refused = self.asked_under_grid(SPOT)
+        self.assertEqual((refused['refused']['cells'], refused['reading']), (['2,2'], dict(frame='f1', rows=LETTERS, marks={'2,2': '?'}, cells=[], known=[])))
+
+    def asked_under_grid(self, board, phase=0.1):
+        self.app.start()
+        answer = self.app.plan(under_grid(board, phase))
+        self.refused(answer, 'unknown_rune')
+        return answer
+
+    def test_no_set_cell_is_taken(self):
+        first = self.asked_under_grid(SPOT)
+        for touch in (True, False):
+            with self.subTest(touch=touch):
+                given = [cell('2,2', 'w', touch), cell('4,3', 'h')]
+                answer = self.set(first, *given)
+                refused = self.refused(answer, 'grid_with_mark')
+                self.assertEqual((refused['phone'], refused['cells'], refused['again']), (phone_texts.LATER['owner_cell_grid'], ['2,2', '4,3'], 'look'))
+                self.assertIn('under the green grid (結界地型) there is also: runes that the owner set at 2,2 4,3. No board with both was recorded', refused['text'])
+                self.assertEqual(answer['reading'], dict(first['reading'], cells=given))
+        self.assertNotIn('GO given', self.log())
+        self.refused(self.app.plan(frame='f1'), 'unknown_rune')   # without a set cell the board is judged as before
+
+    def test_it_stops_before_a_rune_that_the_pc_cannot_read(self):
+        """`grid_cell_unread` comes before every reader, so this board has no reading; the stop of the set comes before it, so the owner hears why his word does not help."""
+        self.app.start()
+        grey = tb.PLAIN.copy()
+        te.cell_of(grey, 3, 3)[:] = 128
+        before = self.app.plan(under_grid(grey))
+        self.refused(before, 'grid_cell_unread')
+        self.assertNotIn('reading', before)
+        self.refused(self.app.plan(frame='f1', cells=[cell('3,3', 'h')]), 'grid_with_mark')
+
+    def test_the_check_before_the_touch_refuses_such_a_plan_too(self):
+        """No way leads there: the tools make no plan with both."""
+        path = Path(self.tmp.name) / 'grid.raw'
+        path.write_bytes(under_grid())
+        with patch.object(special_cells, 'OWNER_CELLS', {(2, 2): ('w', True)}):
+            gate = special_cells.PreTouch(path, route=[(0, 0), (1, 0)], overlay=spin_one.grid_board.PLANNED)
+            with self.assertRaisesRegex(special_cells.Refused, r'The owner set 2,2 on a board under the green grid: no board with both was recorded'):
+                gate.preflight()
+
+    def test_the_rule_of_the_wave_without_the_grid_on_the_picture(self):
+        """The user says that the enemy text names the grid, and the picture shows an ordinary board: the set counts as on any board, and only the first batch does."""
+        self.app.start(flags={'--overlay': 'grid'})
+        first = self.app.plan(tb.frame(SPOT))
+        plan = self.set(first, cell('2,2', 'w'))
+        self.assertIn('plan', plan, plan)
+        self.assertEqual((plan['first_live_kind'], plan['warnings'][1:4]), ('owner_cells', [spin_one.FIRST_BATCH_LINE, spin_one.GRID_UNSEEN_LINE, 'Your runes: 2,2 Water.']))
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.frame(SPOT))['go'])
 
 
 class Square(Pane):

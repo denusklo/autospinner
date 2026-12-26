@@ -28,6 +28,7 @@ import board_pane as bp  # noqa: E402
 import cv2  # noqa: E402
 import drag  # noqa: E402
 import editor_table  # noqa: E402
+import grid_board  # noqa: E402
 import judge_policy  # noqa: E402
 import judge_store  # noqa: E402
 import known_states  # noqa: E402
@@ -184,6 +185,19 @@ class Words(unittest.TestCase):
         other = FRAME.copy()
         other[700, 100] ^= 255
         self.assertIsNone(self.look({}, remember_badges=(other, ('[TOS] ORDINARY_CELLS=' + ','.join(PLAIN),), None)))   # what the tools read of another picture says nothing about this one
+
+    def test_under_the_green_grid(self):
+        """Work order 164: the readers of the tools got the picture with the grid taken out, and that one counts here. A Pandora skull lies above the grid: it is looked for on the picture as it came."""
+        raw, notes = grid_board.lay(FRAME, 0.4), bp.Notes()
+        said = dict(remember_badges=(FRAME, ('[TOS] ORDINARY_CELLS=' + ','.join(PLAIN),), None), recognise=(FRAME, (), state_kinds.Recognised({}, {})))
+        with patch.object(marks, 'analyse', lambda frame: marks.Marks(None, None, {(4, 1)} if np.array_equal(frame, raw) else {(0, 2)})), patch.object(special_cells, 'badges_of', lambda frame: badge_kind.NONE):
+            notes.said = dict(said, look=(raw, (), grid_board.Look(0.4, 1.0, FRAME.copy())))
+            seen = bp.look(notes, raw)
+            self.assertEqual((''.join(seen.rows), seen.marks, seen.grid), (''.join(turn.PLAIN), {(4, 1): 'skull', (0, 2): 'skull'}, True))
+            self.assertTrue(bp.together(None, seen, {}).grid)
+            notes.said = dict(said)
+            self.assertIsNone(bp.look(notes, raw))        # the tools did not take the grid out of this picture: they read no rune on it
+            self.assertFalse(bp.look(notes, FRAME).grid)
 
     def test_the_owner_does_not_change_what_the_pc_reads(self):
         first = bp.Look(['wwwwww'] * 4 + ['w?wwww'], {(1, 4): '?', (0, 0): 'skull'})
@@ -366,6 +380,7 @@ class Memory(Store):
         frame = self.looks_like(((1, 0), (3, 1)))
         self.assertEqual(self.proposals(frame).get((1, 0)), 'w')
         self.assertNotIn((1, 1), self.proposals(self.looks_like(((1, 1), (3, 1)))))   # a cell with a colour of the PC gets no proposal
+        self.assertEqual(self.proposals(frame, self.seen._replace(grid=True)), {})   # under the green grid the tools take no set cell, so nothing is proposed
         judge_store.withdraw_app(self.review, self.record('3,1')['key'], SESSION)
         self.assertEqual(self.proposals(frame), {})
 

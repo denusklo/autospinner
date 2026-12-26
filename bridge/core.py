@@ -347,6 +347,12 @@ class Bridge:
         if sign:
             self._rules_sign(s, why)
 
+    def _not_seen_again(self, s):
+        """Issue #138, L2: a live frame did not surely show the enemy of the plan (`wave_not_same`), and the service asked for another one (`held`). A plan or a wave step comes in its place: nobody has seen him
+        again, so this is the sign that the refusal alone was not (`_refused`)."""
+        if s.plan and s.plan['held'] in ('bar_hidden', 'picture_moves'):
+            self._doubt(s, 'a live frame did not surely show the enemy of the plan, and the next one did not come')
+
     def _arrive(self, s, name, sent):
         """One frame of a request: its time stamp must be newer than every one before it, a packed frame is rebuilt byte for byte, and the session remembers it. What is wrong is refused by `_decode`."""
         began, data, digest, problem = time.perf_counter(), None if sent.packed else sent.data, None, None
@@ -536,6 +542,7 @@ class Bridge:
             # Review 157, M1: `still this wave` made the service forget the end, and Auto played on in the next battle, with `total most` of the old one: a client whose answer with the end was lost, and
             # the app of before work order 157, whose Auto and Yes send this step. Only `next` leads on. In the arena the read of the next defender does too: it is a look at the enemy of now.
             raise self._ended(s)
+        self._not_seen_again(s)
         sign = s.rules_sign   # work order 154: a step says nothing about the rules unless it names them (below)
         self._pair_apart(body.get('flags'))
         mode, flags, name = self._wave_rules(body, s)
@@ -635,7 +642,7 @@ class Bridge:
 
     def _rules_warning(self, s):
         """Preview: the first line of `warnings` when the rules of this wave are to check. The user sees the path and taps Go himself."""
-        return [f'the rules of this wave are to check ({options.line(s.flags)}): the enemy may be another one, or in another phase, since they were set'] if self._rules_open(s) else []
+        return [f'rules to check ({options.line(s.flags)}): the enemy may have changed'] if self._rules_open(s) else []
 
     def _with_rules(self, s, name, answer):
         """The rules that count, in the answers of a session start, a wave step, `session/rules`, a plan and a result (also in a refusal): `{line, open}`. LINE: the rules in at most 40
@@ -728,6 +735,7 @@ class Bridge:
 
     def make_plan(self, s, body, frames, received):
         cells = board_pane.cells_of(body)   # work order 161: the runes that the owner set on the picture `frame`. A field that is not valid: ValueError, status 400
+        self._not_seen_again(s)
         earlier, s.plan = s.plan, None
         if body.get('wave_step') is not None:
             if not isinstance(body['wave_step'], dict):
@@ -1034,15 +1042,17 @@ class Bridge:
         """Work order 157: a rule about the enemy never goes into another battle in silence, also when the service did not see the battle end (the last move was played by hand, the overlay was folded:
         the owner stood in another stage with the rules of the battle before, 2026-12-26). When the planning FRAME surely shows another enemy than the newest frame of this wave (the `yes` of the ONE
         rule: other bar places or another picture, and every bar full), that is a sign as each other one: the rules are to check. They are not dropped: it can be the next wave of the same battle.
-        An `unsure` says nothing here. Only for a wave with a rule about the enemy: nothing changes for a plain wave. In auto-wave only while there is no judged frame of this wave (after the tap on
+        So is an HP bar that ended (`sub_wave`; issue #138, L2: a rule is the word about ONE phase, and after a Stop he can have played by hand). On 667 recorded pairs of planning pictures: 288 of 339 changes, 26 of
+        27 ended bars (the last one only reads empty, and the enemy stands there), and 5 of 301 pairs of one enemy. An `unsure` says nothing here. Only for a wave with a rule about the enemy: nothing changes for a plain wave. In auto-wave only while there is no judged frame of this wave (after the tap on
         Auto): else `_still` compares with that one, more strictly, and its refusal (`wave_not_same`: the exact reason) is a sign too."""
         if not options.enemy(s.flags):
             return
         if s.met is not None and s.rules_sign is None and (s.mode != 'auto-wave' or s.last is None):
-            verdicts = [wave_look.judge_frames(one, frame, arena=self._arena(s, frame), moved=False) for one in (s.met, s.unclear) if one is not None]
-            another = next((verdict for verdict in verdicts if verdict.changed == 'yes'), None)
+            arena = self._arena(s, frame)
+            verdicts, now = [wave_look.judge_frames(one, frame, arena=arena, moved=False) for one in (s.met, s.unclear) if one is not None], rules.bars(frame, arena)
+            another = next((verdict for verdict in verdicts if verdict.changed == 'yes' or verdict.sub_wave == 'ended' and not self._only_empty(verdict, now)), None)   # (a bar that reads empty with the enemy behind it is no other phase)
             if another:
-                self._doubt(s, f'the planning frame shows another enemy than the last frame of this wave: {another.reason}')
+                self._doubt(s, f'the planning frame shows another enemy than the last frame of this wave: {another.reason}' if another.changed == 'yes' else f'an enemy HP bar ended since the last frame of this wave: {another.sub_reason}')
             elif verdicts[0].changed == 'unsure' and verdicts[0].before:   # issue #152, L3: a picture that is not clear does not take the place of the enemy: the next one is compared with both
                 s.unclear = frame
                 return

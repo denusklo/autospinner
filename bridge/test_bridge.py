@@ -1389,7 +1389,10 @@ class WaveRules(Http):
         answer = self.app.rules({})
         self.assertEqual((answer['refused']['code'], answer['refused']['phone'], answer['rules']['line']), ('result_missing', core.PHONE['result_missing'], 'total 5+'), answer)
         self.assertEqual((self.session.flags, self.session.move['id']), (self.RULE, plan))
+        old = lambda: self.app.post('session/rules', dict(options='0' * 12, flags={}))['refused']['code']   # noqa: E731
+        self.assertEqual(old(), 'options_changed')   # an old list comes first, whatever else is open (issue #138, L1): the app must ask for the new one in each case
         judged = self.judged(plan, frame(other_board(), bars='one_a100', art=200))   # the move is still open, and its result is judged as always
+        self.assertEqual(old(), 'options_changed')
         self.assertEqual((judged['wave'], judged['rules'], judged['rules_now']), ('changed', dict(line='total 5+', open=True), dict(line='total 5+', open=True)), judged)
         for _ in range(2):
             answer = self.app.rules({})
@@ -1412,7 +1415,7 @@ class WaveRules(Http):
         stepped = self.app.post('session/wave', dict(step='same'))   # `it is still this wave` is no look at the rules
         self.assertEqual(stepped['rules'], dict(line='total 5+', open=True))
         warned = self.app.plan(self.shot(99, other_board()))
-        self.assertEqual((warned['warnings'][0], warned['rules_now']), ('the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set', dict(line='total 5+', open=True)), warned)
+        self.assertEqual((warned['warnings'][0], warned['rules_now']), ('rules to check (total 5+): the enemy may have changed', dict(line='total 5+', open=True)), warned)
         self.assertTrue(self.app.confirm(warned['plan'], lambda: self.shot(99, other_board()))['go'])   # preview: the user sees the path and the warning, and taps Go himself
         plan = warned['plan']
         judged = self.judged(plan, self.shot(70, PLAIN))
@@ -1441,7 +1444,7 @@ class WaveRules(Http):
     def test_the_sentence_about_the_rules_is_the_first_warning_and_the_full_bar_is_the_last(self):
         """The merge of work order 138 round 3: rules that are to check AND an HP bar that was full before and after the move. The app of work order 153 drops `warnings[0]` exactly when
         `rules_now.open` is true: the sentence about the rules is the first line, the new line of order 138 is the last one, and the question about the icon stands between them."""
-        check = 'the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set'
+        check = 'rules to check (total 5+): the enemy may have changed'
         self.app.start()
         self.app.rules(self.RULE)
         plan = self.go(self.shot(100), self.shot(100))
@@ -1486,6 +1489,43 @@ class WaveRules(Http):
                 plan = self.app.plan(picture())
                 self.assertEqual((plan.get('auto'), plan.get('rules_now')), (dict(may_continue=True, reason=None), dict(line='total 5+', open=False)), plan)
 
+    def test_the_signs_that_are_no_answer_about_the_enemy(self):
+        """Issue #138, L1: four more places that call `_doubt` as a sign, and no test held one of them. L2: a live frame that did not surely show the enemy, and no other one came."""
+        def fault():
+            with patch.object(self.bridge.seam, 'plan', side_effect=RuntimeError('made up')), contextlib.redirect_stderr(None), self.assertRaisesRegex(ValueError, '^500 '):
+                self.app.plan(self.shot())
+
+        def text_beside_the_next_plan():
+            plan = self.go(self.shot(), self.shot())
+            type(self).screen = dict(hp=(300, 1000))
+            self.assertEqual(self.after(plan, self.shot(60, other_board()))['rules_now']['open'], False)   # the pictures say `the same wave`
+            self.assertEqual(self.app.plan(self.shot(60, other_board()))['refused']['code'], 'auto_stopped')
+            type(self).screen = {}
+
+        def no_other_live_frame():
+            refused = self.app.confirm(self.app.plan(self.shot())['plan'], lambda: frame(bars=None))
+            self.assertEqual((refused['again']['code'], refused['rules_now']['open']), ('bar_hidden', False), refused)   # while the service waits it is no sign: the next live frame can show the enemy
+
+        for name, sign in (('a fault inside a plan', fault), ('a result for a move that is not open', lambda: self.app.result('0' * 16, self.shot())), ('the text of the screen after the last move', text_beside_the_next_plan),
+                           ('no other live frame came', no_other_live_frame)):
+            with self.subTest(name):
+                self.ruled()
+                sign()
+                self.assertEqual(self.word()['rules'], dict(line='total 5+', open=True))
+                self.check(self.app.plan(self.shot(60, other_board())))
+        self.ruled()   # a plan in the place of that live frame, and then the step
+        no_other_live_frame()
+        self.assertEqual(self.app.plan(self.shot())['refused']['code'], 'auto_stopped')
+        self.assertEqual(self.word()['rules'], dict(line='total 5+', open=True))
+        self.ruled()   # the live frame that came too late says nothing about the enemy
+        plan = self.app.plan(self.shot())['plan']
+        self.assertEqual(self.app.confirm(plan, lambda: (self.clock.forward(3.01), self.shot())[1])['again']['code'], 'too_old')
+        self.assertEqual(self.word()['rules'], dict(line='total 5+', open=False))
+        self.ruled(mode='preview')   # preview: a move without a result, and the next planning frame is the one after it
+        self.go(self.shot(), self.shot())
+        plan = self.app.plan(self.shot(60, other_board()))
+        self.assertEqual((plan['warnings'][0], plan['rules_now']), ('rules to check (total 5+): the enemy may have changed', dict(line='total 5+', open=True)), plan)
+
     def test_only_the_rules_again_or_a_step_with_flags_close_them(self):
         picture = lambda: self.shot(60, other_board())   # noqa: E731
         self.ruled()
@@ -1499,7 +1539,7 @@ class WaveRules(Http):
         self.word()
         self.check(self.app.plan(picture()))
         preview = self.app.plan(picture(), wave_step=dict(step='same', mode='preview', icon_read='unknown'))   # preview warns in the first line and plans
-        self.assertEqual((preview['warnings'], preview['rules_now']), (['the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set'], dict(line='total 5+', open=True)), preview)
+        self.assertEqual((preview['warnings'], preview['rules_now']), (['rules to check (total 5+): the enemy may have changed'], dict(line='total 5+', open=True)), preview)
         self.word()
         self.check(self.app.plan(picture()))
         stepped = self.word(flags=self.RULE)   # a wave step that names the flags says the rules (`Use rule` of the app of work order 132)
@@ -2890,16 +2930,21 @@ class StillFull(Http):
         self.assertEqual((first['warnings'][-1], second['warnings']), (self.LINE, [self.ICON]), second)
 
     def test_it_is_the_only_new_line(self):
-        """With rules that leave no other sentence (the icon is covered by the flags of the wave) the line stands alone; a plan that is refused first does not use it up."""
+        """With rules that leave no other sentence (the icon is covered by the flags of the wave) only the sentence about the rules stands beside the line; a plan that is refused first does not use it up. When he has
+        said the rules again, the line stands alone: `warnings[0]` with `open` false (issue #138, L7), and a client that drops the sentence about the rules by its place must not drop this one."""
         flags = {'--total-combos': '5+'}
         answer = self.moved(name='combo5', flags=flags)
         self.assertEqual((answer['wave'], answer['sub_wave']), ('same', 'unknown'), answer)
         self.assertEqual(self.app.plan(frame='f999')['refused']['code'], 'frame_gone')   # a refused plan
         plan = self.app.plan(self.shot(100, other_board(), 'combo5'))
         # (the merge into work order 154: this wave has a rule about the enemy, and the move was a sign, so the sentence about the rules that are to check is `warnings[0]`; the line stays the last one)
-        check = 'the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set'
+        check = 'rules to check (total 5+): the enemy may have changed'
         self.assertEqual((plan['warnings'], plan['rules_now']), ([check, self.LINE], dict(line='total 5+', open=True)), plan)
         self.assertEqual(self.app.plan(self.shot(100, other_board(), 'combo5'))['warnings'], [check])
+        self.moved(name='combo5', flags=flags)
+        self.app.rules(flags)
+        plan = self.app.plan(self.shot(100, other_board(), 'combo5'))
+        self.assertEqual((plan['warnings'], plan['rules_now']['open']), ([self.LINE], False), plan)
 
     def test_only_a_bar_that_is_full_before_and_after_with_the_same_wave(self):
         for name, before, after, expect in (('a lower bar', 80, 60, ('same', 'same')), ('damage from a full bar', 100, 60, ('same', 'same')), ('a bar that ended', 80, 99, ('unknown', 'ended'))):

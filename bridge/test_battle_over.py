@@ -448,7 +448,7 @@ class TheOtherCallsOff(TheOtherCalls):
 class Carried(Started):
     """A battle that ended where the service did not see it: the last move by hand, a skill, a folded overlay. The owner stands in another stage with the rules of the battle before. On 667 recorded
     pairs of planning frames the rule sees another enemy on 286 of 339 real changes, and on 5 of 301 pairs of one enemy (there the owner looks at his rules one time too often)."""
-    WARNING = 'the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set'
+    WARNING = 'rules to check (total 5+): the enemy may have changed'
 
     def new(self, percent=100):
         return frame(other(), bars='one_a100', art=200) if percent == 100 else shot(percent, other(), art=200)
@@ -466,6 +466,18 @@ class Carried(Started):
         self.assertEqual(self.app.plan(shot(100))['rules_now']['open'], True)
         self.app.rules(RULE)   # said while the next enemy stands there already, before a picture of it came: they are for that one, and not to check again
         self.assertEqual(self.app.plan(self.new())['rules_now'], dict(line='total 5+', open=False))
+
+    def test_an_hp_bar_that_ended_by_hand(self):
+        """Issue #138, L2: a rule is the word about ONE phase. He taps Stop, plays by hand, and the next bar of the same enemy (or the same enemy again) stands there with a full bar. The picture says it: before, only a
+        clear change of the enemy did."""
+        self.app.start()
+        self.app.rules(RULE)
+        self.assertEqual(self.app.plan(shot(60))['rules_now']['open'], False)
+        for percent in (40, 0, 0):   # he played by hand, and the bar is lower: the same enemy in the same phase, also with a rest of HP that the bar does not show
+            self.assertEqual(self.app.plan(shot(percent, other()))['rules_now']['open'], False, percent)
+        self.app.post('session/wave', dict(step='same', mode='auto-wave', icon_read='unknown'))
+        answer = self.app.plan(shot(100, other(2)))
+        self.assertEqual((answer['refused']['code'], answer['rules_now']['open'], self.session.rules_sign), ('rules_check', True, 'an enemy HP bar ended since the last frame of this wave: an enemy HP bar is full again'), answer)
 
     def test_auto_wave_does_not_play_with_them(self):
         """The tap on Auto is the step `same`: the word of the user that it is still this wave. He can have said it in another stage."""

@@ -214,6 +214,10 @@ class NoWord(Moves):
                     self.open(self.after(plan, picture()))
                 else:
                     self.open(self.at_the_decision(words, picture))
+        # one bright colour over the board, below the same enemy with less HP: before, `bad_frame`. It is judged now, and it is no proof of the same wave (the pictures alone would say it)
+        answer = self.at_the_decision({}, lambda: shot(60, np.full_like(base.PLAIN, 255)))
+        self.open(answer)
+        self.assertEqual((answer['screen'], answer['sub_wave'], answer['why'][0], self.app.plan(shot(60, other()))['refused']['code']), ('battle', 'unknown', 'wave unknown: no board is on the screen', 'wave_unsure'))
         with patch.object(seam.selection_prompt, 'read', return_value=type('Prompt', (), dict(state='prompt'))()):   # the choice of a skill over barred runes is dark too, and the battle goes on
             self.open(self.at_the_decision(dict(hp=None)))
 

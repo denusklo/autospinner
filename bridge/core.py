@@ -294,7 +294,7 @@ class Bridge:
             digest = sha256(data).digest()
             before = self._new(s, digest, name)
             if name == 'result' and sent.stamp is not None and before and self._empty(data) is not None:
-                before = None   # work order 157: two captures of a black screen are the same bytes. The time stamp says that this one is newer (above), and no such picture ever says `the same wave`
+                before = None   # work order 157: two captures of a black screen are the same bytes. The time stamp says that this one is newer (above), and no picture without a board ever says `the same wave` (`_judge`)
             problem = problem or (self._old(before) if before else None)
         self._stage('decode', began)
         return Arrived(sent, data, digest, problem)
@@ -1208,6 +1208,8 @@ class Bridge:
             if facts['screen'] != 'battle':
                 wave = sub = 'unknown'
                 stop = text_stop
+            elif self._bare(frame):   # work order 157: a flat bright board area below a living enemy. It was refused before (`bad_frame`), and it proves nothing about the wave
+                wave, sub, why_wave, why_sub = 'unknown', 'unknown', 'no board is on the screen', 'no board is on the screen'
             stop = text_stop if facts['battle_over'] else stop or text_stop   # work order 157: the end of the battle is the reason, whatever else is wrong with that picture
             if arena:
                 facts['read_defender'] = wave_change.unread(s.folder) is not None

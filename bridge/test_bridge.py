@@ -2418,10 +2418,10 @@ class EnemyRead(Http):
     def test_off_the_rules_of_the_owner_are_the_rules_of_the_wave(self):
         """OFF asks nothing about the icon, and it takes nothing from the icon: the plan has the rules that the owner set (another floor than the one of the icon), and none after the next wave."""
         self.app.start(mode='auto-wave', enemy_read=False)
-        self.assertEqual(self.app.rules({'--first-wave-no': 'h'})['flags'], {'--first-wave-no': 'h'})
+        self.assertEqual(self.app.rules({'--keep': 'h,first'})['flags'], {'--keep': 'h,first'})   # (work order 170: the row `Never clear` with `1st only`; it is --first-wave-no for the solver)
         plan = self.app.plan(self.shot('combo5'), wave_step=dict(step='same'))
         wave = {r['rule']: r['value'] for r in plan['rules'] if r['source'] == 'the user, this wave'}
-        self.assertEqual((wave, plan['rules_now'], plan['auto']['may_continue']), ({'--first-wave-no': 'h'}, dict(line=options.line({'--first-wave-no': 'h'}), open=False), True), plan)
+        self.assertEqual((wave, plan['rules_now'], plan['auto']['may_continue']), ({'--first-wave-no': 'h'}, dict(line=options.line({'--keep': 'h,first'}), open=False), True), plan)
         self.assertNotIn('--total-combos', [r['rule'] for r in plan['rules']])
         self.assertEqual(self.app.post('session/wave', dict(step='next'))['flags'], {})
         self.assertEqual(self.app.plan(self.shot('combo5'))['rules_now'], dict(line='plain', open=False))

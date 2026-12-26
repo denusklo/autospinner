@@ -89,7 +89,7 @@ class Session(unittest.TestCase):
         counts, reason = special_cells.blessed_answered(board_answers.review_dir())   # the call of turn.shield_marks: this board has a shielded rune
         if not counts:   # the second machine of the tests refuses the saved answers whose evidence has the paths of this PC (work order 134, class D)
             self.skipTest(f'the saved answer of the owner for a shielded rune does not count on this machine: {reason}')
-        flags = {'--first-wave-no': 'g', '--shield-rule': 'keep_one'}
+        flags = {'--keep': 'g,first', '--shield-rule': 'keep_one'}   # (work order 170: he had marked Wood in `Never in 1st batch`; the row is `Never clear` with `1st only` now)
         plan = self.played(flags, 't001.ref.raw', FIRST)
         banner = cv2.cvtColor(cv2.imread(str(BANNER)), cv2.COLOR_BGR2RGB).tobytes()
         answer = self.after(plan, banner, 5)   # the last picture with a board. Nobody has read it yet

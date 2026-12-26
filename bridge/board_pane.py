@@ -195,7 +195,7 @@ def look(notes, frame, cells=()):
     doubts = {**(getattr(badges, 'unsure', None) or {}), **badges.refused}
     sparks = marks.spark_scores(frame) if any('END mark' in why for _, why in doubts.values()) else None
     whole, tiles = re.match(r'owner_cell_mark:\S+ ([\w-]+): ', owner_cells.whole_board(frame, {BOARD[0]: ('w', True)}) or ''), state_kinds.to_board(frame)   # the name with which the tools refuse any set cell
-    known = dict(found=found, seen=seen, enhanced=glowing, shocked=marks.find_shocked(frame), lightning=marks.halo_cells(frame) if any(label not in special_cells.PLAIN or not sure for label, sure in labels) else ())
+    known = dict(found=found, seen=seen, enhanced=glowing, shocked=marks.find_shocked(frame), lightning=marks.halo_cells(frame))
     rows, out = [], {}
     for n, (cell, (label, sure)) in enumerate(zip(BOARD, labels)):
         x, y = cell

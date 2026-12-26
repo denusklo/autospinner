@@ -50,6 +50,7 @@ TOOLS = _by_code({
     'The PC cannot plan for this team. Choose another team, or play by hand.': 'team team_profile hand_route',
     'A list on the PC has a fault. Play this wave by hand.': 'defenders',
     'The path is too long for the move time. Plan again.': 'route_too_slow max_moves_exceeded max_path_exceeded',
+    'The PC counted the combos of this path two times, and the counts differ. Plan again.': 'two_match_count',   # work order 168 (spin_one.py): a plan with 2消
     'The answer of the search is not complete. Plan again.': 'missing_final_dry_marker missing_or_ambiguous_total_combos total_combos_below_minimum',
     # The loop of turn.py: the service does not run it. They have a text all the same, because they are names of the same tool.
     'The game is not on a still battle screen. Look at the game.':
@@ -147,15 +148,18 @@ def _colours(rule, found, one, more):
 
 
 def _too_few(found):
-    return _colours('Must clear', found, lambda colour, number: f'{_runes(number, colour)} can clear, 3 are necessary', lambda some: f'only {some} can clear (3 are necessary)')
+    """FOUND: [(colour, how many can clear, how many are necessary)]: 3, or 2 for a colour that clears in twos (work order 168)."""
+    wants = ' or '.join(sorted({need for _, _, need in found}))
+    return _colours('Must clear', [(colour, number) for colour, number, _ in found], lambda colour, number: f'{_runes(number, colour)} can clear, {wants} are necessary',
+                    lambda some: f'only {some} can clear ({wants} are necessary)' if len(wants) == 1 else f'only {some} can clear ({wants} needed)')
 
 
 # (the line of autospin.js that proves it, the text from its match). The colours and the numbers are those of the line. test_phone_texts.py reads autospin.js: a new proof there needs its text here.
 PROOFS = (
     (rf'CLEAR_ALL_INFEASIBLE=({_COLOUR}=\d+(?:,{_COLOUR}=\d+)*)', lambda m: _colours('Clear ALL', re.findall(rf'{_COLOUR}=(\d+)', m[1]), lambda colour, number: f'the board has {_runes(number, colour)}',
                                                                                  lambda some: f'the board has only {some}')),
-    (rf'FIRST_WAVE_HAVE_INFEASIBLE=.*?{_COLOUR}=\d+ dissolvable', lambda m: _too_few(re.findall(rf'{_COLOUR}=(\d+) dissolvable', m.string))),
-    (rf'ABORT=first-wave-have-too-few .*?need \d {_COLOUR}, board has \d+', lambda m: _too_few(re.findall(rf'need \d {_COLOUR}, board has (\d+)', m.string))),
+    (rf'FIRST_WAVE_HAVE_INFEASIBLE=.*?{_COLOUR}=\d+ dissolvable', lambda m: _too_few(re.findall(rf'{_COLOUR}=(\d+) dissolvable \(need (\d)\)', m.string))),
+    (rf'ABORT=first-wave-have-too-few .*?need \d {_COLOUR}, board has \d+', lambda m: _too_few([(colour, number, need) for need, colour, number in re.findall(rf'need (\d) {_COLOUR}, board has (\d+)', m.string)])),
     (rf'ABORT=first-wave-have-enhanced-impossible no enhanced {_COLOUR} rune', lambda m: f'Must clear enhanced {m[1]} is not possible: the PC sees no such rune. {TAP_RULES}'),
     (rf'ABORT=first-wave-have-enhanced-impossible only (\d+) {_COLOUR} runes', lambda m: f'Must clear enhanced {m[2]} is not possible: the board has {_runes(m[1], m[2])}. {TAP_RULES}'),
     (r'ABORT=first-attr-combos-infeasible only (\d+) attribute', lambda m: f'So many non-Heart combos are not possible: with these rules {m[1]} at most. {TAP_RULES}'),
@@ -164,6 +168,7 @@ PROOFS = (
     (r'ABORT=mech-not-found no configuration of (\d) separate', lambda m: f'No path makes {m[1]} L shape{"" if m[1] == "1" else "s"} on this board.'),
     (r'ABORT=mech-not-found no exact route', lambda m: 'No path makes so many L shapes on this board.'),   # (the search found none: no proof; the words name the rule)
     (r'ABORT=mech-(?:unknown-cell|combined)', lambda m: 'The PC cannot make L shapes on a board with these marks. Play this turn by hand.'),   # a rune with a mark, or an option that a mark brings (--start of a GO tag)
+    (rf'ABORT=no-solvable-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --2-match', lambda m: f'No-entry sign: {m[1].replace(",", ", ")} cannot clear in twos now. {TAP_RULES}'),   # work order 168: the sign stands on every rune of the colour
     (r'ABORT=shield-rule-keep-impossible keep (\d+) shielded runes, the board has (\d+)', lambda m: f'Keep {m[1]} shielded runes is not possible: the board has {m[2]}. {TAP_RULES}'),
 )
 

@@ -30,17 +30,20 @@ OPTIONS_KT = seam.ROOT / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'dev' /
 
 
 def values(row):
-    """What a test sets in one row: each choice alone, and for a set also the whole set."""
-    alone = [c['value'] for c in row['choices']]
-    return alone + ([row['join'].join(alone)] if row['kind'] == 'set' else [])
+    """What a test sets in one row: each choice alone, and for a set also the whole set. (`batch`, work order 168: the choices that say in which batch the colours count: one of them behind the colours, never alone.)"""
+    batch = list(row.get('batch', ()))
+    alone = [c['value'] for c in row['choices'] if c['value'] not in batch]
+    whole = [row['join'].join(alone)] if row['kind'] == 'set' else []
+    return alone + whole + [f'{v},{when}' for v in (alone[0], *whole) for when in batch if batch]
 
 
 class Classes(unittest.TestCase):
     def test_every_option_of_spin_sh_and_every_session_field_has_a_class(self):
         """A new option of spin.sh, a new flag of the service or a new field of a session start fails here until somebody classes it in options.TABLE."""
         text = (seam.SCRIPTS / 'spin.sh').read_text(encoding='utf-8')
-        typed = {key for keys in re.findall(r'^\s+(--[a-z|-]+)\)', text, re.M) for key in keys.split('|')}
+        typed = {key for keys in re.findall(r'^\s+(--[a-z0-9|-]+)\)', text, re.M) for key in keys.split('|')}
         self.assertGreaterEqual(len(typed), 30)
+        self.assertIn('--2-match', typed)   # (an option with a digit: the pattern above must see it)
         names = typed | set(rules.FLAGS) | set(rules.SESSION) | set(rules.ALWAYS) | set(rules.NOT_HERE) | (server.FIELDS['session/start'])
         self.assertEqual({name for name in names if options.cls(name) not in ('A', 'B', 'C')}, set())
         self.assertIsNone(options.cls('--a-new-option'))
@@ -64,10 +67,10 @@ class Classes(unittest.TestCase):
         never = {*rules.ONE_BOARD, *rules.MECHANIC, *rules.NOT_HERE, *rules.ALWAYS, '--beam', '--max-path', '--shock-bases'} - {'--l-groups'}   # L shapes: the owner's enemy of 2026-12-26 asks for them. Auto holds such a plan (first_live.HELD)
         self.assertEqual({name: options.cls(name) for name in never if options.cls(name) != 'C'}, {})
         self.assertEqual({name for name in (*rules.FLAGS, *server.FIELDS['session/start']) if options.cls(name) == 'A'},
-                         {'--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--shield-rule', '--l-groups', '--overlay', '--max-moves', '--move-time-ms',
+                         {'--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--2-match', '--shield-rule', '--l-groups', '--overlay', '--move-time-ms',
                           'team', 'speed', 'hp_floor'})
         self.assertEqual(options.cls('use_team_ignores'), 'B')
-        self.assertEqual([r['id'] for r in options.wave_rows() if r['group'] == 'path'], ['--max-moves', '--move-time-ms'])   # the rules that are not about the enemy: they only make the path shorter (`Path`)
+        self.assertEqual([(r['id'], r['group']) for r in options.wave_rows() if r['group'] != 'enemy'], [('--2-match', 'team'), ('--move-time-ms', 'path')])   # the rules that are not about the enemy: what the team can do, and the one that only makes the path shorter (`PathRows`)
 
     def test_each_row_says_what_it_does_and_why_the_panel_does_not_have_it(self):
         """Work order 158: the page for the owner. A new option needs its words, and the place that brings it."""
@@ -119,9 +122,9 @@ class Listing(unittest.TestCase):
         for entry in found['wave']:
             with self.subTest(entry['id']):
                 self.assertEqual(set(entry) - {'join', 'short'}, {'id', 'title', 'group', 'kind', 'choices'})
-                self.assertIn(entry['group'], ('enemy', 'path'))
+                self.assertIn(entry['group'], ('enemy', 'path', 'team'))
                 if entry['kind'] == 'set':
-                    self.assertEqual((entry['join'], set(entry['choices'][0])), (',', {'value', 'label'}))
+                    self.assertEqual((entry['join'], {frozenset(c) for c in entry['choices']}), (',', {frozenset(('value', 'label'))}))
                     self.assertTrue(entry['short'])
                 else:
                     self.assertEqual(entry['kind'], 'one')
@@ -130,7 +133,8 @@ class Listing(unittest.TestCase):
                 texts = [entry['title'], entry.get('short', ''), *(t for c in entry['choices'] for t in (c['label'], c.get('short', ''), c.get('part', '')))]
                 self.assertEqual([t for t in texts if '--' in t or '_' in t or len(t) > 31], [])   # words for the owner: no option name in a text. 31: the refusal that names a title has 90 characters at most
                 self.assertEqual(len({c['value'] for c in entry['choices']}), len(entry['choices']))
-        self.assertEqual(found['wave'][0]['choices'][2], dict(value='5+', label='5', part='at least', short='first 5+'))   # the example of the design, section 4.2
+        self.assertEqual(found['wave'][0]['choices'][1], dict(value='5+', label='5', part='at least', short='first 5+'))   # the example of the design, section 4.2
+        self.assertEqual([c['value'] for c in found['wave'][0]['choices'][:8]], ['4+', '5+', '6+', '7+', '8+', '9+', '10+', 'max'])   # `10+`: the icon `>=10` of the owner's battle of 2026-12-26 (work order 168)
         self.assertEqual(found['wave'][0]['choices'][10], dict(value='5', label='5', part='exactly', short='first =5'))
         self.assertLess(len(json.dumps(found)), 10_000)
         self.assertEqual(json.loads(json.dumps(found)), found)
@@ -143,7 +147,7 @@ class Listing(unittest.TestCase):
         other = tuple(dict(r, title='Combos in the first batch') if r['id'] == '--first-combos' else r for r in options.TABLE)
         with patch.object(options, 'TABLE', other):
             self.assertNotEqual(options.listing('full', ['1-28'])['version'], base)   # a title
-        fewer = tuple(dict(r, choices=r['choices'][:-1]) if r['id'] == '--max-moves' else r for r in options.TABLE)
+        fewer = tuple(dict(r, choices=r['choices'][:-1]) if r['id'] == '--move-time-ms' else r for r in options.TABLE)
         with patch.object(options, 'TABLE', fewer):
             self.assertNotEqual(options.listing('full', ['1-28'])['version'], base)   # a choice
         with patch.object(options, 'NOT_TOGETHER', options.NOT_TOGETHER[:1]):
@@ -259,7 +263,7 @@ class App(unittest.TestCase):
             'a label too long': lambda found: found['wave'][0]['choices'][0].update(label='x' * 41),
             'an empty label': lambda found: found['wave'][0]['choices'][0].update(label=' '),
             'a title too long': lambda found: last(found, title='x' * 61),
-            'one value two times': lambda found: found['wave'][0]['choices'][0].update(value='4+'),
+            'one value two times': lambda found: found['wave'][0]['choices'][0].update(value='5+'),
             'a value that is no text': lambda found: found['wave'][0]['choices'][0].update(value=3),
             'a set without its join': lambda found: found['wave'][3].pop('join'),
             'a value that holds the join': lambda found: found['wave'][3]['choices'][0].update(value='w,f'),
@@ -279,7 +283,7 @@ class Choices(unittest.TestCase):
                 self.assertEqual(rules.check_flags({row['id']: value}), {row['id']: value})
                 self.assertEqual(options.check({row['id']: value}), {row['id']: value})
         whole = {'--first-combos': '8', '--first-attr-combos': '7+', '--total-combos': 'max', '--first-wave-have': 'w,f,g,l,d,h', '--clear-all': 'w,f,g,l,d,h', '--shield-rule': 'keep:6',
-                 '--overlay': 'grid', '--max-moves': '48', '--move-time-ms': '4500'}
+                 '--2-match': 'w,f,g,l,d,h,later', '--overlay': 'grid', '--move-time-ms': '4500'}
         self.assertEqual(options.check(whole), whole)   # one value in each row (not the row `never`, which shares its colours with two rows, and not the L shapes, which go alone)
         self.assertEqual({*whole, '--first-wave-no', '--l-groups'}, set(WAVE))
         self.assertEqual(options.check({'--first-wave-have': 'w,f', '--first-wave-no': 'g,l', '--clear-all': 'd,h'}), {'--first-wave-have': 'w,f', '--first-wave-no': 'g,l', '--clear-all': 'd,h'})
@@ -288,7 +292,7 @@ class Choices(unittest.TestCase):
     def test_each_pair_of_not_together_is_refused_and_no_other_pair_is(self):
         """Each value of a row beside each value of each other row. One pair of values the list cannot say (options.ALONE): `max` of the first row beside a number for the whole move."""
         named = {frozenset(pair['ids']): pair for pair in options.NOT_TOGETHER}
-        self.assertEqual(len(named), 9)
+        self.assertEqual(len(named), 10)
         refused, unsaid = set(), set()
         for one, two in itertools.combinations(WAVE.values(), 2):
             pair = named.get(frozenset((one['id'], two['id'])))
@@ -312,13 +316,13 @@ class Choices(unittest.TestCase):
         for pair in (*options.NOT_TOGETHER, *options.ALONE):
             self.assertLessEqual(len(pair['phone']), 90)
 
-    def test_l_shapes_go_with_the_two_path_rows_and_the_green_grid_only(self):
+    def test_l_shapes_go_with_the_move_time_and_the_green_grid_only(self):
         """phone/mech-mode.js takes a path cap beside L groups and nothing else (`--overlay` never reaches the solver: spin_one.take_overlay, work order 164). rules.WITH_MECHANIC and spin.sh let --shield-rule through too, and the solver then refuses each board."""
         beside = {name for name in WAVE if name != '--l-groups' and not any({'--l-groups', name} == set(pair['ids']) for pair in options.NOT_TOGETHER)}
-        self.assertEqual(beside, {'--max-moves', '--move-time-ms', '--overlay'})
-        self.assertEqual(options.check({'--l-groups': '3', '--max-moves': '48', '--move-time-ms': '4000'}), {'--l-groups': '3', '--max-moves': '48', '--move-time-ms': '4000'})
+        self.assertEqual(beside, {'--move-time-ms', '--overlay'})
+        self.assertEqual(options.check({'--l-groups': '3', '--move-time-ms': '4000'}), {'--l-groups': '3', '--move-time-ms': '4000'})
         self.assertEqual(options.check({'--l-groups': '3', '--overlay': 'grid'}), {'--l-groups': '3', '--overlay': 'grid'})   # what the owner's enemy of 2026-12-26 asks for
-        for other in ({'--shield-rule': 'keep_one'}, {'--clear-all': 'd'}, {'--total-combos': 'max'}):
+        for other in ({'--shield-rule': 'keep_one'}, {'--clear-all': 'd'}, {'--total-combos': 'max'}, {'--2-match': 'h'}):
             with self.assertRaises(options.NotTaken) as refused:
                 options.check({'--l-groups': '3', **other})
             self.assertEqual(phone_texts.own('rules_refused', f'{refused.exception.text}. Nothing changed'), 'L shapes go alone: clear the other rules first.')
@@ -353,13 +357,13 @@ class Choices(unittest.TestCase):
             'a mechanic': [{'--squares': '3,w'}, {'--colour-runes': 'w,5'}],
             'an option that the service does not take': [{name: ''} for name in (*rules.NOT_HERE, *rules.ALWAYS)],
             'a search internal': [{'--beam': '800'}, {'--max-path': '22'}],
-            'class B': [{'--first-runes': '9+'}, {'--combo-policy': 'off'}, {'--stop-rows': '0'}, {'--first-wave-have-enhanced': 'l'}],
+            'class B': [{'--max-moves': '32'}, {'--2-match-when': 'first'}, {'--first-runes': '9+'}, {'--combo-policy': 'off'}, {'--stop-rows': '0'}, {'--first-wave-have-enhanced': 'l'}],
             'a field of a session': [{'--team': '1-28'}, {'team': '1-28'}, {'speed': 'fast'}, {'hp_floor': '50'}, {'--use-team-ignores': ''}, {'--defender': 'unlisted'}, {'--arena': ''}],
             'no option at all': [{'first-combos': '5+'}, {'--first-combos ': '5+'}, {'': '5+'}, {'--search-ms': '9'}],
-            'a value outside the choices': [{'--first-combos': v} for v in ('10+', '2+', '2', '11', '05+', '5 +', '')] + [{'--first-attr-combos': v} for v in ('max', '3+', '8+', '3', '8')]
-                                           + [{'--total-combos': v} for v in ('4+', '11+', '6')] + [{'--shield-rule': v} for v in ('keep:0', 'keep:1', 'keep:7', 'keep:10', 'keep')] + [{'--l-groups': v} for v in ('0', '4', '3,w')] + [{'--max-moves': v} for v in ('30', '129', '0')]
+            'a value outside the choices': [{'--first-combos': v} for v in ('11+', '3+', '2+', '2', '11', '05+', '5 +', '')] + [{'--first-attr-combos': v} for v in ('max', '3+', '8+', '3', '8')]
+                                           + [{'--total-combos': v} for v in ('4+', '11+', '6')] + [{'--shield-rule': v} for v in ('keep:0', 'keep:1', 'keep:7', 'keep:10', 'keep')] + [{'--l-groups': v} for v in ('0', '4', '3,w')]
                                            + [{'--move-time-ms': v} for v in ('5000', '5500', '10000', '500', '1.5')],
-            'a set that is not the choices in the order of the list': [{'--clear-all': v} for v in ('f,w', 'w,w', '', 'w,', ',w', 'fire', 'w,x', 'w f', 'W')],
+            'a set that is not the choices in the order of the list': [{name: v} for name in ('--clear-all', '--2-match') for v in ('f,w', 'w,w', '', 'w,', ',w', 'fire', 'w,x', 'w f', 'W')],
         }
         for name, sets in cases.items():
             for flags in sets:
@@ -368,42 +372,93 @@ class Choices(unittest.TestCase):
                         options.check(flags)
                     self.assertEqual(refused.exception.option, next(iter(flags)))
                     with self.assertRaises(options.NotTaken):   # and a good rule beside it does not help: all or nothing
-                        options.check({'--max-moves': '32', **flags})
+                        options.check({'--overlay': 'grid', **flags})
         for flags in (None, [], 'flags', {'--first-combos': 5}, {'--first-combos': None}, {'--first-combos': ['5+']}, {'-' * 41: '5'}, {'--first-combos': '5' * 81}):   # no object of texts: status 400, not a refusal
             with self.assertRaises(ValueError):
                 options.check(flags)
 
+    def test_the_two_keys_of_the_batch(self):
+        """Work order 168: `1st only` and `not 1st` in the row of the colours. The list of the app cannot forbid a pair inside one row, so the service refuses, with words of its own: the two together, and one
+        of them without a colour. The value goes to the tools as the two options of spin.sh."""
+        for value, phone in (('h,first,later', "Take '1st only' or 'not 1st', not both."), ('first,later', "Take '1st only' or 'not 1st', not both."),
+                             ('first', "Mark the colours too: '1st only' and 'not 1st' say only in which batch."), ('later', "Mark the colours too: '1st only' and 'not 1st' say only in which batch.")):
+            with self.subTest(value), self.assertRaises(options.NotTaken) as refused:
+                options.check({'--2-match': value})
+            self.assertEqual((refused.exception.option, phone_texts.own('rules_refused', f'{refused.exception.text}. Nothing changed')), ('--2-match', phone))
+            self.assertLessEqual(len(phone), 90)
+        for value, given in (('h', {'--2-match': 'h'}), ('w,h,first', {'--2-match': 'w,h', '--2-match-when': 'first'}), ('w,h,later', {'--2-match': 'w,h', '--2-match-when': 'later'})):
+            self.assertEqual(options.check({'--2-match': value, '--total-combos': '10+'}), {'--2-match': value, '--total-combos': '10+'})
+            self.assertEqual(rules.typed({'--2-match': value, '--total-combos': '10+'}), dict(given, **{'--total-combos': '10+'}))
+            self.assertEqual(rules.check_flags(given), {'--2-match': value})   # the form of spin.sh, from a call of before: the service keeps one form
+            self.assertEqual(rules.check_flags({'--2-match': value}), {'--2-match': value})
+        self.assertEqual(rules.check_flags({'--2-match': 'h', '--2-match-when': 'all'}), {'--2-match': 'h'})
+        for wrong in ({'--2-match-when': 'first'}, {'--2-match-when': 'all'}, {'--2-match': 'h,first', '--2-match-when': 'first'}, {'--2-match': 'h', '--2-match-when': 'second'}, {'--2-match': 'h,all'}, {'--2-match': 'first'}):
+            with self.subTest(wrong), self.assertRaises(ValueError):
+                rules.check_flags(wrong)
+        self.assertEqual(options.keys(WAVE['--2-match']), [(None, ['\u6c34', '\u706b', '\u6728', '\u5149', '\u6697', '\u5fc3', '1st only', 'not 1st'])])   # one line of 8 keys: the words of the order (`1st batch only`) have no room in one of them
+
     def test_a_set_that_the_rules_of_spin_sh_refuse_is_not_taken(self):
-        with patch.object(rules, 'check_flags', side_effect=ValueError('flags: --max-moves cannot go with the weather')):
+        with patch.object(rules, 'check_flags', side_effect=ValueError('flags: --2-match cannot go with the weather')):
             with self.assertRaises(options.NotTaken) as refused:
-                options.check({'--max-moves': '32'})
-        self.assertEqual(refused.exception.option, '--max-moves')
+                options.check({'--2-match': 'h'})
+        self.assertEqual(refused.exception.option, '--2-match')
+
+
+def room(text):
+    """The width of TEXT in letters: a Chinese sign is as wide as two of them (review 169, L1)."""
+    return sum(2 if ord(c) > 0x2e80 else 1 for c in text)
 
 
 class Line(unittest.TestCase):
     def test_the_words_of_the_design(self):
         self.assertEqual(options.line({}), 'plain')
-        self.assertEqual(options.line({'--shield-rule': 'keep_one', '--first-wave-no': 'f'}), 'never: Fire \u00b7 shield: keep 1')   # the order of the list, not of the request
+        self.assertEqual(options.line({'--shield-rule': 'keep_one', '--first-wave-no': 'f'}), 'never: \u706b \u00b7 shield: keep 1')   # the order of the list, not of the request
         self.assertEqual(options.line({'--first-combos': '5+', '--first-wave-have': 'w,f,g,l,d'}), 'first 5+ \u00b7 must: 5 colours')
-        self.assertEqual(options.line({'--first-combos': '6', '--total-combos': 'max', '--max-moves': '32'}), 'first =6 \u00b7 total most \u00b7 path 32')
-        self.assertEqual(options.line({'--clear-all': 'g,d'}), 'every: Wood, Dark')
+        self.assertEqual(options.line({'--first-combos': '6', '--total-combos': 'max', '--move-time-ms': '2000'}), 'first =6 \u00b7 total most \u00b7 time 2 s')
+        self.assertEqual(options.line({'--clear-all': 'g,d'}), 'every: \u6728\u6697')
         self.assertEqual(options.line({'--first-wave-have': 'w,f,g,l,d,h'}), 'must: all 6')
-        self.assertEqual(options.line({'--first-wave-no': 'w,f,g,d'}), 'never: all but Light, Heart')
-        self.assertEqual(options.line({'--first-attr-combos': '5+', '--first-wave-no': 'f'}), 'first 5+ non-Heart \u00b7 never: Fire')   # work order 158: the new rows
+        self.assertEqual(options.line({'--first-wave-no': 'w,f,g,d'}), 'never: \u6c34\u706b\u6728\u6697')
+        self.assertEqual(options.line({'--first-attr-combos': '5+', '--first-wave-no': 'f'}), 'first 5+ non-Heart \u00b7 never: \u706b')   # work order 158: the new rows
         self.assertEqual(options.line({'--first-attr-combos': '6', '--move-time-ms': '1500'}), 'first =6 non-Heart \u00b7 time 1.5 s')
-        self.assertEqual(options.line({'--l-groups': '3', '--max-moves': '48'}), 'L x3 \u00b7 path 48')
+        self.assertEqual(options.line({'--l-groups': '3', '--move-time-ms': '4000'}), 'L x3 \u00b7 time 4 s')
         self.assertEqual(options.line({'--first-combos': 'max', '--move-time-ms': '4000'}), 'first try most \u00b7 time 4 s')
 
+    def test_each_colour_has_one_sign(self):
+        """Work order 169, the owner: the words did not fit on a key. The sign is only the text of a key and of the line: the value that goes to the solver is the letter, as before."""
+        self.assertEqual(options.COLOURS, (('w', '\u6c34'), ('f', '\u706b'), ('g', '\u6728'), ('l', '\u5149'), ('d', '\u6697'), ('h', '\u5fc3')))
+        for row in (r for r in WAVE.values() if r['kind'] == 'set'):
+            with self.subTest(row['id']):
+                self.assertEqual(tuple((c['value'], c['label']) for c in row['choices'] if c['value'] not in row.get('batch', ())), options.COLOURS)
+        self.assertEqual(options.line({'--first-wave-have': 'x'}), 'must: x')   # a text of another call that names no colour stays as it is
+
+    def test_the_colours_that_clear_in_twos(self):
+        """Work order 168: the colours of the order in the order of the list, as signs since work order 169; the longest texts of the row fit."""
+        self.assertEqual(options.line({'--2-match': 'w,h'}), '2\u6d88: \u6c34\u5fc3')
+        self.assertEqual(options.line({'--total-combos': '10+', '--2-match': 'h'}), 'total 10+ \u00b7 2\u6d88: \u5fc3')
+        self.assertEqual(options.line({'--2-match': 'w,f,g,l,d,h'}), '2\u6d88: all 6')
+        self.assertEqual(options.line({'--2-match': 'w,f,g,l,d,h', '--first-combos': '10+'}), 'first 10+ \u00b7 2\u6d88: all 6')   # the owner's rules of 2026-12-26
+        self.assertEqual(options.line({'--2-match': 'w,f,g,d'}), '2\u6d88: \u6c34\u706b\u6728\u6697')
+        self.assertEqual(options.line({'--2-match': 'heart'}), '2\u6d88: \u5fc3')   # the word of another call
+        self.assertEqual(options.line({'--2-match': 'w,h,first', '--total-combos': '10+'}), 'total 10+ \u00b7 2\u6d88 1st: \u6c34\u5fc3')
+        self.assertEqual(options.line({'--2-match': 'h,later'}), '2\u6d88 later: \u5fc3')
+        self.assertEqual(options.line({'--2-match': 'w,f,g,l,d,h,first'}), '2\u6d88 1st: all 6')
+
     def test_more_rules_than_fit(self):
-        flags = {'--first-combos': '5+', '--total-combos': '8+', '--first-wave-have': 'w,f', '--first-wave-no': 'g', '--clear-all': 'd', '--shield-rule': 'clear_none', '--max-moves': '16'}
+        flags = {'--first-combos': '5+', '--total-combos': '8+', '--first-wave-have': 'w,f', '--first-wave-no': 'g', '--clear-all': 'd', '--shield-rule': 'clear_none', '--move-time-ms': '1000'}
         self.assertEqual(options.line(flags), 'first 5+ \u00b7 shield: clear none \u00b7 +5')
-        self.assertEqual(options.line({k: v for k, v in flags.items() if k != '--shield-rule'}), 'first 5+ \u00b7 total 8+ \u00b7 +4')
-        self.assertEqual(options.line({'--first-wave-have': 'w,l,h', '--first-wave-no': 'f,g,d'}), 'must: Water, Light, Heart \u00b7 +1')
+        self.assertEqual(options.line({k: v for k, v in flags.items() if k != '--shield-rule'}), 'first 5+ \u00b7 total 8+ \u00b7 must: \u6c34\u706b \u00b7 +3')
+        self.assertEqual(options.line({'--first-wave-have': 'w,l,h', '--first-wave-no': 'f,g,d'}), 'must: \u6c34\u5149\u5fc3 \u00b7 never: \u706b\u6728\u6697')   # (with the words of before: `+1`)
+
+    def test_a_sign_counts_as_two(self):
+        """Review 169, L1: three rows of colours in 40 characters were wider than the two lines of the bar, and the end of the status was not visible."""
+        flags = {'--first-wave-have': 'w,f,l,d,h', '--clear-all': 'f,g,l,d,h', '--2-match': 'w,f,g,d,h'}
+        self.assertEqual(options.line(flags), 'must: \u6c34\u706b\u5149\u6697\u5fc3 \u00b7 +2')
+        self.assertEqual(options.line(dict(flags, **{'--clear-all': 'f,g,l'})), 'must: \u6c34\u706b\u5149\u6697\u5fc3 \u00b7 every: \u706b\u6728\u5149 \u00b7 +1')
 
     def test_the_shield_rule_is_always_named(self):
         """Review 153, point 11: `first 8+ . never: 5 colours . +2` hid the shield rule. A wrong shield rule hurts the most (the design, section 5.2): the line names it at each plan."""
-        self.assertEqual(options.line({'--first-combos': '8+', '--first-wave-no': 'w,f,g,l,d', '--shield-rule': 'keep_one', '--max-moves': '32'}), 'first 8+ \u00b7 shield: keep 1 \u00b7 +2')
-        self.assertEqual(options.line({'--first-wave-have': 'w,f,g,d', '--first-wave-no': 'l,h', '--clear-all': 'w,f,g,d', '--shield-rule': 'clear_none'}), 'shield: clear none \u00b7 +3')
+        self.assertEqual(options.line({'--first-combos': '8+', '--first-wave-no': 'w,f,g,l,d', '--shield-rule': 'keep_one', '--move-time-ms': '1500'}), 'first 8+ \u00b7 shield: keep 1 \u00b7 +2')
+        self.assertEqual(options.line({'--first-wave-have': 'w,f,g,d', '--first-wave-no': 'l,h', '--clear-all': 'w,f,g,d', '--shield-rule': 'clear_none'}), 'must: \u6c34\u706b\u6728\u6697 \u00b7 shield: clear none \u00b7 +2')
         shields, rest = [c['value'] for c in WAVE['--shield-rule']['choices']], [r for r in WAVE.values() if r['id'] != '--shield-rule']
         for shield in shields:   # each shield rule, with the longest text of each other row
             flags = {'--shield-rule': shield}
@@ -411,28 +466,32 @@ class Line(unittest.TestCase):
                 flags[row['id']] = max(values(row), key=lambda value: len(options.line({row['id']: value})))   # noqa: B023
                 text = options.line(flags)
                 self.assertIn(options.line({'--shield-rule': shield}), text.split(' \u00b7 '), text)
-                self.assertLessEqual(len(text), options.LINE, text)
-        self.assertEqual(options.line({'--shield-rule': 'keep:1', '--first-wave-have': 'w,f,g,d', '--first-wave-no': 'l,h'}), 'shield: keep:1 \u00b7 +2')   # also a value of another call
+                self.assertLessEqual(room(text), options.LINE, text)
+        self.assertEqual(options.line({'--shield-rule': 'keep:1', '--first-wave-have': 'w,f,g,l,d', '--first-wave-no': 'h', '--clear-all': 'w,f,g,d'}), 'must: 5 colours \u00b7 shield: keep:1 \u00b7 +2')   # also a value of another call
+        self.assertEqual(options.line({'--shield-rule': 'keep:1', '--first-wave-have': 'w,f,g,d', '--first-wave-no': 'l,h'}), 'must: \u6c34\u706b\u6728\u6697 \u00b7 shield: keep:1 \u00b7 +1')   # 39 characters for the three rules, but a sign counts as two
+        self.assertEqual(options.line({'--first-attr-combos': '6', '--shield-rule': 'clear_none', '--clear-all': 'd', '--move-time-ms': '1500'}), 'shield: clear none \u00b7 +3')   # no other rule has room (review 169, L3)
 
     def test_at_most_40_characters(self):
         """The longest text of each row alone, of each two rows, and of all rows."""
         longest = {}
         for row in WAVE.values():
-            sets = [row['join'].join(c) for n in range(1, 7) for c in itertools.combinations([c['value'] for c in row['choices']], n)] if row['kind'] == 'set' else values(row)
-            longest[row['id']] = max(sets, key=lambda value: len(options.line({row['id']: value})))
-            self.assertLessEqual(len(options.line({row['id']: longest[row['id']]})), 30, row['id'])
+            colours = [c['value'] for c in row['choices'] if c['value'] not in row.get('batch', ())]
+            sets = [row['join'].join((*c, *when)) for n in range(1, 7) for c in itertools.combinations(colours, n) for when in ((), *((b,) for b in row.get('batch', ())))] if row['kind'] == 'set' else values(row)
+            longest[row['id']] = max(sets, key=lambda value: room(options.line({row['id']: value})))
+            self.assertLessEqual(room(options.line({row['id']: longest[row['id']]})), 30, row['id'])
         for n in (2, 3, 4, len(longest)):
             for names in itertools.combinations(longest, n):
                 text = options.line({name: longest[name] for name in names})
-                self.assertLessEqual(len(text), options.LINE, text)
-                self.assertRegex(text, r'^[a-zL]')
+                self.assertLessEqual(room(text), options.LINE, text)
+                self.assertRegex(text, r'^[a-zL2]')
         self.assertLessEqual(len(options.line({name: 'x' * 80 for name in rules.FLAGS})), options.LINE)
 
     def test_a_rule_that_the_list_does_not_offer_is_never_left_out(self):
         """Another client can set a flag with the calls of before. The line counts it, and such a wave is never `plain`."""
         self.assertEqual(options.line({'--first-runes': '9+'}), 'other: 1')
-        self.assertEqual(options.line({'--first-wave-no': 'fire', '--beam': '800', '--start': '0,0'}), 'never: Fire \u00b7 other: 2')
-        self.assertEqual(options.line({'--first-combos': '10+', '--shield-rule': 'keep:1'}), 'first 10+ \u00b7 shield: keep:1')   # a value of another call that is no choice
+        self.assertEqual(options.line({'--first-wave-no': 'fire', '--beam': '800', '--start': '0,0'}), 'never: \u706b \u00b7 other: 2')
+        self.assertEqual(options.line({'--first-combos': '3+', '--shield-rule': 'keep:1'}), 'first 3+ \u00b7 shield: keep:1')   # a value of another call that is no choice
+        self.assertEqual(options.line({'--max-moves': '32'}), 'other: 1')   # (it had a row until work order 168)
         self.assertEqual(options.line({'--move-time-ms': '5000', '--first-attr-combos': '8+'}), 'non-Heart 8+ \u00b7 time 5000')
         self.assertEqual((options.line({'--combo-policy': 'auto'}), options.line({'--combo-policy': 'off'})), ('plain', 'other: 1'))   # the default that the service adds by itself is no rule
 
@@ -441,16 +500,19 @@ class Line(unittest.TestCase):
         self.assertFalse(options.enemy({'--max-moves': '32'}))
         self.assertFalse(options.enemy({'--max-moves': '32', '--move-time-ms': '1500'}))
         for name in rules.FLAGS:
-            if name not in ('--max-moves', '--move-time-ms'):
+            if name not in ('--2-match', '--2-match-when', '--max-moves', '--move-time-ms'):
                 self.assertTrue(options.enemy({name: 'x', '--max-moves': '32'}), name)   # every flag that the list does not offer counts as a rule about the enemy
         self.assertFalse(options.enemy({'--combo-policy': 'auto', '--max-moves': '32'}))   # but not the default of spin.sh
+        for value in values(WAVE['--2-match']):   # work order 168: a word about the TEAM: a new enemy does not make it wrong
+            self.assertFalse(options.enemy({'--2-match': value, '--move-time-ms': '1500', '--total-combos': 'max'}))
+            self.assertTrue(options.enemy({'--2-match': value, '--total-combos': '10+'}))   # the number for the enemy beside it is to check
 
     def test_as_many_combos_as_possible_is_no_word_about_an_enemy(self):
         """The owner's battle of 2026-12-26: with `total most` alone Auto refused four plans (`rules_check`) for rules that no new enemy can break. `max` of the two rows of combos counts as the plain
         wave does. The subset proof: with any other rule beside it the answer is the one of before, and no other value of these rows changed."""
         most = {('--first-combos', 'max'), ('--total-combos', 'max')}
         self.assertEqual({(r['id'], value) for r in options.TABLE for value in r.get('no_word', ())}, most)
-        before = lambda flags: any((options.row(name) or {}).get('group') != 'path' for name in options._said(flags))   # noqa: E731  (work order 154: every value of a row of the group `enemy`)
+        before = lambda flags: any((options.row(name) or {}).get('group') not in ('path', 'team') for name in options._said(flags))   # noqa: E731  (work order 154: every value of a row of the group `enemy`)
         every = [(name, value) for name, r in WAVE.items() for value in values(r)] + [(name, 'x') for name in rules.FLAGS if name not in WAVE] + [('--combo-policy', 'auto')]
         changed = set()
         for n in (1, 2):
@@ -460,14 +522,14 @@ class Line(unittest.TestCase):
                     if options.enemy(flags) != before(flags):
                         self.assertFalse(options.enemy(flags), flags)
                         changed.add(frozenset(some))
-        path = [(name, value) for name, r in WAVE.items() if r['group'] == 'path' for value in values(r)] + [('--combo-policy', 'auto')]
+        path = [(name, value) for name, r in WAVE.items() if r['group'] != 'enemy' for value in values(r)] + [('--max-moves', 'x'), ('--2-match-when', 'x'), ('--combo-policy', 'auto')]
         self.assertEqual(changed, {frozenset(some) for m in most for some in ((m,), *((m, p) for p in path))} | {frozenset(most)})   # `max` alone, beside a rule about the path, and the two together
         for m in most:   # three rules, of the owner's battle: his `Clear ALL Dark` beside it is a word about ONE enemy
             self.assertTrue(options.enemy(dict([m, ('--clear-all', 'd'), ('--max-moves', '32')])))
 
 
 class PathRows(unittest.TestCase):
-    """Work order 158: the two rows of the group `path`. They are never to check after a doubt about the enemy, because they can only make the path shorter."""
+    """Work order 158: the rules of the group `path` (the row `Move time`, and `--max-moves` of a call of before). They are never to check after a doubt about the enemy, because they can only make the path shorter."""
     FAST_HOLD = touch_profile.named(seam.PROFILE)   # the touch of the service
 
     def cap(self, *typed, **more):
@@ -478,20 +540,20 @@ class PathRows(unittest.TestCase):
     def test_each_choice_makes_the_path_shorter_and_never_longer(self):
         plain = self.cap()
         self.assertEqual(plain, 120)   # the words of the page
-        for name in ('--max-moves', '--move-time-ms'):
+        for name in ('--move-time-ms',):
             caps = [self.cap(f'{name}={c["value"]}') for c in WAVE[name]['choices']]
             self.assertEqual(caps, sorted(set(caps)), name)   # each key does something else, in the order of the keys
             self.assertLess(caps[-1], plain, name)
         self.assertEqual(options.MOVE_TIMES[-1], 4500)
         self.assertLess(options.MOVE_TIMES[-1], route_limit.DEFAULT_MOVE_TIME_MS)   # 5000 ms and more opens a path that the game cuts in the middle: never a choice
         self.assertGreaterEqual(options.MOVE_TIMES[0], 1000)   # route_limit refuses less
-        for c in WAVE['--max-moves']['choices']:
+        for c in (8, 32, 64):   # `--max-moves` of a call of before (no row since work order 168)
             for d in WAVE['--move-time-ms']['choices']:
-                self.assertEqual(self.cap(f'--max-moves={c["value"]}', f'--move-time-ms={d["value"]}'), min(self.cap(f'--max-moves={c["value"]}'), self.cap(f'--move-time-ms={d["value"]}')))
+                self.assertEqual(self.cap(f'--max-moves={c}', f'--move-time-ms={d["value"]}'), min(self.cap(f'--max-moves={c}'), self.cap(f'--move-time-ms={d["value"]}')))
 
     def test_the_move_time_of_the_recorded_commands_is_a_path_of_32_cells(self):
         """245 of the 715 recorded commands have --move-time-ms=1500, and work order 154 found that 76 of the 130 without a team get another path without it. The solver never sees the option: it
-        gets the same --max-moves=32 from both rows, so it finds the same path."""
+        gets the same --max-moves=32 from both options, so it finds the same path."""
         self.assertEqual(spin_one.route_flags(['--clear-all=w', '--move-time-ms=1500'], self.FAST_HOLD), ['--clear-all=w', '--max-moves=32'])
         self.assertEqual(spin_one.route_flags(['--clear-all=w', '--max-moves=32'], self.FAST_HOLD), ['--clear-all=w', '--max-moves=32'])
 
@@ -536,9 +598,9 @@ class Page(unittest.TestCase):
         self.assertEqual({name for name in found if options.row(name) is None}, set())   # no typed option without a row
         with patch.object(options, 'teams', lambda: ['1-28']):
             made = options.counts(self.KEPT['sets'])
-        self.assertEqual(made, dict(all=715, typed=534, read=564, search=610))
+        self.assertEqual(made, dict(all=715, typed=517, read=547, search=593))   # (17 fewer than before work order 168: 15 commands with --max-moves=32 and 2 with --first-combos=3+)
         text = options.PAGE.read_text(encoding='utf-8')
-        self.assertIn('The app can make 534 of them as they were typed. It can make 564 when the PC reads the arena', text)
+        self.assertIn('The app can make 517 of them as they were typed. It can make 547 when the PC reads the arena', text)
         self.assertIn(f'in 12 lines of keys. The panel has room for {reader()[0]["MOST_LINES"]} lines.', text)
 
     def test_nothing_private_in_the_kept_options(self):
@@ -547,7 +609,7 @@ class Page(unittest.TestCase):
         for n, typed in self.KEPT['sets']:
             self.assertGreater(n, 0)
             for option in typed:
-                self.assertRegex(option, r'^--[a-z-]+(=[^=/\\\s]{1,150})?$')
+                self.assertRegex(option, r'^--[a-z0-9-]+(=[^=/\\\s]{1,150})?$')
 
 
 class Texts(unittest.TestCase):
@@ -575,10 +637,10 @@ class Recorded(unittest.TestCase):
 
     def test_which_typed_options_the_app_covers(self):
         with patch.object(options, 'teams', lambda: ['1-28']):
-            for option in ('--first-combos=5+', '--first-combos=6', '--first-combos=max', '--first-combos=9+', '--first-attr-combos=6', '--total-combos=max', '--first-wave-have=d,l', '--clear-all=wood', '--shield-rule=clear_none',
-                           '--max-moves=32', '--move-time-ms=1500', '--move-time-ms=5000', '--team=1-28', '--dry', '--no-final', '--combo-policy=auto'):
+            for option in ('--first-combos=5+', '--first-combos=6', '--first-combos=max', '--first-combos=9+', '--first-combos=10+', '--first-attr-combos=6', '--total-combos=max', '--first-wave-have=d,l', '--clear-all=wood', '--shield-rule=clear_none',
+                           '--2-match=h', '--2-match=heart,water', '--2-match-when=first', '--move-time-ms=1500', '--move-time-ms=5000', '--team=1-28', '--dry', '--no-final', '--combo-policy=auto'):
                 self.assertTrue(options.covered(option), option)
-            for option in ('--first-combos=10+', '--max-moves=30', '--move-time-ms=1600', '--move-time-ms=6000', '--team=1-29', '--combo-policy=off', '--use-team-ignores', '--defender=unlisted', '--arena', '--beam=800',
+            for option in ('--first-combos=3+', '--first-combos=11+', '--max-moves=32', '--2-match=x', '--2-match-when=x', '--move-time-ms=1600', '--move-time-ms=6000', '--team=1-29', '--combo-policy=off', '--use-team-ignores', '--defender=unlisted', '--arena', '--beam=800',
                            '--first-runes=5+', '--start=0,0', '--clear-all=', '--sticky'):
                 self.assertFalse(options.covered(option), option)
 
@@ -586,6 +648,7 @@ class Recorded(unittest.TestCase):
         with patch.object(options, 'teams', lambda: ['1-28']):
             self.assertEqual(options.panel(['--team=1-28', '--clear-all=fire,water', '--move-time-ms=1500', '--dry', '--combo-policy=auto']), (dict(team='1-28'), {'--clear-all': 'w,f', '--move-time-ms': '1500'}))
             self.assertEqual(options.panel(['--dry', '--move-time-ms=5000']), ({}, {}))   # what the tools do without it: the plain wave
+            self.assertEqual(options.panel(['--2-match=h,w', '--2-match-when=later', '--dry']), ({}, {'--2-match': 'w,h,later'}))   # work order 168
             self.assertIsNone(options.panel(['--first-combos=5+', '--start=0,0']))
             self.assertEqual(options.panel(['--first-combos=5+', '--start=0,0', '--arena'], options.READ), ({}, {'--first-combos': '5+'}))
             self.assertIsNone(options.panel(['--first-combos=5+', '--use-team-ignores', '--team=1-28'], options.READ))

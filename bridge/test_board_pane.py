@@ -173,7 +173,9 @@ class Words(unittest.TestCase):
                 (None, dict(found=Marks(noentry={at: 'Water'})), 'no-entry', letter),
                 (None, dict(found=Marks(locked={at: 'Wood'})), 'lock', letter),
                 ('Dark+', dict(found=Marks(position={at: 'Dark'}), info_marks=(FRAME, (), ({at: 'Dark'}, [], {}))), 'brackets', 'd'),
-                (None, dict(kinds=sure('shot')), 'shot', letter)):
+                (None, dict(kinds=sure('shot')), 'shot', letter),
+                (None, dict(halo=[at]), 'glow', letter),                                              # lightning over a rune that the reader of the board does not flag
+                (None, dict(kinds={at: [Seen('sticky', False)]}), 'glow', letter)):                   # a haze whose look is new
             with self.subTest(label=label, more=more):
                 seen = self.look({at: label} if label else {}, **more)
                 self.assertEqual((seen.marks.get(at), seen.rows[1][2]), (word, base))

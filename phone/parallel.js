@@ -30,6 +30,7 @@ const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, Rearr
 // Work order 74: the shield rule (BoardSimulator.shieldRule) is a process-wide setting. A worker is a new isolate with its own copy of
 // algorithm.js, so the driver hands the rule over in workerData and the worker sets it before it builds any solver.
 if (!isMainThread && workerData && workerData.shieldRule !== undefined) BoardSimulator.shieldRule = workerData.shieldRule;
+if (!isMainThread && workerData && workerData.twoMatchWhen !== undefined) BoardSimulator.twoMatchWhen = workerData.twoMatchWhen;   // work order 168 (2消): the same for the batches in which two runes are enough
 
 /** Leave one core for the OS/adb; at least 1. Override with --workers. */
 function defaultWorkers() {
@@ -166,7 +167,7 @@ function runWorker(payload) {
     // Bigger young generation: the beam allocates hard (children/paths/key
     // strings) and default scavenger sizing cost ~15% (measured with
     // --max-semi-space-size=64; workers only expose the resourceLimits knob).
-    const w = new Worker(__filename, { workerData: { ...payload, shieldRule: BoardSimulator.shieldRule }, resourceLimits: { maxYoungGenerationSizeMb: 128 } });
+    const w = new Worker(__filename, { workerData: { ...payload, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen }, resourceLimits: { maxYoungGenerationSizeMb: 128 } });
     w.once('message', resolve);
     w.once('error', reject);
     w.once('exit', code => { if (code !== 0) reject(new Error(`solver worker exited with code ${code}`)); });
@@ -477,7 +478,7 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
     };
     for (let i = 0; i < K; i++) {
       const w = new Worker(__filename, {
-        workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule },
+        workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen },
         resourceLimits: { maxYoungGenerationSizeMb: 128 },
       });
       pool.push(w);
@@ -555,7 +556,7 @@ async function solveClearAllParallel(board, plannerOptions = {}, workers = defau
   const opts = plainOptions(plannerOptions);
   const planner = new TargetPlanner(board, opts);
   const targets = planner.planClearAllTargets();
-  if (targets.length === 0) return { solution: null, reason: 'no-feasible-target', targetsTried: 0 };
+  if (targets.length === 0) return { solution: null, reason: planner.noTarget(planner.clearTypes), targetsTried: 0 };   // (work order 168: no proof when a colour clears in twos)
   const budget = Math.max(planner.maxTargets, 30);
   const capped = targets.slice(0, budget);
 

@@ -556,7 +556,7 @@ async function solveClearAllParallel(board, plannerOptions = {}, workers = defau
   const opts = plainOptions(plannerOptions);
   const planner = new TargetPlanner(board, opts);
   const targets = planner.planClearAllTargets();
-  if (targets.length === 0) return { solution: null, reason: 'no-feasible-target', targetsTried: 0 };
+  if (targets.length === 0) return { solution: null, reason: planner.noTarget(planner.clearTypes), targetsTried: 0 };   // (work order 168: no proof when a colour clears in twos)
   const budget = Math.max(planner.maxTargets, 30);
   const capped = targets.slice(0, budget);
 

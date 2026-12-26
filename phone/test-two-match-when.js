@@ -127,6 +127,20 @@ test('the planners of the first batch: lines of two only when the first batch cl
   assert.deepStrictEqual(cleared, [2, 2, 3]);
 });
 
+test('no target of threes is no proof when a colour clears in twos in the first batch', () => {
+  // Found with the board of the owner's battle of 2026-12-26: `at least 10 in the first batch` with Heart and Water in twos ended after half a second with `NOT_FOUND by count: ... no board
+  // arrangement can meet the demand`, because the planner lays lines of three (9 at most on this board). The next rung of the ladder finds 10.
+  const b = board('lldhhl/lghlwg/wllwwg/dwwlfl/dfhfhl'), why = (n, more = {}) => new TargetPlanner(b, { minFirstCombos: n, twoMatch: [H, 0], ...more }).solve().reason;
+  assert.deepStrictEqual(each(() => why(10)), ['no-target-of-threes', 'no-target-of-threes', 'no-feasible-target']);
+  assert.deepStrictEqual(each(() => why(12)), ['no-feasible-target', 'no-feasible-target', 'no-feasible-target']);   // 11 by the colour counts, by twos: this one is a proof
+  assert.deepStrictEqual(each(() => why(10, { twoMatch: null })), ['no-feasible-target', 'no-feasible-target', 'no-feasible-target']);
+  assert.deepStrictEqual(each(() => why(10, { firstWaveNoTypes: [H, 0] })), ['no-feasible-target', 'no-feasible-target', 'no-feasible-target']);   // the two colours may not clear in the first batch
+  const narrow = [0, 1, 2, 3, 4], all = (types, more = {}) => new TargetPlanner(b, { clearTypes: types, twoMatch: [H], sealedColumns: narrow, maxPath: 10, ...more }).solve().reason;   // five Hearts, and one column in which runes clear
+  assert.deepStrictEqual(each(() => all([H])), each(() => all([H], { twoMatch: null })));   // a line of five fits: the same targets
+  assert.deepStrictEqual(each(() => all([3])), ['no-feasible-target', 'no-feasible-target', 'no-feasible-target']);   // ten Lights and one column: Light needs three, so this is a proof
+  assert.deepStrictEqual(each(() => all([3], { twoMatch: [3] })), ['no-target-of-threes', 'no-target-of-threes', 'no-feasible-target']);
+});
+
 test('ExactRunesSearch counts the first batch, and its answer is the count of the simulator', () => {
   const b = board('hwfgld/wfgldw/fgldwf/gldwfg/hdwfgl');
   each(when => {
@@ -172,13 +186,17 @@ test('autospin.js: the lines of each kind, the default, and what it refuses', ()
   try {
     const file = path.join(dir, 'board.txt');
     fs.writeFileSync(file, 'l l d h h l\nl g h l w g\nw l l w w g\nd w w l f l\nd f h f h l\n');
-    const run = (...options) => spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file, '--dry', '--workers=2', '--search-ms=0', '--search-states=60000', ...options], { encoding: 'utf8' }).stdout;
+    const run = (...options) => spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file, '--dry', '--workers=2', '--search-ms=0', ...(options.some(o => o.startsWith('--search-states=')) ? [] : ['--search-states=60000']), ...options], { encoding: 'utf8' }).stdout;
     const lines = text => text.split(/\r?\n/).filter(l => /TWO_MATCH|ABORT=/.test(l));
     assert.deepStrictEqual(lines(run('--2-match=h')), ['[TOS] TWO_MATCH=Heart (dissolve at a run of 2)']);   // as before this order
     assert.deepStrictEqual(lines(run('--2-match=h', '--2-match-when=all')), ['[TOS] TWO_MATCH=Heart (dissolve at a run of 2)']);
     assert.deepStrictEqual(lines(run('--2-match=h', '--2-match-when=first')), ['[TOS] TWO_MATCH=Heart (dissolve at a run of 2 in the first batch, at 3 after it)', '[TOS] TWO_MATCH_WHEN=first']);
     assert.deepStrictEqual(lines(run('--2-match=h', '--2-match-when=later')), ['[TOS] TWO_MATCH=Heart (dissolve at a run of 2 after the first batch, at 3 in it)', '[TOS] TWO_MATCH_WHEN=later']);
     for (const wrong of [['--2-match-when=first'], ['--2-match=h', '--2-match-when=second'], ['--2-match=h', '--2-match-when='], ['--2-match-when=all']]) assert.match(run(...wrong), /ABORT=two-match-when /, wrong.join(' '));
+    // a target that lines of three cannot make: the ladder goes on and finds it; for `later` it is a proof
+    const ten = when => run('--2-match=h,w', `--2-match-when=${when}`, '--first-combos=10+', '--max-moves=120', '--search-states=1500000');
+    for (const when of ['all', 'first']) { const text = ten(when); assert.match(text, /PLANNER=failed reason=no-target-of-threes /, when); assert.match(text, /\[TOS\] SOLVE [^\n]* first=1[0-9] /, when); assert.match(text, /\[TOS\] DRY_RUN=1/, when); }
+    assert.match(ten('later'), /NOT_FOUND by count: the planner shows/);
     // the demands of the first batch: one Dark pair is enough only when the first batch clears in twos
     const few = (...options) => (run('--first-wave-have=f,h,l', ...options).match(/ABORT=first-wave-have-too-few [^:]*/) || [''])[0];
     fs.writeFileSync(file, 'l l d h h l\nl g h l w g\nw l l w w g\nd w w l d l\nd f h f h l\n');

@@ -2205,6 +2205,17 @@ class TargetPlanner {
     return false;
   }
 
+  /**
+   * Work order 168 (2消): the reason when no target was laid. planTargets and coverageSets lay lines of THREE or more. For a colour that clears in twos in the first batch there are more
+   * targets than those, so an empty list proves nothing: 'no-target-of-threes', and the caller goes on to its wider searches. It is a proof ('no-feasible-target') without such a colour
+   * (COLOURS: the ones that the demand is about; null: every colour), or when the colour counts, by twos, rule the number of combos out.
+   */
+  noTarget(colours = null) {
+    const twos = (BoardSimulator.twosIn(1, this.twoMatch) ?? []).filter(t => (colours === null || colours.includes(t)) && !this.firstWaveNoTypes.includes(t));
+    if (twos.length === 0) return 'no-feasible-target';
+    return colours === null && this.target > computeMaxTotalCombosBound(this.board, {twoMatch: twos, noSolvableTypes: this.noSolvableTypes}).bound ? 'no-feasible-target' : 'no-target-of-threes';
+  }
+
   /** Phase 1. Returns up to maxTargets targets (arrays of {x,y,type}), sorted
    * easiest-to-route first (most cells already correct). */
   planTargets() {
@@ -2507,7 +2518,7 @@ class TargetPlanner {
    *   independent) placements across worker threads. */
   solveClearAll(targetsOverride = null) {
     const targets = targetsOverride ?? this.planClearAllTargets();
-    if (targets.length === 0) return {solution: null, reason: 'no-feasible-target', targetsTried: 0};
+    if (targets.length === 0) return {solution: null, reason: this.noTarget(this.clearTypes), targetsTried: 0};
     let best = null, bestCombos = -1, tried = 0;
     const budget = Math.max(this.maxTargets, 30);
     for (const target of targets) {
@@ -2633,7 +2644,7 @@ class TargetPlanner {
     // — same constructive-coverage escape hatch as clear-all.
     if (this.firstWaveHaveTypes.length > 0) return this.solveHave();
     const targets = this.planTargets();
-    if (targets.length === 0) return {solution: null, reason: 'no-feasible-target', targetsTried: 0};
+    if (targets.length === 0) return {solution: null, reason: this.noTarget(), targetsTried: 0};
     let tried = 0;
     for (const target of targets) {
       tried++;

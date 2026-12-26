@@ -138,7 +138,7 @@ A code that an app does not know is a stop: show `phone`, start nothing. The cod
 
 `auto` is `null` in preview. In auto-wave it is `{"may_continue", "reason"}`, and after a stop also `code` and `phone`. The service decides it, never the app. After a stop, only a wave step starts auto-wave again (one exception: "Another capture", `confirm`). A 400 for a plan, a ticket, a confirm or a result stops it too.
 
-**The short texts.** Every refusal, every stop and every wish for another capture comes with `phone`: at most 90 characters, no command of the PC. Show this text and keep no table of your own. The tables are `core.PHONE`, `phone_texts.py` and `wave_look.AGAIN`; a test fails when a code has no text. `core.PHONE` is the table that the app of work order 132 copied: it does not grow. A refusal that came later has its text in `phone_texts.LATER` (`hp_bar_ended`, `last_hit`, and the three of work order 154: `rules_refused`, `options_changed`, `rules_check`). `capture_too_old` says "Capturing again." only while the service asks for another capture in auto-wave (`again` beside the refusal) and the app takes it by itself. In every other case `refused.phone` (and `auto.phone`) says what to tap: Go again in preview while the plan is open, Plan after the last live frame of a plan, Auto after a stop of auto-wave. `auto.phone` after a refusal is the text of that refusal.
+**The short texts.** Every refusal, every stop and every wish for another capture comes with `phone`: at most 90 characters, no command of the PC. (Work order 158) `no_plan` names the rule and the reason when the solver has proven it by counting, for example "Clear ALL Dark is not possible: the board has 1 Dark rune. Tap Rules."; when the search only found nothing, it says "No path meets the rules of this wave." Show this text and keep no table of your own. The tables are `core.PHONE`, `phone_texts.py` and `wave_look.AGAIN`; a test fails when a code has no text. `core.PHONE` is the table that the app of work order 132 copied: it does not grow. A refusal that came later has its text in `phone_texts.LATER` (`hp_bar_ended`, `last_hit`, and the three of work order 154: `rules_refused`, `options_changed`, `rules_check`). `capture_too_old` says "Capturing again." only while the service asks for another capture in auto-wave (`again` beside the refusal) and the app takes it by itself. In every other case `refused.phone` (and `auto.phone`) says what to tap: Go again in preview while the plan is open, Plan after the last live frame of a plan, Auto after a stop of auto-wave. `auto.phone` after a refusal is the text of that refusal.
 
 **A first live kind stops auto-wave (work order 127 round 2).** A plan with `first_live_kind` comes in auto-wave with `may_continue: false` and the reason `first_live_kind: NAME: ...`, and its confirm is refused (`auto_stopped`). The tools play such a board in replay only. The user changes to preview with a wave step (`step: same`, `mode: preview`), looks at the path and taps Go. Each such turn is held again in auto-wave. The list of the kinds is `first_live.py`; a kind leaves it only after a supervised live wave.
 
@@ -209,9 +209,9 @@ The answer:
 | `path` | the cells `column,row` |
 | `touch` | `profile` (`fast-hold`), `ms`, `events` in screen pixels: `[0, "d", x, y]`, then `[ms after DOWN, "m", x, y]` for each move, and last `[ms after DOWN, "u", null, null]`. The UP always has four entries, and its x and y are `null` |
 | `first_batch`, `combos`, `moves`, `results` | what the solver expects |
-| `enemy_icon`, `enemy_hp`, `warnings` | what the user must see. The order of `warnings`: FIRST, when the rules of the wave are to check (`rules_now.open`), the sentence that says so (preview; auto-wave refuses the plan: `rules_check`; a client can read this one by its place: it is `warnings[0]` exactly when `rules_now.open` is true); then a first live kind; then the runes that the owner set ("The board pane"); what a planning frame said that was judged as the frame after a move; the open question about the enemy icon; the text of the screen after the last move; and LAST, one time, the line about an HP bar that is still full (see "A bar that is full before and after the move") |
+| `enemy_icon`, `enemy_hp`, `warnings` | what the user must see. The order of `warnings`: FIRST, when the rules of the wave are to check (`rules_now.open`), the sentence that says so (preview; auto-wave refuses the plan: `rules_check`; a client can read this one by its place: it is `warnings[0]` exactly when `rules_now.open` is true); then a first live kind; the lines about the green grid (`Grid: only the first batch clears.`, and `The PC sees no green grid on this board.` when the user set `--overlay=grid` and the picture shows none); the line about the runes that the owner set ("The board pane"); what a planning frame said that was judged as the frame after a move; the open question about the enemy icon; the text of the screen after the last move; and LAST, one time, the line about an HP bar that is still full (see "A bar that is full before and after the move") |
 | `icon` | how the service reads the skill icon beside the enemy, and what it must still hear about it: see "The enemy icon". `enemy_icon` is its label, as before |
-| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell`, `owner_cells` (several: joined with `+`). A line of `warnings` says it in words: the first one, or the second one behind the line about rules that are to check. Show it before Go |
+| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell`, `l_shield` (the rule `--l-groups`), `grid` (the green grid on the picture), `owner_cells` (runes that the owner set) (several: joined with `+`). A line of `warnings` says it in words: the first one, or the second one behind the line about rules that are to check. Show it before Go |
 | `search` | `speed` of the session; `ran`: `full`, `fast` or `full after fast`; `ms`; `limit_ms`; `cut_by_time`. A refusal after a search has it too |
 
 `cut_by_time` is true when the solver log says that a search was ended by its time, or when the search took all of its time. The combo policy does not write this for each of its steps, so `false` is not a proof.
@@ -368,29 +368,35 @@ The service owns the list of what an app can offer as a choice. An app has no ta
      "choices": [{"value": "5+", "label": "5", "part": "at least", "short": "first 5+"}, {"value": "5", "label": "5", "part": "exactly", "short": "first =5"}]},
     {"id": "--first-wave-no", "title": "Never in 1st batch", "group": "enemy", "kind": "set", "join": ",", "short": "never",
      "choices": [{"value": "w", "label": "Water"}, {"value": "f", "label": "Fire"}]},
-    {"id": "--max-moves", "title": "Shorter path", "group": "path", "kind": "one", "choices": [{"value": "16", "label": "16", "short": "path 16"}]}],
+    {"id": "--max-moves", "title": "Shorter path, cells", "group": "path", "kind": "one", "choices": [{"value": "16", "label": "16", "short": "path 16"}]}],
   "not_together": [
     {"ids": ["--first-wave-have", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'must clear' and 'never' in the first batch."},
     {"ids": ["--clear-all", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'clear all' and 'never' in the first batch."}],
   "presets": []}}
 ```
 
-(The example is cut: the whole answer has about 4 KB.)
+(The example is cut: the whole answer has about 7 KB. The page for the owner with every option, in the list or not, is [OPTIONS-TABLE.md](OPTIONS-TABLE.md).)
 
 - `version`: a hash of the list. It changes when a title, a choice, a rule of `not_together`, the default search or the team list changes. `session/rules` wants it back.
 - `session`: the choices of a session start, each with the `id` of its field (`team`, `speed`, `hp_floor`), its `choices` (`value` is what the field takes) and the `default` of the service. The team list has only the IDs that a session start accepts, and the label is the ID. It is read at each call.
-- `wave`: the rules of a wave, in the order of the panel. `id` is the flag. `kind`: `one` (one value of the choices, or not set) or `set` (one or more values, joined with `join` **in the order of the list**, each one time). `group`: `enemy` (the rule is the word of the user about ONE enemy) or `path` (it is about the path only).
-- The short texts: each choice of a row `one` has its `short`; a row `set` has one `short` for the row. `part` groups the choices of a row (`at least`, `exactly`); a choice can have none.
-- `not_together`: `same_value` (the two sets cannot share a value) or `both` (the two options cannot both be set; no such pair today). `spin.sh` and the calls of before take the two pairs above; only `session/rules` refuses them.
+- `wave`: the rules of a wave, in the order of the panel. `id` is the flag. `kind`: `one` (one value of the choices, or not set) or `set` (one or more values, joined with `join` **in the order of the list**, each one time). `group`: `enemy` (the rule is the word of the user about ONE enemy) or `path` (it is about the path only: it can only make the path shorter).
+- The short texts: each choice of a row `one` has its `short`; a row `set` has one `short` for the row. `part` groups the choices of a row (`at least`, `exactly`); a choice can have none. The choices of one `part` stand in one line of keys.
+- **The room of the app (work order 158).** The panel of the app has at most 12 lines of keys and 8 keys in a line, a title of 60 and a label of 40 characters (`Options.kt`). The app ENDS EACH START with a list above that, with another `kind`, or with another rule in `not_together`. The list of today has 11 lines.
+- `not_together`: `same_value` (the two sets cannot share a value) or `both` (the two options cannot both be set: `--l-groups` beside each other rule of the group `enemy`). `spin.sh` and the calls of before take these pairs, and the solver then refuses each board; `session/rules` refuses them at once. An app makes the keys that would break a pair grey.
+- One pair the list cannot say: `--first-combos` `max` beside `--total-combos`. An app lets the user mark it, and `session/rules` refuses it with its own words.
 - `presets`: empty. An app stores its own.
 
 | Rule of a wave | Choices |
 |---|---|
-| `--first-combos` | `4+` to `8+` (at least), `4` to `8` (exactly) |
+| `--first-combos` | `3+` to `9+` and `max` (at least), `3` to `10` (exactly) |
+| `--first-attr-combos` | `4+` to `7+`, `4` to `7`: combos that are not Heart (all five colours together, not one colour) |
 | `--total-combos` | `5+` to `10+`, `max` |
 | `--first-wave-have`, `--first-wave-no`, `--clear-all` | `w f g l d h` (Water, Fire, Wood, Light, Dark, Heart) |
-| `--shield-rule` | `clear_all`, `keep_one`, `keep:2`, `keep:3`, `clear_none` |
-| `--max-moves` | `12`, `16`, `24`, `32`, `48` (the one rule of the group `path`) |
+| `--shield-rule` | `clear_all`, `keep_one`, `keep:2` to `keep:6`, `clear_none` |
+| `--l-groups` | `1`, `2`, `3`: L shapes in the first batch. It goes alone; only the two path rules and `--overlay` can stand beside it. A plan with it has `first_live_kind: l_shield`, so auto-wave holds |
+| `--overlay` | `grid`: the enemy text names 結界地型, so only the first batch clears (work order 164). The PC sees the grid on the picture by itself; it goes with every other rule |
+| `--max-moves` | `8`, `12`, `16`, `20`, `24`, `32`, `48`, `64` (group `path`) |
+| `--move-time-ms` | `1000` to `4500` in steps of 500 (group `path`). The solver gets it as a path cap (1500: 32 cells), and the service judges the time of the move against it |
 
 `hp_floor`: 35, 40, 50, 60, 70.
 
@@ -418,7 +424,7 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 | `options_changed` | `options` is not the version that the service has now, or it is missing | "The list of rules on the PC is new. Tap Rules again." |
 | `result_missing` | a move is open and no frame after it was judged | as in `plan` |
 | `wave_step` | the service waits for a wave step: the wave changed, or (work order 138) an HP bar ended, or the frame after the last move did not show surely the same enemy. The code is the same for each such state, so it does NOT say that the wave changed; `phone` is the text of the state. A `plan` request keeps its own codes (`wave_step` only for a wave that changed, `hp_bar_ended`, `wave_unsure`) | the text of the state |
-| `rules_refused` | a flag that is no class A rule of a wave, a value that is no choice of its row, a set in another order or with a repeat, a pair of `not_together`, or a set that the rules of `spin.sh` refuse. `option` names the flag (for a pair: its first `id`) | "The PC does not take this rule: TITLE. The rules did not change." (without a title: "The PC does not take this rule. The rules did not change.") |
+| `rules_refused` | a flag that is no class A rule of a wave, a value that is no choice of its row, a set in another order or with a repeat, a pair of `not_together`, or a set that the rules of `spin.sh` refuse. `option` names the flag (for a pair: its first `id`) | "The PC does not take this rule: TITLE. The rules did not change." (without a title: "The PC does not take this rule. The rules did not change."). For two rules that cannot go together the words of the pair, for example "L shapes go alone: clear the other rules first." |
 
 A refused `session/rules` stops auto-wave and takes the word about the icon away, as every refusal does that an app does not keep its word after. It changes no rule and no plan, and `rules_refused` and `options_changed` are no sign for the rules. A request that is not valid (`flags` that is no object of texts, a name above 40 or a text above 80 characters, an unknown field) gets status 400, as in every call.
 
@@ -441,7 +447,7 @@ A refused `session/rules` stops auto-wave and takes the word about the icon away
 
 Six refusals take the word away and are NO sign for the rules: `enemy_rule` (a question about the icon: the user answers it with a word or with flags), `read_defender` (the same question in the arena, also on the first wave of each battle: no plan comes before a read is recorded), `auto_stopped` and `rules_check` (the echo of a stop), and `rules_refused` and `options_changed` (they are about the request). The question about the icon in a preview plan is none either, and the hold of auto-wave for a first live kind is none (it is about the board of a frame whose enemy was just judged). A wave step and `session/rules` are acts of the user, not signs.
 
-- `open` is true only while the wave has a rule about the enemy. A plain wave and a wave with only `--max-moves` are never open. A flag that the list does not offer counts as a rule about the enemy (not `--combo-policy=auto`).
+- `open` is true only while the wave has a rule about the enemy. A plain wave is never open, and neither is a wave with only `--max-moves`, `--move-time-ms`, or the value `max` of the two rows of combos (work order 158: "as many as possible" is no demand that a new enemy could break). Beside any other rule they change nothing. A flag that the list does not offer counts as a rule about the enemy (not `--combo-policy=auto`).
 - **The rules are never dropped.** After a sign they are not valid for auto-wave, and they are still the rules of the wave.
 - **Auto-wave refuses** each plan with `rules_check` ("The enemy may have changed. Check the rules of this wave, then tap Auto."), before the search, and a `confirm` too.
 - **Preview** plans, and the first line of `warnings` says it. The user sees the path and taps Go himself.
@@ -455,7 +461,7 @@ After an ended HP bar on a wave with a rule, the taps of an app are: Auto (the w
 - The protocol number stays 1. No call of before changed its request. Each answer of before has its fields of before; `rules` and `rules_now` are new fields, and `rules` of a plan answer is the list of before.
 - **An app of before with this service** does not call `options` or `session/rules` and does not read the new fields. It can meet `rules_check`: it sets rules with `Use rule` (a wave step with `flags`), and after a sign auto-wave waits. It shows `phone` and stops. Its ways on: preview (Plan and Go, with the warning; `Use rule` again when a preview plan asks about a named icon closes the rules), or the next wave.
 - **A new app with a service of before:** `health` has no `features`, and `GET /v1/options` gets 404.
-- **The list changed** (the service was started again with another table, or a team profile changed): `options_changed`. Ask for the list again.
+- **The list changed** (the service was started again with another table, or a team profile changed): `options_changed`. Ask for the list again. What the app of today does: a service that was started again has no session of before, so the app starts a new one, and each start asks for the list. When only the list changed (a team profile), Use gets `options_changed`, no rule changes, and the next tap on Rules asks for the list first.
 - **A lost answer of `session/rules`:** do not send it again. Ask with the call without `flags`: the answer is the truth.
 - `bridge.jsonl` has each `session/rules` call, as every call. `actions.log` gets a line `bridge | rules | wave=N mode=... flags={...}` for each accepted set, and none for the question.
 
@@ -484,7 +490,7 @@ The owner sees what the PC reads on the board. He sets a rune that the PC does n
 | `cells` | the cells that the owner set, as this answer counted them, in the order of the board. `[]`: none. Show the rings from this list, and no path when it is not the list that was sent |
 | `known` | what the PC remembers for cells without a colour of its own, from earlier words of the owner: a PROPOSAL. It changes no plan. `[]`: none |
 
-- **No `reading`:** a `need`; a picture that was refused before the reading (a read of the defender, a selection prompt, a wave step, the square of the pane); the outline of a shape; a board that is darkened by a dialog or a fade.
+- **No `reading`:** a `need`; a picture that was refused before the reading (a read of the defender, a selection prompt, a wave step, the square of the pane, a green grid that the PC cannot take out or a rune under it that it cannot read); the outline of a shape; a board that is darkened by a dialog or a fade.
 - A letter is the colour of a plain rune, or the colour that the tools read under a mark that they know (a shield, ice, GO, END, a sign, a lock, brackets, an enhanced rune). The reader of the board gives every other rune a name too, for example `Water^` for a glowing rune of ANY colour: such a name is no colour, so the cell is `?`. A frozen rune has no colour.
 - The words are one table, `board_pane.WORDS`, each with the label of the tools that it stands for. The marks have the names of `owner_cells.MARKS`: `GO`, `END`, `frozen`, `iced`, `ice`, `shield`, `sticky`, `shot`, `shocked`, `glow`, `no-entry`, `lock`, `thorn`, `curse`, `fire`, `briar`, `hurricane`, `skull`, `brackets`. With the same name the tools decide about a set cell, so a rune with one of these words is refused with `owner_cell_mark` when it is set with `touch: true`, and a rune with `?` is not. With `touch: false` only `skull` and `brackets` are taken. Three words are about the whole board or a cell that shows no rune: `fog`, `purify`, `black-white`. Two are no mark: `badge` (an eye badge whose colour the PC is not sure of) and `enhanced`. A client shows a word that it does not know as it is.
 - After `unknown_rune` the refused cell has a mark in each case, also when the PC reads a plain colour there: then the check of the cells sees something on the rune that it cannot name. This check stops at the first such cell.
@@ -508,10 +514,13 @@ The owner sees what the PC reads on the board. He sets a rune that the PC does n
 | `frame_gone` | the service does not have this picture any more (180 s, another plan, a result) | "The PC does not have this picture any more. Plan again." | `new_plan` |
 | `owner_cell_mark` | a set cell with `touch: true` carries a mark that a reader of the tools names. `cells`: these cells | "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand." | `look` |
 | `owner_cell_mark` | the same for cells that all have `touch: false`, and the mark is not `skull` or `brackets` (or the board is black and white) | "The PC cannot play a rune with this mark. Play this turn by hand." | `look` |
+| `grid_with_mark` | set cells on a board under the green grid 結界地型, with and without `touch`. `cells`: the set cells | "Under the green grid the PC takes no rune that you set. Play this turn by hand." | `look` |
 | `overlay_on_frame` | the square of the pane is on a picture of `plan`, `confirm`, `result` or `session/wave` | "The board pane is on the picture. Close it, then tap Plan." | `fresh_frame` |
 | every other stop of the tools | as without `cells` | as before | as before |
 
 A plan with `cells` that meets another unknown rune is refused with `unknown_rune`, and the set stays in `reading.cells`.
+
+**A board under the green grid (work order 164) takes no set cell.** The word of the owner is about the pixels of one picture, and the grid pulses: no two pictures of such a board are equal, and no board with both was recorded. The tools say it before they read a rune, so a set cell never gets a path there and then no Go. `reading` of such a board is what the PC reads with the grid taken out of the picture (the marks and the letters as on any board), and `known` is empty. A wave with the rule `--overlay=grid` and a picture WITHOUT the grid is an ordinary board: it takes set cells.
 
 **The plan answer with set cells** has `first_live_kind` with the name `owner_cells` and one line in `warnings`: `Your runes: 3,1 Heart; 0,4 Water (not touched).` Go is as for every plan: a ticket, a live picture after it, the board of the live picture is the board of the planning frame, each other cell passes its own check, 3.0 s. The check of the live picture knows the set cells, also when an answer file changed since the plan. **Auto-wave never plays such a plan:** it refuses the request, a wave step makes an open plan void, and the last check refuses it too.
 

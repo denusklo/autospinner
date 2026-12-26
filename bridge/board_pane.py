@@ -28,6 +28,7 @@ if __name__ == '__main__':   # the table: the service sets the import path of th
     import seam  # noqa: F401
 
 import cv2
+import grid_board
 import marks
 import numpy as np
 import owner_cells
@@ -113,13 +114,13 @@ LOOK_WORDS = {'badge': 'Badge?A/B: an eye badge whose colour the reader of the b
 WORDS = {**BOARD_WORDS, **{name: f'owner_cells.MARKS: {why}' for name, (_, why) in owner_cells.MARKS.items()}, **LOOK_WORDS}
 DARK = 'Dim'   # the label of each cell of a darkened board (a dialog, a fade): the PC reads no rune there, so there is no reading
 
-Look = namedtuple('Look', 'rows marks')   # rows: five texts of six letters (or `?`); marks: {(column, row): word}
+Look = namedtuple('Look', 'rows marks grid', defaults=(False,))   # rows: five texts of six letters (or `?`); marks: {(column, row): word}; grid: the board lies under the green grid 結界地型
 
 
 class Notes:
     """What the tools read of the planning frame in the plan that runs now: the first answer of each reader of NOTED, with the picture that it was asked about. In a plan the first one is always about the
     planning frame; `of` compares the pictures all the same. Nothing is read for the pane."""
-    NOTED = ((special_cells, 'remember_badges'), (state_kinds, 'recognise'), (turn, 'enhanced_marks'), (turn, 'shield_marks'), (turn, 'info_marks'), (turn, 'mark_info'))
+    NOTED = ((grid_board, 'look'), (special_cells, 'remember_badges'), (state_kinds, 'recognise'), (turn, 'enhanced_marks'), (turn, 'shield_marks'), (turn, 'info_marks'), (turn, 'mark_info'))
 
     def __init__(self):
         self.said = {}
@@ -176,7 +177,10 @@ def look(notes, frame, cells=()):
 
     A letter: the colour of a plain rune, or the colour that the tools gave to the solver for a marked one. `?`: neither. The base of every other label (`Water^`, `Fire#`) is no reading of a colour: on the
     recorded boards `Water^` stands for a glowing rune of any colour.
-    A word: see WORDS. `?`: the reader refuses the cell, or a reader sees something that it cannot name."""
+    A word: see WORDS. `?`: the reader refuses the cell, or a reader sees something that it cannot name.
+    Under the green grid (work order 164) every reader of the tools got the picture with the grid taken out, so that one counts here too. A Pandora skull lies above the grid: it is on the picture as it came."""
+    under = notes.of('look', frame)
+    over_grid, frame = (set(marks.analyse(frame).skulls), under[1].frame) if under else (set(), frame)
     text = notes.of('remember_badges', frame)
     labels = labels_of(text[0][0]) if text else None
     if labels is None or any(name == DARK for name, _ in labels):
@@ -185,6 +189,8 @@ def look(notes, frame, cells=()):
     kinds, enhanced = notes.of('recognise', frame), notes.of('enhanced_marks', frame)
     seen, glowing = kinds[1] if kinds else state_kinds.recognise(frame), set(enhanced[1][0]) if enhanced else set()
     found, badges = marks.analyse(frame), special_cells.badges_of(frame)   # both are there already: the memory of the service (memory.py), and the run of the reader that gave the labels
+    if over_grid:
+        found.skulls = set(found.skulls) | over_grid
     doubts = {**(getattr(badges, 'unsure', None) or {}), **badges.refused}
     sparks = marks.spark_scores(frame) if any('END mark' in why for _, why in doubts.values()) else None
     grey, tiles = symbol_runes.monochrome_board(frame) is not None, state_kinds.to_board(frame)
@@ -204,7 +210,7 @@ def look(notes, frame, cells=()):
         if word:
             out[cell] = word
         rows.append(UNNAMED if word == 'frozen' else letters.get(cell) or (by_name[label] if plain else UNNAMED))
-    return Look([''.join(rows[a:a + COLUMNS]) for a in range(0, len(BOARD), COLUMNS)], out)
+    return Look([''.join(rows[a:a + COLUMNS]) for a in range(0, len(BOARD), COLUMNS)], out, under is not None)
 
 
 def letter_at(seen, cell):
@@ -226,7 +232,7 @@ def together(before, now, cells, unknown=()):
         words.pop((x, y), None)
         if (x, y) in before.marks:
             words[x, y] = before.marks[x, y]
-    return Look([''.join(row) for row in rows], {cell: words[cell] for cell in BOARD if cell in words})
+    return Look([''.join(row) for row in rows], {cell: words[cell] for cell in BOARD if cell in words}, now.grid)
 
 
 def field(frame_id, seen, cells, known):
@@ -315,8 +321,8 @@ class Known:
         return self.crops
 
     def proposals(self, frame, seen, review, answers):
-        """{cell: letter} for the cells of FRAME that have no colour of the PC (`?` in SEEN)."""
-        asked = [cell for cell in BOARD if letter_at(seen, cell) == UNNAMED]
+        """{cell: letter} for the cells of FRAME that have no colour of the PC (`?` in SEEN). None under the green grid: its haze is on each cell, and the tools take no set cell there (spin_one.take_grid)."""
+        asked = [cell for cell in BOARD if letter_at(seen, cell) == UNNAMED and not seen.grid]
         crops = self.read(review, answers) if asked else []
         out = {}
         for x, y in asked:

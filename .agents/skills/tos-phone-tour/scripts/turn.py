@@ -1107,7 +1107,7 @@ def reader_flags(framed, exempt, soft, spill=None, labels=None, notes=None):
     return out
 
 
-def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None, soft=None, spill=None, owner=None):
+def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None, soft=None, spill=None, dead=(), owner=None):
     """Raise Stop unless every cell is ordinary. Returns one line per accepted inexact cell (the caller logs them).
 
     Exact pixels always pass. Every other cell passes by rule a, b or c (see the comment above CELL_BOTTOM_BAND).
@@ -1119,6 +1119,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     SOFT (work order 77 round 2): {(x, y): 'position' | 'iced' | 'both'}, the cells that play as their colour although a bracket or ice covers part of
     them. They are NOT exempt: they are compared with the gallery without the covered pixels (soft_masks), the reader's flags still count, and
     their neighbours leave out the strip that the bracket glow or the crystal spills into.
+    DEAD (work order 164): the cells on which the caller saw a Pandora skull; rule e (skull_rule) can take such a cell where the other rules do not. The fast loop gives none: rule e is not for it.
     ANSWERS: list from board_answers.recent (default: read the saved answers when a cell needs them); NOW and REVIEW
     are for tests.
     OWNER (work order 160): {(x, y): the plain label that the reader gives the cell by itself, or None}: the cells whose colour the owner set in the app (LABELS has his colour there). They are not
@@ -1201,6 +1202,12 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule c ({enhanced_describe((col, row), note)})')
             continue
+        if (col, row) in dead and not reader_says():
+            why = skull_rule(framed, (col, row), label, cells[i], gallery, badges)   # work order 164: a Pandora skull is harmless; the colour under it is read and the rest of the rune is plain
+            if why:
+                covered.add((col, row))
+                notes.append(f'cell {where} {label}: accepted by rule e ({why})')
+                continue
         # Work order 148 (issue #125): a provisional answer for this cell of this board that the mark guard refused counts nowhere; the stop names the guard.
         guard = getattr(answers, 'guard', {}).get((col, row))
         if (col, row) in badges.refused or (col, row) in badges.unsure:
@@ -1218,6 +1225,40 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         guard = getattr(answers, 'guard', {}).get(left[0])   # work order 148: named when the answers were read for this board
         raise Stop(f'unknown_or_special_cell:{left[0][0]},{left[0][1]}' + (f': a provisional answer was refused: {guard}' if guard else ''))
     return notes
+
+
+@lru_cache(maxsize=1)
+def skull_mask():
+    """Boolean 90x90: the part of a cell that a Pandora skull covers (the skull, the small one and the purple flames): where a saved rune with the skull differs from the saved plain rune of its colour
+    that is nearest to it, for any of the six colours, grown by 3 px. About half of the cell, the lower right; the rest shows the rune."""
+    saved = atlas()
+    plain, marked = saved[:-6], saved[-6:]   # atlas(): the six runes with the skull are the last ones
+    out = np.zeros((90, 90), bool)
+    for name, cell in marked:
+        out |= min((cell_difference(cell, example) > CELL_WEAK * 3 for base, example in plain if base == name), key=lambda diff: int(diff.sum()))
+    return cv2.dilate(out.astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
+
+
+def skull_rule(framed, cell, label, tile, gallery, badges):
+    """Work order 164, rule e of ordinary(): a Pandora skull is harmless (verified by the user: the head comment of special_cells.py), so a rune with a skull plays as its colour. The text for the note
+    line, or None when the rule does not cover the cell. The caller has seen the skull and the reader does not flag the cell (another mark on it stops as before). The colour beside the skull
+    (marks.base_colour with skull=True) must be the solver's colour LABEL and no confident reading (hue, symbol) may name another one; and either the rest of the rune looks like a saved plain rune of that
+    colour (the limits of rule a, without the pixels of skull_mask), or the cell has an eye badge whose colour vote was split by the skull alone and LABEL is one of its two candidates."""
+    import overlay_read
+    x, y = cell
+    if marks.base_colour(framed, x, y, skull=True) != label:
+        return None
+    found = overlay_read.read_cell(framed, x, y)
+    if found.how == 'conflict' or found.letter not in (None, LETTER[label]):
+        return None
+    names, why = badges.refused.get(cell) or badges.unsure.get(cell) or ('', '')
+    if badges.accepted.get(cell):
+        return f'a Pandora skull on an eye-badge rune: the badge and the colour beside the skull are {label}' if badges.accepted[cell] == LETTER[label] else None
+    if names:
+        return f'a Pandora skull on an eye-badge rune: the colour beside the skull is {label}, one of the candidates {names}' if 'Pandora skull' in why and label in names.split('/') else None
+    if not tolerant_cell_match(tile, label, gallery, bottom=y == 4, mask=skull_mask()):
+        return None
+    return f'a Pandora skull: the colour beside it is {label} and the rest of the rune is plain'
 
 
 def badge_rule(badges, cell, label, flagged=None, skulls=None):

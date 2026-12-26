@@ -20,7 +20,7 @@ Must clear, 1st batch                  水 | 火 | 木 | 光 | 暗 | 心
 Never clear                            水 | 火 | 木 | 光 | 暗 | 心 | 1st only
 Clear a colour                         水 | 火 | 木 | 光 | 暗 | 心 | most
 Clears in twos (2消)                    水 | 火 | 木 | 光 | 暗 | 心 | 1st only | not 1st
-Shielded runes                         clear all | keep 1+ | keep 2+ | keep 3+ | keep 4+ | keep 5+ | keep 6+ | clear none
+Shielded runes                         all in 1st | keep 1+ | keep 2+ | keep 3+ | keep 4+ | keep 5+ | keep 6+ | clear none
 L shapes alone, 1st batch    at least  1 | 2 | 3
 Green grid 結界地型                        only 1st batch clears
 Move time, at most                     1 s | 1.5 s | 2 s | 2.5 s | 3 s | 3.5 s | 4 s | 4.5 s
@@ -50,7 +50,7 @@ The last column says how many of the recorded commands have the option. A `-` is
 | `--combo-policy` | `auto`: the PC tries for more combos by itself until its search time ends. `off`: one plain search. | no | `auto` is always on when you ask for no number of combos (`spin.sh` typed it by itself). For a short search there is the box Fast. **Not planned: only when a battle shows that it is missing** | 352 |
 | `--dry` | Plans and does not touch. | no | The box NO TOUCH on the settings screen does it. **Never** | 218 |
 | `--first-wave-no` | The first batch clears NO rune of a named colour. A later batch can clear it. | no | It has no row of its own: the key `1st only` of the row `Never clear` says it. **Nothing: the panel has it, in another row** | 117 |
-| `team` (`--team`) | The team: its longest path and its own rules. | no | It is chosen before Start, not for a wave. Today you type its ID on the settings screen. **The choices of the settings screen: order OP-3 of issue #119** | 98 |
+| `team` (`--team`) | The team: its longest path and its own rules. | no | It is chosen before Start, not for a wave. Today you type its ID on the settings screen. The PC takes only a team whose skill texts were read in full on the phone: another one is refused at Start, and the text says what is missing. **The choices of the settings screen: order OP-3 of issue #119** | 98 |
 | `use_team_ignores` (`--use-team-ignores`) | Plays a board with a shape shield as an ordinary board, when the team is proven to ignore the shape. | no | It takes a stop of the PC away: the owner decides that first. **The choices of the settings screen: order OP-3 of issue #119** | 98 |
 | `defender` (`--defender`) | The name of the arena enemy whose text you read. | no | You say it after you read the enemy, with the key Enemy read. That key has no names yet: it says only that you read the text. **The choices of the settings screen: order OP-3 of issue #119** | 70 |
 | `arena` (`--arena`) | Says that this is a battle of the arena. | no | The PC sees the arena on the picture by itself. **Not planned: only when a battle shows that it is missing** | 68 |

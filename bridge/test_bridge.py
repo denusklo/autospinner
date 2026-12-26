@@ -128,6 +128,14 @@ def three_bars(**look):
     return out
 
 
+def heart(covered=True, board=PLAIN, **look):
+    """Raw bytes of one of two captures of ONE untouched screen (2026-12-25, 23:31; golden/bar-behind-heart.png has the rows of the bar only): a heart of the last move in front of the left end of the enemy HP bar,
+    or (COVERED false) the same bar without it."""
+    out = drag.raw_frame(frame(bars=None, **look)).copy()
+    out[424:458, 88:456] = cv2.imread(str(HERE / 'golden' / 'bar-behind-heart.png'))[0 if covered else 34:][:34]
+    return raw(out, board)
+
+
 def with_icon(picture, name, side=None):
     """PICTURE (540x1170) with the skill icon NAME of the tracked examples of defender.py under a `CD` label, and with the timed mark SIDE at the left edge: the service names it as on a recorded
     frame (the way of the recorder of the app, android/app/src/test/record/record_answers.py)."""
@@ -976,6 +984,35 @@ class Looks(Http):
         answer = self.app.plan(self.hidden(), frame(other_board(), bars='one_a100', art=200), self.shot(60, other_board()))   # the last one would pass by itself
         self.assertEqual((answer['refused']['code'], answer['auto']['may_continue']), ('wave_not_same', False), answer)
 
+    def test_a_heart_in_front_of_one_end_of_the_bar(self):
+        """Issue #130: the rest of the full bar has a number too, at another place. The live picture then showed `another line-up`, and auto-wave stopped at the same enemy."""
+        self.assertEqual([enemy.hp_stack(drag.raw_frame(heart(covered))) for covered in (True, False)], [[(235, 313, 100, None)], [(228, 313, 100, None)]])
+        self.auto(heart())
+        need = self.app.plan(heart())
+        self.assertEqual((need['need']['code'], need['need']['phone'], need['need']['frames'], need['auto']['may_continue']), ('bar_hidden', wave_look.AGAIN['bar_hidden'][2], 3, True), need)
+        plan = self.app.plan(heart(), heart(False), heart())
+        self.assertIn('plan', plan, plan)
+        self.assertEqual(enemy.hp_stack(self.session.plan['frame']), [(228, 313, 100, None)])
+        self.assertEqual(self.app.confirm(plan['plan'], lambda: heart())['again']['code'], 'bar_hidden')   # the heart on the live picture: as before (work order 130)
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: heart(False))['go'])
+
+    def test_a_heart_never_makes_another_enemy_the_same_one(self):
+        """The three pictures after the wish: another enemy, an enemy that died (the count), the heart again. The first picture is planned, and the live picture with the whole bar stops auto-wave as before. A bar
+        that stands whole on the first picture gets no question."""
+        look = dict(count=(1, 250))
+        for name, new in (('another enemy', dict(art=200, **look)), ('an enemy died', dict(count=(1, 375))), ('the heart again', None)):
+            with self.subTest(name):
+                self.auto(heart(**look))
+                self.assertIn('need', self.app.plan(heart(**look)))
+                plan = self.app.plan(*(heart(new is None, **(new or look)) for _ in range(3)))
+                self.assertEqual(enemy.hp_stack(self.session.plan['frame']), [(235, 313, 100, None)])
+                answer = self.app.confirm(plan['plan'], lambda: heart(False, **(new or look)))   # noqa: B023
+                self.assertEqual((answer['go'], answer['refused']['code'], answer.get('again'), answer['auto']['may_continue']), (False, 'wave_not_same', None, False), answer)
+        self.auto(heart())
+        self.assertIn('plan', self.app.plan(heart(False)))
+        self.app.start()   # preview: the owner looks at the path, as before
+        self.assertIn('plan', self.app.plan(heart()))
+
     # ---- confirm
     def test_another_live_frame_when_the_enemy_is_hidden(self):
         self.auto()
@@ -1099,7 +1136,7 @@ class Looks(Http):
                 self.assertIsNone(self.session.move)   # no move is open: the result with the new enemy at 60 percent, which round 1 called `same` with `may_continue`, has nothing to judge
                 self.assertEqual(self.app.result(plan, self.shot(60, other_board(), **live))['refused']['code'], 'plan_gone')
                 self.assertEqual(self.app.plan(self.shot(100, **look))['refused']['code'], 'auto_stopped')
-        self.assertNotIn('a reading that decides nothing', self.log())   # a `yes` of the rule has no note
+                self.assertEqual('bridge | a reading that decides nothing: `coins_yes`' in self.log(), live.get('count') == (1, 250))   # issue #113: the pair that a phone session must find has its own line
         self.auto(self.shot(100, **look))   # the control: the same enemy
         self.assertTrue(self.app.confirm(self.app.plan(self.shot(100, **look))['plan'], lambda: self.shot(100, **look))['go'])
 
@@ -1137,6 +1174,12 @@ class Looks(Http):
         self.assertEqual(answer['auto'], dict(may_continue=False, reason=answer['auto']['reason'], code='count_scene', phone=phone_texts.STOPS['count_scene']), answer)
         self.assertIn('a reading that decides nothing: `counter`', self.log())
         self.assertEqual(self.app.plan(self.shot(80, other_board(), **still))['refused']['code'], 'wave_unsure')
+        # Issue #113: no digits can be read (a practice stage). The text said `The coin count went up: an enemy died.`, and nobody had read that
+        self.auto(raw(scene(filled(80), 45)))
+        plan = self.go(raw(scene(filled(80), 45)), raw(scene(filled(80), 45)))
+        answer = self.after(plan, raw(scene(filled(60), 230), other_board()))
+        self.assertEqual((answer['wave'], answer['auto']['code'], answer['auto']['phone']), ('unknown', 'count_scene', phone_texts.STOPS['count_scene']), answer)
+        self.assertNotIn('a reading that decides nothing', self.log())
 
     def test_a_real_step_of_a_count_stops(self):
         """gods-night/b p1: the next wave had the same two enemies with full bars at the same places. Only the coin count told the two waves apart."""
@@ -1346,7 +1389,10 @@ class WaveRules(Http):
         answer = self.app.rules({})
         self.assertEqual((answer['refused']['code'], answer['refused']['phone'], answer['rules']['line']), ('result_missing', core.PHONE['result_missing'], 'total 5+'), answer)
         self.assertEqual((self.session.flags, self.session.move['id']), (self.RULE, plan))
+        old = lambda: self.app.post('session/rules', dict(options='0' * 12, flags={}))['refused']['code']   # noqa: E731
+        self.assertEqual(old(), 'options_changed')   # an old list comes first, whatever else is open (issue #138, L1): the app must ask for the new one in each case
         judged = self.judged(plan, frame(other_board(), bars='one_a100', art=200))   # the move is still open, and its result is judged as always
+        self.assertEqual(old(), 'options_changed')
         self.assertEqual((judged['wave'], judged['rules'], judged['rules_now']), ('changed', dict(line='total 5+', open=True), dict(line='total 5+', open=True)), judged)
         for _ in range(2):
             answer = self.app.rules({})
@@ -1369,7 +1415,7 @@ class WaveRules(Http):
         stepped = self.app.post('session/wave', dict(step='same'))   # `it is still this wave` is no look at the rules
         self.assertEqual(stepped['rules'], dict(line='total 5+', open=True))
         warned = self.app.plan(self.shot(99, other_board()))
-        self.assertEqual((warned['warnings'][0], warned['rules_now']), ('the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set', dict(line='total 5+', open=True)), warned)
+        self.assertEqual((warned['warnings'][0], warned['rules_now']), ('rules to check (total 5+): the enemy may have changed', dict(line='total 5+', open=True)), warned)
         self.assertTrue(self.app.confirm(warned['plan'], lambda: self.shot(99, other_board()))['go'])   # preview: the user sees the path and the warning, and taps Go himself
         plan = warned['plan']
         judged = self.judged(plan, self.shot(70, PLAIN))
@@ -1398,7 +1444,7 @@ class WaveRules(Http):
     def test_the_sentence_about_the_rules_is_the_first_warning_and_the_full_bar_is_the_last(self):
         """The merge of work order 138 round 3: rules that are to check AND an HP bar that was full before and after the move. The app of work order 153 drops `warnings[0]` exactly when
         `rules_now.open` is true: the sentence about the rules is the first line, the new line of order 138 is the last one, and the question about the icon stands between them."""
-        check = 'the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set'
+        check = 'rules to check (total 5+): the enemy may have changed'
         self.app.start()
         self.app.rules(self.RULE)
         plan = self.go(self.shot(100), self.shot(100))
@@ -1443,6 +1489,43 @@ class WaveRules(Http):
                 plan = self.app.plan(picture())
                 self.assertEqual((plan.get('auto'), plan.get('rules_now')), (dict(may_continue=True, reason=None), dict(line='total 5+', open=False)), plan)
 
+    def test_the_signs_that_are_no_answer_about_the_enemy(self):
+        """Issue #138, L1: four more places that call `_doubt` as a sign, and no test held one of them. L2: a live frame that did not surely show the enemy, and no other one came."""
+        def fault():
+            with patch.object(self.bridge.seam, 'plan', side_effect=RuntimeError('made up')), contextlib.redirect_stderr(None), self.assertRaisesRegex(ValueError, '^500 '):
+                self.app.plan(self.shot())
+
+        def text_beside_the_next_plan():
+            plan = self.go(self.shot(), self.shot())
+            type(self).screen = dict(hp=(300, 1000))
+            self.assertEqual(self.after(plan, self.shot(60, other_board()))['rules_now']['open'], False)   # the pictures say `the same wave`
+            self.assertEqual(self.app.plan(self.shot(60, other_board()))['refused']['code'], 'auto_stopped')
+            type(self).screen = {}
+
+        def no_other_live_frame():
+            refused = self.app.confirm(self.app.plan(self.shot())['plan'], lambda: frame(bars=None))
+            self.assertEqual((refused['again']['code'], refused['rules_now']['open']), ('bar_hidden', False), refused)   # while the service waits it is no sign: the next live frame can show the enemy
+
+        for name, sign in (('a fault inside a plan', fault), ('a result for a move that is not open', lambda: self.app.result('0' * 16, self.shot())), ('the text of the screen after the last move', text_beside_the_next_plan),
+                           ('no other live frame came', no_other_live_frame)):
+            with self.subTest(name):
+                self.ruled()
+                sign()
+                self.assertEqual(self.word()['rules'], dict(line='total 5+', open=True))
+                self.check(self.app.plan(self.shot(60, other_board())))
+        self.ruled()   # a plan in the place of that live frame, and then the step
+        no_other_live_frame()
+        self.assertEqual(self.app.plan(self.shot())['refused']['code'], 'auto_stopped')
+        self.assertEqual(self.word()['rules'], dict(line='total 5+', open=True))
+        self.ruled()   # the live frame that came too late says nothing about the enemy
+        plan = self.app.plan(self.shot())['plan']
+        self.assertEqual(self.app.confirm(plan, lambda: (self.clock.forward(3.01), self.shot())[1])['again']['code'], 'too_old')
+        self.assertEqual(self.word()['rules'], dict(line='total 5+', open=False))
+        self.ruled(mode='preview')   # preview: a move without a result, and the next planning frame is the one after it
+        self.go(self.shot(), self.shot())
+        plan = self.app.plan(self.shot(60, other_board()))
+        self.assertEqual((plan['warnings'][0], plan['rules_now']), ('rules to check (total 5+): the enemy may have changed', dict(line='total 5+', open=True)), plan)
+
     def test_only_the_rules_again_or_a_step_with_flags_close_them(self):
         picture = lambda: self.shot(60, other_board())   # noqa: E731
         self.ruled()
@@ -1456,7 +1539,7 @@ class WaveRules(Http):
         self.word()
         self.check(self.app.plan(picture()))
         preview = self.app.plan(picture(), wave_step=dict(step='same', mode='preview', icon_read='unknown'))   # preview warns in the first line and plans
-        self.assertEqual((preview['warnings'], preview['rules_now']), (['the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set'], dict(line='total 5+', open=True)), preview)
+        self.assertEqual((preview['warnings'], preview['rules_now']), (['rules to check (total 5+): the enemy may have changed'], dict(line='total 5+', open=True)), preview)
         self.word()
         self.check(self.app.plan(picture()))
         stepped = self.word(flags=self.RULE)   # a wave step that names the flags says the rules (`Use rule` of the app of work order 132)
@@ -1814,6 +1897,21 @@ class Arena(Http):
             plan = self.app.plan(self.shot())
             self.assertEqual(self.code(plan), 'plan', plan)
         self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
+
+    def test_the_answer_of_a_wave_step_has_the_fields_of_the_table(self):
+        """Issue #107: the app needs `flags` there, and an answer without it is a broken answer. The table of PROTOCOL.md has each field, and which ones come with a read only."""
+        text = (HERE / 'PROTOCOL.md').read_text(encoding='utf-8')
+        rows = [row.split('|')[1:3] for row in text[text.index('The answer (work order 138: one table'):].split('\n\n')[1].splitlines()[2:]]
+        of_a_read, always = ({name for names, content in rows for name in re.findall(r'`(\w+)`', names) if content.strip().startswith('only') == only} for only in (True, False))
+        self.assertTrue({'wave', 'mode', 'flags', 'auto'} <= always and 'read' in of_a_read, rows)
+        for mode in MODES:
+            self.app.start()
+            step = self.app.post('session/wave', dict(step='next', mode=mode, flags={'--total-combos': '5+'}))
+            self.assertEqual(set(step), always)
+            self.assertEqual((step['wave'], step['mode'], step['flags'], step['auto'] and step['auto']['may_continue']), (2, mode, {'--total-combos': '5+'}, None if mode == 'preview' else True))
+            read = self.app.read(self.shot())
+            self.assertEqual(set(read), always | of_a_read | {'frame_ids', 'line'})
+            self.assertEqual((set(read['read']), read['read']['defender'], read['flags']), ({'defender', 'signal', 'icon', 'lines'}, 'unlisted', {'--total-combos': '5+'}))
 
     def test_a_read_counts_on_a_settled_battle_screen_only(self):
         for screen in (dict(dialog=['ok']), dict(transition=True), dict(result=True), dict(hp=None)):
@@ -2832,16 +2930,21 @@ class StillFull(Http):
         self.assertEqual((first['warnings'][-1], second['warnings']), (self.LINE, [self.ICON]), second)
 
     def test_it_is_the_only_new_line(self):
-        """With rules that leave no other sentence (the icon is covered by the flags of the wave) the line stands alone; a plan that is refused first does not use it up."""
+        """With rules that leave no other sentence (the icon is covered by the flags of the wave) only the sentence about the rules stands beside the line; a plan that is refused first does not use it up. When he has
+        said the rules again, the line stands alone: `warnings[0]` with `open` false (issue #138, L7), and a client that drops the sentence about the rules by its place must not drop this one."""
         flags = {'--total-combos': '5+'}
         answer = self.moved(name='combo5', flags=flags)
         self.assertEqual((answer['wave'], answer['sub_wave']), ('same', 'unknown'), answer)
         self.assertEqual(self.app.plan(frame='f999')['refused']['code'], 'frame_gone')   # a refused plan
         plan = self.app.plan(self.shot(100, other_board(), 'combo5'))
         # (the merge into work order 154: this wave has a rule about the enemy, and the move was a sign, so the sentence about the rules that are to check is `warnings[0]`; the line stays the last one)
-        check = 'the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set'
+        check = 'rules to check (total 5+): the enemy may have changed'
         self.assertEqual((plan['warnings'], plan['rules_now']), ([check, self.LINE], dict(line='total 5+', open=True)), plan)
         self.assertEqual(self.app.plan(self.shot(100, other_board(), 'combo5'))['warnings'], [check])
+        self.moved(name='combo5', flags=flags)
+        self.app.rules(flags)
+        plan = self.app.plan(self.shot(100, other_board(), 'combo5'))
+        self.assertEqual((plan['warnings'], plan['rules_now']['open']), ([self.LINE], False), plan)
 
     def test_only_a_bar_that_is_full_before_and_after_with_the_same_wave(self):
         for name, before, after, expect in (('a lower bar', 80, 60, ('same', 'same')), ('damage from a full bar', 100, 60, ('same', 'same')), ('a bar that ended', 80, 99, ('unknown', 'ended'))):
@@ -3160,6 +3263,7 @@ class Nodes(unittest.TestCase):
             outs[floor] = self.pool.run([*self.CMD[:2], '--spin-frame', '--dry', '--raw-board-log', f'--first-combos={floor}', '--search-ms=0', '--search-states=20000'], input=data).stdout
         for floor, out in outs.items():
             self.assertIn(f'--first-combos={floor}', self.pool.played(out))
+            self.assertIn(f'--first-combos={floor}', self.pool.played(b'OWNER_CELLS=3,1:h\n' + out))   # the log of a plan with a rune that the owner set has one line more (issue #152, REL2-L2)
         self.assertIn('--first-combos=20+', self.pool.played(b'another text'))   # no such search: the last one, as before
         self.pool.take_calls()
         self.assertEqual((self.pool.searches, self.pool.played(outs['3+'])), ([], self.pool.last_search))   # the next plan starts with none

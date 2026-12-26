@@ -129,7 +129,8 @@ TABLE = (
              'but it goes at Next wave as every rule does: set it again. It goes with every other rule but the L shapes. Under the green grid it counts in the first batch, the only one that clears there. '
              'A colour under the no-entry sign cannot clear in twos: the PC then says so'),
     dict(id='--shield-rule', cls=A, where='wave', title='Shielded runes', group='enemy', kind='one', word='shield:',
-         choices=[dict(value='clear_all', label='clear all', short='shield: clear all'), *(dict(value='keep_one' if n == 1 else f'keep:{n}', label=f'keep {n}+', short=f'shield: keep {n}+') for n in range(1, 7)),
+         choices=[dict(value='clear_all', label='all in 1st', short='shield: all in 1st'),   # (issue #138, L5: `clear all` did not say in which batch)
+                  *(dict(value='keep_one' if n == 1 else f'keep:{n}', label=f'keep {n}+', short=f'shield: keep {n}+') for n in range(1, 7)),
                   dict(value='clear_none', label='clear none', short='shield: clear none')],
          does='What the path does with the shielded runes (\u52a0\u8b77): all of them clear in the first batch, none clears in the whole move, or at least N are still there after the move.',
          why='The enemy text says which. It is never set by itself, and it is never carried to the next wave. Keep 7, 8 or 9 has no key: the line has room for 8 keys, and nobody typed it'),
@@ -171,7 +172,8 @@ TABLE = (
     dict(id='--colour-runes', cls=C, where='wave', does='The first batch clears as many runes of one colour as it can, up to N.', why='No live wave has proven it', comes='#48'),
     # ---- the fields of a session start (server.FIELDS), with the options of spin.sh that they stand for (rules.SESSION) -------------------------
     dict(id='team', flag='--team', cls=A, where='session', title='Team', none='No profile', does='The team: its longest path and its own rules.',   # only the IDs that the service accepts (team_profile.for_tools); the label is the ID: a profile holds names of cards
-         why='It is chosen before Start, not for a wave. Today you type its ID on the settings screen', comes='OP-3'),
+         why='It is chosen before Start, not for a wave. Today you type its ID on the settings screen. The PC takes only a team whose skill texts were read in full on the phone: another one is refused at Start, and '
+             'the text says what is missing', comes='OP-3'),
     dict(id='speed', cls=A, where='session', title='Search', choices=[dict(value='fast', label='Fast'), dict(value='full', label='Full')],   # no check depends on the speed
          does='Fast: 2 s of search, and the full search only when no path was found. Full: 8 s, for more combos.', why='It is chosen before Start. Today: the box Fast on the settings screen', comes='OP-3'),
     dict(id='hp_floor', cls=A, where='session', title='Auto stops below', choices=[dict(value=n, label=f'{n} %') for n in HP_FLOORS], default=HP_FLOORS[0],   # it can only stop more

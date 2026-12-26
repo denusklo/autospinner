@@ -208,13 +208,64 @@ class TheEnd(Moves):
 
     def test_the_picture_that_is_judged_can_show_the_next_battle(self):
         """2026-12-26, 12:35:20: the reading of VICTORY came with the first picture of the next stage. The end of the battle is the answer, whatever that picture says about the wave."""
-        plan = self.moved(flags=RULE)
-        type(self).screen = dict(victory=True)
-        self.after(plan, blank())
-        self.after(plan, dark())
-        answer = self.after(plan, frame(other(), bars='one_a100', art=200), 170)
-        self.assertEqual((answer['battle_over'], self.asked), (True, 'battle_over'), answer)
-        self.assertEqual(self.app.plan(frame(other(), bars='one_a100', art=200))['refused']['code'], 'battle_over')
+        for mode in MODES:
+            with self.subTest(mode):
+                plan = self.moved(mode, RULE)
+                type(self).screen = dict(victory=True)
+                self.after(plan, blank())
+                self.after(plan, dark())
+                answer = self.after(plan, frame(other(), bars='one_a100', art=200), 170)
+                self.assertEqual((answer['battle_over'], self.asked, (answer['auto'] or {}).get('code')), (True, 'battle_over', 'battle_over' if mode == 'auto-wave' else None), answer)   # the end, and not `wave_changed` (issue #152, L6)
+                self.assertEqual(self.app.plan(frame(other(), bars='one_a100', art=200))['refused']['code'], 'battle_over')
+
+    def test_the_loading_screen_waits_for_the_reader(self):
+        """Issue #152, REL2-L1: after a win with a new card the game shows its loading screen (the reader has the word) and then the page of the card (no word: a question). A reading takes 3 to 5 s. While it reads an
+        older picture, nobody kept the loading screen, and the answer was `The enemy is not clear`: with a wrong Yes the old strategy counts in the next battle. (A dark board below the enemy is no such screen.)"""
+        page = dict(hp=None, card_name='made up')
+        for mode in MODES:
+            with self.subTest(mode):
+                plan, loading = self.moved(mode, RULE), dark()
+                said = lambda picture: dict(settling=True, hp=None) if np.array_equal(picture, drag.raw_frame(loading)) else page if core.Bridge._bare(picture) else {}   # noqa: B023, E731
+                type(self).screen = staticmethod(said)
+                self.ready.clear()   # the reading of a plain board runs through the next two pictures
+                for picture, wait in ((frame(other(), bars=None), 7), (shot(5, base.PLAIN // 4), 3), (loading, 3), (dark(2), 3)):
+                    self.after(plan, picture, wait)
+                self.assertEqual(len(self.read), 1)
+                self.ready.set()
+                while not self.session.text.done():
+                    time.sleep(0.005)
+                self.waits(self.after(plan, dark(2), 3), phone_texts.NO_BOARD)   # now the loading screen is read, and not the page
+                self.over(self.after(plan, dark(2), 3), mode)
+                self.assertEqual(len(self.read), 2)
+                self.read.clear()
+        for name, board in (('a board', lambda: frame(other(2), bars=None)), ('a dark board below the enemy', lambda: shot(5, base.PLAIN // 4))):   # after a dark picture: the battle goes on, and nothing waits any more
+            with self.subTest(name):
+                plan = self.moved()
+                self.ready.clear()
+                for picture, wait in ((frame(other(), bars=None), 7), (dark(), 3), (board(), 3)):
+                    self.after(plan, picture, wait)
+                self.assertIsNone(self.session.move['dark'])
+                self.ready.set()
+
+    def test_a_banner_before_a_bright_page_is_read_at_the_decision(self):
+        """Issue #152, L4: VICTORY, then a bright page that stands still. The page is judged when it has settled, and nobody had read the banner before it: the answer was the question about the enemy."""
+        for name, word, over in (('VICTORY', dict(victory=True), True), ('a picture of the move', {}, False)):
+            for mode in MODES:
+                with self.subTest((name, mode)):
+                    plan, banner, page = self.moved(mode), frame(other(2), bars=None, art=60), frame(other(), bars=None, art=90)
+                    type(self).screen = staticmethod(lambda picture: word if np.array_equal(picture, drag.raw_frame(banner)) else dict(hp=None))   # noqa: B023
+                    self.waits(self.after(plan, banner), 'The board still moves.')
+                    answer = self.judged(plan, page)
+                    self.over(answer, mode) if over else self.open(answer)
+                    self.assertEqual(len(self.read), 2)   # the page and the picture before it, each one time
+                    self.read.clear()
+        for first, second, wave in ((frame(other(2), bars=None, art=60), shot(60, other()), 'same'), (shot(60, other(2)), frame(other(), bars=None, art=90), 'unknown')):
+            plan = self.moved()   # an enemy stands on one of the two pictures: only the judged one is read
+            type(self).screen = dict(hp=None)
+            self.after(plan, first)
+            self.assertEqual(self.judged(plan, second)['wave'], wave)
+            self.assertEqual(len(self.read), 1)
+            self.read.clear()
 
 
 class TheEndOff(TheEnd):
@@ -276,6 +327,14 @@ class NoWord(Moves):
                 self.after(plan, blank())
                 type(self).screen = words
                 self.over(self.after(plan, picture(), 31))
+        for name, words, picture in (('the team HP cannot be read', dict(hp=None), lambda: shot(60, other())), ('its board is dark at rest', {}, lambda: shot(60, base.PLAIN // 4))):
+            with self.subTest(name):   # issue #152, L1: an enemy stands there. The runes that fly up are a dark picture without a word too
+                plan = self.moved()
+                type(self).screen = gone[0]
+                self.after(plan, dark())
+                self.after(plan, blank())
+                type(self).screen = words
+                self.open(self.after(plan, picture(), 31))
         plan = self.moved()   # but a battle screen after it is judged by its pictures, as each battle screen
         type(self).screen = gone[0]
         self.after(plan, dark())
@@ -301,6 +360,13 @@ class NoWord(Moves):
                 self.after(plan, dark())
                 type(self).screen = page
                 self.over(self.after(plan, dark(2)), mode)
+
+
+    def test_a_dark_board_below_an_enemy_is_a_board(self):
+        """Issue #152, L4: on a wave whose board is dark at rest the bar said for 30 s that no board is on the screen."""
+        plan = self.moved()
+        self.waits(self.after(plan, shot(60, base.PLAIN // 4)), 'The board still moves.')
+        self.waits(self.after(plan, dark()), phone_texts.NO_BOARD)
 
 
 class NoWordOff(NoWord):
@@ -339,9 +405,21 @@ class TheOtherCalls(Moves):
         self.app.start()
         plan, self.app.touch_ms = auto_stops.by_hand(self.service, drag.raw_frame(shot()), False), 1040
         self.assertEqual(set(self.session.move), set(self.move))
+        for move in (self.move, self.session.move):   # and nothing of the watch before its first picture (`self.move`: a real GO; issue #152, L6)
+            self.assertEqual([move[key] for key in ('seen', 'unread', 'reading', 'gone', 'dark', 'prior', 'looks')], [None, None, None, False, None, None, 0])
         self.waits(self.after(plan, shot(60, other())), 'The board still moves.')
         answer = self.after(plan, shot(60, other()))
         self.assertEqual((answer['wave'], answer['sub_wave'], answer['settled']), ('same', 'same', True), answer)
+
+    def test_a_plan_without_the_judgement_of_the_move(self):
+        """Issue #152, L5 (no app does it): the watch had begun to read a picture, and a plan came in the place of the next result. That was status 400."""
+        for words, code in ((dict(victory=True), 'battle_over'), ({}, None)):
+            with self.subTest(code):
+                plan = self.moved()
+                type(self).screen = words
+                self.waits(self.after(plan, dark()), phone_texts.NO_BOARD)
+                answer = self.app.plan(shot(60, other()))
+                self.assertEqual(((answer.get('refused') or {}).get('code'), 'plan' in answer, self.asked, self.session.text), (code, code is None, code, None), answer)
 
     def test_the_reading_beside_the_next_plan_ends_the_battle_in_both_modes(self):
         """Review 138, R2-L4: the pictures after the move say `the same wave`, and the text says that the battle is over. Before, preview gave the next plan and its GO, with a warning."""
@@ -370,7 +448,7 @@ class TheOtherCallsOff(TheOtherCalls):
 class Carried(Started):
     """A battle that ended where the service did not see it: the last move by hand, a skill, a folded overlay. The owner stands in another stage with the rules of the battle before. On 667 recorded
     pairs of planning frames the rule sees another enemy on 286 of 339 real changes, and on 5 of 301 pairs of one enemy (there the owner looks at his rules one time too often)."""
-    WARNING = 'the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set'
+    WARNING = 'rules to check (total 5+): the enemy may have changed'
 
     def new(self, percent=100):
         return frame(other(), bars='one_a100', art=200) if percent == 100 else shot(percent, other(), art=200)
@@ -388,6 +466,18 @@ class Carried(Started):
         self.assertEqual(self.app.plan(shot(100))['rules_now']['open'], True)
         self.app.rules(RULE)   # said while the next enemy stands there already, before a picture of it came: they are for that one, and not to check again
         self.assertEqual(self.app.plan(self.new())['rules_now'], dict(line='total 5+', open=False))
+
+    def test_an_hp_bar_that_ended_by_hand(self):
+        """Issue #138, L2: a rule is the word about ONE phase. He taps Stop, plays by hand, and the next bar of the same enemy (or the same enemy again) stands there with a full bar. The picture says it: before, only a
+        clear change of the enemy did."""
+        self.app.start()
+        self.app.rules(RULE)
+        self.assertEqual(self.app.plan(shot(60))['rules_now']['open'], False)
+        for percent in (40, 0, 0):   # he played by hand, and the bar is lower: the same enemy in the same phase, also with a rest of HP that the bar does not show
+            self.assertEqual(self.app.plan(shot(percent, other()))['rules_now']['open'], False, percent)
+        self.app.post('session/wave', dict(step='same', mode='auto-wave', icon_read='unknown'))
+        answer = self.app.plan(shot(100, other(2)))
+        self.assertEqual((answer['refused']['code'], answer['rules_now']['open'], self.session.rules_sign), ('rules_check', True, 'an enemy HP bar ended since the last frame of this wave: an enemy HP bar is full again'), answer)
 
     def test_auto_wave_does_not_play_with_them(self):
         """The tap on Auto is the step `same`: the word of the user that it is still this wave. He can have said it in another stage."""
@@ -412,6 +502,43 @@ class Carried(Started):
         self.app.post('session/wave', dict(step='next'))
         self.app.rules(RULE)
         self.assertEqual(self.app.plan(shot(100))['rules_now']['open'], False)   # each wave begins with its own enemy
+
+
+    def test_a_picture_that_is_not_clear_does_not_take_the_place_of_the_enemy(self):
+        """Issue #152, L3: the second picture shows the new enemy with a damaged bar (not clear), the third one the same enemy with a full bar. It was compared with the second one alone: `the same enemy`. Now with both,
+        so an enemy that is another one than on the picture before still counts too."""
+        for third, name in ((self.new, 'the new enemy again'), (lambda: shot(100), 'another one than on the picture before')):
+            with self.subTest(name):
+                self.app.start()
+                self.app.rules(RULE)
+                self.assertEqual([self.app.plan(picture())['rules_now']['open'] for picture in (lambda: shot(100), lambda: self.new(60), third)], [False, False, True])
+        self.assertIsNone(self.app.rules(RULE).get('refused'))
+        self.assertIsNone(self.session.unclear)   # the rules are for the enemy that stands there now
+
+    def test_the_judged_picture_is_the_enemy_of_the_wave(self):
+        """Issue #152, L6: the enemy moves a little on each picture. The next planning picture is compared with the judged one, and not with the one before the move."""
+        def moved(percent, rows, board=None):
+            out = filled(percent).copy()
+            out[150:150 + 21 * rows] = 230   # ROWS of the 14 rows of the enemy picture (2: a share of 0.14, 4: 0.29)
+            return raw(out, board)
+        self.app.start()
+        self.app.rules(RULE)
+        answer = self.judged(self.go(moved(100, 0), moved(100, 0)), moved(97, 2, other()))
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer['rules_now']['open']), ('same', 'same', False), answer)
+        self.assertEqual(self.app.plan(moved(97, 4, other()))['rules_now']['open'], False)
+
+    def test_a_heart_in_front_of_one_end_of_the_bar_is_no_other_enemy(self):
+        """Issue #152, L3: the bar at another place with the same picture was a sign for the rules, 4 times in the 82 pairs of pictures of the owner. The service asks for another picture first (as in auto-wave: issue
+        #130). When the heart stays, the sign comes as before."""
+        self.app.start()
+        self.app.rules(RULE)
+        for pictures in ((base.heart(), base.heart(False), base.heart()), (base.heart(False), base.heart(), base.heart())):   # the first picture of the wave, and one that is compared with it
+            need = self.app.plan(base.heart())
+            self.assertEqual((need['need']['code'], need['rules_now']['open']), ('bar_hidden', False), need)
+            answer = self.app.plan(*pictures)
+            self.assertEqual(('plan' in answer, answer['rules_now']['open']), (True, False), answer)
+        self.assertIn('need', self.app.plan(base.heart()))
+        self.assertEqual(self.app.plan(*(base.heart() for _ in range(3)))['rules_now']['open'], True)
 
 
 class CarriedOff(Carried):
@@ -596,6 +723,20 @@ class AnotherBattle(Moves):
         self.assertEqual(self.app.post('session/wave', dict(step='next', mode='auto-wave'))['wave'], 2)
         self.assertEqual(self.quick(hidden()), 'bar_hidden')
         self.assertEqual(self.quick(hidden(), self.new(), self.new()), 'no_plan')
+
+    def test_the_picture_that_is_planned_is_the_enemy_of_the_wave(self):
+        """Issue #152, REL2-L3: in preview the service plans on the second picture when a rune is not clear under the green grid on the first one. It kept the first one as the enemy of the wave, so the judged picture
+        after that move did not take its place."""
+        self.begin()
+        first = shot(80)
+        fault = lambda _bridge, picture, _flags: ('grid_doubt', 'made up') if np.array_equal(picture, drag.raw_frame(first)) else None   # noqa: E731
+        with patch.object(core.Bridge, '_grid_fault', fault):
+            answer = self.app.plan(first, shot(80))
+        self.assertIs(self.session.met, self.session.plan['frame'])
+        self.assertFalse(np.array_equal(self.session.met, drag.raw_frame(first)))
+        self.app.confirm(answer['plan'], lambda: shot(80))
+        self.judged(answer['plan'], shot(60, other()))
+        self.assertIs(self.session.met, self.session.last)
 
     def test_the_arena_has_its_own_question(self):
         for flags in ({}, {'--total-combos': 'max'}):

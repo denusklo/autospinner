@@ -593,6 +593,9 @@ class Others(unittest.TestCase):
             self.assertEqual(turn.ordinary(board, self.LABELS, self.gallery, answers=[], owner={c: None for c in ALL}), [])
         self.assertEqual(seen[0], [(2, 2)])
         self.assertEqual(turn.ordinary(self.board, self.LABELS, self.gallery, answers=[], owner={(2, 2): 'Wood'}), [])   # 30 exact runes: nothing is asked, as without a set cell
+        wrong = next(name for name in turn.NAMES.values() if name != self.LABELS[2 * 6 + 2])      # the node reader is wrong about an exact saved rune: the flags for the others are read all the same
+        with patch.object(turn, 'reader_flags', lambda framed, exempt, *a: {(4, 4)} - set(exempt)), self.assertRaisesRegex(Stop, 'unknown_or_special_cell:4,4'):
+            turn.ordinary(self.board, self.LABELS, self.gallery, answers=[], owner={(2, 2): wrong})
 
     def test_the_reader_without_a_label_counts_a_saved_rune_of_any_colour_as_exact(self):
         self.assertEqual(self.questions(self.off([(5, 4)]), {(1, 1): None})[0], self.questions(self.off([(5, 4)]))[0])

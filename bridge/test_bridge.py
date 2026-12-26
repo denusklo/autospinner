@@ -128,6 +128,14 @@ def three_bars(**look):
     return out
 
 
+def heart(covered=True, board=PLAIN, **look):
+    """Raw bytes of one of two captures of ONE untouched screen (2026-12-25, 23:31; golden/bar-behind-heart.png has the rows of the bar only): a heart of the last move in front of the left end of the enemy HP bar,
+    or (COVERED false) the same bar without it."""
+    out = drag.raw_frame(frame(bars=None, **look)).copy()
+    out[424:458, 88:456] = cv2.imread(str(HERE / 'golden' / 'bar-behind-heart.png'))[0 if covered else 34:][:34]
+    return raw(out, board)
+
+
 def with_icon(picture, name, side=None):
     """PICTURE (540x1170) with the skill icon NAME of the tracked examples of defender.py under a `CD` label, and with the timed mark SIDE at the left edge: the service names it as on a recorded
     frame (the way of the recorder of the app, android/app/src/test/record/record_answers.py)."""
@@ -975,6 +983,35 @@ class Looks(Http):
         self.assertIn('need', self.app.plan(self.hidden()))
         answer = self.app.plan(self.hidden(), frame(other_board(), bars='one_a100', art=200), self.shot(60, other_board()))   # the last one would pass by itself
         self.assertEqual((answer['refused']['code'], answer['auto']['may_continue']), ('wave_not_same', False), answer)
+
+    def test_a_heart_in_front_of_one_end_of_the_bar(self):
+        """Issue #130: the rest of the full bar has a number too, at another place. The live picture then showed `another line-up`, and auto-wave stopped at the same enemy."""
+        self.assertEqual([enemy.hp_stack(drag.raw_frame(heart(covered))) for covered in (True, False)], [[(235, 313, 100, None)], [(228, 313, 100, None)]])
+        self.auto(heart())
+        need = self.app.plan(heart())
+        self.assertEqual((need['need']['code'], need['need']['phone'], need['need']['frames'], need['auto']['may_continue']), ('bar_hidden', wave_look.AGAIN['bar_hidden'][2], 3, True), need)
+        plan = self.app.plan(heart(), heart(False), heart())
+        self.assertIn('plan', plan, plan)
+        self.assertEqual(enemy.hp_stack(self.session.plan['frame']), [(228, 313, 100, None)])
+        self.assertEqual(self.app.confirm(plan['plan'], lambda: heart())['again']['code'], 'bar_hidden')   # the heart on the live picture: as before (work order 130)
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: heart(False))['go'])
+
+    def test_a_heart_never_makes_another_enemy_the_same_one(self):
+        """The three pictures after the wish: another enemy, an enemy that died (the count), the heart again. The first picture is planned, and the live picture with the whole bar stops auto-wave as before. A bar
+        that stands whole on the first picture gets no question."""
+        look = dict(count=(1, 250))
+        for name, new in (('another enemy', dict(art=200, **look)), ('an enemy died', dict(count=(1, 375))), ('the heart again', None)):
+            with self.subTest(name):
+                self.auto(heart(**look))
+                self.assertIn('need', self.app.plan(heart(**look)))
+                plan = self.app.plan(*(heart(new is None, **(new or look)) for _ in range(3)))
+                self.assertEqual(enemy.hp_stack(self.session.plan['frame']), [(235, 313, 100, None)])
+                answer = self.app.confirm(plan['plan'], lambda: heart(False, **(new or look)))   # noqa: B023
+                self.assertEqual((answer['go'], answer['refused']['code'], answer.get('again'), answer['auto']['may_continue']), (False, 'wave_not_same', None, False), answer)
+        self.auto(heart())
+        self.assertIn('plan', self.app.plan(heart(False)))
+        self.app.start()   # preview: the owner looks at the path, as before
+        self.assertIn('plan', self.app.plan(heart()))
 
     # ---- confirm
     def test_another_live_frame_when_the_enemy_is_hidden(self):

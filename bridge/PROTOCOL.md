@@ -158,7 +158,7 @@ A spark, a heart or a hit effect hides an enemy HP bar for 0.1 to 0.4 s, and som
 
 | Code | What the service saw |
 |---|---|
-| `bar_hidden` | an enemy HP bar cannot be read, or only a piece of it, and it was readable before |
+| `bar_hidden` | an enemy HP bar cannot be read, or only a piece of it, and it was readable before. For a `plan` of auto-wave also (issue #130): something stands in front of ONE END of a bar, so its place on this picture is not sure |
 | `picture_moves` | every bar is readable and none is higher, but the enemy picture changed too much for one look |
 | `board_moves` | (`result` only) the board is not still. It has no `try` and no `of`: 30 s after the move the service decides. While the screen shows no board (work order 157: dark, or one flat colour) `again.phone` is "No board is on the screen. Is the battle over? Looking again." |
 | `too_old` | (`confirm` only) the checks ended more than 3.0 s after the ticket: a busy PC or a slow network. This says nothing about the game |
@@ -168,7 +168,7 @@ A spark, a heart or a hit effect hides an enemy HP bar for 0.1 to 0.4 s, and som
 | Call | How the service asks | What the app does |
 |---|---|---|
 | `result` | `settled: false` with `again_ms` and `again`; at most 3 tries for one move | wait `again_ms`, capture, send `result` again. This is the loop that the app has for a board that moves |
-| `plan`, auto-wave | `need` with `code` and `phone`: 3 captures, 400 ms apart, once for each plan | send the captures in one request, as for GO and END marks. The first one that shows every bar is the planning frame |
+| `plan`, auto-wave | `need` with `code` and `phone`: 3 captures, 400 ms apart, once for each plan | send the captures in one request, as for GO and END marks. The first one that shows every bar is the planning frame. After a bar with a hidden end it is the first one that shows the SAME enemy with the whole bar (issue #130). When there is none, the service plans the first picture, as before, and a live picture with the bar at another place stops auto-wave |
 | `plan`, preview too (`grid_hidden`, `grid_doubt`) | the same `need`: 2 captures, 400 ms apart. A plan has one `need` at most, and a plan with `exclude` has none | the same. In preview the first one without the fault is the planning frame. When none is, the service judges the first one as it is: a plan with the line `The PC sees no green grid on this board.`, or a refusal |
 | `confirm`, auto-wave | a refusal `wave_not_same` or `capture_too_old` with `refused.again: fresh_frame`, and `again` beside `refused`; at most 5 live frames for one plan | wait `after_ms`, ask for a new ticket, capture, confirm again. **An app that does not do this stops, as before** |
 

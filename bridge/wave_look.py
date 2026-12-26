@@ -141,6 +141,22 @@ def again(before, after, verdict):
     return None
 
 
+def placed(frame, arena=False):
+    """Issue #130: True when each enemy HP bar of FRAME shows both of its ends (enemy.whole_bar: the gold ornament at each end; the right one can be under the box at the right). A heart in front of ONE end makes a
+    shorter bar of the rest, and a full bar then has a number: 235 to 313, 100 percent, in the place of 228 to 313. The next picture has the whole bar `at another place`, and the rule calls it another enemy. So
+    such a picture is not the one of a plan when there is a better one (`completes`; core.Bridge._ends_first). It decides nothing else. No bar at all: True, because other rules look at that. On the recorded
+    planning pictures it is False on 2 of the 194 of the app (a heart on both), and on none of the 1,250 of the PC tools that show a bar."""
+    small = enemy.small_frame(frame)
+    return all(enemy.whole_bar(small, x0, x1) for x0, x1, *_ in bar_ends.read(small, arena))
+
+
+def completes(cut, frame, arena=False):
+    """Issue #130: True when FRAME shows the enemy of CUT with his whole bars, where CUT shows a piece of one (`placed`): two captures of a screen that nobody touched. The ONE rule says it, with the whole bar in
+    the place of its piece (`_together`): the same places, no bar higher, the same picture, no step of a count. Another enemy never completes a picture."""
+    piece, whole = (_fingerprints(one, arena)[1] for one in (cut, frame))
+    return placed(frame, arena) and is_same(wave_change.judge(_together(piece, whole), whole, arena=arena, moved=False))
+
+
 def _pieces(before, after):
     """True when every bar of AFTER lies inside a bar of BEFORE and one is missing or shorter: an effect at the end of a bar cuts it or hides all of it, and the rule sees `one enemy less` or `another
     place`. When an enemy really died, the captures that follow say so too."""

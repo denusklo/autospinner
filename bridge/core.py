@@ -168,6 +168,7 @@ class Session:
         self.still_full = False    # review 138 round 2 (R2-M1): the last judged move read `the same wave` with an HP bar that was full before and after it. A TEXT only: one line with the next preview plan
         self.looks = 0             # how often the next plan has asked for more captures of a hidden enemy (or of a hidden green grid)
         self.said = []             # work order 166: the warnings of a planning picture that asked for more captures; they go with the plan
+        self.cut = None            # issue #130: the planning capture (a Shot) that asked for more because something stands in front of one end of an enemy HP bar: `_ends_first`
         self.plan = self.move = None
         self.frames = 0            # frames that came in this session: their IDs are f1, f2, ...
         self.kept = {}             # ID -> (shots, time) of the frames that the next plan can name: the last planning frame, the last settled frame after a move
@@ -551,7 +552,7 @@ class Bridge:
         if s.move:
             self._exit_line(s, 3, 'no judged frame after the move: the user made a wave step')
         s.stop = s.need_step = s.plan = s.move = s.last = s.played = s.text = None
-        s.looks, s.said = 0, []
+        s.looks, s.said, s.cut = 0, [], None
         if step == 'next' or read:   # the user said that a new enemy stands there, or read it: the line about a bar that is still full is answered
             s.still_full = False
         if read:   # as with spin.sh, the next move has its own capture after the read; auto-wave compares it with the frame that was read
@@ -755,7 +756,7 @@ class Bridge:
             raise Refusal('bad_frame', 'The frames of one plan must have one size. No touch.', 'fresh_frame')
         s.kept = {self.ids[0] if self.ids else known: (shots, received)}   # also when the plan is refused: after the step of the user it can be named
         try:
-            warnings, shots = self._before_plan(s, shots)
+            warnings, shots = self._before_plan(s, shots, body)
         except Refusal as refusal:
             if not refusal.look or len(shots) > 1 or s.looks:
                 raise
@@ -937,7 +938,25 @@ class Bridge:
             raise Refusal('no_alternative', 'the rules of this wave fix the end cell or the search: there is no way to ask the solver for another plan')
         return [s.offered[p][1] for p in exclude]
 
-    def _before_plan(self, s, shots):
+    def _ends_first(self, s, shots, body):
+        """Issue #130 (2026-12-25, 23:31:43): auto-wave stopped with `wave_not_same` at the same enemy. A heart of the last move stood in front of ONE END of his HP bar on the planning picture, so the bar had
+        another place there (wave_look.placed) than on the live picture. Now the service asks for more captures of the same screen, once for each plan, as for a hidden bar, and keeps the first one (`s.cut`). The
+        first of the SHOTS that shows the same enemy with his whole bar (wave_look.completes) is planned. When there is none, the first capture is planned as before: with another enemy on the later ones the
+        live picture stops auto-wave, because the rule did not change. Not beside a judged frame of this wave: `_still` compares with that one, and asks by itself."""
+        asked, s.cut = s.cut, None
+        if s.mode != 'auto-wave' or s.stop or self._rules_open(s) or s.last is not None:
+            return shots
+        shots = [*([asked] if asked else []), *shots]
+        cut = next((shot for shot in shots if not wave_look.placed(shot.frame, self._arena(s, shot.frame))), None)
+        if cut is None:
+            return shots
+        if self._may_look(s, body, shots):
+            s.cut = cut
+            raise Refusal('enemy_bar_unreadable', 'something is in front of one end of an enemy HP bar on the planning frame, so its place is not sure', look='bar_hidden')
+        whole = next((n for n, shot in enumerate(shots) if shot is not cut and wave_look.completes(cut.frame, shot.frame, self._arena(s, shot.frame))), 0)
+        return [shots[whole], *shots[:whole], *shots[whole + 1:]]
+
+    def _before_plan(self, s, shots, body):
         """The state of the wave decides first. Returns (warnings for preview, SHOTS): in auto-wave the first capture that shows every enemy HP bar (and the enemy of the last judged frame) comes to the front."""
         out, frame = [], shots[0].frame
         if s.move and (s.mode == 'auto-wave' or s.move['arena'] or self._arena(s, frame)):   # the arena: spin.sh refuses the next move too until a frame after the last one was judged
@@ -972,6 +991,8 @@ class Bridge:
             if s.need_step.code == 'hp_bar_ended':
                 raise Refusal('hp_bar_ended', f'{s.need_step}. The pictures cannot tell the two apart. {step}', cells=[])
             raise Refusal('wave_unsure', f'{s.need_step}. {step}', cells=[])
+        shots = self._ends_first(s, shots, body)
+        frame = shots[0].frame
         self._met_another(s, frame)
         if s.mode != 'auto-wave':
             self._other_enemy(s, frame)

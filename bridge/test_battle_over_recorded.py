@@ -2,7 +2,8 @@
 the main folder (skipped without it: the frames show the account of the owner, so they are in no tracked file). No device, no adb. The same rules with made-up frames: test_battle_over.py.
 
 What the service kept of that session: the planning frame and the live frame of each move, and only the LAST picture after it. The VICTORY picture of the first battle was saved by hand (a PNG of 540x1170
-with the pixels of the recorder). Not recorded: the picture that the service refused (`bad_frame`); here it is a black one, which has the same text of refusal."""
+with the pixels of the recorder). Not recorded: the picture that the service refused (`bad_frame`); here it is a black one, which has the same text of refusal.
+One test is about the session of the day before (issue #130): a heart in front of the enemy HP bar, and auto-wave stopped at the same enemy. With made-up frames: test_bridge.py, class Looks."""
 import os
 from pathlib import Path
 import sys
@@ -29,6 +30,7 @@ RUN = SHOTS / 'tailscale-test-20261225' / 'runs' / '20261226-123028-55e1'
 BANNER = SHOTS / 'battle-20261226' / '022b-service-post.png'
 FIRST, THIRD = 'drag-gate-1798259531166712700', 'drag-gate-1798260138683642600'   # the live picture before the move that won the first battle, and the one before the last move of the second
 HAVE = BANNER.is_file() and all((RUN / name).is_file() for name in ('t001.ref.raw', 't003.ref.raw', f'{FIRST}.raw', f'{FIRST}.post.raw', f'{THIRD}.raw', f'{THIRD}.post.raw'))
+HEART = [SHOTS / 'tailscale-test-20261225' / 'runs' / '20261225-232710-6605' / f'{name}.ref.raw' for name in ('t006', 't007', 't008')]   # three captures of one untouched screen; the second one has the heart
 another = replay_client.another
 
 
@@ -109,6 +111,19 @@ class Session(unittest.TestCase):
         answer = self.after(plan, another(reward), 12.8)
         self.assertEqual(answer['screen'], 'other', answer)
         self.ended(answer, options.line(flags), to_check=False)   # work order 158: as many combos as possible is right for each enemy, so it is never to check. It ends with the battle all the same
+
+    @unittest.skipUnless(all(path.is_file() for path in HEART), 'the recorded session of 2026-12-25 is not on this machine')
+    def test_auto_goes_on_behind_a_heart(self):
+        """23:31:41 to 23:31:43: the planning picture had the HP bar at the columns 235 to 313 (a heart stood in front of its left end), the live picture at 228 to 313. Before: `wave_not_same`, and auto stopped at the
+        same enemy. That live picture was not kept: the next planning picture of the same screen stands for it."""
+        whole, heart, live = (path.read_bytes() for path in HEART)
+        self.app.start(mode='auto-wave')
+        self.app.post('session/wave', dict(step='same', icon_read='unknown'))
+        need = self.app.plan(heart)
+        self.assertEqual((need['need']['code'], need['auto']['may_continue']), ('bar_hidden', True), need)
+        plan = self.app.plan(another(heart), whole, another(whole))
+        self.assertIn('plan', plan, plan)
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: live)['go'])
 
 
 if __name__ == '__main__':

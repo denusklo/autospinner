@@ -115,7 +115,7 @@ class Recorded(unittest.TestCase):
             self.skipTest('the recordings of these two commands are not on this machine')
         rows = options.by_rules(self.service, self.app, todo)
         self.assertEqual([(r['name'], r['start']['code'], r['verdict'], r['solver'], r['rules']['line']) for r in rows],
-                         [('story-1217/k8', 'plan', 'same path', True, 'first 5+ non-Heart'), ('arena-1215/b8/w4a', 'plan', 'same path', True, 'every: Wood \u00b7 time 1.5 s')], rows)
+                         [('story-1217/k8', 'plan', 'same path', True, 'first 5+ non-Heart'), ('arena-1215/b8/w4a', 'plan', 'same path', True, 'every: \u6728 \u00b7 time 1.5 s')], rows)
         self.assertEqual(rows[1]['rules']['got']['--max-moves'], '32')   # the move time of 1.5 s
 
     def test_the_live_frame_of_another_send(self):

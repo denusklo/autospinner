@@ -16,10 +16,10 @@ Combos, first batch          at least  4 | 5 | 6 | 7 | 8 | 9 | 10 | try most
                              exactly   3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
 Non-Heart combos, 1st batch            4+ | 5+ | 6+ | 7+ | =4 | =5 | =6 | =7
 Combos, whole move           at least  5 | 6 | 7 | 8 | 9 | 10 | most
-Must clear, 1st batch                  Water | Fire | Wood | Light | Dark | Heart
-Never in 1st batch                     Water | Fire | Wood | Light | Dark | Heart
-Clear ALL of a colour                  Water | Fire | Wood | Light | Dark | Heart
-Clears in twos (2消)                    Water | Fire | Wood | Light | Dark | Heart | 1st only | not 1st
+Must clear, 1st batch                  水 | 火 | 木 | 光 | 暗 | 心
+Never in 1st batch                     水 | 火 | 木 | 光 | 暗 | 心
+Clear ALL of a colour                  水 | 火 | 木 | 光 | 暗 | 心
+Clears in twos (2消)                    水 | 火 | 木 | 光 | 暗 | 心 | 1st only | not 1st
 Shielded runes                         clear all | keep 1+ | keep 2+ | keep 3+ | keep 4+ | keep 5+ | keep 6+ | clear none
 L shapes, 1st batch          at least  1 | 2 | 3
 Green grid 結界地型                        only 1st batch clears
@@ -27,6 +27,8 @@ Move time, at most                     1 s | 1.5 s | 2 s | 2.5 s | 3 s | 3.5 s |
 ```
 
 Each row has one value or none. In the four rows with the colours each colour is its own switch. In the row `Clears in twos` the last two keys say in which batch the marked colours do it: one of them at most, and never without a colour. A mark counts only after the key Use.
+
+The signs: 水 Water, 火 Fire, 木 Wood, 光 Light, 暗 Dark, 心 Heart.
 
 ## Every option
 

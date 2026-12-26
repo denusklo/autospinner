@@ -365,8 +365,8 @@ The service owns the list of what an app can offer as a choice. An app has no ta
     {"id": "--first-combos", "title": "Combos, first batch", "group": "enemy", "kind": "one",
      "choices": [{"value": "5+", "label": "5", "part": "at least", "short": "first 5+"}, {"value": "5", "label": "5", "part": "exactly", "short": "first =5"}]},
     {"id": "--first-wave-no", "title": "Never in 1st batch", "group": "enemy", "kind": "set", "join": ",", "short": "never",
-     "choices": [{"value": "w", "label": "Water"}, {"value": "f", "label": "Fire"}]},
-    {"id": "--2-match", "title": "Clears in twos (2\u6d88)", "group": "team", "kind": "set", "join": ",", "short": "2\u6d88", "choices": [{"value": "w", "label": "Water"}, {"value": "h", "label": "Heart"}]},
+     "choices": [{"value": "w", "label": "\u6c34"}, {"value": "f", "label": "\u706b"}]},
+    {"id": "--2-match", "title": "Clears in twos (2\u6d88)", "group": "team", "kind": "set", "join": ",", "short": "2\u6d88", "choices": [{"value": "w", "label": "\u6c34"}, {"value": "h", "label": "\u5fc3"}]},
     {"id": "--move-time-ms", "title": "Move time, at most", "group": "path", "kind": "one", "choices": [{"value": "1500", "label": "1.5 s", "short": "time 1.5 s"}]}],
   "not_together": [
     {"ids": ["--first-wave-have", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'must clear' and 'never' in the first batch."},
@@ -432,7 +432,7 @@ A refused `session/rules` stops auto-wave and takes the word about the icon away
 #### `rules` and `rules_now`: the rules that count
 
 ```
-"rules_now": {"line": "never: Fire \u00b7 shield: keep 1", "open": false}
+"rules_now": {"line": "never: \u706b \u00b7 shield: keep 1", "open": false}
 ```
 
 | Answer | Field |
@@ -441,7 +441,7 @@ A refused `session/rules` stops auto-wave and takes the word about the icon away
 | `plan` (a plan, a `need`, a refusal) | `rules_now`. `rules` stays the long list of a plan |
 | `confirm`, only a refusal | `rules_now` (a refused confirm can be the sign that opens the rules) |
 
-- `line`: the rules as the service has them, made from the short texts, in the order of the list, at most 40 characters; `plain` for no rule. The sign between two rules is a middle dot (U+00B7) with a space on each side. More rules than fit: the first ones and `+N`. The shield rule is never folded into `+N`: when it is set, the line names it (`first 8+ \u00b7 shield: keep 1 \u00b7 +2`). A colour set: up to three names, `5 colours` (the five without Heart), `all 6`, or `all but ...`. A flag that the list does not offer (another client set it with a call of before) is counted in a last part `other: N`: it is never left out. One exception: `--combo-policy=auto` is no rule (the service adds it by itself, as `spin.sh` did).
+- `line`: the rules as the service has them, made from the short texts, in the order of the list, at most 40 characters (a Chinese sign counts as two); `plain` for no rule. The sign between two rules is a middle dot (U+00B7) with a space on each side. More rules than fit: the first ones and `+N`. The shield rule is never folded into `+N`: when it is set, the line names it (`first 8+ \u00b7 shield: keep 1 \u00b7 +2`). A colour set: the sign of each colour, without a space (`never: \u706b\u6728`), or `5 colours` (the five without Heart), or `all 6`. A flag that the list does not offer (another client set it with a call of before) is counted in a last part `other: N`: it is never left out. One exception: `--combo-policy=auto` is no rule (the service adds it by itself, as `spin.sh` did).
 - `open`: the rules are to check.
 
 **The rules are to check after a sign.** A rule of the group `enemy` is the word of the user about ONE enemy in ONE phase, as `icon_read` is. The service has ONE function for both words (`core._doubt`): each sign that takes the word about the icon away opens the rules too. The signs: each refusal that does not keep the word (see "The enemy icon"), each stop after a move (also in preview), the text reading after the last move when it says stop, a planning frame that is judged as the frame after a move, a result for a move that is not open, a fault, and a request that is not valid. So: an HP-bar answer that is not `same`, a wave that is not `same`, `wave_not_same`, a bar that cannot be read.

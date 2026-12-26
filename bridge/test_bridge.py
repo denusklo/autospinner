@@ -1549,7 +1549,7 @@ class WaveRules(Http):
 
     def test_as_many_combos_as_possible_is_never_to_check(self):
         """Work order 158, the owner's battle of 2026-12-26: `total most` alone, a sign (the HP bar ended), and Auto goes on after the wave step, as with a plain wave. With one more rule: `rules_check`."""
-        for flags, line, open_ in (({'--total-combos': 'max'}, 'total most', False), ({'--total-combos': 'max', '--first-wave-no': 'f'}, 'total most \u00b7 never: Fire', True)):
+        for flags, line, open_ in (({'--total-combos': 'max'}, 'total most', False), ({'--total-combos': 'max', '--first-wave-no': 'f'}, 'total most \u00b7 never: \u706b', True)):
             with self.subTest(line):
                 self.ruled(flags)
                 plan = self.go(self.shot(), self.shot())
@@ -1607,7 +1607,7 @@ class WaveRules(Http):
         """`rules` = `rules_now` = {line, open} in a session start, a wave step, `session/rules` and a result; a plan answer keeps its long list `rules` and has `rules_now`. The calls of before take
         what they took: a pair that `session/rules` refuses, a flag that the list does not offer."""
         old = {'--first-wave-have': 'f', '--first-wave-no': 'f', '--beam': '800'}
-        now = dict(line='must: Fire \u00b7 never: Fire \u00b7 other: 1', open=False)
+        now = dict(line='must: \u706b \u00b7 never: \u706b \u00b7 other: 1', open=False)
         started = self.app.post('session/start', dict(mode='preview', flags=old))
         self.assertEqual((started['rules'], started['rules_now']), (now, now), started)
         self.app.session = started['session']

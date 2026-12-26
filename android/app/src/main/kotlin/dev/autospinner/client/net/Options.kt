@@ -30,12 +30,19 @@ class Field(val id: String, val title: String, val choices: List<Pair<Any?, Stri
 /**
  * The list of the service: what the app can offer (`GET /v1/options`). The service owns it. The app keeps it in memory for one session, draws it in its order and sends back only values
  * that it holds: no name of an option, no value and no title is in the code of the app.
- * Everything of the rules of a wave that is not as section 4.2 says is [Broken], and so is a list that the panel cannot show whole: then there is no session.
+ * Everything of the rules of a wave that is not as section 4.2 says is [Broken], and so is a list that the panel cannot show whole: then the session has no key Strategy ([Bridge.options]).
  * [session]: the choices of a session (the team, the search, the HP floor), for the settings screen of a later order. Nothing uses them yet, so a fault in that part never ends a start
  * (review 153, M3): the part is then null, "no session part", and the rules of a wave are read as always.
  */
 class Options(val version: String, val session: List<Field>?, val wave: List<Entry>, val apart: List<Apart>) {
     fun entry(id: String) = wave.firstOrNull { it.id == id }
+
+    /** The rule [id] = [value] in the words of the list: the title of its row and its choices ("Combos, whole move: at least 5"). Null: the list does not have this rule. */
+    fun words(id: String, value: String): String? {
+        val entry = entry(id) ?: return null
+        val said = (if (entry.set) value.split(entry.join) else listOf(value)).map { v -> entry.choices.firstOrNull { it.value == v } ?: return null }
+        return "${entry.title}: " + said.joinToString(", ") { listOfNotNull(it.part, it.label).joinToString(" ") }
+    }
 
     companion object {
         /** The room of the panel: lines of keys, keys in one line, and the length of a text. A list above them cannot be shown whole. */
@@ -45,8 +52,13 @@ class Options(val version: String, val session: List<Field>?, val wave: List<Ent
         const val MOST_LABEL = 40
         private val ONE_LINE = Regex("[\\s\\p{Z}\\p{C}]+")
 
-        fun of(a: Fields): Options {
+        /** [Broken] when [a] is no answer of the bridge. */
+        fun ours(a: Fields) {
             if (a.text("service") != "bridge" || a.int("protocol") != 1) throw Broken("another service or protocol")
+        }
+
+        fun of(a: Fields): Options {
+            ours(a)
             val o = a.fields("options")
             val wave = o.list("wave").map { entry(Fields.of(it, "wave")) }
             if (wave.map { it.id }.toSet().size != wave.size) throw Broken("two rows of the list have one name")

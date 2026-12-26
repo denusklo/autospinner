@@ -47,10 +47,8 @@ import java.util.concurrent.TimeUnit
  *
  * The pane "Board" (work order 162) is a sixth window ([Pane.BOARD], [BoardView]) with the frame and with each rule of the panel of the rules. It is on the screen exactly while the bar that is shown has
  * a pane ([Bar.pad]). It draws no veil over the board, so the waits below hold for it as for the panel: [show] ends when the display has its first frame, or the first empty frame of its shield.
- *
- * [onSpeed] is not used: the bar has no key for the speed since work order 153. The parameter stays for the two callers that are no files of that order (`OverlayService`, the test screen).
  */
-class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Unit, @Suppress("UNUSED_PARAMETER") onSpeed: () -> Unit = {}) : Windows {
+class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Unit) : Windows {
     private val main = Handler(Looper.getMainLooper())
     private val manager = context.getSystemService(WindowManager::class.java)
     private val keys = KeyRest(PhoneClock)

@@ -25,13 +25,18 @@ import dev.autospinner.client.test.WindowReader
 import dev.autospinner.client.ui.Form
 import dev.autospinner.client.ui.Health
 import dev.autospinner.client.ui.KeyRefused
+import dev.autospinner.client.ui.Place
 import dev.autospinner.client.ui.Root
 import dev.autospinner.client.ui.Store
 import java.io.File
 import java.io.IOException
 import kotlin.concurrent.thread
 
-/** The settings screen, and the start and the end of the overlay. */
+/**
+ * The settings screen, and the start and the end of the overlay. From the top (issue #112): the yellow line, "Start overlay" and the three boxes, then the other keys, then the fields, which are typed one time.
+ * Before, the fields came first, and the key of the test screen was half below the edge of the screen. The bar of a running overlay covers the last [Place.BAR_HEIGHT] pixels of the screen: the page has so
+ * much free room at its end that each part can be scrolled above the bar.
+ */
 class MainActivity : Activity() {
     private lateinit var page: LinearLayout
     private lateinit var host: EditText
@@ -53,13 +58,9 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // work order 150: the display stays on while this screen is in front. A flag of the window: no wake lock, no permission
-        page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 0, 40, 40) }
+        page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 0, 40, 40 + Place.BAR_HEIGHT) }
         val f = Store(this).read()
-        host = field("PC address (private or VPN)", f.host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        port = field("Port", f.port, InputType.TYPE_CLASS_NUMBER)
-        token = field("Token", f.token, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        team = field("Team (ID of the team profile, or empty)", f.team, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        stage = field("Stage (free text)", f.stage, InputType.TYPE_CLASS_TEXT)
+        overlay = button("") { if (OverlayService.running) stopOverlay() else startOverlay() }
         fast = CheckBox(this).apply { text = "Fast search (off: full search)"; isChecked = f.fast }.also(page::addView)
         noTouch = CheckBox(this).apply { text = "NO TOUCH: the app plans and checks, and never moves a rune. Switch it off only for a supervised move"; isChecked = f.noTouch }.also(page::addView)
         enemyRead = CheckBox(this).apply { text = "Enemy read: the PC asks about the enemy icon. Off: it does not ask, and Auto plays at once with the strategy on the bar (plain = none). The arena still asks"; isChecked = f.enemyRead }.also(page::addView)
@@ -68,9 +69,13 @@ class MainActivity : Activity() {
         button("Ask for root") { later("Allow root when the phone asks") { Root.ask().also { answer -> runOnUiThread { root.text = "Root: $answer" } } } }
         permission = label("")
         button("Overlay permission") { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
-        overlay = button("") { if (OverlayService.running) stopOverlay() else startOverlay() }
         test = button("") { openTest() }
         testTap = WindowReader.taps(test)
+        host = field("PC address (private or VPN)", f.host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        port = field("Port", f.port, InputType.TYPE_CLASS_NUMBER)
+        token = field("Token", f.token, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        team = field("Team (ID of the team profile, or empty)", f.team, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        stage = field("Stage (free text)", f.stage, InputType.TYPE_CLASS_TEXT)
         said = TextView(this).apply { setPadding(40, 24, 40, 24); minLines = 2; setTextColor(Color.YELLOW) } // above the page: the keyboard never hides it
         setContentView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(said); addView(ScrollView(context).apply { addView(page) }) })
     }

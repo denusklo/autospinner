@@ -105,6 +105,7 @@ class Fingers(private val clock: Clock) {
 /**
  * A key takes no tap in the first [DEAD_MS] after it came alive or got another label: a second tap on the same place ("did my tap count?") must not answer a key that the user did not read,
  * such as Go in the place of Yes. Stop is free of this rule: it starts nothing, and it must always count. Main thread only.
+ * One Stop waits (issue #134; review 153, L4): the one that came in the place of Back. Nothing is under way then, and the second tap of a double tap on Back would drop the path that Back gave back.
  * Two keys wait longer, by their own [Key.restMs]: Go in front of a path that is the answer to Use of the pane "Board" or to Yes (`Presenter`; review 162, L6), and Auto in front of the question
  * "Another enemy?" (review 159 round 2, R2-L3).
  *
@@ -122,7 +123,7 @@ class Fingers(private val clock: Clock) {
 class KeyRest(private val clock: Clock) {
     private var shown = emptyList<Key>()
     private var since = emptyList<Long>()
-    private var from: Long? = null
+    private var late = emptySet<Int>() // the places of a Stop that came in the place of Back
     private var shield = false
 
     fun set(keys: List<Key>) {
@@ -131,30 +132,28 @@ class KeyRest(private val clock: Clock) {
             val old = shown.getOrNull(i)
             if (old != null && old.tap != null && old.label == key.label) since[i] else now
         }
+        late = keys.indices.filterTo(HashSet()) { i -> keys[i].tap == Tap.Stop && shown.getOrNull(i)?.tap.let { it == Tap.Back || (it == Tap.Stop && i in late) } }
         shown = keys
     }
 
     fun takes(i: Int): Boolean {
         if (shield) return false
         val key = shown.getOrNull(i) ?: return false
-        return key.tap != null && (key.tap == Tap.Stop || clock.now() - since[i] >= key.restMs)
+        return key.tap != null && ((key.tap == Tap.Stop && i !in late) || clock.now() - since[i] >= key.restMs)
     }
 
     /** The keys come on the screen anew (the bar after an unfold, the handle after a fold): the next [set] counts each key as one that came alive now. */
     fun forget() {
         shown = emptyList()
         since = emptyList()
-        from = clock.now()
+        late = emptySet()
         shield = false
     }
 
-    /** The window of these keys is only a shield of its place from now on: no key takes a tap, also not Stop and not the switch of the speed, until the next [forget]. */
+    /** The window of these keys is only a shield of its place from now on: no key takes a tap, also not Stop, until the next [forget]. */
     fun none() {
         shield = true
     }
-
-    /** False in the first [DEAD_MS] after [forget], and while the window is a shield ([none]). For the switch of the speed, which is no [Key] of the list. */
-    fun awake(): Boolean = !shield && (from?.let { clock.now() - it >= DEAD_MS } ?: true)
 
     companion object {
         const val DEAD_MS = 500L

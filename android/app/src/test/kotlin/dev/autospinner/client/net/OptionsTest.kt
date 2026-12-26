@@ -164,6 +164,47 @@ class OptionsTest {
         assertEquals(emptyMap<String, String>(), draft("--max-moves" to "32").unlisted)
     }
 
+    /** The names of the fields of a JSON object. */
+    private fun names(text: String) = (Json.parse(text) as Map<*, *>).keys
+
+    @Test
+    fun `the answers that are written by hand have the form of the recorded ones - the list, a set, a refusal, and the texts`() {
+        // Issue #134: the service of today, recorded. The list has more rows than the one of the design, and the app reads each of them
+        val real = Options.of(fields(ByHand.RECORDED))
+        val rows = fields(ByHand.RECORDED).fields("options").list("wave").map { it as Map<*, *> }
+        assertEquals(listOf(11, 11), listOf(rows.size, real.wave.size))
+        assertEquals(listOf("team", "speed", "hp_floor"), real.session!!.map { it.id })
+        assertEquals(names(ByHand.LIST), names(Json.write((Json.parse(ByHand.RECORDED) as Map<*, *>)["options"])))
+        fun of(rows: List<Map<*, *>>) = rows.flatMap { it.keys }.toSet() to rows.flatMap { row -> (row["choices"] as List<*>).flatMap { (it as Map<*, *>).keys } }.toSet()
+        assertEquals("the fields of a row and of a choice", of(fields(ByHand.answer()).fields("options").list("wave").map { it as Map<*, *> }), of(rows))
+        assertEquals("each choice of the list has its words", real.wave.sumOf { it.choices.size }, real.wave.sumOf { e -> e.choices.count { real.words(e.id, it.value) != null } })
+        // the answers of `session/rules`, and the refusal of a plan
+        val set = recorded("rules")[1].answer
+        assertEquals(names(set), names(ByHand.ruled(mapOf("a" to "b"), "x")))
+        val refusals = recorded("rules_more").filter { it.call == "session/rules" && it.fields.has("refused") }
+        assertEquals(listOf("options_changed", "rules_refused", "wave_step"), refusals.map { it.fields.fields("refused").text("code") })
+        for (row in refusals) {
+            assertEquals(row.answer, names(row.answer), names(ByHand.refused("x", "y")))
+            val mine = (Json.parse(ByHand.refused("x", "y")) as Map<*, *>)["refused"] as Map<*, *>
+            assertTrue(row.answer, ((Json.parse(row.answer) as Map<*, *>)["refused"] as Map<*, *>).keys.containsAll(mine.keys))
+            assertTrue("the app reads it", Answers.phone(row.fields.fields("refused"))!!.isNotEmpty() && Answers.rules(row.fields) != null)
+        }
+        assertEquals("the text about a new list", ByHand.CHANGED, Answers.phone(refusals[0].fields.fields("refused")))
+        val open = recorded("rules_open")
+        assertEquals("the text about rules to check", ByHand.CHECK, Answers.phone(open.first { it.fields.has("refused") }.fields.fields("refused")))
+        val warned = open.first { it.call == "plan" && it.fields.fields("rules_now").flag("open") }.fields
+        assertEquals("the sentence of a preview plan", listOf(ByHand.warning(warned.fields("rules_now").text("line"))), warned.texts("warnings"))
+        assertTrue("a plan answer has the long list `rules`, and `rules_now`", warned.list("rules").isNotEmpty())
+    }
+
+    @Test
+    fun `a rule in the words of the list - the title of its row and its choices`() {
+        assertEquals("Combos, whole move: at least 5", options.words("--total-combos", "5+"))
+        assertEquals("Shielded runes: keep 1", options.words("--shield-rule", "keep_one"))
+        assertEquals("Never in 1st batch: Water, Dark", options.words("--first-wave-no", "w,d"))
+        for ((id, value) in listOf("--total-combos" to "4+", "--beam" to "800", "--first-wave-no" to "w,x", "--first-wave-no" to "")) assertNull("$id=$value", options.words(id, value))
+    }
+
     // ---- the calls
 
     @Test
@@ -279,12 +320,27 @@ class OptionsTest {
         fun fault(get: (String) -> Act) = FakeService(get = get) { _, _ -> Act.Die }.use { service -> assertThrows(Fault::class.java) { service.bridge().options() }.also { assertEquals(emptyList<String>(), service.calls) } }
         val has = """{"service": "bridge", "protocol": 1, "features": ["options"]}"""
         assertEquals(listOf(Fault.Kind.REJECTED, "status_404"), fault { if (it == "health") Act.Answer(200, has) else Act.Answer(404, """{"error": "no such call"}""") }.let { listOf(it.kind, it.code) })
-        assertEquals("broken_answer", fault { if (it == "health") Act.Answer(200, has) else Act.Answer(200, ByHand.answer("""{"version": "v", "session": [], "wave": [{"id": "x"}]}""")) }.code)
+        // an answer to `options` that is not one of the bridge
+        for (other in listOf("""{"service": "other", "protocol": 1, "options": ${ByHand.LIST}}""", """{"options": ${ByHand.LIST}}""", "[]", "no JSON")) assertEquals(other, "broken_answer", fault { if (it == "health") Act.Answer(200, has) else Act.Answer(200, other) }.code)
         assertEquals(Fault.Kind.LOST, fault { if (it == "health") Act.Answer(200, has) else Act.DieInAnswer(ByHand.answer()) }.kind)
         assertEquals("no_connection", fault { Act.Die }.code)
         assertEquals("broken_answer", fault { Act.Answer(200, """{"service": "other", "protocol": 1, "features": ["options"]}""") }.code)
         assertEquals("broken_answer", fault { Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": "options"}""") }.code)
         assertEquals(listOf(Fault.Kind.REJECTED, "token"), fault { Act.Answer(401, "{}") }.let { listOf(it.kind, it.code) })
+        // Issue #134 (review 153, M3): an answer of the bridge with a list that this app cannot read or show is no fault. For this app the service is one without a list, and `unshown` says why
+        for (list in listOf("""{"version": "v", "session": [], "wave": [{"id": "x"}]}""", ByHand.made(13), "[]")) {
+            var health = has
+            FakeService(get = { if (it == "health") Act.Answer(200, health) else Act.Answer(200, ByHand.answer(list)) }) { _, _ -> Act.Answer(200, ByHand.with(recorded("preview")[0].answer, "never: Fire")) }.use { service ->
+                val bridge = service.bridge()
+                assertFalse("before the first look", bridge.unshown)
+                assertNull(bridge.options())
+                assertTrue(bridge.unshown)
+                assertNull("the line of the rules is not read: the app has no place for it", bridge.start(Settings()).rules)
+                health = FakeService.HEALTH
+                assertNull(bridge.options())
+                assertFalse("a service without the feature has no list", bridge.unshown)
+            }
+        }
         // a time-out and a Stop end the call as each call
         FakeService(get = { Act.Silence }) { _, _ -> Act.Die }.use { service ->
             assertEquals("timeout", assertThrows(Fault::class.java) { service.bridge(Limits(300, 100)).options() }.code)

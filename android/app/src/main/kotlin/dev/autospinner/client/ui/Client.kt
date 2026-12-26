@@ -41,12 +41,6 @@ class Client(private val bridge: Bridge, private val form: Form, private val win
         return counts
     }
 
-    /**
-     * The switch fast/full of the bar does not exist any more (work order 153): the speed is the choice of the settings screen, and it belongs to the overlay that runs. This function
-     * changes nothing and answers null, "the tap did not count". It stays for `OverlayService`, which is no file of that order.
-     */
-    fun speed(): Boolean? = null
-
     /** The overlay goes away. */
     fun close() {
         turns.tap(Tap.End)

@@ -19,7 +19,8 @@ import dev.autospinner.client.ui.Windows
  * The app has two ways to a touch: the overlay (a session, a plan and a GO of the PC, above the game) and the test screen (two fixed lists into our own screen, no PC). They never exist at the
  * same time. This class holds the two locks of the settings screen:
  *
- * - The key of the test screen is dead while the overlay runs, and it opens nothing when the settings screen is not the whole screen or the tap on it is not a proof of that ([invite]).
+ * - The key of the test screen is dead while the overlay runs and until the worker of a closed overlay has ended ([overlay]), and it opens nothing when the settings screen is not the whole screen or the
+ *   tap on it is not a proof of that ([invite]).
  * - "Start overlay" is dead while a test screen is open, or its worker has not ended ([whyNoOverlay]).
  *
  * The test screen opens only after a tap on that key in this app process ([enter]): a start by another way, and a screen that Android makes again by itself, end at once.
@@ -27,6 +28,17 @@ import dev.autospinner.client.ui.Windows
 class Ways {
     private var invited = false
     private val open = HashSet<Any>()
+    private var workers = 0 // of overlays: the one that runs, and one that was closed and has not ended
+
+    /**
+     * The worker of an overlay begins. It ends some seconds after "Close overlay": it first ends the move that has started, and its root helper. Until the caller calls the answer, no test screen opens: before
+     * issue #112 it opened, and the start of its helper failed with "A root helper is in use already".
+     */
+    @Synchronized
+    fun overlay(): () -> Unit {
+        workers++
+        return { synchronized(this) { workers-- } }
+    }
 
     /**
      * The key of the settings screen. Null: the test screen may open, one time. Else the reason why the key opens nothing.
@@ -34,7 +46,7 @@ class Ways {
      */
     @Synchronized
     fun invite(overlayRuns: Boolean, notWhole: String?): String? {
-        if (overlayRuns) return OVERLAY_RUNS
+        if (overlayRuns || workers > 0) return OVERLAY_RUNS
         if (notWhole != null) return "$SETTINGS_NOT_WHOLE: $notWhole"
         invited = true
         return null
@@ -51,7 +63,7 @@ class Ways {
     fun enter(screen: Any, overlayRuns: Boolean): Boolean {
         val asked = invited
         invited = false
-        if (!asked || overlayRuns) return false
+        if (!asked || overlayRuns || workers > 0) return false
         open += screen
         return true
     }
@@ -69,7 +81,7 @@ class Ways {
     companion object {
         /** The one object of the app process. */
         val app = Ways()
-        const val OVERLAY_RUNS = "Close overlay first. The test screen and the overlay never run at the same time"
+        const val OVERLAY_RUNS = "Close overlay first, and wait some seconds until its last move is over. The test screen and the overlay never run at the same time"
         const val SETTINGS_NOT_WHOLE = "The test screen opens only from a settings screen that is the whole screen (no floating window, no split screen, no keyboard)"
         const val TEST_OPEN = "Close the test screen first, and wait until its last touch is over. The overlay and the test screen never run at the same time"
     }
@@ -308,7 +320,7 @@ class Trial(
         private const val TEXT = 200
 
         /** The bar of the test screen: one status line, no key. */
-        val BAR = Bar("TEST | this bar has no key | it goes away while the helper plays: hands off until it is back", Tone.NORMAL, emptyList(), fast = false, speedFree = false)
+        val BAR = Bar("TEST | this bar has no key | it goes away while the helper plays: hands off until it is back", Tone.NORMAL, emptyList())
 
         /** The times of the helper for the log: the planned total, the real total, the largest lateness of one event, the gaps. */
         fun numbers(t: Timing) = "planned ${t.plannedMs} ms, real ${ms(t.realUs)} ms, largest lateness ${ms(t.latestUs)} ms, gaps ${ms(t.shortestUs)} to ${ms(t.longestUs)} ms, DOWN to UP ${t.upMs - t.downMs} ms"

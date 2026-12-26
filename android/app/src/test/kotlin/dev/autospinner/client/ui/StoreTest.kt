@@ -53,7 +53,7 @@ class StoreTest {
         val f = store().read()
         assertTrue(f.enemyRead)
         assertFalse(f.noTouch)
-        store().write(f.withSpeed(false))
+        store().write(f)
         assertTrue(store().read().enemyRead)
     }
 }

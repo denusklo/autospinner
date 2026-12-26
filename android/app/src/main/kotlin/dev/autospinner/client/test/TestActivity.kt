@@ -86,7 +86,7 @@ class TestActivity : Activity(), Front {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // work order 150: the display stays on while this screen is in front. A flag of the window: no wake lock, no permission
         log = TestLog(File(filesDir, TestLog.NAME), PhoneClock)
         worker = Executors.newSingleThreadExecutor { work -> thread(start = false, name = "test-screen") { work.run() } }
-        overlay = Overlay(applicationContext, fingers, onTap = {}, onSpeed = {}) // the windows of a real move; the bar gets no key, and a tap on it does nothing
+        overlay = Overlay(applicationContext, fingers, onTap = {}) // the windows of a real move; the bar gets no key, and a tap on it does nothing
         helpers = Helpers {
             val started = RootHelper.start(applicationInfo.sourceDir)
             helper = started

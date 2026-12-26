@@ -315,7 +315,6 @@ class PresenterTest {
             assertEquals("$phase", 8, bar.places.size)
             assertEquals("$phase: the six keys first, in their order", bar.keys, bar.places.take(6))
             assertEquals("$phase: no key says the speed", emptyList<String>(), bar.places.map { it.label }.filter { it == "Fast" || it == "Full" })
-            assertEquals("$phase: the values of the old switch say nothing", listOf(false, false), listOf(bar.fast, bar.speedFree))
         }
         assertEquals("the bar of the test screen has no key and no place", 0, Bar("x", Tone.NORMAL, emptyList()).places.size)
     }
@@ -329,6 +328,20 @@ class PresenterTest {
         assertEquals("NO TOUCH | Wave 2", presenter.bar(view(Phase.IDLE, "Wave 2"), Form()).status)
         assertEquals("NO TOUCH | W2 | Too slow [too_late]", presenter.bar(view(Phase.IDLE, "Too slow", "too_late"), Form()).status)
         assertEquals("the keys are the same: all steps before the touch are done", alive(view(Phase.READY)), presenter.bar(view(Phase.READY), Form()).keys.filter { it.tap != null }.map { it.label })
+    }
+
+    @Test
+    fun `LIVE is on the keys Go and Auto in each phase while NO TOUCH is off - and on no other key, and never with NO TOUCH`() {
+        // Issue #109: the switch stays off on the next day, and the bar had no word for it
+        for (phase in Phase.entries) for (v in listOf(view(phase), listed(phase), view(phase, read = noRule))) {
+            val bar = bar(v)
+            assertEquals("$phase", bar.keys.map { it.label }.filter { it == "Go" || it == "Auto" }, bar.places.filter { it.live }.map { it.label })
+            assertEquals("$phase: NO TOUCH", emptyList<String>(), presenter.bar(v, Form()).places.filter { it.live }.map { it.label })
+        }
+        assertEquals(listOf("Go", "Auto"), bar(view(Phase.READY)).places.filter { it.live }.map { it.label })
+        assertEquals("the question about the enemy has no key that moves a rune", listOf("Auto"), bar(view(Phase.ASKING)).places.filter { it.live }.map { it.label })
+        val source = PaneRig.source("BarView.kt")
+        assertTrue("the bar draws it below the label", "if (key.live) \"\${key.label}\\n\${Key.LIVE}\" else key.label" in source && "keys[i].maxLines = if (key.live) 2 else 1" in source)
     }
 
     @Test
@@ -494,7 +507,7 @@ class PresenterTest {
                 assertTrue(name, lines(status) <= 2)
                 val front = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + (if (rules == null) "W12 | " else if (unknown) "W12 \u00B7 not known: tap Strategy | " else "W12 \u00B7 strategy? ${rules.line} | ")
                 assertTrue("the front: $name", status.startsWith(front))
-                if (dropped) assertTrue("the word about the enemy: $name", Presenter.UNREAD in status)
+                if (dropped) assertTrue("the word about the enemy: $name", Presenter.GONE in status || Presenter.UNREAD in status)
                 if (look && doubt != null) assertTrue("the word about the touch: $name", status.endsWith(" (touch: touched)"))
                 if (phase == Phase.READY) assertTrue("the plan time: $name", status.endsWith(" | 12.3 s"))
                 if (letters(status) == Presenter.STATUS_MOST) cut++ // a line that was too long has exactly the longest length
@@ -502,19 +515,19 @@ class PresenterTest {
                 count++
             }
         }
-        // 28,160 lines of the bar (work order 157: UNSURE is a row more; work order 159: each one also with `no ER` in front; review 162: two lines of the rules with signs); the widest one has 1,770
-        // of the 1,810 pixels of two lines in this model, and 6,487 of them have the longest length: they lost the end of their text (with both switches in front the longest line has two letters less,
-        // and is not counted here)
-        assertEquals(listOf(28160, 1770, 6487), listOf(count, widest.toInt(), cut))
+        // 28,160 lines of the bar (work order 157: UNSURE is a row more; work order 159: each one also with `no ER` in front; review 162: two lines of the rules with signs); the widest one has 1,771
+        // of the 1,810 pixels of two lines in this model, and 3,241 of them have the longest length: they lost the end of their text (with both switches in front the longest line has two letters less,
+        // and is not counted here). Issue #134: 6,487 before the words in front of a long text could go
+        assertEquals(listOf(28160, 1771, 3241), listOf(count, widest.toInt(), cut))
         // a text that fits is not changed, and a cut text ends with the mark
         assertEquals("W12 | " + "x".repeat(164), bar(view(Phase.IDLE, "x".repeat(164), wave = 12)).status)
         assertEquals("W12 | " + "x".repeat(163) + "\u2026", bar(view(Phase.IDLE, "x".repeat(165), wave = 12)).status)
         assertEquals("a sign in the text counts as two letters too", "W12 | " + "\u706B".repeat(81) + "\u2026", bar(view(Phase.IDLE, "\u706B".repeat(90), wave = 12)).status)
-        assertEquals("the end stays", "W12 | Look at the game. " + "x".repeat(131) + "\u2026 (touch: late)", presenter.bar(view(Phase.IDLE, "x".repeat(165), look = true, wave = 12), Form(noTouch = false), "late").status)
+        assertEquals("the end stays, and `look at the game` goes for more of the text", "W12 | " + "x".repeat(149) + "\u2026 (touch: late)", presenter.bar(view(Phase.IDLE, "x".repeat(165), look = true, wave = 12), Form(noTouch = false), "late").status)
     }
 
     @Test
-    fun `the question "Another enemy" is whole in two lines - with both switches in front and with each strategy in which it can come`() {
+    fun `the question about another enemy is whole in two lines - with both switches in front and with each strategy in which it can come`() {
         // Work order 162 round 2: the service asks it only with Enemy read OFF and only while no rule is about the enemy (bridge/options.py, `enemy`): then nothing is "to check" and no word about the enemy is gone.
         val question = "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again."
         val signs = "\u6C34\u706B\u6728\u5149\u5FC3" // five signs: the longest colour set (six are "all 6")
@@ -527,7 +540,7 @@ class PresenterTest {
     }
 
     @Test
-    fun `the key Auto waits one second and a half in front of the question "Another enemy" - a double tap on Auto is no answer`() {
+    fun `the key Auto waits one second and a half in front of the question about another enemy - a double tap on Auto is no answer`() {
         // Review 159 round 2, R2-L3. The question comes 0.7 to 2.6 s after the tap on Auto, and the next tap on the same key says "the same enemy": then auto plays.
         val rest = KeyRest(object : Clock {
             override fun now() = now
@@ -547,6 +560,47 @@ class PresenterTest {
         show(Phase.IDLE, "another_enemy") // the same bar again does not begin the time again
         now += 1
         assertTrue("a tap after one second and a half is his answer", rest.takes(auto))
+    }
+
+    @Test
+    fun `a status line that is too long first loses the words that the bar says in another way - so the key to tap at the end of the text stays`() {
+        // Issue #134 (review 153, L6). The longest line of the rules, both switches in front, the word about the enemy gone, and the texts whose end names the key
+        val rules = Rules("must: Water \u00B7 every: 5 colours \u00B7 path 12", true)
+        assertEquals(40, rules.line.length)
+        fun line(v: View, noTouch: Boolean = true) = presenter.bar(v, Form(noTouch = noTouch)).status
+        val check = "The enemy may have changed. Tap Strategy, then Use, then Auto."
+        val long = listed(Phase.IDLE, "x", rules, code = "rules_check", look = true, dropped = true, said = ByHand.CHECK)
+        assertEquals("NO TOUCH | W2 \u00B7 strategy? ${rules.line} | Enemy read is gone. $check", line(long))
+        assertEquals(Tone.LOOK, bar(long).tone)
+        // in the order of what the bar says in another way: first `look at the game`, which the brown bar says too, then the second half of the word about the enemy
+        assertEquals("W2 \u00B7 strategy? ${rules.line} | ${Presenter.UNREAD} $check", line(long, noTouch = false))
+        assertEquals("W2 \u00B7 plain | Look at the game. ${Presenter.UNREAD} $check", line(listed(Phase.IDLE, "x", plain, code = "rules_check", look = true, dropped = true, said = ByHand.CHECK), noTouch = false))
+        // the refusal of a set: the title of the rule and the second sentence are whole
+        val refused = "The PC does not take this rule: Non-Heart combos, 1st batch. The rules did not change."
+        assertEquals("NO TOUCH | W2 \u00B7 strategy? ${rules.line} | $refused", line(listed(Phase.IDLE, "x", rules, code = "rules_refused", look = true, said = refused)))
+        // nobody knows the wave: both keys are named
+        assertEquals("NO TOUCH | W2 \u00B7 strategy? ${rules.line} | ${Presenter.UNREAD} ${Presenter.WHICH}", line(listed(Phase.UNSURE, "", rules, look = true, dropped = true)))
+    }
+
+    @Test
+    fun `the texts of the panel fit in its views - the head with the longest line of the rules and the longest team, and each title of the lists`() {
+        // Issue #134 (review 153, L8), with the model of the width of a letter. The word of a part has a line of its own, so no title takes it away
+        fun lines(text: String, width: Int): Int {
+            var lines = 1
+            var used = 0.0
+            for (word in text.split(' ')) {
+                val wide = word.sumOf(::em) * RulesView.SMALLEST
+                if (used == 0.0) used = wide else if (used + em(' ') * RulesView.SMALLEST + wide <= width) used += em(' ') * RulesView.SMALLEST + wide else { lines++; used = wide }
+            }
+            return lines
+        }
+        val head = presenter.bar(listed(Phase.RULES, "x", Rules("must: Water \u00B7 every: 5 colours \u00B7 path 12", true), Draft.of(options(), emptyMap())), Form(team = "a".repeat(48))).panel!!.head
+        assertTrue("$head", lines(head, Place.WIDTH - 50) <= 2)
+        val today = Options.of(Fields.of(Json.parse(ByHand.RECORDED), "answer"))
+        assertEquals("the list of the service of today fills the panel", Options.MOST_LINES, today.wave.sumOf { it.lines.size })
+        for (row in options().wave + today.wave) assertTrue(row.title, lines(row.title, RulesView.TITLE_WIDTH) <= if (row.lines.first().first().part == null) 3 else 2)
+        val view = PaneRig.source("RulesView.kt")
+        assertEquals("a cut has a mark: the head, a title, a part", 3, Regex("ellipsize = TextUtils\\.TruncateAt\\.END").findAll(view).count())
     }
 
     @Test

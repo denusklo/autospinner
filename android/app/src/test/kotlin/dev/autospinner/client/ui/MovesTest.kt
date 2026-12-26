@@ -420,6 +420,38 @@ class MovesTest {
         assertFalse(rest.takes(3))
     }
 
+    @Test
+    fun `a Stop in the place of Back waits its half second - the second tap of a double tap on Back does not drop the path, and each other Stop counts at once`() {
+        // Issue #134 (review 153, L4)
+        val rest = KeyRest(clock)
+        val back = listOf(Key("Use", Tap.Clear), Key("Back", Tap.Back))
+        val path = listOf(Key("Go", Tap.Plan), Key("Stop", Tap.Stop))
+        rest.set(back)
+        clock.pass(KeyRest.DEAD_MS)
+        assertTrue("the tap on Back", rest.takes(1))
+        rest.set(path)
+        assertFalse("the second tap, on the same place", rest.takes(1))
+        clock.pass(300)
+        rest.set(path) // the same view again keeps the time
+        clock.pass(KeyRest.DEAD_MS - 301)
+        assertFalse(rest.takes(1))
+        clock.pass(1)
+        assertTrue(rest.takes(1))
+        rest.set(listOf(Key("Go", null), Key("Stop", Tap.Stop)))
+        assertTrue("the same Stop in the next view", rest.takes(1))
+        // a Stop that is dead after Back, and comes with the next tap: something is under way then, and it counts at once
+        rest.set(back)
+        rest.set(listOf(Key("Plan", Tap.Plan), Key("Stop", null)))
+        rest.set(path)
+        assertTrue(rest.takes(1))
+        // and after an unfold no key of before counts
+        rest.set(back)
+        rest.set(path)
+        rest.forget()
+        rest.set(path)
+        assertTrue(rest.takes(1))
+    }
+
     private companion object {
         const val START = 50_000L
         const val FINGER = 4 // the device number of a touch screen

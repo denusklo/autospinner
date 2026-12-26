@@ -20,7 +20,16 @@ import org.junit.Assert.assertTrue
  */
 class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1, get: (String) -> Act = FakeService.OLD, private val act: (Int, Request) -> Act) : AutoCloseable {
     val clock = FakeClock()
-    val service = FakeService(dieBeforeBody, get) { i, r ->
+
+    /** Review 153, L2: the list of the service is asked at a start, and at the tap on Strategy after `options_changed`. No other phase and no other tap has such a call: not the panel, and not Back. */
+    private val ask = { name: String ->
+        val phase = views.lastOrNull()?.phase
+        if (phase != Phase.STARTING && !(phase == Phase.SENDING && tapped == Tap.Rules && renews)) wrong += "$name in $phase after ${tapped?.button}"
+        if (name == "options") renews = false
+        get(name)
+    }
+    @Volatile private var renews = false // the bar has shown `options_changed`, and the list was not asked for since then
+    val service = FakeService(dieBeforeBody, ask) { i, r ->
         if (r.call == "session/start") {
             noRule = null
             held = false
@@ -131,6 +140,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         if (view.phase == Phase.RULES && (view.panel == null || view.path != null || !view.listed)) throw AssertionError("RULES without its panel, with a path, or without a list")
         views += view
         if (view.code == "another_enemy") another = true
+        if (view.code == "options_changed") renews = true
         onView(view)
         // one tap of the list for each view that waits for the user; End when the list is empty
         if (view.phase in WAITING) {

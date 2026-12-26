@@ -201,7 +201,7 @@ The first real battle with the panel (2026-12-26): the last move won it, and the
 - The bar is a normal one and not brown: the state is clear. It says "The battle is over. New battle: tap Strategy or Next wave."
 - The way on is the step to the next wave. **A new battle is a new wave with no rule** (each step `next` of the app has no flags), and the wave number goes on. If the service was wrong and the battle goes on, the way is the same: Next wave, and the strategy again. That costs taps and plays nothing.
 
-**Nothing is cleared in silence.** The first view of each wave without a rule has one line more, one time (`View.news`): "New battle. Cleared: LINE. Tap Strategy to set your spin strategy" (LINE: the rules that ended), "New wave. Cleared: LINE. ..." after Next wave inside a battle, and only the last sentence when there was nothing to clear and at the start of a session. INSIDE a battle no rule goes away without the step of the user: after a sign the rules are "to check" (`rules_check`, below).
+**Nothing is cleared in silence.** The first view of each wave without a rule has one line more, one time (`View.news`): "New battle. Cleared: LINE. Tap Strategy to set your spin strategy" (LINE: the rules that ended), "New wave. Cleared: LINE. ..." after Next wave inside a battle, and only the last sentence when there was nothing to clear and at the start of a session. A wave that begins with Use in the panel for the next wave has a strategy already, so its bar has no such line: there the panel itself says it before the tap, in its note "Cleared: LINE." INSIDE a battle no rule goes away without the step of the user: after a sign the rules are "to check" (`rules_check`, below).
 
 **The key Strategy** (`Tap.Rules`; its label was "Rules") counts in each phase of a session at rest. It never starts a plan or a move:
 
@@ -224,7 +224,7 @@ Two readings were possible in UNSURE (Use makes the step, or the question comes 
 | the step of Use is refused, lost or stopped: no set is sent. The set is refused or lost: the next wave is plain, or its rules are not known | E `Use in the panel for the next wave - ...` |
 | UNSURE: the question first; No sends nothing; the panel has the rules of the wave; with a result that is still owed the judgement decides first | E `Strategy while nobody knows the wave - ...`, `Strategy while a result is still owed - ...` |
 | what the bar says in these phases, with and without the list | S `the battle is over - the bar says it ...`, `the views of the session of 2026-12-26 - ...`, `after a wave change and after a move that nobody judged - ...`; E `after a wave change the bar names the two keys that lead on - ...` |
-| the head of the panel for the next wave | S `the panel for the next wave - ...` |
+| the head of the panel for the next wave, and its note about what is cleared | S `the panel for the next wave - ...`; E `Strategy after the end of a battle and after a wave change - ...` |
 | the label fits its key, and no text of the app has the old name | S `the name Strategy fits its key ...`, `one name for one key - ...` |
 
 ## The rules of a wave (work order 153)

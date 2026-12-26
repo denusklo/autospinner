@@ -179,6 +179,7 @@ class Session:
         self.played = None         # (board, route) of the last move that was sent
         self.rules_sign = None     # work order 154: the first sign since the user last said the rules of this wave that the enemy may be another one (a text), or None: `_rules_open`
         self.met = None            # work order 157: the newest frame of this wave on which the enemy of its rules stood (a planning frame, a judged frame, the frame of a read): `_met_another`
+        self.unclear = None        # the planning frame after `met` that did not surely show him (`_met_another`)
         self.enemy_read = True     # work order 159: the switch Enemy read of the session start. False (OFF): the service asks nothing about the enemy icon (`_icon_open`, the one place that reads it for the icon)
         self.asked = None          # work order 162: the planning frame for which auto-wave asked `another enemy?` with OFF (`_other_enemy`), until the user has said which enemy it is
         self.read_as = None        # work order 161: (frame ID, board_pane.Look) of the last planning frame that the tools read: the field `reading`
@@ -561,7 +562,7 @@ class Bridge:
         s.rules_sign = None if step == 'next' or 'flags' in body else sign
         s.met = s.last if read else None if step == 'next' else s.asked if 'flags' in body else s.met   # work order 157: with new rules the enemy that stands there now is the one that they are for
         if step == 'next' or read or 'flags' in body:   # work order 162: the answer to `another enemy?` (`_other_enemy`): these rules are for the enemy of THAT frame. A step `same` that names no flags is none
-            s.asked = None
+            s.asked = s.unclear = None
         self._log(s, f'bridge | wave step {step} | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} defender={s.defender or "-"} icon_read={s.icon if s.icon is not None else "-"}')
         # work order 138, points 2 and 3: the answer of a read says how the service reads the icon of that frame against the rules that count now, and which entries of the defender list fit it
         more = dict(read=read, icon=self._icon_field(s, seen, s.flags), choices=rules.defender_choices(seen)) if read else {}
@@ -673,7 +674,7 @@ class Bridge:
             if named_:
                 why.words = f'The PC does not take this rule: {named_}. The rules did not change.'
             raise Refusal('rules_refused', f'{error.text}. Nothing changed', cells=[], why=why, more=dict(option=error.option)) from error
-        void, s.flags, s.plan, s.rules_sign, s.met, s.asked = s.plan, flags, None, None, None, None
+        void, s.flags, s.plan, s.rules_sign, s.met, s.asked, s.unclear = s.plan, flags, None, None, None, None, None
         self._doubt(s, 'the rules of this wave were said again (session/rules)', sign=False)
         if s.mode == 'auto-wave':
             s.stop = s.stop or Why('rules_changed', 'the user said the rules of this wave again: a wave step starts auto-wave again')
@@ -989,6 +990,9 @@ class Bridge:
                     self._still(s, s.last, shot.frame, now)
                 if rules.empty(now):   # work order 138, point 12 (after a wave step there is no frame to compare with: the bar itself says it)
                     raise self._last_hit()
+                if shot.frame is not frame:   # the first picture shows no bar that can be read, and THIS one is planned: it is compared with the enemy of this wave too
+                    self._met_another(s, shot.frame, keep=False)
+                    self._rules_check(s)
                 self._other_enemy(s, shot.frame)   # the frame of the plan itself: the first one can have something in front of the bar
                 return out, [shot, *shots[:n], *shots[n + 1:]]
             except Refusal as refusal:
@@ -997,19 +1001,28 @@ class Bridge:
                 first = first or refusal
         raise first
 
-    def _met_another(self, s, frame):
+    def _met_another(self, s, frame, keep=True):
         """Work order 157: a rule about the enemy never goes into another battle in silence, also when the service did not see the battle end (the last move was played by hand, the overlay was folded:
         the owner stood in another stage with the rules of the battle before, 2026-12-26). When the planning FRAME surely shows another enemy than the newest frame of this wave (the `yes` of the ONE
         rule: other bar places or another picture, and every bar full), that is a sign as each other one: the rules are to check. They are not dropped: it can be the next wave of the same battle.
         An `unsure` says nothing here. Only for a wave with a rule about the enemy: nothing changes for a plain wave. In auto-wave only while there is no judged frame of this wave (after the tap on
-        Auto): else `_still` compares with that one, more strictly, and its refusal (`wave_not_same`: the exact reason) is a sign too."""
+        Auto): else `_still` compares with that one, more strictly, and its refusal (`wave_not_same`: the exact reason) is a sign too.
+
+        A FRAME that is `unsure` never takes the place of the enemy: it stands beside him (`s.unclear`), and the next one is compared with BOTH, so no question of before gets lost. Else a new enemy gets a GO with the rule
+        of the old one (2026-12-27, made of recorded pictures): something hid the whole bar of the first picture (gods-night/b m36) or its last part, so it had no number (m137), and the clear pictures of the new enemy
+        were then compared with that one. KEEP false: FRAME is only compared."""
         if not options.enemy(s.flags):
             return
         if s.met is not None and s.rules_sign is None and (s.mode != 'auto-wave' or s.last is None):
-            verdict = wave_look.judge_frames(s.met, frame, arena=self._arena(s, frame), moved=False)
-            if verdict.changed == 'yes':
-                self._doubt(s, f'the planning frame shows another enemy than the last frame of this wave: {verdict.reason}')
-        s.met = frame
+            verdicts = [wave_look.judge_frames(one, frame, arena=self._arena(s, frame), moved=False) for one in (s.met, s.unclear) if one is not None]
+            another = next((verdict for verdict in verdicts if verdict.changed == 'yes'), None)
+            if another:
+                self._doubt(s, f'the planning frame shows another enemy than the last frame of this wave: {another.reason}')
+            elif verdicts[0].changed == 'unsure':
+                s.unclear = frame if keep else s.unclear
+                return
+        if keep and rules.bars(frame, self._arena(s, frame)):   # without a bar it shows no enemy at all
+            s.met, s.unclear = frame, None
 
     @staticmethod
     def _unruled(s):
@@ -1484,7 +1497,7 @@ class Bridge:
         s.kept = {self.ids[-1]: ([shot], received)} if settled and stop is None else {}
         s.still_full = full and wave == 'same'   # (a frame that is no battle screen is `unknown` and has its own question)
         if wave == 'same' and (not self._unruled(s) or s.met is plan.get('frame')):   # (work order 162: a move on an enemy that is not surely the one of this wave does not make it that one: `_other_enemy`)
-            s.met = frame
+            s.met, s.unclear = frame, None
         if facts.get('battle_over'):   # work order 157: no plan in either mode before the wave step, and the next board is a new battle whatever the pictures say about the wave
             s.need_step = Why('battle_over', 'the battle is over')
         elif wave == 'changed':

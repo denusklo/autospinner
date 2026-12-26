@@ -226,6 +226,14 @@ class Names(unittest.TestCase):
         open_ = {name for name in self.AT if name not in self.NAMED}
         self.assertEqual({look.marks for look in self.look(True, open_).values()}, {()})
 
+    def test_the_names_of_all_30_cells_for_the_service(self):
+        looks = special_cells.marks_of(self.board)
+        self.assertEqual(set(looks), ALL)
+        self.assertEqual({cell: look.marks for cell, look in looks.items() if look.marks}, {self.AT[name]: (mark,) for name, mark in self.NAMED.items()})
+        self.assertEqual((looks[1, 0].label, looks[5, 4]), ('Wood+', rules.Look('plain', ())))
+        fog = put(frame(), (2, 1), cv2.imread(str(FX / 'wo116' / 'fog-cells.png'))[:90, :90])
+        self.assertEqual(special_cells.marks_of(fog), {})
+
     def test_without_a_touch_only_the_marks_that_say_so(self):
         self.assertEqual([name for name, (taken, _) in rules.MARKS.items() if taken], ['skull', 'brackets'])
         self.assertEqual({look.marks for look in self.look(False, {'skull-water', 'skull-heart'}).values()}, {('skull',)})
@@ -423,14 +431,14 @@ class Gate(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def gate(self, cells, before=None, now=None, route=ROUTE, text=None, flagged=(), flagged_now=None, **letters):
+    def gate(self, cells, before=None, now=None, route=ROUTE, text=None, flagged=(), flagged_now=None, badger=None, **letters):
         before = frame() if before is None else before
         ref = Path(self.tmp.name) / 'ref.raw'
         ref.write_bytes(raw(before))
         answers = [list(flagged), list(flagged if flagged_now is None else flagged_now)]
         named = {cell: turn.NAMES[c] for cell, (c, _) in cells.items()}
         with owner(cells):
-            pre = special_cells.PreTouch(ref, inspector=lambda f: answers.pop(0), route=route, plan_text=rows_text(put=letters.get('plays', named)) if text is None else text)
+            pre = special_cells.PreTouch(ref, inspector=lambda f: answers.pop(0), badger=badger, route=route, plan_text=rows_text(put=letters.get('plays', named)) if text is None else text)
             pre.preflight()
             pre.veto(before if now is None else now)
         return pre
@@ -441,6 +449,42 @@ class Gate(unittest.TestCase):
             self.assertTrue(any('runes that the owner set in the app (OWNER_CELLS=3,1:d)' in note for note in pre.notes))
         with self.assertRaisesRegex(special_cells.Refused, 'without a user answer: 3,1:Badge'):   # the twin: without the set cell the gate asks for an answer
             self.gate({}, flagged=[(3, 1, 'Badge?Heart/Fire')])
+
+    def test_the_colour_under_a_badge_and_inside_brackets_is_the_word_of_the_owner(self):
+        import badge_kind
+        import marks
+        unsure = badge_kind.NONE._replace(refused={(3, 1): ('Heart/Fire', 'best colour Heart has 0.68 of the votes (need 0.7)')})
+        for badges, today in ((unsure, 'Eye badge .race_badge. without a confident base colour .*3,1: Heart/Fire'), (badge_kind.NONE._replace(accepted={(3, 1): 'h'}), 'The plan has d at .3, 1. but the rune under the eye badge is Heart')):
+            self.gate({(3, 1): ('d', True)}, badger=lambda f: badges)   # noqa: B023  called at once
+            with self.assertRaisesRegex(special_cells.Refused, today):
+                self.gate({}, plays={(3, 1): 'Dark'}, badger=lambda f: badges)   # noqa: B023
+        with self.assertRaisesRegex(special_cells.Refused, 'Eye badge .*: 2,2: Water/Dark'):   # the badge of another cell
+            self.gate({(3, 1): ('d', True)}, badger=lambda f: unsure._replace(refused={**unsure.refused, (2, 2): ('Water/Dark', 'best colour Water has 0.6 of the votes (need 0.7)')}))
+        crop = cv2.resize(cv2.imread(str(ROOT / 'phone/tools/fixtures/state-kinds/position-heart-p01-54.png')), (90, 90), interpolation=cv2.INTER_AREA)
+        board = put(frame(), (3, 1), crop)
+        self.assertEqual(set(marks.position_cells(board)), {(3, 1)})
+        self.gate({(3, 1): ('d', False)}, before=board)
+        with self.assertRaisesRegex(special_cells.Refused, '^owner_cell_mark:3,1 brackets: '):
+            self.gate({(3, 1): ('d', True)}, before=board)
+        with self.assertRaisesRegex(special_cells.Refused, 'The plan has d at .3, 1. but the rune under the mark is Heart'):
+            self.gate({}, before=board, plays={(3, 1): 'Dark'})
+        self.assertEqual(turn.info_marks(board)[0], {(3, 1): 'Heart'})   # the planning side: the bracket stays (its neighbours leave out the glow), its colour is not read
+        self.assertEqual([part for n, part in enumerate(turn.info_marks(board, owner={(3, 1): ('d', False)})) if n != 1], [{}, {(3, 1): 'position'}])
+
+    def test_the_red_sparks_of_the_end_mark_are_no_fire(self):
+        import marks
+        f = frame()
+        found, seen = marks.analyse(f), SimpleNamespace(cells={})
+        found.go, found.end = (0, 0), (5, 0)
+        for explained, said in (({(4, 0): ('Light', 0.99)}, None), ({}, '^owner_cell_mark:4,0 fire: ')):   # special_cells.end_spill_explained: the tools play such a rune without the owner
+            with owner({(4, 0): ('l', True)}), patch.object(special_cells, 'end_spill_explained', lambda *a, **k: explained):   # noqa: B023  called at once
+                pre = special_cells.PreTouch(None, inspector=lambda f: [], route=self.ROUTE)
+                if said:
+                    with self.assertRaisesRegex(special_cells.Refused, said):
+                        pre._owner(f, [(4, 0, 'Light$')], found, seen, planned=False)
+                else:
+                    self.assertEqual(pre._owner(f, [(4, 0, 'Light$')], found, seen, planned=False), [])
+                    self.assertEqual(pre.owner_looks[4, 0], rules.Look('Light$', ()))
 
     def test_another_cell_keeps_its_question(self):
         with self.assertRaisesRegex(special_cells.Refused, 'without a user answer: 2,2:Fire'):
@@ -572,6 +616,8 @@ class Whole(unittest.TestCase):
             self.assertRegex(str(spin(tmp, [frame()], ['--dry'], {(0, 0): ('l', False)})[0]), '^plan_owner_cell:0,0 the route enters')
         with tempfile.TemporaryDirectory() as tmp, patch.object(sp, 'run', forgot):
             self.assertRegex(str(spin(tmp, [frame()], ['--dry'], {(3, 3): ('w', True)})[0]), '^plan_owner_cell:3,3 the plan plays Light')
+        with tempfile.TemporaryDirectory() as tmp, patch.object(sp, 'run', forgot), patch.object(special_cells, 'owner_look', lambda f: {}):   # nobody judged the set cells, and yet a plan came
+            self.assertRegex(str(spin(tmp, [frame()], ['--dry'], {(0, 0): ('l', True)})[0]), '^owner_cell_board: a plan came for a board on which')
 
     def test_a_set_that_repeats_the_reader_changes_nothing(self):
         """The same options but for the marks, the same path, the same board, the same lines about the other cells."""

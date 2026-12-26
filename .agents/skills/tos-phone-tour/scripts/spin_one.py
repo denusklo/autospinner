@@ -487,6 +487,8 @@ def _run(folder, name, flags):
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
     turn.check_position_cells(plan.read_text(encoding='utf-8-sig'), frame)   # work order 77 round 2: the reader and marks.py see the same bracket cells
     path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'), frozen=frozen, shielded=shielded)
+    if set(owner_looks) != set(owner):   # work order 160: the reader stopped on the whole board, so the set cells were not judged; then the solver has stopped too, and no plan comes here
+        raise turn.Stop('owner_cell_board: a plan came for a board on which the runes that the owner set were not judged')
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:

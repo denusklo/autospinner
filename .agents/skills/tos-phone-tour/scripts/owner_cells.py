@@ -22,8 +22,9 @@ from collections import namedtuple
 import re
 
 NAMES = dict(w='Water', f='Fire', g='Wood', l='Light', d='Dark', h='Heart')
-RIM_PLAIN = 0.35   # the glass-shield rim score up to which a rim is no glass: the number of special_cells.POSITION_SHIELD_MAX (order 107). Work order 160, 61 recorded boards: 71 shielded cells 0.58 to 1.00
-#                    (30 enhanced Hearts of gods-night/b/m51 at 0.58 to 0.60, which no other reader names), 1,107 cells without a mark 0.07 to 0.28, 32 weathered 0.05 to 0.18, 19 skulls 0.05 to 0.32
+RIM_PLAIN = 0.35   # the glass-shield rim score up to which a rim is no glass: the number of special_cells.POSITION_SHIELD_MAX (order 107). Work order 160, 61 recorded boards: 82 shielded cells 0.58 to 1.00
+#                    (the 30 enhanced Hearts of gods-night/b/m51 have 0.58 to 0.61, and no other reader names their shield); 1,107 cells without a mark 0.07 to 0.28, 37 weathered 0.05 to 0.18, 32 with a
+#                    skull 0.05 to 0.32. Three runes under the grid of 結界地型 have 0.38 to 0.47: refused too.
 
 # What a reader of the tools can NAME on a cell, in the order of the texts: name -> (may a set cell carry it when the route does not touch it, why). At most 12 characters: the app shows the name.
 MARKS = {
@@ -33,19 +34,19 @@ MARKS = {
     'iced': (False, 'the tools play it by themselves; no recorded board needs a set cell'),
     'ice': (False, 'a look of ice, or a bomb (the reader names both `#`): what a dissolving bomb does was never seen'),
     'shield': (False, 'the rule of the wave counts each shielded rune; a plain colour would hide it from that count'),
-    'sticky': (False, 'its glow moves: 0 of 10 recorded glowing cells had the same pixels on the capture before the touch'),
+    'sticky': (False, 'its glow moves: 0 of 4 recorded cells had the same pixels on the capture before the touch'),
     'shot': (False, 'no answer of the user for this state, and the beam moves'),
-    'shocked': (False, 'its light moves, and the enemy skill can ask for a later batch'),
+    'shocked': (False, 'its light moves (0 of 15 recorded cells had the same pixels on the capture before the touch), and the enemy skill can ask for a later batch'),
     'glow': (False, 'a glow that no reader explains: a sticky rune, a shocked one, or an effect'),
     'no-entry': (False, 'its colour dissolves in no batch'),
     'lock': (False, 'a plan never clears a locked rune (owner, 2026-12-22)'),
     'thorn': (False, 'a rune in a sealed column does not match'),
     'curse': (False, 'clearing it is the harm'),
     'fire': (False, 'a rune on a burning position must not dissolve'),
-    'briar': (False, 'the reader names each dark cell so (dialogs, black-and-white boards): 0 of 74 recorded cells with this label were one'),
+    'briar': (False, 'the reader names each dark cell so: 0 of 65 recorded cells with this label were one (35 under a dialog, 30 of a black-and-white board)'),
     'hurricane': (False, 'its cell does not match and is no part of a route'),
-    'skull': (True, 'the mark of Pandora is harmless (user): the rune plays as its colour; 58 of 58 recorded cells had the same pixels on the capture before the touch'),
-    'brackets': (True, 'information only, the rune inside plays as its colour (user, 2026-12-12); they pulse, so few captures before the touch show the same pixels (2 of 16)'),
+    'skull': (True, 'the mark of Pandora is harmless (user): the rune plays as its colour; 86 of 87 recorded cells had the same pixels on the capture before the touch'),
+    'brackets': (True, 'information only, the rune inside plays as its colour (user, 2026-12-12); they pulse, so few captures before the touch show the same pixels (2 of 24)'),
 }
 SIGNS = {'*': 'thorn', '&': 'curse', '$': 'fire', '!': 'briar', '%': 'no-entry', '#': 'ice', '~': 'ice'}   # the suffixes of the node reader (cellLabel of phone/autospin.js); `+` and `^` are judged in `named`
 KINDS = {'frozen': 'frozen', 'iced': 'iced', 'unclear_ice': 'ice', 'blessed': 'shield', 'sticky': 'sticky', 'shot': 'shot'}   # the kinds of state_kinds.py
@@ -109,7 +110,7 @@ def named(cell, label, *, found, seen, rim, badge='', enhanced=(), shocked=(), l
     elif not label.startswith('Badge?'):
         signs = set(re.sub(r'[A-Za-z?]', '', label))
         out |= {SIGNS[s] for s in signs if s in SIGNS}
-        # `+` is a colour that lies near a shield signature. On a rim that is no glass it names nothing: all 23 recorded cells of this kind were weathered runes, a glow, a skull (RIM_PLAIN).
+        # `+` is a colour that lies near a shield signature. On a rim that is no glass it names nothing: 28 recorded cells, none with a shield (14 weathered runes, 7 under the grid overlay, brackets, skulls)
         if '^' in signs and cell not in enhanced and not out & {'GO', 'shield'}:
             out.add('glow')
     if 'glow or overlay' in badge:

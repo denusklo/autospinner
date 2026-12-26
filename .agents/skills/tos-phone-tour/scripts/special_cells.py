@@ -795,25 +795,12 @@ class PreTouch:
         by _owner_pixels. Returns CELLS without the set cells: no rule below judges them again. Without a set cell nothing happens here."""
         if not self.owner:
             return cells
-        import marks
         import owner_cells
-        import state_kinds
         order = owner_cells.in_order(self.owner)
         board = owner_cells.whole_board(_small(frame), self.owner)
         if board:
             raise Refused(board + '. No touch.')
-        labels = {(x, y): label for x, y, label in cells}
-        badges = self.badger(frame)
-        doubts = {**(getattr(badges, 'unsure', None) or {}), **badges.refused}
-        glowing = [c for c in order if '^' in labels.get(c, '')]
-        known = dict(enhanced=set(self._enhanced_notes(frame, glowing)) if glowing else set(), shocked=marks.find_shocked(frame), lightning=marks.halo_cells(frame))
-        looks = {}
-        for cell in order:
-            why = doubts.get(cell, ('', ''))[1]
-            if 'END mark' in why and int(marks.spark_scores(frame)[cell[1]][cell[0]]) < marks.SPARK_MIN:
-                why = ''   # the red glow of a Heart (work order 96, _resolve_unsure_badges); a real END mark is found.end
-            rim = float(state_kinds.blessed_score(state_kinds.tile(state_kinds.to_board(frame), *cell)))
-            looks[cell] = owner_cells.Look(labels.get(cell, 'plain'), owner_cells.named(cell, labels.get(cell, ''), found=found, seen=seen, rim=rim, badge=why, **known))
+        looks = self._looks(frame, order, cells, found, seen)
         marked = owner_cells.refusal(self.owner, looks)
         if marked:
             raise Refused(marked + '. No touch.')
@@ -838,6 +825,26 @@ class PreTouch:
             self._note(f'runes that the owner set in the app ({owner_cells.line(self.owner)}): the plan plays each as he says'
                        + (f', the route enters none of {owner_cells.text(closed)}' if closed else '') + '; the readers name no mark on them that his word does not cover')
         return [c for c in cells if (c[0], c[1]) not in self.owner]
+
+    def _looks(self, frame, order, cells, found, seen):
+        """Work order 160: {cell: owner_cells.Look} of the cells ORDER on FRAME: what the node reader calls each (CELLS: its flags) and the names of the marks that the readers of the tools see on it."""
+        import marks
+        import owner_cells
+        import state_kinds
+        labels = {(x, y): label for x, y, label in cells}
+        badges = self.badger(frame)
+        doubts = {**(getattr(badges, 'unsure', None) or {}), **badges.refused}
+        glowing = [c for c in order if '^' in labels.get(c, '')]
+        sparks = end_spill_explained(frame, found.end, cells, position_cells=found.position) if found.go and found.end else {}   # `Light$` next to END: the red sparks and no fire (work order 96)
+        known = dict(enhanced=set(self._enhanced_notes(frame, glowing)) if glowing else set(), shocked=marks.find_shocked(frame), lightning=marks.halo_cells(frame))
+        looks = {}
+        for cell in order:
+            why = doubts.get(cell, ('', ''))[1]
+            if 'END mark' in why and int(marks.spark_scores(frame)[cell[1]][cell[0]]) < marks.SPARK_MIN:
+                why = ''   # the red glow of a Heart (work order 96, _resolve_unsure_badges); a real END mark is found.end
+            rim = float(state_kinds.blessed_score(state_kinds.tile(state_kinds.to_board(frame), *cell)))
+            looks[cell] = owner_cells.Look(labels.get(cell, 'plain'), owner_cells.named(cell, '' if cell in sparks else labels.get(cell, ''), found=found, seen=seen, rim=rim, badge=why, **known))
+        return looks
 
     def _owner_pixels(self, live):
         """Work order 160: the word of the owner is about the picture that he saw. Each set cell of the LIVE capture shows exactly the pixels of the planning capture, on every board. (On an ordinary
@@ -1764,6 +1771,17 @@ def owner_look(frame, review=None):
         return {}
     pre._owner(frame, cells, marks.analyse(frame), pre._recognise(frame), planned=False)
     return pre.owner_looks
+
+
+def marks_of(frame, review=None):
+    """Work order 160, for the service of the app (its field `reading`): {cell: owner_cells.Look} of all 30 cells of FRAME, with the names that a stop `owner_cell_mark` uses. {} when the node reader stops on the
+    whole board. It opens nothing."""
+    import marks
+    pre = PreTouch(None, review=review, sticky={})
+    cells = inspect(frame) or []
+    if _ABORTS.get(_frame_key(frame)) or any(label in BLOCK_LABELS for _, _, label in cells):
+        return {}
+    return pre._looks(frame, [(x, y) for y in range(5) for x in range(6)], cells, marks.analyse(frame), pre._recognise(frame))
 
 
 def frozen_seen(seen):

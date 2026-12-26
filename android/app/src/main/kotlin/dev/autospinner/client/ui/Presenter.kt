@@ -114,7 +114,7 @@ class Presenter(private val clock: Clock) {
         val no = if (noTouch) "NO TOUCH | " else ""
         if (v.phase == Phase.MOVING) return no + "MOVING: hands off"
         // The short text that the answer of the service had (`refused.phone`, `auto.phone`, `again.phone`). The table of the app is only for a code that came without one (an older service).
-        val short = (NAMED[v.code]?.takeIf { v.listed } ?: v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }
+        val short = (NAMED[v.code]?.takeIf { v.listed } ?: v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }?.let { if (v.listed) it.replace(OLD_NAME, "ap $STRATEGY") else it }
         var text = when {
             v.phase == Phase.STARTING -> "Starting. Allow root when the phone asks"
             short != null && v.phase == Phase.READY -> listOfNotNull(v.plan!!.caution?.plus("."), short, v.plan.brief).joinToString(" ")
@@ -245,14 +245,19 @@ class Presenter(private val clock: Clock) {
         private const val ENDED = "battle_over"
 
         /**
-         * The refusals whose short text sends the user to the key of the panel. The service knows it by its name of before ("Rules"), or does not name it. Only the app knows the name of its key, so in
-         * a session with the list the bar has these texts of the app: the owner tapped Auto three times on "Check the rules of this wave, then tap Auto" (2026-12-26).
+         * The refusals whose short text sends the user to the panel and does not name its key. In a session with the list the bar has these texts of the app: the owner tapped Auto three times on
+         * "Check the rules of this wave, then tap Auto" (2026-12-26).
          */
         private val NAMED = mapOf(
             "rules_check" to "The enemy may have changed. Tap $STRATEGY, then Use, then Auto.",
-            "options_changed" to "The list on the PC is new. Tap $STRATEGY again.",
             "shield_decision" to "Shielded runes: tap $STRATEGY and choose the shield rule.",
         )
+
+        /**
+         * How a text of the service names the key of the panel ("Tap Rules.", `TAP_RULES` in bridge/phone_texts.py): the name of before work order 157. Only the app knows the name of its key, so the
+         * bar has the name of today in the place of this one.
+         */
+        private const val OLD_NAME = "ap Rules"
 
         /** The codes whose short text says that the wave changed (`wave_step` in the table `PHONE` of bridge/core.py; `wave_changed`, `wave_banner` in `phone_texts.STOPS`). */
         private val WAVE = setOf("wave_changed", "wave_step", "wave_banner")

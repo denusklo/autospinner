@@ -109,13 +109,27 @@ class StrategyBarTest {
     fun `a refusal that sends the owner to the strategy names the key by the name that it has - only where the bar has that key`() {
         val texts = mapOf(
             "rules_check" to ("The enemy may have changed. Check the rules of this wave, then tap Auto." to "The enemy may have changed. Tap Strategy, then Use, then Auto."),
-            "options_changed" to ("The list of rules on the PC is new. Tap Rules again." to "The list on the PC is new. Tap Strategy again."),
+            "options_changed" to ("The list of rules on the PC is new. Tap Rules again." to "The list of rules on the PC is new. Tap Strategy again."),
             "shield_decision" to ("Shielded runes: choose the shield rule of this wave." to "Shielded runes: tap Strategy and choose the shield rule."),
         )
         for ((code, text) in texts) {
             assertEquals(code, "W1 \u00B7 plain | ${text.second}", line(view(Phase.IDLE, "x", code, said = text.first)))
             assertEquals("$code: without the list the text of the answer", "W1 | ${text.first}", line(view(Phase.IDLE, "x", code, said = text.first, listed = false)))
             assertTrue(code, text.second.length <= 90)
+        }
+    }
+
+    @Test
+    fun `the service names the key by its name of before - the bar has the name of today in each such text of the service`() {
+        val table = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "bridge/phone_texts.py") }.first { it.isFile }.readText()
+        val texts = Regex("'([^'\\n]*[Tt]ap Rules[^'\\n]*)'").findAll(table).map { it.groupValues[1] }.toList()
+        assertTrue("the texts of the service with that name: $texts", "Tap Rules." in texts && texts.size >= 3)
+        // `Tap Rules.` is the end of each text about a rule that the board cannot meet (work order 158); two of them, as bridge/test_phone_texts.py has them
+        for (text in texts + listOf("Clear ALL Dark is not possible: the board has 1 Dark rune. Tap Rules.", "Keep 4 shielded runes is not possible: the board has 2. Tap Rules.")) {
+            val said = line(view(Phase.IDLE, "x", "no_plan", said = text))
+            assertEquals("W1 \u00B7 plain | " + text.replace("Tap Rules", "Tap Strategy"), said)
+            assertFalse(said, "Rules" in said)
+            assertEquals("without the list there is no such key: the text of the answer", "W1 | $text", line(view(Phase.IDLE, "x", "no_plan", said = text, listed = false)))
         }
     }
 
@@ -178,7 +192,7 @@ class StrategyBarTest {
         val sources = main.walkTopDown().filter { it.extension == "kt" }.toList()
         assertTrue(sources.size > 30)
         val quoted = Regex("\"(?:[^\"\\\\]|\\\\.)*\"")
-        for (file in sources) for (line in file.readLines()) if (listOf("*", "//", "/*").none { line.trim().startsWith(it) }) for (text in quoted.findAll(line.substringBefore(" // "))) {
+        for (file in sources) for (line in file.readLines()) if (listOf("*", "//", "/*", "private const val OLD_NAME").none { line.trim().startsWith(it) }) for (text in quoted.findAll(line.substringBefore(" // "))) {
             assertFalse("${file.name}: ${text.value}", text.value == "\"Rules\"" || "ap Rules" in text.value || "rules?" in text.value)
         }
     }

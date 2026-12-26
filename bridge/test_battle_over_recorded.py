@@ -72,8 +72,8 @@ class Session(unittest.TestCase):
             time.sleep(0.05)
         return answer
 
-    def ended(self, answer, line):
-        self.assertEqual((answer['battle_over'], answer['wave'], answer['settled'], answer['rules_now']), (True, 'unknown', False, dict(line=line, open=True)), answer)
+    def ended(self, answer, line, to_check=True):
+        self.assertEqual((answer['battle_over'], answer['wave'], answer['settled'], answer['rules_now']), (True, 'unknown', False, dict(line=line, open=to_check)), answer)
         refused = self.app.plan(self.raw(f'{FIRST}.post.raw'))['refused']   # the board of the next battle, as the owner had it in front of him
         self.assertEqual((refused['code'], refused['phone']), ('battle_over', phone_texts.LATER['battle_over']), refused)
         stepped = self.app.post('session/wave', dict(step='next'))
@@ -103,7 +103,7 @@ class Session(unittest.TestCase):
         self.assertEqual(answer['again']['phone'], phone_texts.NO_BOARD, answer)
         answer = self.after(plan, another(reward), 12.8)
         self.assertEqual(answer['screen'], 'other', answer)
-        self.ended(answer, 'total most')
+        self.ended(answer, 'total most', to_check=False)   # work order 158: as many combos as possible is right for each enemy, so it is never to check. It ends with the battle all the same
 
 
 if __name__ == '__main__':

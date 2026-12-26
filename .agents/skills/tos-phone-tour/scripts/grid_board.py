@@ -4,14 +4,15 @@ The grid is ONE picture that the game lays over the board, and it pulses: its op
 
     seen = rune * (1 - G / WHITE) + L         L = L0 + phase * (L1 - L0),  G = the green channel of L
 
-with ONE number, the `phase`, for the whole board. L0 and L1 are the light of the grid at the phases 0 and 1 (fixtures/grid/light-0.png and light-1.png). They were measured on ten recorded pictures of
-three boards of two battles ten days apart (gods-night/b of 2026-12-16, six pictures of one board; the owner's battle of 2026-12-26, one and three pictures of two boards): the same picture both times.
+with ONE number, the `phase`, for the whole board. L0 and L1 are the light of the grid at the phases 0 and 1 (fixtures/grid/light-0.png and light-1.png). make_wo164_grid.py measured them on ten recorded
+pictures of three boards of two battles ten days apart (2026-12-16 and the owner's battle of 2026-12-26): the grid was the same picture both times, and in a third battle (2026-12-01) that it never saw.
 The wood of the board between the runes is known (fixtures/grid/wood.png), so the phase is read there, and `look` then takes the grid OUT of the picture.
 
 What is left is the board as the game draws it without the grid. Every reader and every rule of the tools judges THAT picture, as on any other board: the node reader, the comparison of each cell with the
 saved runes (turn.ordinary), the marks, the states, the gate (special_cells.PreTouch). Nothing is taken for "the grid" by a name or by a score: a flag that the haze made is gone, a real mark is still there
-(taking the grid out can only make a difference stronger: each pixel is divided by a number below 1). Measured (`replay164.py`): all 30 cells of the seven recorded recorder pictures match a saved plain rune
-(at most 12 strong pixels, the limit is 45) and the node reader flags none of them (it flags 6 to 12 with the grid); with a grid that was measured on the other boards only, the same.
+(taking the grid out can only make a difference stronger: each pixel is divided by a number below 1). Measured on the 15 recorded pictures of the grid that a sweep of 23,670 pictures found
+(test_wo164_replay.py): every plain rune matches a saved one (at most 12 strong pixels, the limit is 45), and the node reader flags no plain rune (with the grid it flags 5 to 12 cells). The same holds
+for a board that the measured grid never saw (`make_wo164_grid.py --without BOARD`).
 
 It refuses, never guesses: the grid is not on the picture (marks.find_overlays), the phase is outside PHASES, or the grid does not explain the wood between the runes (FIT_SHARE).
 """
@@ -27,14 +28,15 @@ import marks
 import overlay_read
 
 HERE = Path(__file__).resolve().parent
+FOLDER = HERE / 'fixtures' / 'grid'
 NAME = 'grid'                # the name of marks.find_overlays and of `drag.py --overlay`
 TEXT = '結界地型'
-PHASES = (-1.0, 2.0)         # the recorded pictures: -0.23 to 1.00; a board without the grid reads -3.4
-FIT_OFF = 8                  # levels that a wood pixel may differ from the model (recorded: 99 percent of them at most 5.3)
-FIT_SHARE = 0.85             # share of the wood pixels within FIT_OFF (recorded: 1.00 without a skull; 0.956 with two skulls, an eye badge and the red frame of our app; a board without the grid 0.70 to 0.74 at its best phase)
+PHASES = (-1.0, 2.0)         # the recorded pictures: -0.68 to 0.99. A board without the grid reads about -3.4 (marks.find_overlays sees the grid from about -1.3 to 1.45)
+FIT_OFF = 8                  # levels that a wood pixel may differ from the model (recorded: 99 percent of them at most 3.6 on a board without a skull)
+FIT_SHARE = 0.85             # share of the wood pixels within FIT_OFF (recorded: 0.999 without a skull, 0.969 with two skulls, 0.957 with two skulls and the red frame of our app; without the grid 0.82 at most)
 WHITE = 251.0                # the strongest channel of the light of the grid where it covers a rune whole (fitted: 250 to 252 leave the least difference, about 1 level)
-SLOPE_MIN = 0.35             # a rune pixel keeps at least this share of its light (recorded: 0.5 and more on every rune); it bounds what one level of noise can become
-PULSE_OFF = 40               # levels that a pixel of the live picture may lie outside the pulse of the planning picture (see `check`)
+SLOPE_MIN = 0.35             # a rune pixel keeps at least this share of its light (999 of 1,000 pixels keep 0.48 and more at the brightest recorded phase); it bounds what one level of noise can become
+PULSE_OFF = 40               # levels that a pixel of the live picture may lie outside the pulse of the planning picture (see `check`: recorded 28 at most)
 CELL = 90
 
 
@@ -44,7 +46,8 @@ class Unexplained(ValueError):
 
 class Planned(str):
     """The value of `overlay` of drag.execute_plan and PreTouch for a move that was PLANNED on the board without the grid (spin_one.py). It is the name `grid`, so everything that asks for the name
-    works; special_cells.PreTouch takes the grid out of the reference and of every live picture before it reads them, instead of the rules of `drag.py --overlay grid` (a typed plan: unchanged)."""
+    works; special_cells.PreTouch takes the grid out of the reference and of every live picture before it reads them, instead of the rules of `drag.py --overlay grid` (a typed plan: unchanged). drag.py
+    then sees no grid on the reference of the gate, so its own comparison leaves no cell out; its log line shows this text."""
     def __str__(self):
         return 'grid (taken out of the picture before any reader, grid_board.py)'
 
@@ -57,7 +60,7 @@ Look = namedtuple('Look', 'phase share frame')   # phase of the pulse, share of 
 def _picture():
     """(L0, L1 - L0, wood, mask of the wood pixels) as float32."""
     def read(name, flag):
-        image = cv2.imread(str(HERE / 'fixtures' / 'grid' / name), flag)
+        image = cv2.imread(str(FOLDER / name), flag)
         if image is None or image.shape[:2] != (450, 540):
             raise FileNotFoundError(f'fixtures/grid/{name}')
         return image
@@ -154,8 +157,8 @@ def check(planning, live):
 
     Between two pictures of one board only the phase changes, so each pixel of the live board is known: the planning pixel with the grid taken out and laid on again at the phase of the live picture. A
     picture that lies ABOVE the grid (a skull, a badge) does not pulse: there the pixel stays as it was. So a live pixel must lie between these two values, PULSE_OFF levels more or less, in every
-    channel, and NO pixel may lie outside. Recorded: at most 8 levels outside over the 18 pairs of recorded pictures of one board; two runes of different colours that change places give at least 2,000
-    pixels outside (`replay164.py`)."""
+    channel, and NO pixel may lie outside. Recorded (test_wo164_replay.py): 28 levels at most over the 96 pairs of recorded pictures of one board, which differ by up to 52 levels from each other; two
+    neighbours of different colours that change places put at least 9,600 pixels outside."""
     try:
         first, now = look(planning), look(live)
     except Unexplained as error:

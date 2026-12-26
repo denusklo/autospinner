@@ -212,7 +212,11 @@ class Marks(unittest.TestCase):
         first, second = (grid_board.lay(frame(board), phase) for phase in (0.1, 0.9))
         pre = gate(first, second, letters)
         self.assertEqual(len([n for n in pre.notes if 'green grid' in n]), 2, pre.notes)
-        self.assertTrue(np.array_equal(pre.reference, first))   # drag.py gets the picture as it came
+        self.assertEqual(marks.find_overlays(pre.reference), set())
+        ignored, line = drag.overlay_ignored(pre.reference, grid_board.PLANNED, plan_text(letters), [(0, 0), (1, 0)])   # what drag.execute_plan does with it: its comparison covers all 30 cells
+        self.assertEqual(ignored, set())
+        self.assertIn('taken out of the picture before any reader', line)
+        self.assertIn('the board comparison stays on all cells', line)
         def verdict(*pictures, **kw):
             try:
                 gate(*pictures, letters, **kw)

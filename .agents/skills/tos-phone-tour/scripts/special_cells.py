@@ -1665,13 +1665,12 @@ class PreTouch:
 
     def preflight(self):
         self._capture = 'the reference capture (take a NEW reference, then send again)'
-        self.reference = self._read_reference()
-        frame = self._without_grid(self.reference)
-        self._buoy(frame)
-        self._board_state(frame)
-        cells = self.known_marks(frame, self.inspector(frame) or [])   # always: sticky and shot cells matter on a frame that the reader accepts too
+        self.reference = self._without_grid(self._read_reference())   # work order 164: also for drag.py: on a picture without the grid `overlay_ignored` leaves no cell out, so its comparison covers all 30
+        self._buoy(self.reference)
+        self._board_state(self.reference)
+        cells = self.known_marks(self.reference, self.inspector(self.reference) or [])   # always: sticky and shot cells matter on a frame that the reader accepts too
         if cells:
-            self._require(upscale(frame), cells)
+            self._require(upscale(self.reference), cells)
 
     def veto(self, live):
         """Inside the capture-age window: one reader run; a heavy answer lookup only if the live frame differs."""

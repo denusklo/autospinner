@@ -4,6 +4,8 @@ The boards are fixtures of the tools with the measured picture of the grid laid 
   Preview    a grid board plans, says its two lines, and another picture of the pulse gets the GO; auto-wave holds it (first live kind `grid`)
   Live       a live picture of another board, without the grid, with a new mark or with two runes that changed places gets none
   Marked     a real mark under the grid stops the plan
+  Recorded   the owner's two boards of 2026-12-26, the board of 2026-12-16 and one of 2026-12-01 as they were recorded: a path, and a GO for another picture of the same board (they skip without the
+             recordings)
   FirstBatch only the first batch counts: no combo rule, `most`, a floor of the whole move, a mechanic target; and the wave rule --overlay=grid without a grid on the picture
 """
 import os
@@ -20,9 +22,12 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import seam  # noqa: E402
 import spin_one  # noqa: E402
+import make_wo164_grid as made  # noqa: E402
 import turn  # noqa: E402
 
 grid = spin_one.grid_board
+RECORDINGS = made.SHOTS is not None and all((made.SHOTS / name).is_file() for _, _, names in made.FRAMES.values() for name in names)
+MODEL = Path(os.environ.get('TOS_CELLS_DATA') or tb.seam.ROOT / 'phone/datasets/cells')
 FIX = tb.FIX
 KINDS = seam.ROOT / 'phone' / 'tools' / 'fixtures' / 'state-kinds'
 FIRST, UNSEEN = 'Grid: only the first batch clears.', 'The PC sees no green grid on this board.'
@@ -122,6 +127,59 @@ class Marked(Grid):
     def test_a_board_of_another_kind_stops_by_name(self):
         plan = self.planned(0.5, board=cv2.imread(str(FIX / 'wo127' / 'slash-p2a-board.png')))
         self.assertRegex(plan['refused']['text'], 'grid_with_mark: .*no entry sign at .*No board with both was recorded')
+
+
+def without_the_red_frame(shown):
+    """The owner's second board as the app sends it: our app drew a red frame round 0,0 on the recorded native pictures, and it hides its windows for a capture. There the cell gets a saved Dark rune
+    with a skull: the rune under the grid, the skull above it. Nothing else of the picture changes."""
+    look = grid.look(shown)
+    dead = next(cell for name, cell in turn.atlas()[-6:] if name == 'Dark')
+    look.frame[620:710, 0:90] = dead
+    out = shown.copy()
+    out[620:710, 0:90] = np.where(turn.skull_mask()[..., None], dead, grid.lay(look.frame, look.phase)[620:710, 0:90])
+    return out
+
+
+@unittest.skipUnless(RECORDINGS, 'the recorded grid boards of the main folder are not here')
+class Recorded(Grid):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.service.bridge.speeds['states'] = (('--search-states=200000',), None)
+
+    def shot(self, name):
+        frame = made.frame_of(name)
+        return cv2.cvtColor(without_the_red_frame(frame) if 'look-20261226' in name else frame, cv2.COLOR_BGR2RGB).tobytes()
+
+    def go_on(self, board, first, second, flags):
+        letters, _, names = made.FRAMES.get(board) or made.UNSEEN[board]
+        self.app.start(mode='preview', flags=flags, speed='states' if '--l-groups' in flags else 'full')
+        plan = self.app.plan(self.shot(names[first]))
+        self.assertIn('plan', plan, plan)
+        self.assertEqual((' '.join(plan['board']), plan['first_live_kind']), (letters, 'grid'))
+        self.assertIn(FIRST, plan['warnings'])
+        live = self.shot(names[second])
+        answer = self.app.confirm(plan['plan'], lambda: live if second != first else tb.again(live))
+        self.assertTrue(answer.get('go'), answer)
+        return plan
+
+    def test_the_first_board_of_the_owner(self):
+        for flags in ({}, {'--l-groups': '3'}, {'--l-groups': '3', '--overlay': 'grid'}):
+            plan = self.go_on('first', 0, 0, flags)   # one picture of it was kept
+        self.assertIn('3/3', str(plan['results']))
+
+    @unittest.skipUnless((MODEL / 'models/ACTIVE').is_file() or (MODEL / 'model.npz').is_file(), 'no cell model (set TOS_CELLS_DATA): the board has three enhanced runes')
+    def test_the_second_board_of_the_owner(self):
+        self.go_on('owner2', 0, 1, {'--l-groups': '3'})
+        self.go_on('owner2', 1, 2, {})
+
+    @unittest.skipUnless((MODEL / 'models/ACTIVE').is_file() or (MODEL / 'model.npz').is_file(), 'no cell model (set TOS_CELLS_DATA): the board has an enhanced Light')
+    def test_a_board_with_two_skulls_of_a_battle_that_the_measured_grid_never_saw(self):
+        self.go_on('third', 0, 0, {'--total-combos': '6+'})   # the move of 2026-12-01 had this floor
+
+    def test_the_board_of_2026_12_16(self):
+        self.go_on('second', 0, 1, {})   # the darkest and the brightest picture of the pulse
+        self.go_on('second', 1, 4, {'--l-groups': '2'})
 
 
 class FirstBatch(Grid):

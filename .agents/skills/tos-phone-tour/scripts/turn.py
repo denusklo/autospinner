@@ -1177,7 +1177,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
                 except special_cells.Refused as e:
                     raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
             return cell in flagged
-        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4), flagged=reader_says, edge=edge)
+        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4), flagged=reader_says, edge=edge, mask=mask)
         if said:
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule b ({said[0]})')

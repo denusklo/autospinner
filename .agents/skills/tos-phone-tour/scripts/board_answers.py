@@ -194,7 +194,7 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
                 question = None
         # Round 2 (review 148, M2): a refused record is never an ANSWER, but it stays a WITNESS: it is in the group of its cell below, exactly as on master.
         found.append(dict(col=meta['col'], row=meta['row'], colour=COLOURS[base], state=states[0], time=stamp, crop=crop,
-                          provisional=prov, review=review, device_class=klass, refused=refusal, question=question))
+                          provisional=prov, review=review, device_class=klass, refused=refusal, question=question, clean=clean if prov else None))
     # Two answers for one cell with another colour or state: no answer.
     cells_ = {}
     for a in found:
@@ -246,7 +246,7 @@ def same_board(board, meta, similar, cache, skip=()):
         return False
 
 
-def match(answers, cell, col, row, colour, similar, states=OK_STATES, flagged=None, edge=None):
+def match(answers, cell, col, row, colour, similar, states=OK_STATES, flagged=None, edge=None, mask=None):
     """The answer note for CELL (90x90 BGR tile at COL, ROW read as COLOUR; None = any colour), or None.
 
     SIMILAR(cell, small) is the pixel test. STATES: the answered states that count. Returns (note, colour).
@@ -254,7 +254,9 @@ def match(answers, cell, col, row, colour, similar, states=OK_STATES, flagged=No
     (`question` of the answer, from recent()) inside every pixel limit of the guard, and the reader of rule a does not flag the live cell. FLAGGED: a function without arguments, True when the reader flags this cell on the
     live board (turn.ordinary gives it; the default None = nobody asked the reader: a provisional answer is refused). A refusal is written to `answers.guard`.
     Work order 155: EDGE is the state of the live board as turn.ordinary found it (see recent); mark_guard.live asks the edge form of that state. The answers must have
-    been judged for this state or a stricter one (`answers.edge`): a list that was judged for a looser board state gives no provisional answer."""
+    been judged for this state or a stricter one (`answers.edge`): a list that was judged for a looser board state gives no provisional answer.
+    Work order 155 round 2 (review 155, H1): mark_guard.live also asks the LIVE cell itself: it must look like a clean rune of the user (`clean` of the answer: the runes that
+    recent() read) for this board state. MASK: the pixels that rule a leaves out for this cell (turn.ordinary gives it)."""
     edge = edge_of(edge)
     for a in answers:
         if (a['col'], a['row']) == (col, row) and a['state'] in states and colour in (None, a['colour']):
@@ -268,7 +270,8 @@ def match(answers, cell, col, row, colour, similar, states=OK_STATES, flagged=No
                         if LOOSE.get(getattr(answers, 'edge', None), 0) > LOOSE.get(edge, 0):   # a list without a state (a plain list of a test) was judged with both forms
                             fine, why = False, 'mark guard: the provisional answer was judged for another board state than the one of this board'
                         else:
-                            fine, why = mark_guard.live(cell, a.get('question'), row == 4, flagged, **({'edge': edge} if edge else {}))
+                            fine, why = mark_guard.live(cell, a.get('question'), row == 4, flagged, **({'edge': edge} if edge else {}), mask=mask,
+                                                        rune=(a['colour'].lower(), a['state'], a['clean'].live(a['state'])))
                     except Exception as error:   # the guard itself cannot run: the answer does not count
                         fine, why = False, f'mark guard: it cannot run ({type(error).__name__}: {str(error)[:120]})'
                     if not fine:

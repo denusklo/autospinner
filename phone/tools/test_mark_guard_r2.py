@@ -16,7 +16,7 @@ import numpy as np
 import judge_store
 import mark_guard
 from test_judge import env, silent, EMULATOR, PHONE
-from test_mark_guard import Board, MARKED, NO_FLAG, OPEN, OUTLINED, PLAIN, dotted, solid, board_answers, special_cells, turn
+from test_mark_guard import Board, MARKED, NO_FLAG, OPEN, OUTLINED, PLAIN, dotted, rune, solid, board_answers, special_cells, turn
 
 
 class Outline(Board):
@@ -139,7 +139,7 @@ class Reader(Board):
             self.assertEqual(marks_, {})
             self.assertEqual(lines, ['cell 2,0: read as Water^, NOT passed to the solver, a provisional answer was refused: mark guard: the reader flags the cell on the live board; '
                                      'a provisional answer never stands in for the reader'])
-            with patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None, edge=None: OPEN):      # the twin: without the live part the answer names the cell
+            with patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None, edge=None, **_: OPEN):      # the twin: without the live part the answer names the cell
                 marks_, lines = self.enhanced()
             self.assertEqual(marks_, {(2, 0): 'w'})
         self.user(2, 0, 'water', 'enhanced')                                           # the word of the user names it, as before
@@ -186,7 +186,7 @@ class Live(Board):
         self.assertTrue(np.array_equal(mark_guard.question_cell(self.frame, 2, 2), self.SMALL[14]))
         crop = cv2.resize(self.TILES[14], (90, 90), interpolation=cv2.INTER_AREA)
         self.assertGreater(mark_guard.numbers(self.SMALL[14], crop)[2], turn.CELL_EDGE_LINE)
-        self.assertEqual(mark_guard.live(self.SMALL[14], mark_guard.question_cell(self.frame, 2, 2), flagged=NO_FLAG), OPEN)
+        self.assertEqual(mark_guard.live(self.SMALL[14], mark_guard.question_cell(self.frame, 2, 2), flagged=NO_FLAG, rune=rune('dark')), OPEN)
 
     def test_a_question_frame_that_cannot_be_read_opens_nothing(self):
         with patch.object(mark_guard, 'question_cell', side_effect=OSError('gone')):

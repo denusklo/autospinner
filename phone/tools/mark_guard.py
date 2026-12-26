@@ -167,7 +167,20 @@ def numbers(cell, example, bottom=False, mask=None, edge=None):
     return strong, count, line, bool(inside)
 
 
-def judge(cell, colour, state, clean, bottom=False, mask=None, edge=None):
+def weak_pixels(cell, example, bottom=False, mask=None):
+    """How far the 90x90 CELL is from the clean EXAMPLE: the pixels that differ by more than turn.CELL_WEAK, without the bottom band and the explained marks. turn.edge_line_ok
+    selects the NEAREST exemplar by the same count."""
+    turn, _ = _tools()
+    weak = turn.cell_difference(cell, example) > turn.CELL_WEAK
+    if bottom:
+        weak[turn.CELL_BOTTOM_BAND:] = False
+    own = turn.resolve_mask(mask, cell, example)
+    if own is not None:
+        weak[own] = False
+    return int(weak.sum())
+
+
+def judge(cell, colour, state, clean, bottom=False, mask=None, edge=None, shown='the picture', which=''):
     """(True, '') when the 90x90 BGR CELL looks like one of the CLEAN runes ([(colour name, BGR crop 180x180 or 90x90)]) of COLOUR; else (False, reason). The reason has the numbers
     of the nearest clean rune. MASK: the pixels of the explained marks (a boolean 90x90 array, or a function of (cell, example)); BOTTOM: the cell is in the bottom row.
     Every pixel test of rule a is held (round 2): ONE clean rune must be inside the strong limits, the bottom band, the faint limit and the strict edge line at once; then the
@@ -175,7 +188,8 @@ def judge(cell, colour, state, clean, bottom=False, mask=None, edge=None):
     board, and none on a board that differs as a whole.
     EDGE (work order 155): the state of the board of the answer, as turn.ordinary gives it (edge_form). 'none': no edge test (ONE clean rune inside the strong limits, the
     bottom band and the faint limit). 'shimmer': these, and the edge-line test for a shimmering board. Everything else, also None (the board is not known): both edge
-    forms, as before work order 155."""
+    forms, as before work order 155.
+    SHOWN, WHICH: the words for the picture and for the clean runes in a reason (judge_cell)."""
     turn, _ = _tools()
     form = edge_form(edge)
     if cell is None or getattr(cell, 'shape', None) != (90, 90, 3) or cell.dtype != np.uint8:
@@ -190,6 +204,7 @@ def judge(cell, colour, state, clean, bottom=False, mask=None, edge=None):
             mine.append(crop)
     if not mine:
         return False, f'{NAME}: the user has confirmed no clean {state} {colour} rune, so there is nothing to compare the picture with'
+    which = which or f'the nearest of {len(mine)} clean runes that the user confirmed'
     best, found = None, False
     for example in mine:
         strong, faint, weak, inside = numbers(cell, example, bottom, mask, form)
@@ -203,14 +218,34 @@ def judge(cell, colour, state, clean, bottom=False, mask=None, edge=None):
         _, (count, patch, line), faint, weak = best
         asked = f'limits {turn.CELL_MAX_STRONG}, {turn.CELL_MAX_BLOB}, {turn.CELL_MAX_LINE}, {MAX_FAINT}, {turn.CELL_EDGE_LINE}' if form == 'both' else (
             f'limits {turn.CELL_MAX_STRONG}, {turn.CELL_MAX_BLOB}, {turn.CELL_MAX_LINE}, {MAX_FAINT}; the strict edge line is not asked on this board: {BOARDS[form]}')
-        return False, (f'{NAME}: the picture is not a clean {state} {colour} rune: against the nearest of {len(mine)} clean runes that the user confirmed it has {count} strong '
+        return False, (f'{NAME}: {shown} is not a clean {state} {colour} rune: against {which} it has {count} strong '
                        f'pixels, a patch of {patch}, {line} in one line, {faint} faint pixels and {weak} weak pixels in one edge line ({asked}); '
                        f'a mark that no reader explains can be on it')
     if form != 'none' and not turn.edge_line_ok(cell, NAME, [(NAME, example) for example in mine], bottom=bottom, shimmer=True, mask=mask):
-        return False, (f'{NAME}: the picture is not a clean {state} {colour} rune: an edge line stands out against the nearest of {len(mine)} clean runes that the user confirmed '
+        return False, (f'{NAME}: {shown} is not a clean {state} {colour} rune: an edge line stands out against {which} '
                        f'(the edge-line test of rule a for a shimmering board: more than {turn.CELL_EDGE_STRONG_LINE} pixels over {turn.CELL_EDGE_STRONG} in one edge line); '
                        f'an outline that no reader explains can be on it')
     return True, ''
+
+
+def judge_cell(cell, colour, state, runes, bottom=False, mask=None, edge=None, shown='the cell'):
+    """(True, '') when the 90x90 CELL of a BOARD looks like the NEAREST of the clean RUNES of COLOUR; else (False, reason). Work order 155 round 2 (review 155, H1), for the live
+    cell (live) and for the cell of a question (asked). RUNES: [(colour, pictures)], each clean rune of the user with its one or two pictures (Clean.live). The nearest rune is
+    the one with the fewest weak pixels (weak_pixels: the count by which turn.edge_line_ok selects its exemplar). One of its pictures must hold every limit of `judge` at once,
+    with the edge form EDGE and the MASK of rule a. A farther rune does not count, because it can hide a mark: a clean rune from the other tone of the board is brighter along
+    its whole edge, and against it a line of contrast 88 stays under the strong threshold of 80."""
+    mine = [pictures for base, pictures in runes or () if str(base).lower() == str(colour).lower() and len(pictures)]
+    if not mine:
+        return judge(cell, colour, state, [], shown=shown)
+    if cell is None or getattr(cell, 'shape', None) != (90, 90, 3) or cell.dtype != np.uint8:
+        return False, f'{NAME}: {shown} cannot be read'
+    pictures = min(mine, key=lambda pictures: min(weak_pixels(cell, picture, bottom, mask) for picture in pictures))
+    fine, why = False, ''
+    for picture in pictures:
+        fine, why = judge(cell, colour, state, [(colour, picture)], bottom, mask, edge, shown, f'the nearest of {len(mine)} clean runes that the user confirmed')
+        if fine:
+            break
+    return fine, why
 
 
 def question_cell(path, col, row):
@@ -224,7 +259,7 @@ def question_cell(path, col, row):
     return turn.tiles(turn.drag.board(_half(path)[1]))[6 * row + col].copy()
 
 
-def live(cell, question, bottom=False, flagged=None, edge=None):
+def live(cell, question, bottom=False, flagged=None, edge=None, rune=None, mask=None):
     """(True, '') when a PROVISIONAL answer may open the LIVE 90x90 cell: the cell shows the picture of the QUESTION (question_cell: the same cell of the frame that the answer
     was given for) inside every pixel limit of the guard (the strong limits, the bottom band, the faint limit, the strict edge line), and the reader of rule a does not flag
     the cell on the live board. Rule b ties a saved answer to the live cell with the strong limits alone (turn.answer_pixels); for a provisional answer that is not enough: a
@@ -234,7 +269,10 @@ def live(cell, question, bottom=False, flagged=None, edge=None):
     EDGE (work order 155): the state of the live board, as turn.ordinary gives it (edge_form). 'none': the edge line of the live cell is not compared (rule a asks no edge
     form on a board that differs as a whole). 'shimmer': the edge line in the form for a shimmering board (at most turn.CELL_EDGE_STRONG_LINE pixels over
     turn.CELL_EDGE_STRONG in one edge line against the picture of the question). Everything else, also None: the strict edge line, as before. (Against ONE picture the
-    strict form holds the other one: a pixel over 16 is a pixel over 8, and the limit 10 is under 15.)"""
+    strict form holds the other one: a pixel over 16 is a pixel over 8, and the limit 10 is under 15.)
+    RUNE (work order 155 round 2; review 155, H1): what the answer says and what the cell must look like: (colour, state, the clean runes of the user for that state in the
+    size of the live board: Clean.live). The LIVE cell itself must look like the nearest of them (judge_cell), with the edge form of this board. None = the caller did not give
+    the clean runes: refused. MASK: the pixels that rule a leaves out for this cell (GO and END sparks, brackets), for this comparison only. This is asked last."""
     turn, _ = _tools()
     form = edge_form(edge)
     for picture in (cell, question):
@@ -254,7 +292,27 @@ def live(cell, question, bottom=False, flagged=None, edge=None):
         return False, f'{NAME}: the reader was not asked about the live cell; a provisional answer never stands in for the reader'
     if flagged():
         return False, f'{NAME}: the reader flags the cell on the live board; a provisional answer never stands in for the reader'
-    return True, ''
+    if rune is None:
+        return False, f'{NAME}: the live cell was not compared with a clean rune of the user; the picture of the question alone opens nothing'
+    colour, state, clean = rune
+    return judge_cell(cell, colour, state, clean, bottom, mask, edge, 'the live cell')
+
+
+def asked(review, record, clean, edge=None):
+    """The ask flow (counts; work order 155 round 2): (True, '') when the CELL of the frame of the question, in the size of the live board (question_cell), is a clean rune as
+    `live` asks it of a live cell: judge_cell against the clean runes of the user (CLEAN: a Clean), with the edge form EDGE and with the marks of the frame taken out.
+    `verdict` judges the crop of the item. That crop is softer than the capture: a line of one pixel keeps about 88 % of its contrast there, a dot 77 %. So a thin outline can
+    pass `verdict`, and rule b then stops on the live cell. A record with another state than normal or enhanced is not judged. Raises when the frame cannot be read."""
+    import review_queue as q
+    state = state_of(record)
+    if state is None:
+        return True, ''
+    meta = q.item(Path(review), record['key'])
+    path, col, row = meta['files']['pre'], meta['col'], meta['row']
+    mask, why = explained(frame_marks(path), col, row)
+    if why:
+        return False, why
+    return judge_cell(question_cell(path, col, row), record['base'], state, clean.live(state), row == 4, mask, edge, 'the cell of the question, in the size of the live board,')
 
 
 def _half(path):
@@ -402,6 +460,8 @@ def counts(review, record, listed=()):
         clean = Clean(review)
         edge = question_form(review, record)
         fine, why = verdict(review, record, clean, edge)
+        if fine:
+            fine, why = asked(review, record, clean, edge)   # round 2: what rule b asks of the live cell, here of the cell of the question
         if not fine:
             return False, why
         import judge_store
@@ -432,16 +492,49 @@ def question_form(review, record):
 
 class Clean:
     """The clean runes of the user for one review folder, read once and only when a record must be judged: CLEAN(state) -> [(colour, crop)]. It reads the user's answers through
-    known_states.KnownStates WITHOUT any provisional answer (a provisional answer is never an example)."""
+    known_states.KnownStates WITHOUT any provisional answer (a provisional answer is never an example). CLEAN.live(state) -> the same runes for a cell of a board."""
 
     def __init__(self, review):
-        self.review, self.rules = review, None
+        self.review, self.rules, self.cells = review, None, {}
 
-    def __call__(self, state):
+    def read(self):
         if self.rules is None:
             import known_states
             self.rules = known_states.user_only(self.review)
-        return self.rules.clean_exemplars(state)
+        return self.rules
+
+    def __call__(self, state):
+        return self.read().clean_exemplars(state)
+
+    def live(self, state):
+        """[(colour, pictures)] for a cell in the size of the live board (judge_cell; work order 155 round 2): the 90x90 pictures of each clean rune. The first one is its reduced
+        crop. The crop of an item is cut from the DOUBLED frame, so for a half-size frame the reduced crop is softer than the capture: up to 14 weak pixels in one edge line with
+        no change at all. Such a rune has a second picture: its cell on the frame that the answer cites (question_cell). For a full-size frame the two are equal."""
+        if state not in self.cells:
+            out = []
+            for colour, crop, place in self.read().clean_places(state):
+                small, cell = cv2.resize(crop, (90, 90), interpolation=cv2.INTER_AREA), _cell_of(place)
+                out.append((colour, (small,) if cell is None or np.array_equal(cell, small) else (small, cell)))
+            self.cells[state] = out
+        return self.cells[state]
+
+
+def _cell_of(place):
+    """The cell of a clean rune on the frame of its answer, in the form of the live board, or None: no local item, a full-size frame (the reduced crop is that cell), a frame
+    that cannot be read or that is no longer the frame of the answer (the hash of the cell, board_answers.pre_cell_hash). PLACE: see known_states.KnownStates.clean_places."""
+    if place is None:
+        return None
+    pixels, path, col, row = place
+    _tools()
+    import board_answers
+    try:
+        with open(path, 'rb') as file:
+            head = file.read(24)
+        if head[16:24] != (540).to_bytes(4, 'big') + (1170).to_bytes(4, 'big') or board_answers.pre_cell_hash(Path(path), 6 * row + col) != pixels:
+            return None
+        return question_cell(path, col, row)
+    except (OSError, ValueError, IndexError, cv2.error):
+        return None
 
 
 def line(record, why, cell=None):

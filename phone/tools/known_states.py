@@ -81,7 +81,7 @@ def crop_hash(raw):
     return sha(crop.tobytes())
 
 
-def user_answers(review, public, portable, skipped=None, crops=None, provisional=None, provisional_out=None):
+def user_answers(review, public, portable, skipped=None, crops=None, provisional=None, provisional_out=None, places=None):
     """Yield (sample, time, pixels, base, state, handling) of every valid local and portable user answer.
 
     Work order 76: PROVISIONAL is a list of (record, row) from judge_store.usable (the judge answers that the policy lets count on this
@@ -92,7 +92,8 @@ def user_answers(review, public, portable, skipped=None, crops=None, provisional
     match the frame, an inconsistent row) is skipped ALONE. It is appended to SKIPPED as (key, reason) and its sample is
     blocked, so no older answer of the same cell takes its place. The other answers stay usable. (Before, one overwritten
     source frame, found live as arena-t1/f2.png, made the whole store invalid and every drag was refused.)
-    CROPS (a dict, optional) receives {pixel hash: PNG bytes} of every answer that is yielded: the exemplars of the kinds."""
+    CROPS (a dict, optional) receives {pixel hash: PNG bytes} of every answer that is yielded: the exemplars of the kinds.
+    PLACES (a dict, optional, work order 155 round 2) receives {pixel hash: (frame path, col, row)} of every local answer of the user whose crop is in CROPS: where its picture was cut from."""
     @lru_cache(maxsize=4)
     def source_pixels(path, frame_hash):
         return tuple(sha(cell.tobytes()) for cell in cells(frame(Path(path), True)))
@@ -140,6 +141,8 @@ def user_answers(review, public, portable, skipped=None, crops=None, provisional
                 provisional_out[sample] = prov
             if crops is not None and not prov:   # a provisional answer is never an exemplar
                 crops[pixels] = (review / 'items' / key / 'crop.png').read_bytes()
+                if places is not None:
+                    places[pixels] = str(meta['files']['pre']), meta['col'], meta['row']
         except (OSError, ValueError, KeyError, TypeError, cv2.error) as error:
             if sample is not None:
                 blocked.add(sample)
@@ -179,6 +182,7 @@ class KnownStates:
         self.conflicts = set()
         self.skipped = []   # (item key, reason) of every local answer that was skipped alone (work order 62)
         self._crops = {}    # pixel hash -> PNG bytes of the answered crops (the exemplars of the kinds)
+        self._places = {}   # work order 155 round 2: pixel hash -> (frame path, col, row) of the local answers in _crops (clean_places)
         self.device_class = ''
         self.provisional_notes = []   # one line per provisional answer that was used
         self._context, self._notify, self._noted = context, notify, set()
@@ -201,7 +205,7 @@ class KnownStates:
         portable = catalogue(public)
         used = {}
         extra = []   # the provisional answers: added after the user answers, only where they do not conflict
-        for sample, when, pixels, base, state, handling in user_answers(review, public, portable, self.skipped, self._crops, provisional or None, used):
+        for sample, when, pixels, base, state, handling in user_answers(review, public, portable, self.skipped, self._crops, provisional or None, used, self._places):
             stamp = datetime.fromisoformat(when or '')
             if stamp.utcoffset() is None:
                 raise ValueError('Missing user answer time offset.')
@@ -341,6 +345,12 @@ class KnownStates:
         """[(base, BGR 180x180 crop)] of the CLEAN runes of STATE for the mark guard (work order 148): the user's own answers whose state set is exactly {STATE}, for a rune
         colour, whose own handling is the normal one (an answer `normal / unknown` or `normal / do not touch` is no clean example), without a conflict. Never a provisional
         answer: _crops holds the pixels of user answers only."""
+        return [(base, crop) for base, crop, _ in self.clean_places(state)]
+
+    def clean_places(self, state):
+        """clean_exemplars with the place of each picture: [(base, BGR 180x180 crop, (pixel hash, frame path, col, row))]; None in the place of an answer that has no local
+        item (a portable row of the catalogue: its crop is all there is). Work order 155 round 2: mark_guard.Clean.live reads the cell of that frame in the form of the live
+        board."""
         out = []
         for pixels, keys in self.by_crop.items():
             if len(keys) != 1 or pixels not in self._crops or self._crop_handlings.get(pixels) != {ORDINARY}:
@@ -350,7 +360,7 @@ class KnownStates:
                 continue
             crop = cv2.imdecode(np.frombuffer(self._crops[pixels], np.uint8), cv2.IMREAD_COLOR)
             if crop is not None and crop.shape == (180, 180, 3):
-                out.append((base, crop))
+                out.append((base, crop, (pixels, *self._places[pixels]) if pixels in self._places else None))
         return out
 
     def exemplars(self, state):

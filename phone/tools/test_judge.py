@@ -114,7 +114,8 @@ class Store(unittest.TestCase):
         if not self.GUARD:
             import mark_guard
             for guard in (patch.object(mark_guard, 'verdict', lambda review, record, clean_of, edge=None: (True, '')),
-                          patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None, edge=None: (True, ''))):   # round 2: the live part of the guard (rule b)
+                          patch.object(mark_guard, 'asked', lambda review, record, clean, edge=None: (True, '')),   # work order 155 round 2: the cell of the question (the ask flow)
+                          patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None, edge=None, **_: (True, ''))):   # round 2: the live part of the guard (rule b)
                 guard.start()
                 self.addCleanup(guard.stop)
         self.review = self.tmp / 'review'

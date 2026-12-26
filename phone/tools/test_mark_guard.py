@@ -51,6 +51,11 @@ OPEN = (True, '')
 NO_FLAG = lambda: False   # noqa: E731  the reader of rule a flags nothing on the live board (the argument `flagged` of board_answers.match and mark_guard.live)
 
 
+def rune(colour, clean=CLEAN, state='normal'):
+    """The argument `rune` of mark_guard.live (work order 155 round 2): what the answer says, and the clean runes of the user (here one picture each) that the live cell must look like."""
+    return colour, state, [(name, (picture,)) for name, picture in clean or ()]
+
+
 def dotted(cell, contrast, lines=(2, 87)):
     """CELL with a dotted outline: one pixel brighter by CONTRAST every 5 pixels in the columns LINES (the outline of review 148, M1, and of turn.py: work orders 52, 57, 62)."""
     out = cell.astype(np.int16)

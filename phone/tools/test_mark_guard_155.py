@@ -5,8 +5,9 @@ differs from its gallery as a whole. Round 2 of order 148 asked both forms alway
 form of that state. Where the board is not known (the cover, the 10-minute window, a caller with no state) both forms stay.
 
   Forms      the rule on pictures: each made outline and each recorded marked cell under each board state; the guard against the real tests of rule a for that state.
-  LiveForms  the live part (mark_guard.live) under each board state.
-The other files of this order (each one a fast test file): test_mark_guard_155_gate.py, test_mark_guard_155_ask.py, test_mark_guard_155_subset.py.
+  LiveForms  the live part (mark_guard.live) under each board state. Round 2 (review 155, H1): the live cell itself against the NEAREST clean rune of the user.
+The other files of this order (each one a fast test file): test_mark_guard_155_gate.py, test_mark_guard_155_h1.py (round 2: the finding at the gate and in the ask flow),
+test_mark_guard_155_ask.py, test_mark_guard_155_subset.py.
 No phone, no model call, no recordings: every test runs from the tracked fixtures.
 """
 import unittest
@@ -19,7 +20,7 @@ import judge_policy
 import judge_store
 import mark_guard
 from test_judge import env, silent, EMULATOR, FAKE, PHONE
-from test_mark_guard import Board, CELL, CLEAN, INFO, MARKED, META, NO_FLAG, OPEN, OUTLINED, PLAIN, WEATHERED, dotted, made, solid, LIMITS, only, board_answers, marks, turn
+from test_mark_guard import Board, CELL, CLEAN, INFO, MARKED, META, NO_FLAG, OPEN, OUTLINED, PLAIN, WEATHERED, dotted, made, rune, solid, LIMITS, only, board_answers, marks, turn
 
 STATES = ('strict', 'shimmer', 'none')          # the words of turn.ordinary for the state of its board
 LOOSE = dict(strict=0, shimmer=1, none=2)
@@ -68,7 +69,7 @@ class Forms(unittest.TestCase):
                 ok, why = mark_guard.judge(OUTLINES['dotted 32'], 'water', 'normal', CLEAN, edge=unknown)     # a state that the guard does not know asks both forms
                 self.assertFalse(ok)
                 self.assertIn('18 weak pixels in one edge line (limits 45, 40, 14, 400, 10)', why)
-                self.assertFalse(mark_guard.live(OUTLINES['dotted 32'], WATER, flagged=NO_FLAG, edge=unknown)[0])
+                self.assertFalse(mark_guard.live(OUTLINES['dotted 32'], WATER, flagged=NO_FLAG, edge=unknown, rune=rune('water'))[0])
         self.assertEqual([board_answers.edge_of(word) for word in ('none', 'shimmer')], ['none', 'shimmer'])
         self.assertEqual([board_answers.edge_of(word, board=False) for word in ('none', 'shimmer')], [None, None])   # no board (the 10-minute window): no state
 
@@ -156,21 +157,101 @@ class Forms(unittest.TestCase):
 
 
 class LiveForms(unittest.TestCase):
-    """The live part: the live cell against the cell of the frame of the question, with the edge form of the LIVE board."""
+    """The live part: the live cell against the cell of the frame of the question and against the nearest clean rune of the user, with the edge form of the LIVE board."""
+
+    RUNE = rune('water', [('water', WATER)])
 
     def test_an_outline_that_came_after_the_question_under_each_board_state(self):
         for name, strict, shimmer, none in (('dotted 32', False, False, True), ('dotted 64', False, False, True), ('solid 64', False, False, True), ('dotted 14', False, True, True),
                                             ('dotted 8', True, True, True)):
             for state, expected in zip(STATES, (strict, shimmer, none)):
                 with self.subTest(outline=name, state=state):
-                    ok, why = mark_guard.live(OUTLINES[name], WATER, flagged=NO_FLAG, edge=state)
+                    ok, why = mark_guard.live(OUTLINES[name], WATER, flagged=NO_FLAG, edge=state, rune=self.RUNE)
                     self.assertEqual(ok, expected, why)
                     self.assertEqual(ok, rule_a(OUTLINES[name], 'water', state, clean=[('water', WATER)]))      # as rule a decides the live cell against that one picture
                     if not ok:
                         self.assertIn('the live cell is not the picture that the provisional answer was given for', why)
-            self.assertEqual(mark_guard.live(OUTLINES[name], WATER, flagged=NO_FLAG)[0], strict)
-        self.assertIn('an edge line stands out', mark_guard.live(OUTLINES['dotted 32'], WATER, flagged=NO_FLAG, edge='shimmer')[1])
-        self.assertIn('18 weak pixels in one edge line', mark_guard.live(OUTLINES['dotted 32'], WATER, flagged=NO_FLAG, edge='strict')[1])
+            self.assertEqual(mark_guard.live(OUTLINES[name], WATER, flagged=NO_FLAG, rune=self.RUNE)[0], strict)
+        self.assertIn('an edge line stands out', mark_guard.live(OUTLINES['dotted 32'], WATER, flagged=NO_FLAG, edge='shimmer', rune=self.RUNE)[1])
+        self.assertIn('18 weak pixels in one edge line', mark_guard.live(OUTLINES['dotted 32'], WATER, flagged=NO_FLAG, edge='strict', rune=self.RUNE)[1])
+
+    def test_an_outline_that_the_question_showed_too_is_judged_against_the_clean_rune(self):
+        """Round 2. The question and the live board show the SAME outline, so the comparison with the question says yes. Only the clean rune of the user is left: the answer is the
+        one that rule a gives for the live cell with that clean rune in its gallery."""
+        opened = {state: [] for state in STATES}
+        window = {**OUTLINES, **{f'dotted {c}': dotted(WATER, c) for c in (80, 88, 96, 120)}, **{f'solid {c}': solid(WATER, c) for c in (72, 88, 104)}}
+        for name, cell in window.items():
+            for state in STATES:
+                with self.subTest(outline=name, state=state):
+                    ok, why = mark_guard.live(cell, cell, flagged=NO_FLAG, edge=state, rune=self.RUNE)
+                    self.assertEqual(ok, rule_a(cell, 'water', state, clean=[('water', WATER)]), why)
+                    if ok:
+                        opened[state].append(name)
+                    else:
+                        self.assertTrue(why.startswith('mark guard: the live cell is not a clean normal water rune: '), why)
+        self.assertEqual(sorted(opened['strict']), sorted(FLOOR))
+        self.assertEqual(sorted(set(window) - set(opened['none'])), ['dotted 120', 'dotted 88', 'dotted 96', 'solid 104', 'solid 88'])     # over 80 levels: a strong line
+
+    def test_the_nearest_clean_rune_decides_and_not_a_far_one_that_hides_the_mark(self):
+        """The one case of review 155 that a comparison with ANY clean rune left open (arena-1209/z7 0,2, a line of contrast 88 round a Wood rune): a clean rune from the other tone
+        of the board is brighter along its whole edge, so the line is less than 80 levels brighter than that rune. The clean rune of the same look shows the whole line."""
+        edge = np.ones((90, 90, 1), np.int16)
+        edge[6:84, 6:84] = 0
+        other_tone = np.clip(WATER.astype(np.int16) + 17 * edge, 0, 255).astype(np.uint8)
+        clean = [('water', other_tone), ('water', WATER)]
+        ring = solid(WATER, 88)
+        self.assertEqual(mark_guard.judge(ring, 'water', 'normal', clean, edge='none'), OPEN)                    # any clean rune: the far one hides the line
+        self.assertLess(mark_guard.weak_pixels(ring, WATER), mark_guard.weak_pixels(ring, other_tone))
+        ok, why = mark_guard.live(ring, ring, flagged=NO_FLAG, edge='none', rune=rune('water', clean))
+        self.assertFalse(ok)
+        self.assertIn('the live cell is not a clean normal water rune: against the nearest of 2 clean runes that the user confirmed it has', why)
+        for plain in (WATER, other_tone):                                                                       # a plain rune of either tone still opens
+            self.assertEqual(mark_guard.live(plain, plain, flagged=NO_FLAG, edge='none', rune=rune('water', clean)), OPEN)
+
+    def test_a_mark_that_is_brighter_at_the_turn_than_at_the_question(self):
+        """Round 2, cause 2 of the finding: a line of contrast 72 at the question (under the floor of rule a) and of contrast 136 at the turn. Each step is inside the limits; the live
+        cell against a clean rune is not."""
+        asked, now = solid(WATER, 72), solid(WATER, 136)
+        self.assertEqual(guard(asked, 'water', 'none'), OPEN)                                                    # the question alone counts, as rule a takes that picture
+        ok, why = mark_guard.live(now, asked, flagged=NO_FLAG, edge='none', rune=self.RUNE)
+        self.assertFalse(ok)
+        self.assertTrue(why.startswith('mark guard: the live cell is not a clean normal water rune: '), why)
+        with patch.object(mark_guard, 'judge_cell', lambda *_: OPEN):                                            # the twin: without this comparison it opens (the state before round 2)
+            self.assertEqual(mark_guard.live(now, asked, flagged=NO_FLAG, edge='none', rune=self.RUNE), OPEN)
+
+    def test_a_caller_that_gives_no_clean_rune_opens_nothing(self):
+        for state in STATES:
+            self.assertEqual(mark_guard.live(WATER, WATER, flagged=NO_FLAG, edge=state),
+                             (False, 'mark guard: the live cell was not compared with a clean rune of the user; the picture of the question alone opens nothing'))
+            for clean in (None, [], [('fire', CELL['clean-fire'])]):
+                self.assertIn('the user has confirmed no clean normal water rune', mark_guard.live(WATER, WATER, flagged=NO_FLAG, edge=state, rune=rune('water', clean))[1])
+            self.assertIn('no clean enhanced water rune', mark_guard.live(WATER, WATER, flagged=NO_FLAG, edge=state, rune=rune('water', [], 'enhanced'))[1])
+
+    def test_one_picture_of_the_nearest_rune_must_hold_every_limit(self):
+        """A clean rune of a half-size capture has two pictures (Clean.live). The cell passes when ONE of them holds every limit at once. The pictures of a farther rune do not help."""
+        soft = cv2.resize(cv2.resize(CELL['clean-dark'], (180, 180), interpolation=cv2.INTER_CUBIC), (90, 90), interpolation=cv2.INTER_AREA)
+        dark = CELL['clean-dark']
+        judged = lambda *runes: mark_guard.judge_cell(dark, 'dark', 'normal', [('dark', pictures) for pictures in runes])   # noqa: E731
+        self.assertFalse(judged((soft,))[0])                                                                     # the softer picture alone: over 10 weak pixels in one edge line
+        self.assertEqual(judged((soft, dark)), OPEN)
+        self.assertEqual(judged((dark,)), OPEN)
+        far = np.clip(dark.astype(np.int16) + 30, 0, 255).astype(np.uint8)
+        self.assertFalse(judged((far,))[0])
+        self.assertEqual(judged((far,), (soft, dark)), OPEN)
+        self.assertFalse(mark_guard.judge_cell(far, 'dark', 'normal', [('dark', (soft, dark))])[0])
+        for bad in (None, np.zeros((180, 180, 3), np.uint8), dark.astype(np.float32)):
+            self.assertIn('cannot be read', mark_guard.judge_cell(bad, 'dark', 'normal', [('dark', (dark,))])[1])
+        self.assertIn('no clean normal dark rune', mark_guard.judge_cell(dark, 'dark', 'normal', [('dark', ()), ('water', (WATER,))])[1])
+
+    def test_the_mask_of_rule_a_counts_for_the_clean_rune_only(self):
+        """A spark that lies in the mask of rule a is left out when the live cell is held against the clean rune. The comparison with the question has no mask, as before."""
+        spark = WATER.copy()
+        spark[10:20, 60:70] = (0, 0, 255)
+        mask = np.zeros((90, 90), bool)
+        mask[5:25, 55:75] = True
+        self.assertEqual(mark_guard.live(spark, spark, flagged=NO_FLAG, edge='none', rune=self.RUNE, mask=mask), OPEN)
+        self.assertIn('the live cell is not a clean normal water rune', mark_guard.live(spark, spark, flagged=NO_FLAG, edge='none', rune=self.RUNE)[1])
+        self.assertIn('the live cell is not the picture that the provisional answer was given for', mark_guard.live(spark, WATER, flagged=NO_FLAG, edge='none', rune=self.RUNE, mask=mask)[1])
 
     def test_a_mark_that_is_no_edge_line_is_refused_on_every_board(self):
         tint = WATER.copy()
@@ -179,18 +260,18 @@ class LiveForms(unittest.TestCase):
         burst[30:60, 30:60] = CELL['weathered-water'][30:60, 30:60]
         for state in STATES:
             for name, cell in (('tint', tint), ('burst', burst), ('weathered', CELL['weathered-water']), ('another rune', CELL['clean-fire'])):
-                ok, why = mark_guard.live(cell, WATER, flagged=NO_FLAG, edge=state)
+                ok, why = mark_guard.live(cell, WATER, flagged=NO_FLAG, edge=state, rune=self.RUNE)
                 self.assertFalse(ok, (name, state))
                 self.assertIn('the live cell is not the picture', why)
 
     def test_the_reader_holds_on_every_board(self):
         for state in STATES:
-            self.assertEqual(mark_guard.live(WATER, WATER, flagged=NO_FLAG, edge=state), OPEN)
-            self.assertIn('the reader flags the cell on the live board', mark_guard.live(WATER, WATER, flagged=lambda: True, edge=state)[1])
-            self.assertIn('the reader was not asked', mark_guard.live(WATER, WATER, edge=state)[1])
+            self.assertEqual(mark_guard.live(WATER, WATER, flagged=NO_FLAG, edge=state, rune=self.RUNE), OPEN)
+            self.assertIn('the reader flags the cell on the live board', mark_guard.live(WATER, WATER, flagged=lambda: True, edge=state, rune=self.RUNE)[1])
+            self.assertIn('the reader was not asked', mark_guard.live(WATER, WATER, edge=state, rune=self.RUNE)[1])
             for bad in (None, np.zeros((180, 180, 3), np.uint8)):
-                self.assertFalse(mark_guard.live(bad, WATER, flagged=NO_FLAG, edge=state)[0])
-                self.assertFalse(mark_guard.live(WATER, bad, flagged=NO_FLAG, edge=state)[0])
+                self.assertFalse(mark_guard.live(bad, WATER, flagged=NO_FLAG, edge=state, rune=self.RUNE)[0])
+                self.assertFalse(mark_guard.live(WATER, bad, flagged=NO_FLAG, edge=state, rune=self.RUNE)[0])
 
 
 class Spy:
@@ -204,9 +285,9 @@ class Spy:
             self.verdict.append(edge)
             return real_verdict(review, record, clean_of, edge)
 
-        def live(cell, question, bottom=False, flagged=None, edge=None):
+        def live(cell, question, bottom=False, flagged=None, edge=None, **more):
             self.live.append(edge)
-            return real_live(cell, question, bottom, flagged, edge)
+            return real_live(cell, question, bottom, flagged, edge, **more)
         for name, spy in (('verdict', verdict), ('live', live)):
             patcher = patch.object(mark_guard, name, spy)
             patcher.start()

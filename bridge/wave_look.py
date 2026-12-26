@@ -11,8 +11,9 @@ HP bars, so `the same bar places, every bar full and another enemy picture` (a `
 made of recorded frames, over HTTP). The count was the only witness there, and nobody has proven on the phone that it steps before the next enemy shows. So now:
   * an `unsure` or a `yes` of the rule is never made `the same wave` by a count, an icon or anything else. Auto-wave stops, or the service asks for another capture, which is judged from zero;
   * a `yes` of the tools on THEIR bars stays `yes` when the service reads `unsure` (judge_frames);
-  * the digits of the counts are still read (counter.py), but only as a NOTE for the log and for the text of the stop (`note`): `counter` = the rule says that a count stepped and its digits are the
-    same (the scene behind the numbers moved), `coins` = the picture changed, every bar is at its place and not higher, and the digits are the same. is_same never reads the note. After a phone
+  * the digits of the counts are still read (counter.py), but only as a NOTE for the log (`note`) and for the text of the stop (`digits`): `counter` = the rule says that a count stepped and its digits are
+    the same (the scene behind the numbers moved), `coins` = the picture changed, every bar is at its place and not higher, and the digits are the same, `coins_yes` (issue #113) = the rule says that this is
+    another enemy, and the digits are the same: a count that had not stepped yet, or a rule that was wrong. is_same never reads the two. After a phone
     session the two frames of each note can be looked at: that is the evidence that a later order needs before a count may decide anything.
 The cost on the recorded moves of one wave (REPORT, work order 130 round 2): `plan`, `confirm` and `result` all go on for 122 of 238 stage moves (round 1: 140; before this order: 90).
 
@@ -60,20 +61,21 @@ def _fingerprints(frame, arena):
 
 
 def judge_frames(before, after, arena=False, moved=True, near=False, earlier=None):
-    """wave_change.Verdict of two frames: the rule of the tools on the HP bars as the service reads them, and nothing else. `note` ('' | 'counter' | 'coins') is what the digits of the two counts would
-    say (the module text); no answer depends on it. ARENA and MOVED as in wave_change.judge.
+    """wave_change.Verdict of two frames: the rule of the tools on the HP bars as the service reads them, and nothing else. `digits` is what counter.same says of the two counts (None in the arena), and `note`
+    ('' | 'counter' | 'coins' | 'coins_yes') is what they would say against the rule (the module text); no answer depends on the note. ARENA and MOVED as in wave_change.judge.
     NEAR (work order 167): the caller knows that nothing but this one move, or nothing at all, lies between the two frames; then the bars are a witness for the same enemy (wave_change.by_the_bar).
     EARLIER: another capture of the same untouched screen as BEFORE (the planning frame of the move): a sign that turns can hide the end of a bar on one of the two (`_together`).
     The verdict also has BEFORE (every bar before the move), KNOWN (each of them has a number or limits), NOW (the fingerprint of AFTER) and HELD (only the counts could not be read)."""
     (plain_old, old), (plain_now, now) = _fingerprints(before, arena), _fingerprints(after, arena)
     if near and earlier is not None and not arena:
         old = _together(old, _fingerprints(earlier, arena)[1])
-    verdict = wave_change.judge(old, now, arena=arena, moved=moved, near=near, digits=counter.same(before, after) if near and not arena else None)
+    digits = None if arena else counter.same(before, after)
+    verdict = wave_change.judge(old, now, arena=arena, moved=moved, near=near, digits=digits if near else None)
     if verdict.changed == 'unsure' and not (near and wave_change.surely_damaged(now)):   # a bar that only the service calls unreadable (a third one: gods-night/b m42) must not hide that the tools see another wave
         tools = wave_change.judge(plain_old, plain_now, arena=arena, moved=moved)
         if tools.changed == 'yes':
             verdict = tools
-    verdict.note = _note(before, after, verdict, arena)
+    verdict.digits, verdict.note = digits, _note(verdict, digits)
     verdict.held = verdict.held and counter.same(before, before) is True   # a stage without counts has nothing to show on another capture
     verdict.now, verdict.before = now, wave_change.stack_of(old)   # the fingerprint of AFTER (`bar_rests`), and every bar before the move, also those that EARLIER completed
     verdict.known = wave_change.readable(verdict.before) or (bool(old['limits']) and None not in old['limits'])   # another capture after the move can still say something (`again`)
@@ -114,10 +116,12 @@ def _together(last, first):
     return dict(last, bars=bars, stack=stack, limits=limits)
 
 
-def _note(before, after, verdict, arena):
-    """'counter' or 'coins' when the rule does NOT say `the same wave`, the HP-bar answer is `same` and the digits of both counts are the same on the two frames; else ''. A note for the log and for
-    the text of a stop. It is no witness (the module text)."""
-    if arena or verdict.changed != 'unsure' or verdict.sub_wave != 'same' or verdict.code not in ('counter', 'between', 'picture') or not counter.same(before, after):
+def _note(verdict, digits):
+    """'counter' or 'coins' when the rule does NOT say `the same wave`, the HP-bar answer is `same` and the digits of both counts are the same on the two frames (DIGITS); 'coins_yes' when the rule says `another
+    enemy` beside the same digits; else ''. A note for the log. It is no witness (the module text)."""
+    if digits and verdict.changed == 'yes':
+        return 'coins_yes'
+    if not digits or verdict.changed != 'unsure' or verdict.sub_wave != 'same' or verdict.code not in ('counter', 'between', 'picture'):
         return ''
     return 'counter' if verdict.code == 'counter' else 'coins'
 

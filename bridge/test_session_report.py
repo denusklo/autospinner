@@ -712,6 +712,9 @@ class RealService(unittest.TestCase):
         true, said = self.names()
         self.assertEqual((len(true), said), (1, true))
         self.assertRegex(' '.join(true[0]), r'^drag-gate-\d{19}\.post\.raw NOT SAVED$')
+        rig.auto(rig.shot(100, **look))   # another enemy with a full bar beside the same counts (issue #113)
+        rig.app.confirm(rig.app.plan(rig.shot(100, **look))['plan'], lambda: rig.shot(100, art=200, **look))
+        self.assertEqual([text.partition(' AND ')[0] for _, _, word, text in session_report.Session(rig.session.folder).events() if word == 'note'], ['coins_yes: t001.ref.raw'])
 
 
 class Words(unittest.TestCase):

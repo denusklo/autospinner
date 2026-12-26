@@ -1136,7 +1136,7 @@ class Looks(Http):
                 self.assertIsNone(self.session.move)   # no move is open: the result with the new enemy at 60 percent, which round 1 called `same` with `may_continue`, has nothing to judge
                 self.assertEqual(self.app.result(plan, self.shot(60, other_board(), **live))['refused']['code'], 'plan_gone')
                 self.assertEqual(self.app.plan(self.shot(100, **look))['refused']['code'], 'auto_stopped')
-        self.assertNotIn('a reading that decides nothing', self.log())   # a `yes` of the rule has no note
+                self.assertEqual('bridge | a reading that decides nothing: `coins_yes`' in self.log(), live.get('count') == (1, 250))   # issue #113: the pair that a phone session must find has its own line
         self.auto(self.shot(100, **look))   # the control: the same enemy
         self.assertTrue(self.app.confirm(self.app.plan(self.shot(100, **look))['plan'], lambda: self.shot(100, **look))['go'])
 
@@ -1174,6 +1174,12 @@ class Looks(Http):
         self.assertEqual(answer['auto'], dict(may_continue=False, reason=answer['auto']['reason'], code='count_scene', phone=phone_texts.STOPS['count_scene']), answer)
         self.assertIn('a reading that decides nothing: `counter`', self.log())
         self.assertEqual(self.app.plan(self.shot(80, other_board(), **still))['refused']['code'], 'wave_unsure')
+        # Issue #113: no digits can be read (a practice stage). The text said `The coin count went up: an enemy died.`, and nobody had read that
+        self.auto(raw(scene(filled(80), 45)))
+        plan = self.go(raw(scene(filled(80), 45)), raw(scene(filled(80), 45)))
+        answer = self.after(plan, raw(scene(filled(60), 230), other_board()))
+        self.assertEqual((answer['wave'], answer['auto']['code'], answer['auto']['phone']), ('unknown', 'count_scene', phone_texts.STOPS['count_scene']), answer)
+        self.assertNotIn('a reading that decides nothing', self.log())
 
     def test_a_real_step_of_a_count_stops(self):
         """gods-night/b p1: the next wave had the same two enemies with full bars at the same places. Only the coin count told the two waves apart."""

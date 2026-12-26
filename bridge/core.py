@@ -1603,7 +1603,7 @@ class Bridge:
             alive = verdict.changed == 'no' and verdict.code == 'same' and not verdict.bar_changed and any(enemy.active(lower, upper) == 0 for _, _, lower, upper in bars[1])
             return 'last_hit' if alive else 'bar_ended'
         if verdict.code == 'counter':
-            return 'count_scene' if verdict.note == 'counter' else 'count_stepped'   # the same digits: the text for the phone must not say that an enemy died
+            return 'count_stepped' if verdict.digits is False else 'count_scene'   # the same digits, or digits that nobody can read (a practice stage has none): the text for the phone must not say that an enemy died (issue #113)
         if verdict.code in ('between', 'picture'):
             return 'picture_moved'
         if verdict.sub_wave == 'unknown':

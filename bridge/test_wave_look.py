@@ -201,12 +201,13 @@ class Judge(unittest.TestCase):
         return out
 
     def test_another_enemy_with_the_same_counts(self):
-        """The High row. Two captures without a move: the same bar place, a full bar before and after, another enemy picture, and the same digits in both counts. Round 1 said `the same wave`."""
+        """The High row. Two captures without a move: the same bar place, a full bar before and after, another enemy picture, and the same digits in both counts. Round 1 said `the same wave`. The note says that it was
+        this pair (issue #113)."""
         one, two = shot(100, count=COUNT), shot(100, count=COUNT, art=200)
         for moved in (False, True):
-            self.assertEqual(self.said(self.judge(one, two, moved=moved)), ('yes', 'picture', 'same' if not moved else 'unknown', '', False), moved)
+            self.assertEqual(self.said(self.judge(one, two, moved=moved)), ('yes', 'picture', 'same' if not moved else 'unknown', 'coins_yes', False), moved)
         for other in (dict(count=(1, 375)), dict()):   # the two controls of the review: the counts of the next wave, and no counts
-            self.assertEqual(self.said(self.judge(one, shot(100, art=200, **other), moved=False))[::4], ('yes', False), other)
+            self.assertEqual(self.said(self.judge(one, shot(100, art=200, **other), moved=False))[::4] + (self.judge(one, shot(100, art=200, **other)).note,), ('yes', False, ''), other)
 
     def test_no_second_reading_turns_unsure_into_same(self):
         """Every pair on which round 1 let a count decide, with and without a move: the answer is the one of the rule, and the count is only a note."""
@@ -228,9 +229,11 @@ class Judge(unittest.TestCase):
     def test_a_note_needs_the_same_digits_and_the_same_bars(self):
         one = shot(80, count=COUNT)
         for after in (shot(60, count=(1, 375), art=200), shot(60, count=(1, 251), art=200), shot(60, count=(2, 250), sky=230), shot(60, art=200),   # a real step of a count; no counts
-                      shot(100, count=COUNT, art=200), shot(90, count=COUNT, sky=230), drag.raw_frame(base.frame(bars=None, count=COUNT))):          # a bar that is full again, that rose, that is hidden
+                      shot(90, count=COUNT, sky=230), drag.raw_frame(base.frame(bars=None, count=COUNT))):          # a bar that rose, that is hidden
             verdict = self.judge(one, after)
             self.assertEqual((verdict.note, wave_look.is_same(verdict)), ('', False))
+        verdict = self.judge(one, shot(100, count=COUNT, art=200))   # a bar that is full again behind another picture: another enemy for the rule (issue #113)
+        self.assertEqual(self.said(verdict), ('yes', 'picture', 'ended', 'coins_yes', False))
         verdict = self.judge(base.scene(shot(80), 45), base.scene(shot(60), 230))   # a practice stage: no number is there
         self.assertEqual(self.said(verdict), ('unsure', 'counter', 'same', '', False))
         same = self.judge(one, shot(60, count=COUNT))
@@ -240,12 +243,13 @@ class Judge(unittest.TestCase):
         """is_same reads the answer of the rule. A verdict that carries a note, whatever it is, is the same wave only when the rule says so."""
         refused = self.judge(shot(80, count=COUNT), shot(60, count=COUNT, art=200))
         self.assertEqual((refused.note, wave_look.is_same(refused)), ('coins', False))
-        for note in ('coins', 'counter', 'icon', ''):
+        for note in ('coins', 'coins_yes', 'counter', 'icon', ''):
             refused.note = note
             self.assertFalse(wave_look.is_same(refused), note)
         source = Path(wave_look.__file__).read_text(encoding='utf-8')
         body = source[source.index('def is_same('):source.index('def again(')]
         self.assertNotIn('note', body.split('"""')[2])
+        self.assertNotIn('digits', body.split('"""')[2])
         self.assertNotIn('icon_of', source)   # the service reads no skill icon for the wave answer
 
     def test_a_bar_behind_a_ring_is_judged_as_any_other(self):

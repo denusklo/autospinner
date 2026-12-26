@@ -173,12 +173,13 @@ def another_enemy(before, after):
 
 
 def _elsewhere(before, after):
-    """True when the full bars of AFTER are another line-up by their places alone: one of them has BOTH ends at another place than each bar of BEFORE, or two of them have a new place. A sign in front of a bar
-    moves ONE end of ONE bar."""
+    """True when the full bars of AFTER are another line-up by their places alone: NONE of them stands at the place of a bar of BEFORE, and one has BOTH ends at another place than each old one, or two of them
+    have a new place. A sign in front of a bar moves ONE end of ONE bar. A bar that an effect had hidden as a whole comes back beside the old ones, which stand where they stood: two of the 7,098 recorded pairs
+    of one wave, so one old place is enough for `no`."""
     old, now = bar_ends.read(before), bar_ends.read(after)
     far = lambda a, b: abs(a - b) > enemy.EDGE_SHIFT   # noqa: E731
     new = [n for n in now if all(far(n[0], o[0]) or far(n[1], o[1]) for o in old)]
-    return len(new) > 1 or any(all(far(n[0], o[0]) and far(n[1], o[1]) for o in old) for n in new)
+    return len(new) == len(now) and (len(new) > 1 or any(all(far(n[0], o[0]) and far(n[1], o[1]) for o in old) for n in new))
 
 
 def _stand(before, after):

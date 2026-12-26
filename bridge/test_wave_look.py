@@ -417,7 +417,8 @@ class Another(unittest.TestCase):
         one, two = shot(100, count=self.ZERO), shot(100, count=self.ZERO)
         for name, before, after, answer in (
                 ('one enemy at another place', [(228, 313)], [(140, 225)], True), ('a wider bar at his place', [(228, 313)], [(200, 340)], True), ('one enemy between the places of two', [(100, 185), (300, 385)], [(200, 285)], True),
-                ('two enemies, each with one end elsewhere', [(100, 185), (300, 385)], [(100, 200), (300, 400)], True), ('one more enemy beside the old place', [(228, 313)], [(228, 313), (340, 425)], True),
+                ('two enemies, each with one end elsewhere', [(100, 185), (300, 385)], [(100, 200), (300, 400)], True), ('three enemies in the place of two', [(100, 185), (300, 385)], [(60, 140), (190, 270), (330, 440)], True),
+                ('a bar that an effect had hidden as a whole is back (recorded: gods-night/b m398)', [(289, 456)], [(53, 251), (289, 456)], None), ('the same with two others (stone-run/r5a w3)', [(219, 336), (374, 456)], [(64, 181), (219, 336), (374, 456)], None),
                 ('a sign in front of the left end', [(228, 313)], [(234, 313)], None), ('a sign in front of the right end', [(228, 313)], [(228, 307)], None), ('a sign in front of one of two', [(100, 185), (300, 385)], [(100, 185), (306, 385)], None),
                 ('the same places', [(228, 313)], [(230, 311)], False), ('one of two died', [(100, 185), (300, 385)], [(300, 385)], None)):
             with self.subTest(name), patch.object(bar_ends, 'seen', lambda frame, arena=False: [self.full(*bar) for bar in (before if frame is one else after)]):   # noqa: B023  (called inside)

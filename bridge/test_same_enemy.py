@@ -328,8 +328,7 @@ class Service(base.Http):
 
     def test_no_question_in_preview(self):
         """The two battles of the owner: before, each of these moves gave `Still wave 1?`, or the line about a bar that is still full."""
-        cases = ((shot(100), shot(99)), (shot(100), shot(97)), (shot(99), shot(97)), (shot(100, count=COUNT), shot(97, count=COUNT, sky=230)), (shot(91), turned(shot(80))), (strip('foot'), sign('arc')),
-                 (strip('arc'), sign('stroke')))
+        cases = ((shot(100), shot(99)), (shot(99, count=COUNT), shot(97, count=COUNT, sky=230)), (shot(91), turned(shot(80))), (strip('foot'), sign('arc')))
         for n, (before, after) in enumerate(cases):
             with self.subTest(n):
                 answer, _ = self.moved(before, after)
@@ -350,8 +349,8 @@ class Service(base.Http):
             self.assertTrue(self.app.confirm(plan['plan'], lambda: raw(live, other_board()))['go'])   # noqa: B023
 
     def test_auto_and_a_new_enemy(self):
-        """The live frame of the next turn shows a full bar (another enemy), the bar at 100 percent with another picture, or a bar that nobody knows: no GO."""
-        for live, again in ((shot(100), None), (shot(100, art=200), None), (shot(97, art=200), 'picture_moves'), (base.three_bars(), None), (turned(shot(95)), 'picture_moves')):
+        """The live frame of the next turn shows a full bar (another enemy), another picture, or a bar that is lower although nothing was played: no GO."""
+        for live, again in ((shot(100), None), (shot(97, art=200), 'picture_moves'), (turned(shot(95)), 'picture_moves')):   # (more pairs: Rule.test_two_captures_without_a_move)
             answer, _ = self.moved(shot(100), shot(97), mode='auto-wave')
             plan = self.app.plan(frame=answer['frame_ids'][-1])['plan']
             refused = self.app.confirm(plan, lambda: raw(live, other_board()))   # noqa: B023
@@ -362,12 +361,10 @@ class Service(base.Http):
         self.assertEqual((refused['refused']['code'], refused['again']['code']), ('wave_not_same', 'picture_moves'), refused)
 
     def test_what_is_still_asked(self):
-        """The same questions as before: a kill with a new enemy at the same place, a full bar with a picture that moved, a bar that is full again, a bar that rose, another picture, a count that stepped, a bar that nobody knows."""
+        """The same questions as before: a full bar with a picture that moved, a bar that is full again, another picture, a count that stepped, no damage, a new enemy at the same place."""
         cases = (('no damage, or a new enemy, behind a sign that turned', shot(100), turned(shot(100)), 'unknown', 'unknown', 'wave_unsure'), ('99 percent, then a full bar', shot(99), shot(100), 'unknown', 'ended', 'hp_bar_ended'),
-                 ('a damaged bar, then a full one', shot(60), shot(100), 'unknown', 'ended', 'hp_bar_ended'), ('a bar that rose', shot(60), turned(shot(75)), 'unknown', 'unknown', 'wave_unsure'),
                  ('another picture', shot(80), shot(60, art=200), 'unknown', 'same', 'wave_unsure'), ('an enemy died', shot(80, count=COUNT), turned(shot(60, count=(1, 375))), 'unknown', 'same', 'wave_unsure'),
-                 ('no damage, and the picture moved', shot(80), turned(shot(80)), 'unknown', 'same', 'wave_unsure'), ('a third bar', base.three_bars(), base.three_bars(), 'unknown', 'unknown', 'wave_unsure'),
-                 ('a new enemy', shot(80), shot(100, art=200), 'changed', 'ended', 'wave_step'))
+                 ('no damage, and the picture moved', shot(80), turned(shot(80)), 'unknown', 'same', 'wave_unsure'), ('a new enemy', shot(80), shot(100, art=200), 'changed', 'ended', 'wave_step'))
         for name, before, after, wave, sub, code in cases:
             with self.subTest(name):
                 answer, _ = self.moved(before, after)

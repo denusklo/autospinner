@@ -365,8 +365,8 @@ The service owns the list of what an app can offer as a choice. An app has no ta
     {"id": "--first-combos", "title": "Combos, first batch", "group": "enemy", "kind": "one",
      "choices": [{"value": "5+", "label": "5", "part": "at least", "short": "first 5+"}, {"value": "5", "label": "5", "part": "exactly", "short": "first =5"}]},
     {"id": "--first-wave-no", "title": "Never in 1st batch", "group": "enemy", "kind": "set", "join": ",", "short": "never",
-     "choices": [{"value": "w", "label": "Water"}, {"value": "f", "label": "Fire"}]},
-    {"id": "--2-match", "title": "Clears in twos (2\u6d88)", "group": "team", "kind": "set", "join": ",", "short": "2\u6d88", "choices": [{"value": "w", "label": "Water"}, {"value": "h", "label": "Heart"}]},
+     "choices": [{"value": "w", "label": "\u6c34"}, {"value": "f", "label": "\u706b"}]},
+    {"id": "--2-match", "title": "Clears in twos (2\u6d88)", "group": "team", "kind": "set", "join": ",", "short": "2\u6d88", "choices": [{"value": "w", "label": "\u6c34"}, {"value": "h", "label": "\u5fc3"}]},
     {"id": "--move-time-ms", "title": "Move time, at most", "group": "path", "kind": "one", "choices": [{"value": "1500", "label": "1.5 s", "short": "time 1.5 s"}]}],
   "not_together": [
     {"ids": ["--first-wave-have", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'must clear' and 'never' in the first batch."},
@@ -432,7 +432,7 @@ A refused `session/rules` stops auto-wave and takes the word about the icon away
 #### `rules` and `rules_now`: the rules that count
 
 ```
-"rules_now": {"line": "never: Fire \u00b7 shield: keep 1", "open": false}
+"rules_now": {"line": "never: \u706b \u00b7 shield: keep 1", "open": false}
 ```
 
 | Answer | Field |

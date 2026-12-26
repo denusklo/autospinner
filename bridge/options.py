@@ -43,7 +43,8 @@ import team_profile  # noqa: E402
 
 A, B, C = 'A', 'B', 'C'
 PAGE, TYPED = HERE / 'OPTIONS-TABLE.md', HERE / 'golden' / 'typed-options.json'
-COLOURS = (('w', 'Water'), ('f', 'Fire'), ('g', 'Wood'), ('l', 'Light'), ('d', 'Dark'), ('h', 'Heart'))
+# Water, Fire, Wood, Light, Dark, Heart: the sign of the game for each one (the owner, 2026-12-26, work order 169). A row of 8 keys has no room for the words: the app broke them on the key.
+COLOURS = (('w', '\u6c34'), ('f', '\u706b'), ('g', '\u6728'), ('l', '\u5149'), ('d', '\u6697'), ('h', '\u5fc3'))
 FIVE = ('w', 'f', 'g', 'l', 'd')              # the five colours of a five-colour shield: Heart is no colour of it
 LINE, PLAIN, JOIN = 40, 'plain', ' \u00b7 '   # `rules.line`: its longest text, its text for no rule, and what stands between two rules
 HP_FLOORS = (35, 40, 50, 60, 70)             # percent of the team HP below which auto-wave stops (35 is the lowest that the service takes)
@@ -307,14 +308,12 @@ def in_order(flags):
 
 
 def _set_text(value):
-    """The colours of a set in a few words: up to three by name, the five colours of a shield, all six, or the ones that are missing."""
+    """The colours of a set: all six, the five colours of a shield, else the sign of each one, without a space."""
     have = set(_members(value))
     names = [label for letter, label in COLOURS if letter in have]
-    if len(names) <= 3:
-        return ', '.join(names) if names else value[:12]
     if len(names) == 6:
         return 'all 6'
-    return '5 colours' if have == set(FIVE) else 'all but ' + ', '.join(label for letter, label in COLOURS if letter not in have)
+    return '5 colours' if have == set(FIVE) else ''.join(names) or value[:12]
 
 
 def _said(flags):

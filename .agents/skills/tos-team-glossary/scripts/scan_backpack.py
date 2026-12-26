@@ -599,10 +599,13 @@ class Scanner:
                     streak = self.refused_streak
                     if streak >= 3:
                         self.worker_error = f'three refused slots in a row (last {slot}): {exc}'
-                except BaseException as exc:  # noqa: BLE001 - report anything, never hide it
-                    self.worker_error = f'{type(exc).__name__}: {exc}'
-                    return
-        self.worker = threading.Thread(target=work, daemon=True)
+
+        def guarded():
+            try:
+                work()
+            except BaseException as exc:  # noqa: BLE001 - report anything, never hide it (issue #111: also an error in the handler of a refusal)
+                self.worker_error = f'{type(exc).__name__}: {exc}'
+        self.worker = threading.Thread(target=guarded, daemon=True)
         self.worker.start()
 
     def finish_worker(self):
@@ -1048,6 +1051,7 @@ class Scanner:
 
     def finish(self, t0, count, reason):
         self.finish_worker()
+        self.check_worker()   # issue #111: the last slots are recorded after the last look of the loop; an error there is no DONE
         self.timing_report()
         elapsed = self.clock() - t0  # the phone loop only; the wiki pass below is not part of it
         self.resolve_pending()

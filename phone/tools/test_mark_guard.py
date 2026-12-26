@@ -440,10 +440,46 @@ class Board(Store):
         cls.TILES = [t.copy() for t in cells(cls.FULL)]
         cls.TEMPLATE = None
 
+    ASKED = {(c, r) for c, r, _ in MARKED + PLAIN + OUTLINED}   # the 11 cells that the gallery of the tests does not have: they go to rule b
+    STATES = dict(strict=0, shimmer=1, none=99)                 # work order 155: how many PICTURES of the gallery are twins for each board state (see gallery)
+
+    @classmethod
+    def gallery(cls, more=0):
+        """The gallery of rule a for the board of the tests: [(label, picture)] of every cell but the ASKED ones. MORE (work order 155: the state of the board): the first
+        MORE different pictures are twins that differ by one level in one pixel, so each cell with such a picture is not pixel-identical any more (inexact) and still
+        passes every test of rule a: the render changed a little on a part of the board, or on the whole board. 0: 11 cells are inexact (the ASKED ones: rule a asks
+        the strict edge form); 1: 13 cells (the form for a shimmering board); all pictures: 30 cells (the board differs as a whole: no edge form)."""
+        out, twins = [], []
+        for i in range(30):
+            if (i % 6, i // 6) in cls.ASKED:
+                continue
+            picture = cls.SMALL[i]
+            if not any(picture is seen for seen in twins) and len(twins) < more:
+                twins.append(picture)
+            if any(picture is seen for seen in twins):
+                picture = picture.copy()
+                picture[45, 45, 0] ^= 1
+            out.append((INFO[cls.NAMES[i]]['colour'].capitalize(), picture))
+        return out
+
+    @classmethod
+    def inexact(cls, more=0):
+        """How many cells of the board are not pixel-identical with gallery(MORE) (the count of rule a for the board of the tests, with no exempt cell)."""
+        gallery = cls.gallery(more)
+        return sum(not any(np.array_equal(cell, picture) for _, picture in gallery) for cell in cls.SMALL)
+
+    def board_state(self, state='strict'):
+        """The frame of the question has the board state STATE for the ask flow too (mark_guard.board_form reads the gallery of rule a: here the gallery of the tests)."""
+        mark_guard._FORMS.clear()
+        mark_guard._GALLERY[:] = [picture for _, picture in self.gallery(self.STATES.get(state, state))]
+
     def setUp(self):
         super().setUp()
         cls = type(self)
         stand_in_reader(self)
+        kept = list(mark_guard._GALLERY)
+        self.addCleanup(lambda: (mark_guard._FORMS.clear(), mark_guard._GALLERY.__setitem__(slice(None), kept)))
+        self.board_state('strict')   # work order 155: as turn.ordinary of the tests sees the board (11 inexact cells: rule a asks the strict edge form)
         self.run, self.frame = cls.RUN, cls.RUN / 'ref.png'
         if cls.TEMPLATE is None:
             for col, row, colour in USER:
@@ -465,14 +501,15 @@ class Board(Store):
     def png(self, col, row):
         return cv2.imencode('.png', self.TILES[6 * row + col])[1].tobytes()
 
-    def ordinary(self, flagged=(), unknown=(), live=None, **environment):
+    def ordinary(self, flagged=(), unknown=(), live=None, state='strict', exempt=(), **environment):
         """turn.ordinary on the board of the frame, with the saved answers of this store. The readers that start node or the classifier are stand-ins: the reader flags FLAGGED,
         no cell has a badge, no cell is enhanced. The gallery holds every cell but the weathered, the plain and the outlined ones: a weathered rune and an outline go to rule b;
         a plain one goes there when it is in UNKNOWN ([(col, row, ...)]: the pixel rule of rule a says no for it, the stand-in for a look that the gallery of turn.atlas does
-        not have, while the user has confirmed a clean rune of that look). LIVE: {(col, row): picture}, the cells of the live board that changed after the question."""
+        not have, while the user has confirmed a clean rune of that look). LIVE: {(col, row): picture}, the cells of the live board that changed after the question.
+        STATE (work order 155): the state of the board, 'strict' (11 inexact cells), 'shimmer' or 'none' (the board differs as a whole), or the number of
+        pictures of the gallery that are twins (see gallery). EXEMPT: cells that rule a leaves out (under a known mark), as turn.ordinary gets them from the plan."""
         labels = [INFO[name]['colour'].capitalize() for name in self.NAMES]
-        asked = {(c, r) for c, r, _ in MARKED + PLAIN + OUTLINED}
-        gallery = [(labels[i], self.SMALL[i]) for i in range(30) if (i % 6, i // 6) not in asked]
+        gallery = self.gallery(self.STATES.get(state, state))
         small = list(self.SMALL)
         for (col, row), picture in (live or {}).items():
             small[6 * row + col] = picture
@@ -484,7 +521,7 @@ class Board(Store):
         import badge_kind
         with env(**(environment or PHONE)), patch.object(turn, 'reader_flags', lambda *a, **k: set(flagged)), patch.object(special_cells, 'badges_of', lambda frame: badge_kind.NONE), \
                 patch.object(turn, 'enhanced_letters', lambda framed, cells_: {}), patch.object(turn, 'tolerant_cell_match', pixel_rule):
-            return silent(turn.ordinary, board, labels, gallery, review=self.review)
+            return silent(turn.ordinary, board, labels, gallery, {cell: labels[6 * cell[1] + cell[0]] for cell in exempt}, review=self.review)
 
     def second_capture(self, name='run2', change=None, mark=1):
         """Another capture of the board of this store in its own run folder: one pixel of the last cell differs (the board is unchanged; MARK: which pixel, so that two

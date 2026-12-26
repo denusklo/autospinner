@@ -1135,6 +1135,9 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     import special_cells
     framed = embed_board(board)
     whole_board = len(inexact) >= CELL_GLOBAL_MIN - len(exempt)   # the render changed everywhere: edge lines cannot tell an outline
+    # Work order 155 (issue #135): the edge form that rule a asks on THIS board, in words, for the mark guard of rule b (a provisional answer is asked the same form).
+    # It is read from the two values that rule a itself reads below (whole_board, the count of inexact cells); rule a is not changed.
+    edge = 'none' if whole_board else 'shimmer' if len(inexact) >= CELL_SHIMMER_MIN else 'strict'
     flagged = None   # cells that autospin's reader flags; read once, only when a cell passes the pixel limits
     notes, covered, enhanced_cells = [], set(), None
     skulls = None
@@ -1158,7 +1161,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         if answers is None:
             import board_answers
             try:
-                answers = board_answers.recent(review, now, board=cells, similar=answer_pixels, skip=set(exempt))
+                answers = board_answers.recent(review, now, board=cells, similar=answer_pixels, skip=set(exempt), edge=edge)
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []   # unusable answers count as none; rule c may still apply
         import board_answers
@@ -1173,7 +1176,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
                 except special_cells.Refused as e:
                     raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
             return cell in flagged
-        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4), flagged=reader_says)
+        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4), flagged=reader_says, edge=edge)
         if said:
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule b ({said[0]})')

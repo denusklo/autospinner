@@ -217,7 +217,7 @@ class AppRecord(Board):
 
     def test_without_the_guard_the_same_records_open_the_marked_runes(self):
         self.app(1, 0, 'water'), self.app(0, 3, 'water')
-        with patch.object(mark_guard, 'verdict', lambda review, record, clean_of: OPEN):
+        with patch.object(mark_guard, 'verdict', lambda review, record, clean_of, edge=None: OPEN):
             found, _ = self.recent()
         self.assertEqual(sorted((a['col'], a['row']) for a in found if a['provisional']), [(0, 3), (1, 0)])
 

@@ -134,12 +134,12 @@ class Reader(Board):
     def test_a_provisional_enhanced_never_names_an_electric_candidate(self):
         """Every candidate of turn.enhanced_marks is a cell that the reader flags. The guard of the record is taken out here, so only the live part is left."""
         self.judged(2, 0, 'water', ['enhanced'], confidence=0.95)
-        with patch.object(mark_guard, 'verdict', lambda review, record, clean_of: OPEN):
+        with patch.object(mark_guard, 'verdict', lambda review, record, clean_of, edge=None: OPEN):
             marks_, lines = self.enhanced()
             self.assertEqual(marks_, {})
             self.assertEqual(lines, ['cell 2,0: read as Water^, NOT passed to the solver, a provisional answer was refused: mark guard: the reader flags the cell on the live board; '
                                      'a provisional answer never stands in for the reader'])
-            with patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None: OPEN):      # the twin: without the live part the answer names the cell
+            with patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None, edge=None: OPEN):      # the twin: without the live part the answer names the cell
                 marks_, lines = self.enhanced()
             self.assertEqual(marks_, {(2, 0): 'w'})
         self.user(2, 0, 'water', 'enhanced')                                           # the word of the user names it, as before

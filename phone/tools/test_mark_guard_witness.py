@@ -41,7 +41,7 @@ class Witness(Board):
                     self.assertEqual(self.provisional(found), [], environment)                             # as on master: no answer for the cell
                     self.assertIn((2, 0), found.guard)
                     self.assertIsNone(board_answers.match(found, self.SMALL[2], 2, 0, 'Water', turn.answer_pixels, flagged=NO_FLAG))
-                    with patch.object(mark_guard, 'verdict', lambda review, record, clean_of: OPEN):      # master (the guard out): the two answers disagree, no answer
+                    with patch.object(mark_guard, 'verdict', lambda review, record, clean_of, edge=None: OPEN):      # master (the guard out): the two answers disagree, no answer
                         self.assertEqual(self.provisional(self.recent(**environment)[0]), [])
                 self.user_says(MARKED, OUTLINED)
                 with self.assertRaises(turn.Stop) as stop:
@@ -58,7 +58,7 @@ class Witness(Board):
             found, _ = self.recent(**environment)
             self.assertEqual(self.provisional(found), [], environment)
             self.assertIn('weak pixels in one edge line', found.guard[(2, 0)])
-            with patch.object(mark_guard, 'verdict', lambda review, record, clean_of: OPEN):
+            with patch.object(mark_guard, 'verdict', lambda review, record, clean_of, edge=None: OPEN):
                 self.assertEqual(self.provisional(self.recent(**environment)[0]), [(2, 0, 'Water', 'normal')] * 2)   # master
         self.user(2, 0, 'water', 'normal')                                                                # the answer of the user still wins
         found, _ = self.recent()
@@ -77,7 +77,7 @@ class Witness(Board):
             self.assertFalse(rules.covered(self.png(2, 0))[0])
             self.assertEqual(len(rules.guard_refused), 1)
             self.assertIn('dropped: it disagrees with a saved answer for the same pixels', err)
-            with patch.object(mark_guard, 'verdict', lambda review, record, clean_of: OPEN):              # master (the guard out): the same answer for `position`
+            with patch.object(mark_guard, 'verdict', lambda review, record, clean_of, edge=None: OPEN):              # master (the guard out): the same answer for `position`
                 self.assertEqual(self.rules(**environment)[0].kind_handling('position')[0], None)
         with env(**PHONE):                                                                                # on the phone no such state counts: nothing to drop, nothing opens
             self.assertEqual(judge_store.current(self.review)[0], [])
@@ -112,7 +112,7 @@ class Witness(Board):
             self.assertIn('give different handling', why)
             self.assertEqual(rules.lookup('fire', 'normal').token, None)
             self.assertEqual(rules.lookup('water', 'normal').token, 'w')                                  # the answers of the user are as before
-            with patch.object(mark_guard, 'verdict', lambda review, record, clean_of: OPEN):
+            with patch.object(mark_guard, 'verdict', lambda review, record, clean_of, edge=None: OPEN):
                 self.assertIsNone(self.rules(**environment)[0].kind_handling('normal')[0])                # master
         with env(**PHONE):
             rules = silent(ks.KnownStates, self.review)[0]

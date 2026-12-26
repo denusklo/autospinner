@@ -328,7 +328,7 @@ A finger that was on the game before the move began and stays there makes no new
 4. After Next wave the bar says one time what is gone: `W2 · plain | New battle. Cleared: never: Wood. Tap Strategy to set your spin strategy`. Then Plan or Auto.
 
 - **If the battle is not over** (the PC was wrong), the way is the same: Strategy, or Next wave. You set the strategy again; nothing was played.
-- **You ended the battle with your own hand, or with a skill:** the app did not see it, and the bar still has the strategy of the battle before. Tap Next wave before you do anything else. If you forget it and the enemy has another place or another picture, the PC sees that at the next Plan or Auto: the bar is brown with `strategy?`, a path comes with "Check it: tap Strategy", and Auto does not play. This does not see each new enemy (286 of 339 on recorded pictures).
+- **You ended the battle with your own hand, or with a skill:** the app did not see it, and the bar still has the strategy of the battle before. Tap Next wave before you do anything else. If you forget it and the enemy has another place or another picture, the PC sees that at the next Plan or Auto: the bar is brown with `strategy?`, a path comes with "Check it: tap Strategy", and Auto does not play. This does not see each new enemy (286 of 339 on recorded pictures). A strategy that is right for each enemy (`total most` alone, a rule about the path only) is never to check: it stays until Next wave.
 - After GAME OVER the bar says "The battle is over" too when the PC sees it. The window that offers a revival is a question of the game: there the bar asks "Same enemy ... New enemy ...".
 
 ### Strategy: the rules of a wave

@@ -13,8 +13,8 @@ a frame), --raw-board-log, --no-final, --work-log. Each other option is refused 
 
 THE SEARCH (order 152 measured the parts, order 163 the score): searchType of puzzle-route.js, three rungs of beam and route length.
   1. The shape alone, with the targeted beam. The first verified route is the plan that stays when nothing better comes.
-  2. More combos, upward: 3+, or one above the plan, or the demand at once. BEAMS says which beams try a floor, in which order. A floor that is met raises the next one at the same rung. A floor that no
-     type and no beam meets goes to the next rung.
+  2. More combos, upward: 3+, or one above the plan, or the demand at once. PASSES says which beams try a floor. A floor that is met raises the next one at the same rung. A floor that no type and no beam
+     of the pass meets goes to the next rung, and after the last rung to the next pass. So the budget is used as long as a beam has not tried the floor.
   Any type: each floor tries the types in the order "most runes inside the shape, then fewest beside it, Heart last". A Heart shape gave no damage with a team without a Heart attacker, so Heart gets a
   floor only when no other type met it at that rung. The plan names its type.
 
@@ -40,7 +40,7 @@ const W = 6, H = 5, SIZE = W * H;
 const LETTERS = 'wfgldh', NAMES = ['Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart'], HEART = 5;
 const RUNGS = [[700, 30], [1200, 45], [2000, 60]];   // beam, route length (cut to --max-moves)
 const TARGETED = true, SCORED = false, MIXED = 4;    // the argument `targeted` of searchType. MIXED: the distance of the runes to the shape, plus 4 points for each combo
-const BEAMS = [MIXED];
+const PASSES = [[MIXED], [TARGETED, SCORED]];
 const FIRST_FLOOR = 3;                               // after the shape alone (1 or 2 combos by chance)
 const DEFAULT_MS = 8000, STATES_PER_MS = 100, TIME_FACTOR = 4;
 
@@ -133,7 +133,7 @@ function play(types, path) {
  *   over   'states' or 'time' when the search was cut, else null: it tried every rung, or (all = true) no more combos are possible by count.
  * ONPLAN(plan, { floor, beam, width, states }) is called for each plan, each one better than the one before. A bigger budget only adds plans at the end.
  */
-function search(types, mask, { candidates, demand = 1, maxMoves, budget, limitMs = 0, beams = BEAMS, now = () => performance.now(), onPlan = () => {} }) {
+function search(types, mask, { candidates, demand = 1, maxMoves, budget, limitMs = 0, passes = PASSES, now = () => performance.now(), onPlan = () => {} }) {
   const set = new Set(mask), boundary = maskBoundary(set), meter = new Meter(budget, limitMs, now), most = byCount(types, mask).map(c => c.most);
   const rungs = RUNGS.map(([width, moves]) => [width, Math.min(moves, maxMoves)]);
   const attempt = (type, floor, [width, moves], beam) => {
@@ -150,7 +150,7 @@ function search(types, mask, { candidates, demand = 1, maxMoves, budget, limitMs
   const ceiling = Math.max(...candidates.map(type => most[type]));
   let floor = demand;
   if (alone && alone.first >= demand) { best = alone; floor = Math.max(FIRST_FLOOR, alone.first + 1); }
-  if (alone) for (const rung of rungs) for (let plan; (plan = first(floor, rung, beams));) { best = plan; floor = plan.first + 1; }
+  if (alone) for (const beams of passes) for (const rung of rungs) for (let plan; (plan = first(floor, rung, beams));) { best = plan; floor = plan.first + 1; }
   return { alone, best, states: meter.states, ms: meter.ms(), over: meter.over, all: best !== null && floor > ceiling };
 }
 
@@ -271,4 +271,4 @@ async function run(args, io) {
   out('DRY_RUN=1 (no touch sent)');
 }
 
-module.exports = { run, search, faults, play, shapeOf, parse, byCount, anyOrder, readFrame, RUNGS, BEAMS, TARGETED, SCORED, MIXED, FLAGS, VALUES, TIME_FACTOR, STATES_PER_MS };
+module.exports = { run, search, faults, play, shapeOf, parse, byCount, anyOrder, readFrame, RUNGS, PASSES, TARGETED, SCORED, MIXED, FLAGS, VALUES, TIME_FACTOR, STATES_PER_MS };

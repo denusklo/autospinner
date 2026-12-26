@@ -9,6 +9,27 @@ Rules the code cannot enforce:
 - Before any live touch, verify that input is ready immediately before touch-down. An uncertain outline or unsupported overlay gives no route. Never reuse a saved path after the board changes.
 - `need 5 Dark, board has 4: play a setup turn` means too few runes; more search time cannot fix it and the tool does not play the setup turn. `within budget` means no verified route was found, not that none exists. The planner keeps the shortest verified route it finds, not a proven shortest one.
 
+## A shape in the frame mode: `--shape-cells` (work order 163, issue #129)
+
+`node phone/autospin.js --spin-frame --dry --raw-board-log --shape-cells=3,1+4,1+5,1+5,2+5,3:h --max-moves=120 < FRAME` plans a shape on a frame, in the way the tools plan each other wave (also `--turn-frame`, and `--board FILE` for a typed board). Somebody names the cells: the owner on his phone, or an operator who looks at the picture. The head of `phone/shape-mode.js` has the options, the lines, the stops and the search; tests: `phone/test-shape-mode.js`. Replay-proven on @BOARDS@ recorded boards, **NOT proven on the phone**. `spin.sh`, `turn.py` and the service do not know the option yet (the next orders of issue #129).
+
+- **What a plan promises.** When the finger lifts, the marked cells (3 to 9, each in a line of three marked cells) hold one type. They dissolve in the first batch as one group that is exactly these cells, and no rune of the type lies beside them (`verifyPuzzle`). This meets the strict text of the game (not together with runes beside the shape) and the loose one. It refuses some boards that the game would take (issue #114).
+- **The type.** `:w :f :g :l :d :h` is a demand: read the enemy text, the strict shield asks for the attribute of the enemy. `:a` takes the type with the best plan that the search finds, and `SHAPE_TYPE=` names it. Heart is tried last, because a Heart shape gave no damage with a team without a Heart attacker.
+- **The combos.** After the shape the search adds first-batch combos while the budget lasts. The number is what it found, not a proven maximum. `--first-combos=N+` is a demand: no plan has fewer. Each other rule of a wave beside the shape is refused with its name (`shape-with-rule`): this search does not know it.
+- **The budget is a number of states, not a time.** `--search-ms=2000` stands for 200,000 states and `8000` (the default) for 800,000, so one frame gives one plan on every machine (about 2 s and 8 s on a quiet PC, @BUSY@ on a busy one). A time limit of 4 x `--search-ms` stands beside it. When it cuts, the log says `SHAPE_WORK ... stopped_by=time`, the plan is the best one so far, and another run can find another one.
+- **The border is a second witness.** `SHAPE_BORDER=same`: the reader sees the border round the marked cells. `uncertain` and `none`: nothing on the frame proves the marks (the gold border of the strict shield reads `uncertain` at the recorder size, issue #132; a cross, a T or an L shield has none). A complete border round other cells is a stop.
+- **The runes are those after the corrections of the tools** (`--mark-cells`). Under a gold border the reader is often not sure of a Heart (`Badge?Heart/Light`); `turn.mark_info` names it by its symbol.
+
+| Stop (`ABORT=`) | What it means | What to do |
+|---|---|---|
+| `shape-cells` | the marked cells are no shape that dissolves as one group; the line names the cells | mark again |
+| `shape-differs` | the border on the frame is round other cells | look at the phone: the marks are of another board |
+| `shape-unread` | a cell is no plain rune, after the corrections; the line names each one | that board is not for this option |
+| `shape-count` | too few runes of the type, or no room for the others, or a demand above what the runes give. The one stop that is a proof (under the rule "exactly these cells") | another type, or a setup turn. More search time changes nothing |
+| `shape-not-found` | the search ended without a plan. NOT a proof | a longer `--search-ms`, a higher `--max-moves`, or a lower demand |
+| `shape-with-rule` | an option that the shape search does not know | one of the two |
+| `shape-replay` | the plan failed its own check: a fault of the program | report it |
+
 ## A shape together with the start and end cells (work order 131, issue #4)
 
 `node phone/autospin.js --puzzle "3,0;3,1;3,2;3,3;3,4" --board B --start 2,0 --end 0,4 --dry` plans a shape on a TYPED board together with the GO and END cells of 起結有序 (code: `planPinned`, `verifyPinned`, `pinnedFeasibility` in `phone/puzzle-route.js`; tests `phone/test-puzzle-pinned.js`). Replay-proven on one recorded board, NOT proven on the phone.

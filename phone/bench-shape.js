@@ -14,7 +14,7 @@ It reads recordings and prints rows. It writes no file, it starts no adb, and it
   node phone/bench-shape.js mode   [--board A,B] [--type T]       table 7 (work order 163): the frame of each board through the frame mode of the tools (autospin.js --spin-frame --dry). Without --type: as the
                                                                   tools start it today, with no word about the shape. With --type T: with --shape-cells=CELLS:T (T: a, w, f, g, l, d, h, or `wants`)
   node phone/bench-shape.js rate                                  how long one state takes on this machine now
-Options: --seconds 2,8 (the budgets), --us 10 (how many microseconds one state stands for), --limit 120 (route limit in cells), --beams T,S (the beams of the floors; default: BEAMS of shape-mode.js), --part I/N (every
+Options: --seconds 2,8 (the budgets), --us 10 (how many microseconds one state stands for), --limit 120 (route limit in cells), --beams M4/T,S (the beams of the floors, a / between two passes; default: PASSES of shape-mode.js), --part I/N (every
 Nth case, for runs under 3 minutes), --shots DIR (the recordings; default: TOS_SHOTS, else phone/screenshots of the main folder), --name REGEX (the files of a sweep), --json (each row also as a JSON line on stderr).
 
 What a number means:
@@ -47,6 +47,7 @@ const { RUNGS, anyOrder } = shape;   // beam, route length; the order in which A
 const targetOf = beam => (beam === 'T' ? shape.TARGETED : beam === 'S' ? shape.SCORED : Number(beam.slice(1)));
 const beamOf = target => (target === shape.TARGETED ? 'T' : target === shape.SCORED ? 'S' : `M${target}`);
 const beamName = beam => ({ T: 'targeted', S: 'scored' })[beam] ?? `mixed ${beam}`;
+const PASSES = shape.PASSES.map(beams => beams.map(beamOf));
 
 // ---- the clock ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 const wall = globalThis.performance;
@@ -113,12 +114,12 @@ function whyNot(types, mask, route) {
 
 // ---- table 1: the shape first, then more combos ----------------------------------------------------------------------------------------------------------------------------------------------
 /**
- * The search of the product (search in shape-mode.js) with a stop watch. CANDIDATES: the types in their order. BEAMS: the names of the beams that a floor tries, in their order. BUDGET: states.
+ * The search of the product (search in shape-mode.js) with a stop watch. CANDIDATES: the types in their order. PASSES: for each pass the names of the beams that a floor tries. BUDGET: states.
  * Returns { alone, best, events, states, end }: `alone` = the first plan, `events` = each better plan with the states and the ms at which it came. A bigger budget only adds events at the end.
  */
-function stepUp(types, mask, { candidates, beams = shape.BEAMS.map(beamOf), limit = 120, budget, demand = 1 }) {
+function stepUp(types, mask, { candidates, passes = PASSES, limit = 120, budget, demand = 1 }) {
   const watch = stopWatch(), events = [];
-  const r = shape.search(types, mask, { candidates, demand, maxMoves: limit, budget, beams: beams.map(targetOf), onPlan: (plan, by) => events.push({ ...plan, states: by.states, ...watch(), beam: beamOf(by.beam), rung: by.width }) });
+  const r = shape.search(types, mask, { candidates, demand, maxMoves: limit, budget, passes: passes.map(beams => beams.map(targetOf)), onPlan: (plan, by) => events.push({ ...plan, states: by.states, ...watch(), beam: beamOf(by.beam), rung: by.width }) });
   return { alone: events[0] ?? null, best: r.best && events[events.length - 1], events, states: r.states, end: r.over === 'states' ? 'budget' : r.all ? 'most by count' : 'all rungs', ...watch() };
 }
 const bestAt = (events, budget) => events.filter(e => e.states <= budget).pop() ?? null;
@@ -366,11 +367,11 @@ const COMMANDS = {
     row.head('board', 'type', 'runes', 'shape alone: states', 'work ms', 'ms (load)', 'moves', ...opt.seconds.map(s => `${s} s: first / total / moves`), 'first-batch combos at thousand states', 'states used', 'ms (load)');
     for (const c of cases(boards, opt)) {
       if (c.refused) { row(...caseText(c), `refused: ${c.refused}`); continue; }
-      const r = stepUp(c.board.types, c.board.mask, { candidates: c.candidates, beams: opt.beams, limit: opt.limit, budget: Math.max(...budgets) });
+      const r = stepUp(c.board.types, c.board.mask, { candidates: c.candidates, passes: opt.passes, limit: opt.limit, budget: Math.max(...budgets) });
       const a = r.alone;
       row(...caseText(c), ...(a ? [a.states, Math.round(a.states * STEP_MS), timeText(a), a.moves] : ['none', '', '', '']),
         ...budgets.map(b => planOf(bestAt(r.events, b), c.type)), r.events.map(e => `${e.first} at ${Math.round(e.states / 1000)}`).join(', '), r.end === 'budget' ? `${r.states} (budget)` : r.states, timeText(r));
-      row.data({ board: c.board.name, type: c.type === null ? 'any' : LETTERS[c.type], beams: opt.beams.join(''), limit: opt.limit, alone: a, events: r.events, states: r.states, end: r.end, ms: r.ms, load: r.load });
+      row.data({ board: c.board.name, type: c.type === null ? 'any' : LETTERS[c.type], beams: opt.passes.join(' / '), limit: opt.limit, alone: a, events: r.events, states: r.states, end: r.end, ms: r.ms, load: r.load });
     }
   },
   async old(boards, opt, row) {
@@ -390,7 +391,7 @@ const COMMANDS = {
     row.head('board', 'type', 'floor', 'beam', 'found: first / total / moves', 'rung', 'states', 'ms (load)');
     for (const c of cases(boards, { ...opt, part: undefined }).filter(x => x.type !== null && !x.refused).filter((_, i) => !opt.part || i % opt.part[1] === opt.part[0])) {
       const { types, mask } = c.board, set = new Set(mask), boundary = maskBoundary(set);
-      for (const floor of [1, 3, 4, 5, 6, 7]) for (const beam of opt.beams) {
+      for (const floor of [1, 3, 4, 5, 6, 7]) for (const beam of new Set(opt.passes.flat())) {
         let states = 0, found = null, rung = 0;
         const watch = stopWatch();
         for (const [width, moves] of RUNGS) {
@@ -520,7 +521,7 @@ function sweep(opt, row, head, look) {
 }
 
 function options(argv) {
-  const opt = { seconds: [2, 8], us: 1000 * STEP_MS, limit: 120, beams: shape.BEAMS.map(beamOf), rounds: 3, name: /\.ref\.raw$/i, states: [300000, 1200000] };
+  const opt = { seconds: [2, 8], us: 1000 * STEP_MS, limit: 120, passes: PASSES, rounds: 3, name: /\.ref\.raw$/i, states: [300000, 1200000] };
   const number = (key, value, min, max) => { if (!/^\d+(\.\d+)?$/.test(value) || +value < min || +value > max) throw Error(`${key}: a number from ${min} to ${max}`); return +value; };
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i];
@@ -534,7 +535,7 @@ function options(argv) {
     else if (key === '--us') opt.us = number(key, value, 1, 1000);
     else if (key === '--limit') opt.limit = Math.floor(number(key, value, 1, 200));
     else if (key === '--rounds') opt.rounds = Math.floor(number(key, value, 1, 50));
-    else if (key === '--beams') { opt.beams = value.split(','); if (!opt.beams.every(b => /^(T|S|M\d{1,2})$/.test(b)) || new Set(opt.beams).size !== opt.beams.length) throw Error('--beams: T, S and M1 to M99, each one time'); }
+    else if (key === '--beams') { opt.passes = value.split('/').map(pass => pass.split(',')); if (opt.passes.some(beams => !beams.every(b => /^(T|S|M\d{1,2})$/.test(b)) || new Set(beams).size !== beams.length)) throw Error('--beams: T, S and M1 to M99, each one time in a pass, a / between two passes'); }
     else if (key === '--part') { const m = /^(\d+)\/(\d+)$/.exec(value); if (!m || +m[1] >= +m[2]) throw Error('--part: I/N with I from 0 to N - 1'); opt.part = [+m[1], +m[2]]; }
     else if (key === '--sweep') opt.sweep = value.split(',');
     else if (key === '--name') opt.name = new RegExp(value, 'i');

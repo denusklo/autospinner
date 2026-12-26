@@ -96,13 +96,13 @@ test('the beams are those of puzzle-route.js: the same routes as planPuzzle of t
   const real = (board, type, minCombos) => bench.withStates(() => planPuzzle(board.types, board.mask, { type, minCombos, beam: 700, maxMoves: 30, timeLimitMs: 60000 })).path;   // both beams: the later one only takes over with a shorter route
   assert.deepEqual(bench.stepUp(darkT.types, darkT.mask, { candidates: [DARK], budget: 15000 }).alone.path, real(darkT, DARK, 1), 'targeted, the shape alone');
   const b2w3 = { types: bench.typesOf('hhfwwl glfgff hwgfdl fwlgwg hfldfh'), mask: bench.maskOf('4,1;2,2;3,2;4,2;4,3') };   // arena-1209 battle 2 wave 3
-  const scored = bench.stepUp(b2w3.types, b2w3.mask, { candidates: [WATER], beams: ['S'], budget: 40000 });
+  const scored = bench.stepUp(b2w3.types, b2w3.mask, { candidates: [WATER], passes: [['S']], budget: 40000 });
   assert.deepEqual(scored.events.map(e => [e.first, e.moves, e.beam]), [[2, 17, 'T'], [3, 22, 'S'], [4, 28, 'S']]);
   assert.deepEqual(scored.best.path, real(b2w3, WATER, 4), 'scored, 4+ (the targeted beam finds nothing at this rung)');
 });
 
 test('the mixed beam of work order 163: it is another beam than the two of order 152, its plans hold too, and it is better here', () => {
-  const run = beams => bench.stepUp(b1w3.types, b1w3.mask, { candidates: [WATER], beams, budget: 95000 });
+  const run = beams => bench.stepUp(b1w3.types, b1w3.mask, { candidates: [WATER], passes: [beams], budget: 95000 });
   const mixed = run(['M4']), plain = run(['T', 'S']);
   assert.deepEqual([mixed.best.first, plain.best.first], [4, 3], '95,000 states');
   mixed.events.slice(1).forEach(e => { assert.equal(e.beam, 'M4'); assert.deepEqual(facts(e), ownJudge(b1w3.types, b1w3.mask, e.path)); });
@@ -302,9 +302,9 @@ test('the ordinary solver with a board that is no file: the rule of the shields 
 
 // ---- the command line ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 test('the options: what is not known is refused', () => {
-  const o = bench.options(['--board', 'b1w3,w9', '--seconds', '2,8', '--us', '25', '--beams', 'S', '--part', '1/4', '--type', 'any', '--json']);
-  assert.deepEqual([o.board, o.seconds, o.us, o.beams, o.part, o.type, o.json, o.limit], [['b1w3', 'w9'], [2, 8], 25, ['S'], [1, 4], 'any', true, 120]);
-  for (const bad of [['--us'], ['--us', '0'], ['--us', '1e3'], ['--type', 'x'], ['--type', 'wf'], ['--beams', 'X'], ['--beams', 'T,T'], ['--beams', 'M'], ['--beams', 'M4x'], ['--part', '4/4'], ['--seconds', '2,'], ['--file', 'x'], ['--board', '--json'], ['--limit', '201']]) {
+  const o = bench.options(['--board', 'b1w3,w9', '--seconds', '2,8', '--us', '25', '--beams', 'S/T,M4', '--part', '1/4', '--type', 'any', '--json']);
+  assert.deepEqual([o.board, o.seconds, o.us, o.passes, o.part, o.type, o.json, o.limit], [['b1w3', 'w9'], [2, 8], 25, [['S'], ['T', 'M4']], [1, 4], 'any', true, 120]);
+  for (const bad of [['--us'], ['--us', '0'], ['--us', '1e3'], ['--type', 'x'], ['--type', 'wf'], ['--beams', 'X'], ['--beams', 'T,T'], ['--beams', 'T/'], ['--beams', 'M'], ['--beams', 'M4x'], ['--part', '4/4'], ['--seconds', '2,'], ['--file', 'x'], ['--board', '--json'], ['--limit', '201']]) {
     assert.throws(() => bench.options(bad), Error, bad.join(' '));
   }
 });

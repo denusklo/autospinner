@@ -47,6 +47,7 @@ import replay110  # noqa: E402
 
 SHOTS = replay93.SHOTS
 NEW_OPTIONS = ('--sticky', '--shocked-series')   # what master does not know
+SOLVER_SECONDS = 120   # issue #154: the limit of one search in a replay (turn_replay.py uses the same). The live limit of turn.py is 20 s: on the slow cores of a busy machine the search takes longer, and the run ends with `solver_timeout`
 STICKY_DEFENDER = '夸父'   # a name of the entry `sticky` of plans/arena/defenders.json (the defender of arena-1214 b4w5 and b5w5)
 Case = namedtuple('Case', 'name group tool pre gate options truth keep_out series', defaults=((),))
 Result = namedtuple('Result', 'kind text letters wrong path dropped')
@@ -198,7 +199,8 @@ def run_turn(case, states=1000000):
         if frame.shape[:2] == (2340, 1080):
             frame = cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
         cv2.imwrite(str(ref), frame)
-        args = [str(tmp), '--wave-ref', str(ref), '--max-turns', '1', '--min-hp-percent', '1', *options]
+        limits = ['--max-turns', '1', '--min-hp-percent', '1', '--solver-seconds', str(SOLVER_SECONDS)]
+        args = [str(tmp), '--wave-ref', str(ref), *limits, *options]
         if 'arena-1214' in Path(case.pre[0]).as_posix():
             import stage_plan
             base = json.loads((HERE.parent / 'plans' / 'arena.json').read_text(encoding='utf-8'))
@@ -210,7 +212,7 @@ def run_turn(case, states=1000000):
             plan.write_text(json.dumps(base, ensure_ascii=False, indent=1), encoding='utf-8')
             stage_plan.load(plan)
             read = [] if any(o.startswith('--defender=') for o in options) else ['--waves-read']   # round 2: a case that names the defender runs as `--wave N --defender NAME` (the name is the read of that wave)
-            args = [str(tmp), '--plan', str(plan), '--wave', '1', *read, '--max-turns', '1', '--min-hp-percent', '1', *[o for o in options if o[2:].partition('=')[0] not in stage_plan.FLAGS]]
+            args = [str(tmp), '--plan', str(plan), '--wave', '1', *read, *limits, *[o for o in options if o[2:].partition('=')[0] not in stage_plan.FLAGS]]
         if case.series and not BEFORE:
             args.append('--shocked-series=' + ','.join(_series(case, tmp)))
         with dev.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
@@ -252,7 +254,7 @@ def run_path(case, states=1000000):
         try:
             animated = turn.animated_cells(a, frame, [o for o in case.options if not o.startswith('--max-moves=')], tmp)
             flags = animated.solver(turn.solver_flags(animated.flags, 32, 32, False, {}) + ['--search-ms=0', f'--search-states={states}'])
-            path, labels = turn.dry(frame, flags, 120, tmp / 'plan.log')
+            path, labels = turn.dry(frame, flags, SOLVER_SECONDS, tmp / 'plan.log')
             plan_text = (tmp / 'plan.log').read_text(encoding='utf-8-sig')
             animated.check_plan(frame, path, labels, plan_text)
             try:

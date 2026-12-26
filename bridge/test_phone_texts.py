@@ -173,20 +173,20 @@ class Texts(unittest.TestCase):
             with self.assertRaises(turn.Stop) as stop:
                 turn.parse_plan(0, done.stdout)
             return core.named(str(stop.exception)).answer()
-        one = 'w w g h l l/h g g l f l/w f l g l d/f g w g l l/h h f h f l'   # the board of the owner's battle: 1 Dark, 4 Water, 5 Fire
+        one = 'g g w h l l/h g g l f l/w f l g l d/f g w g l l/h h f h f l'   # the board of the owner's battle: 3 Water, 5 Fire, 7 Wood, 9 Light, 1 Dark, 5 Heart
         two = 'w w g h l l/h g g l w l/d f l g l d/w g w g l l/h h f h g l'   # 2 Fire and 2 Dark
         cases = {
             'Clear ALL Dark is not possible: the board has 1 Dark rune. Tap Rules.': (['--clear-all=d', '--total-combos=max'], one),
             'Clear ALL is not possible: the board has only 2 Fire, 2 Dark. Tap Rules.': (['--clear-all=w,f,d'], two),
             'Must clear Dark is not possible: 1 Dark rune can clear, 3 are necessary. Tap Rules.': (['--first-wave-have=w,d'], one),
             'Must clear is not possible: only 2 Fire, 2 Dark can clear (3 are necessary). Tap Rules.': (['--first-wave-have=w,f,d'], two),   # three colours: another line of the solver
-            'This board has runes for 2 L shapes at most.': (['--l-groups=3', '--max-moves=48'], 'w w w w w f/f f f f g g/g g l l l l/d d d d h h/h h w f g g'.replace('w f g g', 'l d w f')),
+            'This board has runes for 2 L shapes at most.': (['--l-groups=3', '--max-moves=48'], 'w w w w w w/w w f f f f/f f g g g g/l l l l d d/d d h h h h'),
             'No path makes so many L shapes on this board.': (['--l-groups=3', '--max-moves=4', '--search-states=20000'], one),
             'The PC cannot make L shapes on a board with these marks. Play this turn by hand.': (['--l-groups=1', '--start=0,0'], one),
             'Must clear enhanced Water is not possible: the PC sees no such rune. Tap Rules.': (['--first-wave-have-enhanced=w'], one),
             'Must clear enhanced Dark is not possible: the board has 1 Dark rune. Tap Rules.': (['--first-wave-have-enhanced=d'], one.replace('d', 'de')),
             'So many non-Heart combos are not possible: with these rules 6 at most. Tap Rules.': (['--first-attr-combos=7+', '--first-wave-no=f'], one),
-            'So many combos are not possible: this board can make 9 at most. Tap Rules.': (['--total-combos=10+'], two),
+            'So many combos are not possible: this board can make 7 at most. Tap Rules.': (['--total-combos=10+'], two),
             'Keep 4 shielded runes is not possible: the board has 2. Tap Rules.': (['--shield-rule=keep:4'], one.replace('l l/h g', 'l+ l+/h g')),
         }
         for phone, (flags, rows) in cases.items():

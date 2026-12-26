@@ -16,7 +16,7 @@ What it is not:
     looks that are known as harmless, for any colour: plain, enhanced, weathered, also with a race badge (`look_of`). Every other look has the name `unclear`.
   * a word about the BOARD. A selection prompt, fog, 淨化印記, a dark board and the outline of a shape stop before or in the solver as without a set cell; a black-and-white board and a dragon board
     with a cell that nothing reads are refused by `whole_board`, also with 30 set cells.
-  * a word about ANOTHER cell. turn.ordinary counts and judges the other cells as if the set cell had been read (see its argument `owner`).
+  * a word about ANOTHER cell. turn.ordinary judges the other cells as on a board with an ordinary rune in the place of each set one: a set cell counts on no side of its limits (its argument `owner`).
   * a word about ANOTHER capture. Before the touch the set cell must show the pixels of the planning capture, on every board (PreTouch._owner_pixels), and the readers must say nothing new about it.
 """
 from collections import namedtuple

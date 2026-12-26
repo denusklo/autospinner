@@ -1122,9 +1122,10 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     ANSWERS: list from board_answers.recent (default: read the saved answers when a cell needs them); NOW and REVIEW
     are for tests.
     OWNER (work order 160): {(x, y): the plain label that the reader gives the cell by itself, or None}: the cells whose colour the owner set in the app (LABELS has his colour there). They are not
-    judged here, and they are NOT exempt: an exempt cell lowers the number of inexact cells from which no edge line is asked (WHOLE_BOARD) and is left out when a saved answer looks for its board, so a
-    set cell would make the check of ANOTHER cell looser. A set cell counts as what it is without the word of the owner: inexact against the label of the reader; without a label of the reader,
-    inexact when it is no saved rune of any colour. So every number that the check of another cell reads is the one of the same board without a set cell.
+    judged here, and no other cell is judged more loosely because of them. A set cell counts on NO side of the two numbers that make the check of the other cells looser (from CELL_GLOBAL_MIN inexact
+    cells on no edge line is asked, from CELL_SHIMMER_MIN on a softer one): not as an inexact cell (review 161, M1: 20 set weathered or enhanced runes are always inexact, and then the outline of another
+    rune passed), and not as an exempt one, which would lower the number. It is not left out when a saved answer looks for its board, and the flags of the reader for the other cells are read when a set
+    cell is the only inexact one (against the label of the reader; without a label, when it is no saved rune of any colour).
     """
     owner = dict(owner or {})
     soft = dict(soft or {})
@@ -1139,7 +1140,8 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         return []
     import special_cells
     framed = embed_board(board)
-    whole_board = len(inexact) >= CELL_GLOBAL_MIN - len(exempt)   # the render changed everywhere: edge lines cannot tell an outline
+    others = sum((i % 6, i // 6) not in owner for i in inexact)   # work order 160: the inexact cells that nobody set
+    whole_board = others >= CELL_GLOBAL_MIN - len(set(exempt) - set(owner))   # the render changed everywhere: edge lines cannot tell an outline
     flagged = None   # cells that autospin's reader flags; read once, only when a cell passes the pixel limits
     notes, covered, enhanced_cells = [], set(), None
     skulls = None
@@ -1151,7 +1153,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         where, label = f'{col},{row}', labels[i]
         mask = both_masks(masks.get((col, row)), spills.get((col, row)))
         if tolerant_cell_match(cells[i], label, gallery, bottom=row == 4, mask=mask) and (
-                whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=len(inexact) >= CELL_SHIMMER_MIN, mask=mask)):
+                whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=others >= CELL_SHIMMER_MIN, mask=mask)):
             if flagged is None:
                 try:
                     flagged = reader_flags(framed, {*exempt, *owner}, soft, spill, labels, notes)   # the reader misreads a mark: marks.py explained it

@@ -34,10 +34,10 @@ The tools do not stop on it (in the arena the next bar and an unreadable bar are
 (bridge/core.py reads this same Verdict).
 
 The bar as a witness for the same enemy (work order 167, issue #146; `by_the_bar`). A new enemy and a new bar stand at 100 percent: 334 of the 334 recorded new enemies whose bar can be read on the
-first picture after a real change. So a bar that stands at its place, is not higher, not empty and SURELY below full after ONE move is the bar of the same enemy, also when the picture moved by a share between
-the two limits or something moved behind the counter, and `full before and after` is only a bar that really reads full. This part of the rule needs two things that no tool gives: NEAR (the caller knows that
-nothing but this one move, or nothing at all, lies between the two frames; a frame of a run folder can come after several moves by hand) and the `limits` of every bar in both fingerprints (how far the fill
-goes at least and at most: bridge/bar_ends.py). Only the service of the phone app gives them, and never in the arena, so every answer of the tools is the one of before.
+first picture that shows them. So a bar that is lower at its place after ONE move, not empty and SURELY below full, is the bar of the same enemy, also when the picture moved by a share between the
+two limits or something moved behind the counter; and `full before and after` is only a bar that really reads full. This part of the rule needs two things that no tool gives: NEAR (the caller knows
+that nothing but this one move, or nothing at all, lies between the two frames; a frame of a run folder can come after several moves by hand) and the `limits` of every bar in both fingerprints (how
+far the fill goes at least and at most: bridge/bar_ends.py). Only the service of the phone app gives them, and never in the arena, so every answer of the tools is the one of before.
 
 The state file is not the only witness (work order 126, issue #83): `capture_check` compares the planning capture of every arena move with the last judged frame of the run folder, so
 that a wave that ended outside spin.sh and turn.py (a typed plan through drag.py, a hand move) stops the next tool move. Its text says exactly what is compared, the rule for a
@@ -64,8 +64,9 @@ import enemy
 
 STATE = 'wave-state.json'
 COUNTER = (slice(100, 135), slice(0, 190))   # rows and columns of the chest and coin counter in the 540x1170 frame
-READ_COLUMNS = 1         # work order 167: how far two readings of ONE bar can lie apart, in columns of the 540x1170 frame. Measured on 2,695 recorded pairs of captures of one untouched screen: 0 columns
-                         # on each of the 350 bars below full and the 2,528 full ones that both captures show. So a bar is lower when it lost 2 columns: 0.6 percent of a wide bar, 2.4 of a narrow one
+# Work order 167: how far two readings of ONE bar can lie apart, in columns of the 540x1170 frame. Measured on 2,695 recorded pairs of captures of one untouched screen: 0 columns on each of the 350 bars
+# below full and the 2,528 full ones that both captures show. With 1 as the margin a bar is lower when it lost 2 columns or more: 0.6 percent of a wide bar, 2.4 percent of a narrow one.
+READ_COLUMNS = 1
 ROSE = 'an enemy HP bar rose'   # the reason of the HP-bar answer `unknown` for a bar that is higher and not full
 COUNTER_LEVEL = 40       # max channel change of a counter pixel
 COUNTER_SHARE = 0.02     # share of the counter pixels that changed: a digit stepped
@@ -202,11 +203,11 @@ def by_the_bar(before, after, moved, sub, why):
     bars; DAMAGED, a bar is surely below full; PROOF, the words that say why this is the same enemy, or ''.
 
     The proof needs every enemy at its place with its number of bars, the limits of every active bar on both frames, no bar that is empty and none that can be higher than before. `At its place` is stricter
-    here than _same_place: both ends within enemy.CAP_SHIFT (2) columns. The bar of one enemy had its ends within 1 column on all 238 recorded stage moves; of the 68 new enemies that _same_place takes for
+    here than _same_place: both ends within enemy.CAP_SHIFT (2) columns. The bar of one enemy had its ends within 1 column on all 285 recorded stage moves; of the 68 new enemies that _same_place takes for
     the old one, 20 were 3 columns or more beside it. Then one bar that is SURELY below full is enough, because the bars of a new wave are all full: after a move it must also be surely LOWER than before
     (READ_COLUMNS), and between two captures without a move it must stand where it stood.
     HP bar `same`: every bar is surely below full, so none of them is a new one. A bar that was surely below full and is full now is `ended`: full again (99 to 100 percent too: a kill in one move of an
-    enemy that had lost a little)."""
+    enemy that had lost a little; recorded one time, 2026-12-26: the next battle with the same enemy)."""
     old, now, was, is_ = stack_of(before), stack_of(after), before.get('limits'), after.get('limits')
     if sub == 'ended' or not was or not is_ or not len(old) == len(now) == len(was) == len(is_) or None in was or None in is_:
         return sub, why, False, ''
@@ -219,7 +220,7 @@ def by_the_bar(before, after, moved, sub, why):
         numbers, higher = '?' not in (one, two), last[0] > first[1] + READ_COLUMNS
         if new[0] == 0 or two == 0 or (numbers and two > one + 1):
             return sub, why, False, ''   # empty, or higher: `sub_wave` has said it
-        if higher and new[1] >= wide and gone[1] < width:
+        if higher and new[0] >= wide - READ_COLUMNS and gone[1] < width:
             return 'ended', 'an enemy HP bar is full again', False, ''
         rose = rose or higher
         unclear = unclear or not (numbers or not moved or last[1] <= first[0] + READ_COLUMNS)   # a bar without a number after a move: its limits must say that it is not higher
@@ -253,9 +254,9 @@ def surely_damaged(fp):
 def judge(before, after, banner=False, arena=False, moved=True, near=False, digits=None):
     """Verdict of two fingerprints (BEFORE may be None: no state yet). ARENA: an arena battle (the next bar of the same enemy is `unsure`, and `no` needs readable bars). MOVED: a move
     was sent between the two frames; False for two captures of a screen that no tool touched (the planning capture against the last judged frame). See the module text for the rules.
-    NEAR (work order 167): the caller knows that nothing but this one move (MOVED) or nothing at all lies between the two frames: then the bars are a witness for the same enemy (`by_the_bar`; no tool says it, and
-    it counts for nothing in the arena). DIGITS: what the caller read of the two counts, True: the same digits, False: another one, None: not read. It only takes that witness away: a count that
-    really stepped (an enemy died), or a change at the counter that nobody could read."""
+    NEAR (work order 167): the caller knows that nothing but this one move (MOVED) or nothing at all lies between the two frames: then the bars are a witness for the same enemy (`by_the_bar`;
+    no tool says it, and it counts for nothing in the arena). DIGITS: what the caller read of the two counts, True: the same digits, False: another one, None: not read. It only takes that witness
+    away: a count that really stepped (an enemy died), or a change at the counter that nobody could read."""
     if before is None:
         return Verdict('unsure', 'no state before this frame to compare with', code='no_state')
     old, now = stack_of(before), stack_of(after)

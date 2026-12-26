@@ -23,8 +23,8 @@ share of 0.00 to 0.04), and on none of the 1,099 recorded captures after a real 
 
 THE BAR ITSELF IS A WITNESS (work order 167, issue #146). It is the first witness of the rule and no second reading: a new enemy and a new bar stand at 100 percent, so a bar at its place that is lower
 after ONE move and surely below full is the bar of the same enemy, also when a sign turned in front of it or a book flew behind the count (wave_change.by_the_bar, the one place of this). The service
-gives the rule what it needs for that and no tool gives: the limits of the bars (bar_ends.seen), NEAR (only this one move, or nothing, lies between the two frames), and the digits of the counts, which can only
-take the witness away: with another digit an enemy died, and the bar proves nothing. The same digits still prove nothing alone (the notes above).
+gives the rule what it needs for that and no tool gives: the limits of the bars (bar_ends.seen), NEAR (only this one move, or nothing, lies between the two frames), and the digits of the counts. These
+can only take the witness away: with another digit an enemy died, and the bar proves nothing. The same digits still prove nothing alone (the notes above).
 
 `again` names what another capture of the same screen can clear. It decides only if the service ASKS for one; that capture is judged from zero, by the same rule.
 """
@@ -48,7 +48,8 @@ AGAIN = {
 def _fingerprints(frame, arena):
     """wave_change.fingerprint as the tools make it, and the same with the HP bars as the service reads them, and their limits (work order 167)."""
     plain, seen = wave_change.fingerprint(frame), bar_ends.seen(frame, arena)
-    return plain, dict(plain, bars=[[x0, x1, 0 if lower == '?' else lower] for x0, x1, lower, _, _ in seen], stack=[[lower, upper] for _, _, lower, upper, _ in seen], limits=[limits for *_, limits in seen])
+    return plain, dict(plain, bars=[[x0, x1, 0 if lower == '?' else lower] for x0, x1, lower, _, _ in seen], stack=[[lower, upper] for _, _, lower, upper, _ in seen],
+                       limits=[limits for *_, limits in seen])
 
 
 def judge_frames(before, after, arena=False, moved=True, near=False, earlier=None):
@@ -68,7 +69,7 @@ def judge_frames(before, after, arena=False, moved=True, near=False, earlier=Non
     verdict.note = _note(before, after, verdict, arena)
     verdict.held = verdict.held and counter.same(before, before) is True   # a stage without counts has nothing to show on another capture
     verdict.now, verdict.before = now, wave_change.stack_of(old)   # the fingerprint of AFTER (`bar_rests`), and every bar before the move, also those that EARLIER completed
-    verdict.known = wave_change.readable(verdict.before) or (bool(old['limits']) and None not in old['limits'])   # by a number or by limits: another capture after the move can still say something (`again`)
+    verdict.known = wave_change.readable(verdict.before) or (bool(old['limits']) and None not in old['limits'])   # another capture after the move can still say something (`again`)
     return verdict
 
 
@@ -80,9 +81,9 @@ def bar_rests(first, verdict):
 
 
 def _together(last, first):
-    """The fingerprint LAST with the HP bars of one untouched screen from two captures of it: LAST and FIRST, an earlier one (nothing was played between the two). A bar that LAST does not show, or of which it
-    shows a piece, comes from FIRST; a bar without a number has the limits of both. LAST stays as it is when it has a bar that FIRST has not, and where the two speak against each other: then something
-    did change between them, and the later one counts."""
+    """The fingerprint LAST with the HP bars of one untouched screen from two captures of it: LAST and FIRST, an earlier one (nothing was played between the two). A bar that LAST does not show, or of
+    which it shows a piece, comes from FIRST; a bar without a number has the limits of both. LAST stays as it is when it has a bar that FIRST has not, and where the two speak against each other: then
+    something did change between them, and the later one counts."""
     near = lambda one, two, room: abs(one[0] - two[0]) <= room and abs(one[1] - two[1]) <= room   # noqa: E731
     inside = lambda piece, bar: bar[0] - enemy.EDGE_SHIFT <= piece[0] and piece[1] <= bar[1] + enemy.EDGE_SHIFT   # noqa: E731
     if not all(any(inside(piece, bar) for bar in first['bars']) for piece in last['bars']):

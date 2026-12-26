@@ -270,7 +270,7 @@ One GO for each plan. If the answer does not arrive, do not touch and do not rep
 | the live frame hides a bar | the bar of the planning frame counts: it shows the same untouched screen |
 | auto-wave | the live frame of a `confirm`, and the next planning frame: a bar surely below full that stands where it stood proves the same enemy in the same way. A bar whose edge is hidden (`57-66%`) does not stop the plan of auto-wave any more |
 
-What this cannot see: a new enemy that an effect hits before its first picture, on a stage without counts, with a picture share below 0.25. None is recorded (334 of 334 new enemies stood at 100 percent on their first picture). On a stage with counts the digits hold it.
+What this cannot see: a new enemy that an effect hits before its first picture, on a stage without counts, with a picture share below 0.25. None is recorded (334 of 334 new enemies stood at 100 percent on the first picture that shows their bar). On a stage with counts the digits hold it.
 
 An HP bar that was full before and after the move is `unknown`: a move without damage and a bar that ended with the next full bar behind it look the same. This is not only a thought: an enemy with THREE bars is recorded (`gods-night/b`, m43), and the tools read the two lower ones only.
 

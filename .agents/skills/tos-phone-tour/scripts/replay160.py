@@ -2,7 +2,7 @@
 
     python replay160.py --stops                              the table BEFORE: every cell that stops one of the 99 recorded planning frames of order 136, with the truth
     python replay160.py --after ROWS [--only TEXT] [--part I/N] [--seconds S]     each of these frames as the owner would play it: the PC names a rune, he sets its true colour, and so on
-    python replay160.py --subset ROWS [--every N] [--part I/N] [--seconds S]      played boards: a set that repeats the reader, and a set with a wrong colour
+    python replay160.py --subset ROWS [--part I/N] [--seconds S]      played boards (`played` in the truth file): a set that repeats the reader, and a set with a wrong colour
     python replay160.py --tables ROWS [ROWS ...]             the tables from the rows (JSON lines) of --after and --subset
 
 The truth is fixtures/wo160/truth.json: the letters and the marks of the 61 boards, typed by eye from the recorded pictures (not from a label of a reader) and checked against the typed plans of the runs.
@@ -54,7 +54,9 @@ def frames():
 
 
 def play(pre, live, options, owner=None, states=STATES):
-    """spin_one.run with the capture PRE, the capture LIVE before the touch and the set cells OWNER, on the fake phone up to the first touch-down packet."""
+    """spin_one.run with the capture PRE, the capture LIVE before the touch and the set cells OWNER, on the fake phone up to the first touch-down packet. OPTIONS: the recorded ones, without `--dry` (the
+    gate is asked too) and without the size of the old search."""
+    options = [o for o in options if o != '--dry' and not o.startswith(('--beam=', '--max-path='))]
     import drag
     import fake_device
     import special_cells
@@ -229,8 +231,6 @@ def main(argv=None):
     what.add_argument('--after', type=Path, metavar='ROWS')
     what.add_argument('--subset', type=Path, metavar='ROWS')
     what.add_argument('--tables', type=Path, nargs='+', metavar='ROWS')
-    p.add_argument('--list', type=Path, help='with --subset: the rows of the planning frames (bridge/editor_table.py --frames)')
-    p.add_argument('--every', type=int, default=25)
     p.add_argument('--only', default='')
     p.add_argument('--part', default='0/1')
     p.add_argument('--seconds', type=float, default=float('inf'))
@@ -249,8 +249,7 @@ def main(argv=None):
         return 0
     out = a.after or a.subset
     if a.subset:
-        cases = [json.loads(line) for line in a.list.read_text(encoding='utf-8').splitlines()]
-        cases = [c for c in cases if c['code'] == 'path' and c['live']][::a.every]
+        cases = truth()['played']
     else:
         cases = frames()
     part, parts = map(int, a.part.split('/'))

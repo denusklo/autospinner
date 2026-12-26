@@ -45,7 +45,7 @@ MARKS = {
     'fire': (False, 'a rune on a burning position must not dissolve'),
     'briar': (False, 'the reader names each dark cell so: 0 of 65 recorded cells with this label were one (35 under a dialog, 30 of a black-and-white board)'),
     'hurricane': (False, 'its cell does not match and is no part of a route'),
-    'dimmed': (False, 'a Light rune that is dimmed: the orange no-entry sign lies over it (7 of 7 recorded cells), and its colour dissolves in no batch'),
+    'dimmed': (False, 'a Light rune that is dimmed, as the orange no-entry sign does it (7 of 7 recorded signs): its colour would dissolve in no batch'),
     'skull': (True, 'the mark of Pandora is harmless (user): the rune plays as its colour; 86 of 87 recorded cells had the same pixels on the capture before the touch'),
     'brackets': (True, 'information only, the rune inside plays as its colour (user, 2026-12-12); they pulse, so few captures before the touch show the same pixels (2 of 24)'),
 }
@@ -93,7 +93,8 @@ def line(owner):
 def dimmed(frame, cell):
     """True when the LIGHT rune at CELL is dimmed: the value of its disc is below marks.CLEAN_V (170; work order 127, marks.sign_over). The orange no-entry sign does that, and no other reader names it
     (marks.find_noentry knows the grey sign). Measured: 7 signed cells 135 to 146 (gods-night/b c44-after.png and m144); without the sign, on 61 recorded boards: 129 plain Light runes 182 to 203, 56 enhanced
-    225 to 244, 3 weathered 188, 6 under a grid 188 to 199; the lowest is one under the red tint of 血浴地型, 174. For Light only: clean runes of another colour have other values (Wood 168 to 181)."""
+    225 to 244, 3 weathered 188, 6 under a grid 188 to 199, one under the red tint of 血浴地型 has 174. Below the limit too, but with another name first (`named`): a burning position 163, a dim board 150 to 160 (all with a shield), a sealed column 109 to 133.
+    For Light only: clean runes of another colour have other values (Wood 168 to 181)."""
     import marks
     return marks.disc_stats(frame, *cell)[2] < marks.CLEAN_V
 

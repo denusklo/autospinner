@@ -12,7 +12,8 @@ What it reports to the commander pane (one `herdr agent prompt` per poll, the me
   4. NEW (work order 94, c): a pane that was reported as idle with a changed screen and still shows the SAME screen REPEAT_MIN minutes later (nobody acted: on 2026-12-16 a
      ready plan waited 90 minutes): the report is repeated ONCE;
   5. NEW (work order 94, b): a background job that ended: `job NAME ended: exit N, last line ...` (state files of watch-job.js in DIR/jobs/), once; and a job whose
-     heartbeat stopped (the wrapper was killed) once.
+     heartbeat stopped (the wrapper was killed) once; and (issue #29) a job that has run for JOB_MIN minutes and has not ended, once per JOB_MIN-minute step. The longest usual job
+     (a merge check on a busy machine, a tier on the second machine: 45 minutes at most) is under the default of 60.
 It never reports the commander's own pane, and a pane that is not a pi agent of the workspace prefix.
 
 THE COMMANDER (work order 94, a). On 2026-12-16 the watchdog was started with the pane id of the commander; the pane was restarted under a new id and 75 prompts failed without
@@ -32,7 +33,7 @@ THE WATCHDOG ITSELF (work order 113, issue #29: it died once without a message).
     prints a notice at its start when the heartbeat is stale. This is the only thing that can notice a kill: it comes from OUTSIDE the watchdog;
   - watchdog.sh starts watchdog.py again after a crash (not after a STOP), at most 5 fast crashes in a row.
 
-Usage:   python watchdog.py [COMMANDER_PANE] [--dir DIR] [--interval 10] [--settle 10] [--lines 20] [--long-min 20] [--repeat-min 10] [--prefix w1:] [--once] [--register] [--no-register]
+Usage:   python watchdog.py [COMMANDER_PANE] [--dir DIR] [--interval 10] [--settle 10] [--lines 20] [--long-min 20] [--repeat-min 10] [--job-min 60] [--prefix w1:] [--once] [--register] [--no-register]
          python watchdog.py --status [--dir DIR] [--max-age 120]
 Stop:    touch DIR/STOP      (watchdog.sh removes it at start)
 State:   DIR/state.json (per pane: last state, last reported text hash, long-command step, the repeat), DIR/commander.json, DIR/ALERT.txt, DIR/heartbeat.json, DIR/log.txt (messages), DIR/debug.txt.
@@ -149,9 +150,9 @@ def register(directory, herdr, pane):
 
 
 class Watchdog:
-    def __init__(self, me, herdr, directory, *, prefix='w1:', lines=20, settle=10.0, long_min=20, repeat_min=10, sleep=time.sleep, clock=time.time):
+    def __init__(self, me, herdr, directory, *, prefix='w1:', lines=20, settle=10.0, long_min=20, repeat_min=10, job_min=60, sleep=time.sleep, clock=time.time):
         self.me, self.herdr, self.dir = me, herdr, Path(directory)
-        self.prefix, self.lines, self.settle, self.long_min, self.repeat_min = prefix, lines, settle, long_min, repeat_min
+        self.prefix, self.lines, self.settle, self.long_min, self.repeat_min, self.job_min = prefix, lines, settle, long_min, repeat_min, job_min
         self.sleep, self.clock = sleep, clock
         self.dir.mkdir(parents=True, exist_ok=True)
         self.state_file = self.dir / 'state.json'
@@ -360,8 +361,8 @@ class Watchdog:
     # ---- background jobs (work order 94 b) ------------------------------------------------------------------------------------------
     def check_jobs(self):
         """DIR/jobs/NAME.json is written by watch-job.js: status running|ended, exit, last_line, started, ended, beat. An ended job is reported once (per run: NAME and its
-        start time); a running job whose heartbeat stopped for STALE_JOB_S is reported once as lost."""
-        out, seen = [], self.state.setdefault('_jobs', {})
+        start time); a running job whose heartbeat stopped for STALE_JOB_S is reported once as lost; one that runs on and on is reported at each step of JOB_MIN minutes."""
+        out, seen, steps = [], self.state.setdefault('_jobs', {}), self.state.setdefault('_job_steps', {})
         for path in sorted((self.dir / 'jobs').glob('*.json')):
             job = read_json(path)
             name = job.get('name') or path.stem
@@ -375,6 +376,11 @@ class Watchdog:
             elif job.get('status') == 'running' and key not in seen and self.clock() - float(job.get('beat') or 0) > STALE_JOB_S:
                 out.append(f'job {name} lost: no heartbeat for {int((self.clock() - float(job.get("beat") or 0)) / 60)} min, its wrapper may have been killed; last line "{last}";')
                 seen[key] = 'lost'
+            elif job.get('status') == 'running' and key not in seen and self.job_min:
+                minutes = int((self.clock() - float(job.get('started') or self.clock())) / 60)
+                if minutes // self.job_min > steps.get(key, 0):
+                    out.append(f'job {name} has run for {minutes} min and has not ended; last line "{last}";')
+                    steps[key] = minutes // self.job_min
         return out
 
 
@@ -402,6 +408,7 @@ def main(argv=None, herdr=None):
     p.add_argument('--lines', type=int, default=20, help='last N visible lines that the text hash covers')
     p.add_argument('--long-min', type=int, default=20)
     p.add_argument('--repeat-min', type=int, default=10, help='minutes after which an unanswered report is repeated once (0 = never)')
+    p.add_argument('--job-min', type=int, default=60, help='minutes after which a background job that has not ended is reported, and again after each of these steps (0 = never)')
     p.add_argument('--prefix', default='w1:')
     p.add_argument('--once', action='store_true', help='one poll, then exit')
     p.add_argument('--status', action='store_true', help='read DIR/heartbeat.json and exit: 0 alive, 1 stale (killed or hung), 2 not running or stopped on purpose')
@@ -426,7 +433,7 @@ def main(argv=None, herdr=None):
         print(f'restart: the commander stays as registered in {a.dir}/commander.json (no register)', flush=True)
     else:
         register(a.dir, herdr, me)                    # review 94 H: a start ALWAYS registers the pane that starts it (an old commander.json never wins: it sent reports to an old pane)
-    dog = Watchdog(me, herdr, a.dir, prefix=a.prefix, lines=a.lines, settle=a.settle, long_min=a.long_min, repeat_min=a.repeat_min)
+    dog = Watchdog(me, herdr, a.dir, prefix=a.prefix, lines=a.lines, settle=a.settle, long_min=a.long_min, repeat_min=a.repeat_min, job_min=a.job_min)
     why = 'the loop ended'
     try:
         while not stop.exists():

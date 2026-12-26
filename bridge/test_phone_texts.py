@@ -194,11 +194,17 @@ class Texts(unittest.TestCase):
             'So many non-Heart combos are not possible: with these rules 6 at most. Tap Rules.': (['--first-attr-combos=7+', '--first-wave-no=f'], one),
             'So many combos are not possible: this board can make 7 at most. Tap Rules.': (['--total-combos=10+'], two),
             'Keep 4 shielded runes is not possible: the board has 2. Tap Rules.': (['--shield-rule=keep:4'], one.replace('l l/h g', 'l+ l+/h g')),
+            # work order 168: the counts with 2消: two runes of a marked colour are enough, and the words say so
+            'Clear ALL Dark is not possible: the board has 1 Dark rune. Tap Rules. ': (['--clear-all=d', '--2-match=d'], one),
+            'Must clear Dark is not possible: 1 Dark rune can clear, 2 are necessary. Tap Rules.': (['--first-wave-have=w,d', '--2-match=d'], one),
+            'Must clear is not possible: only 2 Fire, 1 Dark can clear (2 or 3 needed). Tap Rules.': (['--first-wave-have=l,f,d', '--2-match=d'], two.replace('d', 'g', 1)),
+            'So many combos are not possible: this board can make 9 at most. Tap Rules.': (['--total-combos=10+', '--2-match=f,d'], two),
+            'No-entry sign: Water cannot clear in twos now. Tap Rules.': (['--2-match=w,h', '--no-solvable=w'], one),
         }
         for phone, (flags, rows) in cases.items():
             with self.subTest(phone):
                 answer = refused(flags, rows)
-                self.assertEqual((answer['code'], answer['phone'], len(phone) <= 90), ('no_plan', phone, True), answer)
+                self.assertEqual((answer['code'], answer['phone'], len(phone) <= 90), ('no_plan', phone.strip(), True), answer)
         self.assertEqual(refused(['--first-combos=9+', '--max-moves=4'], one)['phone'], core.PHONE['no_plan'])   # a search that found nothing is no proof: the text of before
         self.assertEqual(core.PHONE['no_plan'], 'No path meets the rules of this wave.')   # the copy of the app
 
@@ -215,10 +221,11 @@ class Texts(unittest.TestCase):
         for n in range(1, 7):
             for some in itertools.combinations(colours, n):
                 for text in ('CLEAR_ALL_INFEASIBLE=' + ','.join(f'{c}=2' for c in some), 'FIRST_WAVE_HAVE_INFEASIBLE=' + ','.join(f'{c}=0 dissolvable (need 3)' for c in some),
-                             'ABORT=first-wave-have-too-few ' + '; '.join(f'need 3 {c}, board has 2' for c in some)):
+                             'ABORT=first-wave-have-too-few ' + '; '.join(f'need 3 {c}, board has 2' for c in some), 'ABORT=first-wave-have-too-few ' + '; '.join(f'need {2 + (c == "Fire")} {c}, board has 1' for c in some)):
                     phone = phone_texts.no_path('no_plan', f'solver_refused:[TOS] {text}')
                     self.assertLessEqual(len(phone), 90, phone)
                     self.assertTrue(phone.endswith(' Tap Rules.') and (n > 3 or all(c in phone for c in some)), phone)
+            self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=no-solvable-conflict {",".join(colours[:n])} cannot be both --2-match and --no-solvable (no touch sent)')), 90)
         self.assertIsNone(phone_texts.no_path('unknown_rune', 'CLEAR_ALL_INFEASIBLE=Dark=1'))   # another code keeps its own text
         self.assertIsNone(phone_texts.no_path('no_plan', 'FIRST_WAVE_HAVE_INFEASIBLE=Dark=shield-conflict (2 shielded, 1 plain'))   # only without a shield rule, and then the tools stop before the search
 

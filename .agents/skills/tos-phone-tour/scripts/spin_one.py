@@ -14,6 +14,7 @@ import grid_board
 import marked_board
 import route_limit
 import outline_play
+import plan_replay
 import special_cells
 import team_profile
 import turn
@@ -421,6 +422,7 @@ def grid_changed(raw, live, labels, rule):
 # Point 3 and point 6 of the order: under the grid only the FIRST batch clears (the enemy text: 地型內只能首批消除符石), so a later batch of a plan is worth nothing.
 FIRST_BATCH_LINE = 'Grid: only the first batch clears.'
 GRID_UNSEEN_LINE = 'The PC sees no green grid on this board.'
+TWOS_LATER_LINE = 'Grid: no batch after the first one clears, so 2消 "not 1st" never counts here.'   # work order 168
 FIRST_FLOORS = (5, 4, 3, 0)   # the first floor of the climb and the way down when no plan meets it (0: the rules of the wave alone), as the combo policy of the solver starts
 FLOOR_MISSED = r'ABORT=(?:first-|clear-all|no-route|shield-rule|start-end)|NOT_FOUND|INFEASIBLE|MISS'   # the search ran and no path meets the floor (or the rules of the wave): a lower floor can help
 CLIMB_S = 15.0                # no new search after this many seconds: a floor that no path meets costs the whole search budget, one that is met about a second
@@ -483,8 +485,8 @@ def first_batch_search(solve, floor):
         if got is not None or not re.search(FLOOR_MISSED, text):
             break
     while best is not None and time.monotonic() - began < CLIMB_S:
-        letters = list(special_cells.plan_letters(text).values())
-        if letters and got >= sum(letters.count(c) // 3 for c in set(letters)):
+        letters, two = list(special_cells.plan_letters(text).values()), plan_replay.twos_in(1, plan_replay.twos(text), plan_replay.kind(text))   # work order 168: a colour that clears in twos in the first batch makes a combo of two runes
+        if letters and got >= sum(letters.count(c) // plan_replay.need(c, two) for c in set(letters)):
             said.append('every group of the board')
             break
         done, more, text = ask(got + 1)
@@ -492,6 +494,17 @@ def first_batch_search(solve, floor):
             break
         best, got = done, more
     return best or done, 'Grid: the most first-batch combos: ' + ', '.join(said)
+
+
+def two_match_counted(options, text):
+    """Work order 168 (2消, `--2-match` and `--2-match-when`): the finished plan of the log TEXT is counted again by code that is not the solver (plan_replay.check: the board after the path, the cells and the combos of the first
+    batch, the combos of all batches). A difference is a Stop before any touch: what counts as a clear decides what is played. Without the option nothing is asked: each plan goes on as before."""
+    want, when = ([o.partition('=')[2] for o in options if o.startswith(name)] for name in ('--2-match=', '--2-match-when='))
+    if not want and not when and not plan_replay.twos(text):
+        return
+    problem = plan_replay.check(text, plan_replay.letters(','.join(want)), *when)
+    if problem:
+        raise turn.Stop(f'two_match_count: the plan with 2消 is counted in two ways, and they differ: {problem}')
 
 
 def _run(folder, name, flags):
@@ -573,6 +586,7 @@ def _run(folder, name, flags):
         grid_lines, floor = [], None
         if only_first:   # work order 164: a later batch clears nothing
             options, floor, grid_lines = first_batch_options(options)
+            grid_lines += [TWOS_LATER_LINE] if '--2-match-when=later' in options else []
             grid_lines += [] if grid else [GRID_UNSEEN_LINE]
         under_marks = turn.shield_under_marks(shielded, route_marked['exempt'])   # work order 127 (issue #79): a glass rune under GO or END keeps its shield mark (`g@`): the plan then lists it in SHIELD_CELLS
         with (folder/'actions.log').open('a', encoding='utf-8') as note:
@@ -602,6 +616,7 @@ def _run(folder, name, flags):
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
     turn.check_position_cells(plan.read_text(encoding='utf-8-sig'), frame)   # work order 77 round 2: the reader and marks.py see the same bracket cells
     path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'), frozen=frozen, shielded=shielded)
+    two_match_counted(options, plan.read_text(encoding='utf-8-sig'))   # work order 168: a plan with 2消 is counted again before it goes on
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:

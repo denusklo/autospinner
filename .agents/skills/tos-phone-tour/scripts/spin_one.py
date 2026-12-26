@@ -361,7 +361,7 @@ def owner_planned(frame, outline):
     if not owner:
         return {}, {}
     if outline:   # review 90 round 1: a board with an outline that the team ignores is one opened refusal; no evidence exists for a second one on it
-        raise turn.Stop('outline_with_owner_rune: runes that the owner set (' + owner_rules.text(owner) + ') on a board with an outline: the outline must be the ONLY special thing; play this turn by hand')
+        raise turn.Stop('owner_cell_mark:' + owner_rules.text(owner) + ' outline: runes that the owner set on a board with the outline of a shape that the team ignores: the outline must be the ONLY special thing; play this turn by hand')
     try:
         looks = special_cells.owner_look(frame)
     except special_cells.Refused as error:
@@ -487,6 +487,8 @@ def _run(folder, name, flags):
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
     turn.check_position_cells(plan.read_text(encoding='utf-8-sig'), frame)   # work order 77 round 2: the reader and marks.py see the same bracket cells
     path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'), frozen=frozen, shielded=shielded)
+    if set(owner_looks) != set(owner):   # work order 160: the reader stopped on the whole board, so the set cells were not judged; then the solver has stopped too, and no plan comes here
+        raise turn.Stop('owner_cell_board: a plan came for a board on which the runes that the owner set were not judged')
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:

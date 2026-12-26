@@ -2,7 +2,7 @@
 
     python replay160.py --stops                              the table BEFORE: every cell that stops one of the 99 recorded planning frames of order 136, with the truth
     python replay160.py --after ROWS [--only TEXT] [--part I/N] [--seconds S]     each of these frames as the owner would play it: the PC names a rune, he sets its true colour, and so on
-    python replay160.py --subset ROWS [--every N] [--part I/N] [--seconds S]      played boards: a set that repeats the reader, and a set with a wrong colour
+    python replay160.py --subset ROWS [--part I/N] [--seconds S]      played boards (`played` in the truth file): a set that repeats the reader, and a set with a wrong colour
     python replay160.py --tables ROWS [ROWS ...]             the tables from the rows (JSON lines) of --after and --subset
 
 The truth is fixtures/wo160/truth.json: the letters and the marks of the 61 boards, typed by eye from the recorded pictures (not from a label of a reader) and checked against the typed plans of the runs.
@@ -54,7 +54,9 @@ def frames():
 
 
 def play(pre, live, options, owner=None, states=STATES):
-    """spin_one.run with the capture PRE, the capture LIVE before the touch and the set cells OWNER, on the fake phone up to the first touch-down packet."""
+    """spin_one.run with the capture PRE, the capture LIVE before the touch and the set cells OWNER, on the fake phone up to the first touch-down packet. OPTIONS: the recorded ones, without `--dry` (the
+    gate is asked too) and without the size of the old search."""
+    options = [o for o in options if o != '--dry' and not o.startswith(('--beam=', '--max-path='))]
     import drag
     import fake_device
     import special_cells
@@ -117,7 +119,7 @@ def chain(case, most=40):
         if marked:
             cells = [tuple(map(int, c.split(','))) for c in re.findall(r'(?:^|; )([0-5],[0-4]) ', marked[1])]
             open_ = [c for c in cells if owner[c][1]]
-            if not open_ or re.search(r'black-white|dragon', marked[1]):
+            if not open_ or re.search(r'black-white|dragon|outline', marked[1]):
                 left = 'the mark'
                 break
             for c in open_:
@@ -193,10 +195,16 @@ def table_stops():
           [(by, look, seen, len(v), len({x[1] for x in v}), counted(x[2] for x in v)) for (by, look, seen), v in sorted(groups.items(), key=lambda kv: (kv[0][0], -len(kv[1])))])
 
 
+def marks_at(data, frame, cell):
+    """The marks that I see at CELL of FRAME, without what plays as its colour (an enhanced rune, a race badge)."""
+    board = [mark for mark, where in data['boards'][frame['board']]['marks'].items() if where == 'all' or cell in where]
+    return [m for m in dict.fromkeys(board + [m for stop in frame['stops'] if stop[0] == cell for m in stop[4]]) if m not in ('enhanced', 'badge', 'dragon')]
+
+
 def table_after(rows):
     data = truth()
-    marks = {f['name']: {s[0]: s[4] for s in f['stops']} for f in data['frames']}
-    boards = {f['name']: f['board'] for f in data['frames']}
+    named = {f['name']: f for f in data['frames']}
+    boards = {name: f['board'] for name, f in named.items()}
     kind = lambda row: ('a path, go of the early gate and on the recorded capture' if row['early'] == 'go' and row['live'] == 'go' and row['recorded'] else   # noqa: E731
                         'a path, go of the early gate and on the planning capture again (no other was kept)' if row['early'] == 'go' and row['live'] == 'go' else
                         'a path and go of the early gate; the recorded capture is refused' if row['early'] == 'go' else 'a path; the early gate refuses' if row['end'] == 'path' else f'no path: {row["left"]}')
@@ -206,7 +214,7 @@ def table_after(rows):
     table(f'The {len(rows)} frames ({len({boards[r["name"]] for r in rows})} boards) with the true colours of the owner', ('end', 'frames', 'boards'), [(k, len(v), len({boards[r['name']] for r in v})) for k, v in sorted(groups.items(), key=lambda kv: -len(kv[1]))])
     lines = []
     for row in rows:
-        special = {c: [m for m in marks[row['name']].get(c, []) if m not in ('enhanced', 'badge', 'dragon')] for c in row['set']}
+        special = {c: marks_at(data, named[row['name']], c) for c in row['set']}
         lines.append((row['name'], ' '.join(f'{c}:{v}' for c, v in row['set'].items()) or '-', '; '.join(f'{c} {" and ".join(m)}' for c, m in special.items() if m) or '-', kind(row), (row['text'] or (row['live'] if row['live'] != 'go' else '') or '')[:230]))
     table('Each frame', ('frame', 'the set', 'a mark that I see on a set rune', 'end', 'the text that is left'), lines)
 
@@ -229,8 +237,6 @@ def main(argv=None):
     what.add_argument('--after', type=Path, metavar='ROWS')
     what.add_argument('--subset', type=Path, metavar='ROWS')
     what.add_argument('--tables', type=Path, nargs='+', metavar='ROWS')
-    p.add_argument('--list', type=Path, help='with --subset: the rows of the planning frames (bridge/editor_table.py --frames)')
-    p.add_argument('--every', type=int, default=25)
     p.add_argument('--only', default='')
     p.add_argument('--part', default='0/1')
     p.add_argument('--seconds', type=float, default=float('inf'))
@@ -249,8 +255,7 @@ def main(argv=None):
         return 0
     out = a.after or a.subset
     if a.subset:
-        cases = [json.loads(line) for line in a.list.read_text(encoding='utf-8').splitlines()]
-        cases = [c for c in cases if c['code'] == 'path' and c['live']][::a.every]
+        cases = truth()['played']
     else:
         cases = frames()
     part, parts = map(int, a.part.split('/'))

@@ -1,0 +1,81 @@
+"""Work order 160 (issue #144): recorded boards with the runes that the owner would set, through the real spin_one.run and the fake phone (replay160.py), up to the first touch-down packet. Needs the run
+folders of the main folder; skipped without them. The whole table: `python replay160.py --after ROWS`."""
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import replay160  # noqa: E402
+
+CASES = {c['name']: c for c in replay160.frames()}
+# a board with GO and END that the tools play by themselves (30 plain runes; the burst of GO at 5,0 reaches the rune at 4,0): the capture for the plan and the one before the touch
+CASES['go'] = dict(name='go', file='gods-night/b/m137.ref.png', live='gods-night/b/drag-gate-1797329206351100200.raw', options=[], rules=True)
+WEATHERED, SKULL, CURSE, BADGE = 'probe-stage-20261204-1416/w5-plan', 'relic-run/w4plan', 'gods-night/b/m303b', 'gods-night/b/w1h'   # (no enhanced rune on the first one: the local cell model is not needed)
+HAVE = replay160.shots() is not None and all(name in CASES and all((replay160.shots() / CASES[name][key]).is_file() for key in ('file', 'live')) for name in (WEATHERED, SKULL, CURSE, BADGE, 'go'))
+
+
+class Table(unittest.TestCase):
+    def test_the_truth_file_holds_the_99_frames_of_61_boards(self):
+        data = replay160.truth()
+        self.assertEqual((len(data['frames']), len(data['boards']), len({f['board'] for f in data['frames']})), (99, 61, 61))
+        for name, board in data['boards'].items():
+            if board['rows'] is None:
+                self.assertTrue(board['note'], name)
+                continue
+            self.assertEqual([len(row) for row in board['rows']], [6] * 5, name)
+            self.assertFalse(set(''.join(board['rows'])) - set('wfgldh?'), name)
+        for frame in data['frames']:
+            rows = data['boards'][frame['board']]['rows']
+            for cell, by, reader, letter, marks in frame['stops']:
+                x, y = map(int, cell.split(','))
+                self.assertEqual(letter, rows[y][x] if rows else '?', (frame['name'], cell))
+                self.assertIn(by, ('reader', 'cell check'))
+
+
+@unittest.skipUnless(HAVE, 'the recordings of the main folder are not on this machine')
+class Recorded(unittest.TestCase):
+    def play(self, name, owner=None, rules=None):
+        case, root = CASES[name], replay160.shots()
+        return replay160.play(root / case['file'], root / (case['live'] or case['file']), case['options'] if case['rules'] else ['--shield-rule=keep_one'], owner)
+
+    def test_a_weathered_rune_plays_as_the_owner_says_and_the_move_goes_out(self):
+        self.assertEqual(self.play(WEATHERED).text, 'unknown_or_special_cell:4,3')
+        for touch in (True, False):
+            got = self.play(WEATHERED, {(4, 3): ('f', touch)})
+            self.assertEqual((got.end, got.early, got.live, got.letters['4,3']), ('path', 'go', 'go', 'f'), got.text)
+            self.assertFalse(not touch and '4,3' in got.path.split())
+        wrong = self.play(WEATHERED, {(4, 3): ('w', True)})
+        self.assertEqual((wrong.end, wrong.letters['4,3'], wrong.live), ('path', 'w', 'go'))
+
+    def test_a_skull_opens_only_without_a_touch(self):
+        name = SKULL
+        self.assertRegex(self.play(name, {(0, 0): ('w', True)}).text, '^owner_cell_mark:0,0 skull: ')
+        got = self.play(name, {(0, 0): ('w', False)})
+        self.assertEqual((got.end, got.early, got.live), ('path', 'go', 'go'), got.text)
+        self.assertNotIn('0,0', got.path.split())
+
+    def test_a_badge_whose_colour_the_reader_cannot_tell(self):
+        name = BADGE
+        self.assertRegex(self.play(name).text, r'ABORT=unknown-or-special 2,1:Badge\?Heart/Fire')
+        got = self.play(name, {(2, 1): ('h', True)})
+        self.assertEqual((got.end, got.early), ('path', 'go'), got.text)
+
+    def test_a_curse_stays_closed(self):
+        for touch in (True, False):
+            self.assertRegex(self.play(CURSE, {(2, 0): ('d', touch)}).text, '^owner_cell_mark:2,0 curse: ')
+
+    def test_next_to_the_go_mark_the_capture_before_the_touch_is_another_picture(self):
+        """The burst of GO reaches the rune at 4,0 and moves. The comparison of a GO/END board allows that (marked_board.check: the twin without a set cell goes out); the word of the owner is about the
+        pixels that he saw. A set rune far from the marks goes out."""
+        twin = self.play('go')
+        self.assertEqual((twin.end, twin.early, twin.live), ('path', 'go', 'go'), twin.text)
+        far = self.play('go', {(0, 4): (twin.letters['0,4'], True)})
+        self.assertEqual((far.end, far.early, far.live, far.path), ('path', 'go', 'go', twin.path), far.text)
+        near = self.play('go', {(4, 0): (twin.letters['4,0'], True)})
+        self.assertEqual((near.end, near.early, near.path), ('path', 'go', twin.path), near.text)
+        self.assertRegex(near.live, r'The board changed after planning: a rune that the owner set does not show the pixels of the planning capture \(4,0: \d+ of 8100 changed\)')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -128,7 +128,7 @@ class Tools(unittest.TestCase):
         """Reasons that come from another function as a text: the stop of the defender list, a refused prompt, an answer of the user that is not there, the reasons of the cell reader and the solver."""
         for text, code in (('plan_handoff:defender_list:sticky: the route of this defender is hand', 'defender_list'), ('selection_prompt: the game waits', 'selection_prompt'),
                            ('selection_prompt_maybe: the game may wait', 'selection_prompt_maybe'), ('iced_answer_missing:0,0: x', 'answer_missing'), ('ABORT=unknown-or-special 1,1', 'unknown_rune'),
-                           ('plan_owner_cell:3,1 the route enters a rune that the owner set as not to be touched', 'plan_owner_cell'), ('owner_cell_mark:3,1 frozen: the readers see a mark', 'owner_cell_mark'),
+                           ('owner_cell_board:3,1 the route enters a rune that the owner set as not to be touched', 'owner_cell_board'), ('owner_cell_mark:3,1 frozen: the readers see a mark', 'owner_cell_mark'),
                            ('solver_refused:[TOS] ABORT=first-combos first=1', 'no_plan'), ('ABORT=puzzle_outline', 'shape_outline'), ('GuardRefusal: Capture age 3.2 s exceeds 3.0 s. No touch.', 'capture_too_old'),
                            ('Rune state frozen at 1,1', 'gate_refused')):
             self.assertEqual(core.named(text).code, code)

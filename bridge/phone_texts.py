@@ -30,9 +30,7 @@ TOOLS = _by_code({
     'Sticky runes are on the board. Play this turn by hand.': 'sticky_declared_not_seen sticky_under_mark sticky_with_shocked sticky_refused plan_sticky_cell',
     'A shape and a special rune are on one board. Play this turn by hand.': 'outline_with_shocked_rune outline_with_sticky_rune',
     'The shape on the board is not clear. Play this turn by hand.': 'outline_ignored_refused',
-    # work order 160: the runes that the owner set in the app. (`owner_cell_mark` is in LATER: the frozen interface of the board pane names it there)
-    'The board shows a shape, and you set a rune. Play this turn by hand.': 'outline_with_owner_rune',
-    'The path does not keep to the runes that you set. Plan again.': 'plan_owner_cell',
+    # work order 160: the runes that the owner set in the app. The tools have two such stops (`owner_cell_mark` is in LATER: the frozen interface of the board pane names it there)
     'The PC cannot use the runes that you set. Set them again.': 'owner_cell_board',
     'The start or the end mark is not clear. Look at the game, then plan again.':
         'go_mark_without_end_mark end_mark_without_go_mark start_end_marks_not_seen start_end_marks_moved typed_start_differs_from_the_mark typed_end_differs_from_the_mark plan_not_go_to_end',

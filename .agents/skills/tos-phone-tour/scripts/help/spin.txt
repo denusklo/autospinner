@@ -6,6 +6,7 @@ Usage: spin.sh RUN_DIR NAME [--dry] [--no-final] [--first-combos N|N+|max] [--fi
        [--first-wave-no X] [--first-wave-have X] [--clear-all X] [--start c,r] [--end c,r] [--beam N] [--max-path N]
        [--shock-bases X] [--move-time-ms N] [--stop-rows R,R] [--stop-cell C,R+C,R] [--no-end-cell C,R+C,R] [--first-wave-have-enhanced X] [--enhanced-cell C,R+C,R]
        [--shield-rule clear_all|keep_one|keep:N|clear_none] [--dissolve-later C,R+C,R] [--sticky]
+       [--overlay grid]
        [--arena] [--defender NAME|unlisted] [--use-team-ignores] [--team ID [--team-incomplete-ok]]
 Plays ONE approved ordinary turn: saves NAME.ref.raw, runs the dry solver on it, then sends the route once through
 the guarded executor (drag.py). --dry stops before touch. Requires TOS_SERIAL. Exit 3 = uncertain: never repeat the
@@ -118,6 +119,17 @@ A new NAME without `--dry` sends. The name adds one stop: `start_end_marks_not_s
 never read). Only team 1-29 has the icon of 起結有序 lit; with 1-28 and 1-30 it is greyed (the team ignores the rule), so a pass there proves the tool and not the rule of the game.
 The pause sign on the key glows. The wave signal can take the glow for a step of the coin counter (22 of 616 recorded pairs of captures, all with one team and board): `read_defender ... the chest or
 coin counter stepped`. Nothing was sent: make the read step again, or leave `--defender` out. turn.py plans on this stage but sends nothing (`turn.py --help`, FREE CUSTOM STAGE).
+
+GREEN GRID 結界地型 (work order 164, issue #145; replay-proven, NOT phone-proven)
+------------------------------------------------------------------------------
+A green glow on the edge of the board and thin white lines over all 30 cells ("6x5 個位置出現結界地型 / 地型內只能首批消除符石 / 地型內的符石 不能轉化或引爆"). spin.sh sees it on the capture and takes it OUT of the picture
+(`grid_board.py`: the grid is one saved picture whose opacity pulses): every reader, the solver, the cell check and the gate then judge the board as any other board, so a real mark under the grid stops as
+always. The log says `GRID 結界地型: taken out of the picture (phase ..)`. Only the FIRST batch clears there: `Grid: only the first batch clears.` in actions.log. A floor of the whole move (`--total-combos N+`)
+is judged by the first batch; without a combo option, and with `--total-combos max`, the tool climbs to the most first-batch combos (`Grid: the most first-batch combos: 5+ gave 5, 6+ gave 7, 8+ has no path`);
+`--first-combos` and `--l-groups` stay as typed. `--overlay grid` says that the enemy text names the grid although the picture does not show it (`The PC sees no green grid on this board.`): the same rule, an
+ordinary picture. Stops: `grid_unreadable` (it fades in or out, or something else lies over the board: capture again), `grid_cell_unread` (a rune is not read by hue and symbol; the cells are named),
+`grid_with_mark` (a GO tag, a sign, ice, a glass shield, a shock ... under the grid: no such board was recorded, HAND), `grid_first_batch` (two combo rules that cannot both hold). A Pandora skull, an
+enhanced rune and an eye badge play as their colour. A typed plan with `drag.py --overlay grid` keeps its own, stricter rules (`drag.py --help`).
 
 OUTLINE OF A SHAPE SHIELD THAT THE TEAM IGNORES (work order 90)
 ---------------------------------------------------------------

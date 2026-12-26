@@ -31,6 +31,7 @@ while (( $# )); do
     --team) pattern='^[a-z0-9][a-z0-9-]{0,47}$' ;;   # work order 87: the team profile (teams/ID.json): route limit cap, default flags, move time default; one TEAM line
     --first-combos) pattern="^($target|max)$" ;;
     --first-attr-combos|--first-runes) pattern="^${target}$" ;;
+    --overlay) pattern='^grid$' ;;   # work order 164: the enemy text of the wave names 結界地型 (the green grid): only the first batch clears. The tool sees the grid by itself; this is for a board on which it does not
     --total-combos) pattern="^(0?[1-9]|[1-9][0-9])[+]$|^max$" ;;   # work order 70: combos of ALL waves of the drag, not the first batch
     --combo-policy) pattern='^(auto|off)$' ;;
     --first-wave-no|--first-wave-have|--first-wave-have-enhanced|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;

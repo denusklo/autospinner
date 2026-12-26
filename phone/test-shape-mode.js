@@ -176,6 +176,12 @@ test('the plan does not depend on the machine: another clock, the same plan; a b
   assert.deepEqual([go(L, { budget: 500 }).alone, go(L, { budget: 500 }).best], [null, null], '500 states: no plan, and none is made up');
 });
 
+test('the same plan on every machine: two routes that Windows on x64 and macOS on arm64 both give (work order 163), 60,000 states', () => {
+  const text = path => path.map(p => `${p.x}${p.y}`).join(' ');
+  assert.equal(text(go(L).best.path), '12 02 01 11 21 31 30 40 50 51 41 31 32 33 43 42 52 51 41 31 32 42 43 44 54 53');
+  assert.equal(text(go(T).best.path), '02 12 22 21 20 10 11 21 31 30 20 10 11 12 13 23 22 32 31 41 40 50 51 52 42 32 33 23 22 32');
+});
+
 test('the time limit can only cut: the plan is one that the search without the limit passes, and the answer says that the time cut it', () => {
   const whole = go(L, { budget: 40000 });
   for (const after of [3000, 15000, 30000]) {   // a clock that gives one more millisecond for each look: the limit falls after about AFTER states

@@ -308,7 +308,7 @@ class Trial(
         private const val TEXT = 200
 
         /** The bar of the test screen: one status line, no key. */
-        val BAR = Bar("TEST | this bar has no key | it goes away while the helper plays: hands off until it is back", Tone.NORMAL, emptyList(), fast = false, speedFree = false)
+        val BAR = Bar("TEST | this bar has no key | it goes away while the helper plays: hands off until it is back", Tone.NORMAL, emptyList())
 
         /** The times of the helper for the log: the planned total, the real total, the largest lateness of one event, the gaps. */
         fun numbers(t: Timing) = "planned ${t.plannedMs} ms, real ${ms(t.realUs)} ms, largest lateness ${ms(t.latestUs)} ms, gaps ${ms(t.shortestUs)} to ${ms(t.longestUs)} ms, DOWN to UP ${t.upMs - t.downMs} ms"

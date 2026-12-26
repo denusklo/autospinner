@@ -108,7 +108,7 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String
                 keys.set(listOfNotNull(bar.fold) + bar.places) // as `BarView.set`: Fold has the first place of the list, then the eight places of the row
                 panes.rules(bar.panel != null)
                 panes.board(bar.pad != null)
-                bar.panel?.let { panel -> marks.set(panel.keys.map { Key(it.label, it.tap) }) } // as `RulesView.set`
+                bar.panel?.let { panel -> marks.set(panel.rests) } // as `RulesView.set`
                 bar.pad?.let { pad -> signs.set(pad.keys.map { Key(it.name, it.tap) }) } // as `BoardView.set`
                 panes.path(drawing != null)
             }

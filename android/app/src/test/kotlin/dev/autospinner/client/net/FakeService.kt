@@ -218,7 +218,7 @@ class FakeService(private val dieBeforeBody: Int = -1, private val get: (String)
             loop = AssertionError("A loop: more than $most connections to the fake service in one test. A test that needs more says so: @Connections(N)")
             shut()
         }
-        fun callers() = Thread.getAllStackTraces().filterValues { stack -> stack.any { it.className == Bridge::class.java.name && it.methodName == "post" } }.keys
+        fun callers() = Thread.getAllStackTraces().filterValues { stack -> stack.any { it.className == Bridge::class.java.name && it.methodName == "wait" } }.keys // `wait`: the one place where each call waits, also `health` and `options`
         val until = System.nanoTime() + 10_000_000_000
         while (!told && testOn(tester.stackTrace) == test && System.nanoTime() < until) {
             (callers() + tester).forEach(Thread::interrupt)

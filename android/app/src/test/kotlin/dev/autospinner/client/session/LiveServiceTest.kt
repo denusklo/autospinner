@@ -215,6 +215,27 @@ class LiveServiceTest {
         assertEquals(listOf(Phase.IDLE, 2, "unknown"), listOf(run.last.phase, run.last.wave, run.last.read?.iconRead))
     }
 
+    /** Issue #134: the key Strategy against the service of today, with its own list. A rule, a path with it, a move after which the HP bar ended, and the path for which the rule is to check. */
+    @Test
+    fun `the rules of a wave - Strategy, a value, Use, a move after which the HP bar ended, and the path says that the rule is to check`() {
+        var line = "plain"
+        val run = live(listOf("before", "ended")) { v, plays ->
+            when (v.phase) {
+                Phase.IDLE -> if (v.rules?.line == "plain") Tap.Rules else Tap.Plan
+                Phase.RULES -> if (v.panel!!.empty) v.panel!!.options.wave.first().let { Tap.Mark(it.id, it.choices.first().value) } else Tap.Use(v.panel!!.flags())
+                Phase.READY -> if (plays == 0) Tap.Go(v.plan!!.id).also { line = v.rules!!.line } else null
+                Phase.UNSURE -> Tap.Plan
+                Phase.ASKING -> Tap.Yes
+                else -> null
+            }
+        }
+        assertEquals(1, run.plays)
+        assertTrue(line, line != "plain")
+        assertEquals(listOf(Phase.READY, line, true), listOf(run.last.phase, run.last.rules!!.line, run.last.rules!!.open))
+        assertTrue(run.last.text, "Check it: tap Strategy" in run.last.text)
+        assertTrue("the long sentence of the service is not on the bar", run.last.plan!!.warnings.any { "to check (" in it } && "to check (" !in run.last.text)
+    }
+
     @Test
     fun `Enemy read in the arena - a new picture goes with the read, and then there is a path`() {
         val run = live(listOf("arena")) { v, _ ->

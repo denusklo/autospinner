@@ -199,7 +199,14 @@ class Panes(private val glass: Glass, private val fingers: Fingers, private val 
         dead[pane] = number
         rest(pane).none()
         if (pane != Pane.HANDLE) glass.blank(pane, true) // the handle keeps its picture: its square is what the check of a picture looks for
-        glass.later(KeyRest.DEAD_MS) { if (dead[pane] == number) take(pane) } // not when the window came back or left in the meantime, and not for a later shield of the same window
+        glass.later(KeyRest.DEAD_MS) { // not when the window came back or left in the meantime, and not for a later shield of the same window
+            if (dead[pane] == number) try {
+                take(pane)
+            } catch (_: RuntimeException) {
+                // Android did not remove it. An exception here would end the app on its main thread, perhaps in the middle of a move whose result the PC then never hears (issue #134). The window stays in
+                // [on] as the shield that it is, so the next [picture] or [away] asks again and ends its turn when it cannot leave then
+            }
+        }
     }
 
     /** Removes [pane] from the screen, if it is there. The ONE place that tells [Fingers] that a window has gone. */

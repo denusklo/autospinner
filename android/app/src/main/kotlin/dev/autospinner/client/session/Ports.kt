@@ -142,6 +142,9 @@ sealed class Tap(val button: Button) {
  */
 const val STRATEGY = "Strategy"
 
+/** The code of the first view of a session whose service has a list of rules that this app cannot show (issue #134): there is no key [STRATEGY]. Its brown bar is not about the game. */
+const val NO_LIST = "list_unshown"
+
 /** The label of the key that says this answer about the enemy ([View.read]). The question has the same words. */
 val dev.autospinner.client.net.WaveStep.word: String get() = if (flags != null) "Use rule" else "No rule"
 

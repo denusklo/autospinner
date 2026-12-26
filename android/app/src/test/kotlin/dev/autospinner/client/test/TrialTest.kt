@@ -145,7 +145,6 @@ class TrialTest {
         assertEquals(listOf("show TEST keys=0 drawing=null", "state"), log)
         assertEquals(1, starts)
         assertTrue(Trial.BAR.status.startsWith("TEST"))
-        assertFalse(Trial.BAR.speedFree)
         assertEquals("nothing is played by a start", 0, played.size)
         focused = false
         assertEquals("the helper starts also then, and the screen says what is in the way", Guard.NO_FOCUS, trial.begin())

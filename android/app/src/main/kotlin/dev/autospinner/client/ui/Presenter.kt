@@ -5,6 +5,7 @@ import dev.autospinner.client.net.Draft
 import dev.autospinner.client.net.SetCell
 import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Clock
+import dev.autospinner.client.session.NO_LIST
 import dev.autospinner.client.session.Phase
 import dev.autospinner.client.session.STRATEGY
 import dev.autospinner.client.session.Tap
@@ -25,11 +26,9 @@ class Key(val label: String, val tap: Tap?, val restMs: Long = KeyRest.DEAD_MS)
  * [fold]: the key at the end of the status line that folds the bar to its handle (work order 150); null: this bar has no such key (the test screen).
  * [folded]: the bar is NOT on the screen. Only its handle is, and nothing of the app is above the board ([Handle], `Panes`).
  * [panel]: the panel of the rules, above the team and the board; null in each phase but RULES. [pad]: the pane "Board" at the same place; null in each phase but BOARD.
- * [fast], [speedFree]: without a meaning since work order 153. The key Fast / Full left the bar: the speed is a choice of the settings screen. The two values stay only because the
- * test screen (`test/Trial.kt`, not a file of that order) names them.
  */
 class Bar(
-    val status: String, val tone: Tone, val keys: List<Key>, val fast: Boolean = false, val speedFree: Boolean = false, val enemy: Key? = null, val fold: Key? = null, val folded: Boolean = false,
+    val status: String, val tone: Tone, val keys: List<Key>, val enemy: Key? = null, val fold: Key? = null, val folded: Boolean = false,
     val rules: Key? = null, val panel: Panel? = null, val board: Key? = null, val pad: Pad? = null,
 ) {
     /**
@@ -59,6 +58,12 @@ class PanelRow(val title: String, val lines: List<PanelLine>)
 class Panel(val head: String, val note: String?, val rows: List<PanelRow>) {
     /** Each key in the order of the panel: the place of a key in this list is its number for the half second (`KeyRest`). */
     val keys: List<PanelKey> get() = rows.flatMap { row -> row.lines.flatMap { it.keys } }
+
+    /**
+     * [keys] for the half second: the name of a key says if it has a mark, so a value waits its half second after each tap that changed its mark, and each other value takes the next tap at once. The second
+     * tap of a double tap would take away the mark that the first one made (issue #134; review 153, L5).
+     */
+    val rests: List<Key> get() = keys.map { Key("${it.label} ${it.on}", it.tap) }
 }
 
 /** What is above the board: the route that waits for Go, the cells that a refusal names, and the runes of the owner that the plan of this route counts (never those that he only tapped). */
@@ -109,8 +114,8 @@ class Presenter(private val clock: Clock) {
 
     /**
      * The status line: the wave, then the rules of the wave as the LAST answer of the service said them ([View.rules]; never a mark of the panel), then the text of the view.
-     * Without a list of the service the line is the one of before work order 153. The whole line has [STATUS_MOST] letters at most ([letters]): a longer one loses the end of its text, with a
-     * mark, and never its front, the word about the touch or the plan time.
+     * Without a list of the service the line is the one of before work order 153. The whole line has [STATUS_MOST] letters at most ([letters]): a longer one first loses words in front of its text that
+     * say nothing new ([fronted]), then the end of its text, with a mark, and never its front, the word about the touch or the plan time.
      * The two switches of the settings screen that change what a tap does stand in front of each line: NO TOUCH, and [NO_ER] while Enemy read is OFF (work order 159).
      */
     private fun status(v: View, doubt: String?, form: Form): String {
@@ -132,20 +137,29 @@ class Presenter(private val clock: Clock) {
         // With the rules in front ("W2 · plain") the text of a rest does not name the wave a second time.
         val head = head(v)
         if (head != null) text = text.removePrefix("Wave ${v.wave}").let { if (it.isEmpty() || it.startsWith(". ")) it.removePrefix(". ") else text }
-        text = way(v, text)
-        if (v.dropped) text = "$UNREAD $text" // in front: the end of a long text can be cut
-        if (v.look && !text.contains("look at the game", ignoreCase = true)) text = "Look at the game. $text"
-        text = text.trim()
         val tail = (if (v.look && doubt != null) " (touch: $doubt)" else "") + planMs?.takeIf { v.phase == Phase.READY || v.phase == Phase.CHECKING }?.let { " | %d.%d s".format(it / 1000, it % 1000 / 100) }.orEmpty()
-        val front = no + when {
+        fun front(text: String) = no + when {
             head != null -> "W${v.wave} \u00B7 $head" + if (text.isEmpty()) "" else " | "
             v.wave > 0 && v.phase != Phase.OFF && !text.startsWith("Wave ") -> "W${v.wave} | "
             else -> ""
         }
         // With both switches in front (NO TOUCH, no ER) some lines of the test need a third line at this length: their capitals are wide. Two letters less, only there
-        val room = STATUS_MOST - (if (form.noTouch && !form.enemyRead) 2 else 0) - letters(front) - letters(tail)
+        val most = STATUS_MOST - (if (form.noTouch && !form.enemyRead) 2 else 0) - letters(tail)
+        val all = fronted(v, way(v, text))
+        text = all.firstOrNull { letters(front(it)) + letters(it) <= most } ?: all.last()
+        val front = front(text)
+        val room = most - letters(front)
         text = Runes.first(v, text, room) // the runes of the owner that this plan counts come first of all
         return front + (if (letters(text) <= room) text else cut(text, room - 1) + "\u2026") + tail
+    }
+
+    /**
+     * [said] with the words that stand in front of it, the longest first; the bar takes the first one that fits, else the last one. The end of a text names the key to tap ("... then tap Auto."), and a line
+     * that is too long loses its end (review 153, L6). So what the bar says in another way goes first: "Look at the game." (the bar is brown), then the second half of [UNREAD] (the next Auto asks).
+     */
+    private fun fronted(v: View, said: String): List<String> {
+        val look = if (v.look && v.code != NO_LIST && !said.contains("look at the game", ignoreCase = true)) "Look at the game. " else ""
+        return (if (v.dropped) listOf("$look$UNREAD ", "$UNREAD ", "$GONE ") else listOf(look, "")).map { (it + said).trim() }
     }
 
     /**
@@ -176,7 +190,7 @@ class Presenter(private val clock: Clock) {
         if (v.phase == Phase.CHANGED) said = said.replace("tap Next wave", "tap $STRATEGY or Next wave")
         if (!said.contains("tap ", ignoreCase = true)) said = when (v.phase) {
             Phase.CHANGED -> join(said, NEW_WAVE)
-            Phase.UNSURE -> join(said, WHICH)
+            Phase.UNSURE -> join(said, if (v.unknown) WHICH_PLAN else WHICH)
             else -> said
         }
         return if (v.phase == Phase.IDLE && v.news != null) join(said, v.news) else said
@@ -248,8 +262,9 @@ class Presenter(private val clock: Clock) {
         const val BY_HAND = "No answer of the app fits: play this wave by hand."
         const val UNNAMED = "The PC cannot name the enemy icon. Read the enemy text."
 
-        /** [View.dropped]: the "no rule" of the user does not count any more. The next Auto asks again. */
+        /** [View.dropped]: the "no rule" of the user does not count any more. The next Auto asks again. [GONE]: the short form for a line that is too long. */
         const val UNREAD = "Enemy read is gone: read the enemy again."
+        const val GONE = "Enemy read is gone."
 
         /** In front of each text in CHANGED whose code does not say it. The text of the app for the change itself begins with the same words (`Turns.closed`). */
         const val CHANGED = "The wave has changed."
@@ -262,6 +277,7 @@ class Presenter(private val clock: Clock) {
         /** What leads on in CHANGED and in UNSURE, behind a text that names no key. In UNSURE Plan, Auto and Strategy ask "Still wave N?" first. */
         const val NEW_WAVE = "New wave: tap $STRATEGY or Next wave."
         const val WHICH = "Same enemy: tap Plan or $STRATEGY. New enemy: tap Next wave."
+        const val WHICH_PLAN = "Same enemy: tap Plan. New enemy: tap Next wave." // behind [UNKNOWN], which names the key Strategy already: with the longer text the longest line needs a third line
 
         /** The code of the end of a battle (bridge/PROTOCOL.md): the stop of auto after a move, and the refusal of a plan. */
         private const val ENDED = "battle_over"
@@ -312,7 +328,7 @@ class Presenter(private val clock: Clock) {
          * The longest status line, in letters (a Chinese sign counts as two: [letters]). The line has 905 pixels (1080 less the lamp and the key Fold) and two lines of text at 20 pixels or more.
          * With an upper bound for the width of each class of character (a model of the usual font of Android: the font of the phone is not measured), each text of the table of the service and of
          * this order fits in two lines at this length, with each front, each line of the rules and each end that the bar can add (`PresenterTest`, `the status line with the longest texts ...`:
-         * 28,160 lines, the widest one has 1,770 of the 1,810 pixels of two lines).
+         * 28,160 lines, the widest one has 1,771 of the 1,810 pixels of two lines).
          */
         const val STATUS_MOST = 170
 

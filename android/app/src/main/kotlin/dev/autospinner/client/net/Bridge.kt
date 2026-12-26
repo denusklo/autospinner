@@ -111,12 +111,17 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
     /** The service said at the last [options] that it takes the runes of the owner: `features` of `health` has `board`. */
     @Volatile var board = false
         private set
+
+    /** The service has a list, and this app cannot read or show it: the last [options] gave null for that reason, and not because there is no list (issue #134). */
+    @Volatile var unshown = false
+        private set
     private val packing = Packing()
 
     /**
      * The list of the service, or null: the service does not have one (its `health` has no `features` with `options`: a service from before the list), and the app is the app of before.
-     * The list is not kept here. A service that says it has one and gives none that is as the protocol says is a [Fault]: the app and the service do not agree. After a fault this client
-     * reads the answers as before the call.
+     * The list is not kept here. A service that says it has one and gives no answer of the bridge is a [Fault]: the app and the service do not agree. After a fault this client reads the answers as before
+     * the call. A list in an answer of the bridge that this app cannot read or show (a kind of row of a later service, more rows than the panel has room for) is null too, and [unshown] says so: such a
+     * service is for this app one without a list, as it is for each app from before the list.
      */
     fun options(stopped: () -> Boolean = NEVER): Options? {
         val features = get("health", stopped) { a ->
@@ -125,11 +130,20 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         }
         if (FEATURE !in features) {
             listed = false
+            unshown = false
             board = BOARD in features
             return null
         }
-        return get("options", stopped, Options::of).also {
-            listed = true
+        return get("options", stopped) { a ->
+            Options.ours(a)
+            try {
+                Options.of(a)
+            } catch (_: Broken) {
+                null
+            }
+        }.also {
+            listed = it != null
+            unshown = it == null
             board = BOARD in features
         }
     }

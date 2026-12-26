@@ -44,8 +44,8 @@ class FormTest {
         assertTrue(Form().fast)
         val s = form(stage = "tower 3").settings()
         assertEquals(listOf(null, "tower 3", "fast"), listOf(s.team, s.stage, s.speed))
-        assertEquals("full", form(team = "a").withSpeed(false).settings().speed)
-        assertEquals("a", form(team = "a").withSpeed(false).settings().team)
+        val full = Form("192.168.1.5", "8765", TOKEN, team = "a", fast = false).settings()
+        assertEquals(listOf("full", "a"), listOf(full.speed, full.team))
     }
 
     @Test
@@ -53,8 +53,6 @@ class FormTest {
         assertTrue("a fresh install", Form().noTouch)
         assertTrue(Form("10.0.0.1", "1", TOKEN).noTouch)
         val armed = Form("10.0.0.1", "1", TOKEN, fast = false, noTouch = false)
-        assertFalse(armed.withSpeed(true).noTouch)
-        assertTrue(Form().withSpeed(false).noTouch)
         val typed = Form("192.168.1.5", "2", TOKEN, "t", "s", fast = true, noTouch = true).withSwitchesOf(armed)
         assertEquals(listOf("192.168.1.5", "2", "t", "s", false, false), listOf(typed.host, typed.port, typed.team, typed.stage, typed.fast, typed.noTouch))
     }
@@ -66,8 +64,6 @@ class FormTest {
         val off = Form("10.0.0.1", "1", TOKEN, enemyRead = false)
         assertFalse(off.settings().enemyRead)
         assertEquals("the two switches do not touch each other", listOf(true, false), listOf(off.noTouch, off.enemyRead))
-        assertFalse(off.withSpeed(false).enemyRead)
-        assertTrue(Form().withSpeed(false).enemyRead)
         assertFalse("the box of the screen is old: the overlay that runs has OFF", Form("192.168.1.5", "2", TOKEN).withSwitchesOf(off).enemyRead)
         assertTrue(off.withSwitchesOf(Form()).enemyRead)
     }

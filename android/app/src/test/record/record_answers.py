@@ -8,8 +8,8 @@ The service, the planner and the gate are the real ones over HTTP, with the made
 that test. One line for each call: the request as the app must send it (without the entries of the frames: each has its size, the format `recorder` and a time stamp), the number of frames, the status and the whole answer.
 Run it again after a change of bridge/PROTOCOL.md: the tests compare every request of the app with these requests.
 
-Work order 153: the scene `rules` needs a service with the list of options (`features: options` in `health`; the service order after 153). With another service it writes nothing and says so.
-It also writes ../resources/bridge/options.json, the whole answer of `GET /v1/options`. Until it has run, the tests of the rules play answers that are written by hand (`ByHand.kt`).
+The scenes of the rules of a wave (work order 153, issue #134): `rules` and `rules_open` are conversations of the app, `rules_more` has the other answers of `session/rules`. They need a service with the list
+of options (`features: options` in `health`). `rules` also writes ../resources/bridge/options.json, the whole answer of `GET /v1/options`.
 """
 import json
 from pathlib import Path
@@ -516,31 +516,77 @@ def rejected(t):
     assert t.plan(raw(filled(80)))['error'].startswith('session:')
 
 
-def rules(t):
-    """Work order 153: the rules of a wave, as the app sets them. Start without a rule; a set of one rule (the first choice of the first row of the list, so no name of an option is here);
-    a plan with it; the same set again, which makes that plan void; the plain wave; and the question without rules."""
+def options(t):
+    """The list of options of this service. None, with a word: it has none."""
     status, health = t.get('health')
     if status != 200 or 'options' not in health.get('features', []):
-        print('rules: left out, this service has no list of options (`features` of health)', flush=True)
-        return False
+        return print('left out, this service has no list of options (`features` of health)', flush=True)
     status, listed = t.get('options')
     assert status == 200, listed
-    row = listed['options']['wave'][0]
+    return listed
+
+
+def rules(t):
+    """Work order 153: the rules of a wave, as the app sets them. Start without a rule; a set of one rule (the first choice of the first row of the list, so no name of an option is here); a plan with it;
+    the same set again, which makes that plan void; the plain wave."""
+    listed = options(t)
+    if not listed:
+        return False
+    version, row = listed['options']['version'], listed['options']['wave'][0]
     one = {row['id']: row['choices'][0]['value']}
-    version = listed['options']['version']
     said = t.start(flags={})
-    assert said['rules_now'] == said['rules'] and not said['rules_now']['open'], said
+    assert said['rules_now'] == said['rules'] == dict(line='plain', open=False), said
     taken = t.say('session/rules', options=version, flags=one)
-    assert taken['flags'] == one and taken['rules_now']['line'] != said['rules_now']['line'], taken
+    assert taken['flags'] == one and taken['rules_now']['line'] != 'plain', taken
     plan = t.plan(raw(filled(80)))
     assert plan['rules_now'] == taken['rules_now'] and isinstance(plan['rules'], list), plan
     assert t.say('session/rules', options=version, flags=one)['flags'] == one
-    assert t.say('ticket', plan=plan['plan'])['refused']['code'] == 'plan_gone'
-    assert t.say('session/rules', options=version, flags={})['flags'] == {}
-    assert t.say('session/rules', options=version)['rules_now'] == said['rules_now']
-    assert t.say('session/rules', options='an-old-version', flags=one)['refused']['code'] == 'options_changed'
+    assert t.say('session/rules', options=version, flags={})['rules_now']['line'] == 'plain'
     t.say('session/stop')
     (OUT / 'options.json').write_text(json.dumps(listed, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
+
+
+def rules_open(t):
+    """Issue #134: rules that are to check, with Enemy read OFF (so nothing asks about the icon). The enemy HP bar ended after a move: the same enemy with its next bar, or another one. The user says `still this
+    wave` for a plan in preview: it has the long sentence about the rules as a warning. Auto-wave refuses its plan (`rules_check`), the user sends the same set again ("they are still right"), and then auto plays."""
+    listed = options(t)
+    if not listed:
+        return False
+    version, row = listed['options']['version'], listed['options']['wave'][0]
+    one = {row['id']: row['choices'][0]['value']}
+    now = lambda: raw(filled(99), other())   # noqa: E731
+    t.start(flags={}, enemy_read=False)
+    t.say('session/rules', options=version, flags=one)
+    assert t.move(t.plan(raw(filled(80))), raw(filled(80)), now())['sub_wave'] == 'ended'
+    t.step('same')
+    plan = t.plan(now())
+    assert plan['rules_now']['open'] and ['to check (' in w for w in plan['warnings']] == [True], plan
+    t.step('same', 'auto-wave')
+    assert t.plan(now())['refused']['code'] == 'rules_check'
+    said = t.say('session/rules', options=version, flags=one)
+    assert not said['rules_now']['open'] and said['auto']['code'] == 'rules_check', said
+    t.step('same', 'auto-wave')
+    assert t.move(t.plan(now()), now(), frame(other(2), **NEW_WAVE))['wave'] == 'changed'
+    t.say('session/stop')
+
+
+def rules_more(t):
+    """Issue #134: the other answers of `session/rules`, which are no conversation of the app: the question without rules, a set of another list, a pair that cannot go together, the ticket of a plan that a
+    set made void, and a set after a wave change."""
+    listed = options(t)
+    if not listed:
+        return False
+    version, pair = listed['options']['version'], next(p['ids'] for p in listed['options']['not_together'] if p['rule'] == 'same_value')
+    t.start(flags={})
+    assert t.say('session/rules', options=version)['rules_now'] == dict(line='plain', open=False)
+    assert t.say('session/rules', options='an-old-version', flags={})['refused']['code'] == 'options_changed'
+    assert t.say('session/rules', options=version, flags={name: 'f' for name in pair})['refused']['code'] == 'rules_refused'
+    plan = t.plan(raw(filled(80)))
+    assert t.say('session/rules', options=version, flags={pair[0]: 'f'})['flags'] == {pair[0]: 'f'}
+    assert t.say('ticket', plan=plan['plan'])['refused']['code'] == 'plan_gone'
+    assert t.move(t.plan(raw(filled(80))), raw(filled(80)), frame(other(), **NEW_WAVE))['wave'] == 'changed'
+    assert t.say('session/rules', options=version, flags={})['refused']['code'] == 'wave_step'
+    t.say('session/stop')
 
 
 SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(filled(99), other())), auto_bar_unreadable=auto_end(lambda: frame(other(), bars=None)),
@@ -549,14 +595,14 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
               enemy_bar_ended=enemy_bar(80, 99, 'ended', 'unknown'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
               auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, enemy_off=enemy_off,
-              enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, rules=rules)
+              enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, rules=rules, rules_open=rules_open, rules_more=rules_more)
 
 
 def live(folder):
-    """What LiveServiceTest needs: the pictures of an auto wave of two turns and one arena screen, and a service with its REAL clock. The service is made here and not by the class `Http` of the bridge tests:
+    """What LiveServiceTest needs: the pictures of an auto wave of two turns, a screen with the next HP bar of the enemy and one arena screen, and a service with its REAL clock. The service is made here and not by the class `Http` of the bridge tests:
     a test may give that one a clock that stands still. Only the text reader of the screen is the stand-in of those tests."""
     folder.mkdir(parents=True, exist_ok=True)
-    for name, picture in dict(before=raw(filled(80)), after=raw(filled(60), other()), wave2=frame(other(2), **NEW_WAVE), arena=raw(filled(80, arena=True))).items():
+    for name, picture in dict(before=raw(filled(80)), after=raw(filled(60), other()), ended=raw(filled(99), other()), wave2=frame(other(2), **NEW_WAVE), arena=raw(filled(80, arena=True))).items():
         (folder / f'{name}.raw').write_bytes(picture)
     with tempfile.TemporaryDirectory() as runs, patch.object(fixtures.turn, 'scan', lambda *_: dict(fixtures.SCREEN)), \
             fixtures.replay_client.Service(Path(runs), warm=False, speeds=dict(full=(fixtures.FEW, None))) as service:

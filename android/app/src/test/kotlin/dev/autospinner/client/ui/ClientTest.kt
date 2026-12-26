@@ -167,8 +167,8 @@ class ClientTest {
                 bar.folded && step != 1 -> close().also { taps += "a folded bar that nobody asked for" }
                 bar.folded -> {
                     step = 2
-                    // each key that the bar had, the taps themselves past the bar, and the function that was the switch for the speed
-                    refused = listOf(drawing, key(bar, "Plan"), key(bar, "Auto"), key(bar, "Stop"), tap(Tap.Plan), tap(Tap.Auto), tap(Tap.Stop), tap(Tap.Fold), speed(), bar.fold!!.tap, tap(Tap.Rules))
+                    // each key that the bar had, and the taps themselves past the bar
+                    refused = listOf(drawing, key(bar, "Plan"), key(bar, "Auto"), key(bar, "Stop"), tap(Tap.Plan), tap(Tap.Auto), tap(Tap.Stop), tap(Tap.Fold), bar.fold!!.tap, tap(Tap.Rules))
                     taps += "Unfold: ${tap(Tap.Unfold)}"
                 }
                 bar.status == "Wave 1" && step == 0 -> {
@@ -194,7 +194,7 @@ class ClientTest {
         service.use { c.run() }
         assertEquals(listOf("Fold: true", "Unfold: true", "calls between: 0", "Plan: true"), taps)
         assertEquals("the key Fold is alive at rest", Tap.Fold, rest!!.fold!!.tap)
-        assertEquals("folded: nothing above the board, no key of the bar counts, and no tap past the bar counts", listOf<Any?>(null, false, false, false, false, false, false, false, null, null, false), refused)
+        assertEquals("folded: nothing above the board, no key of the bar counts, and no tap past the bar counts", listOf<Any?>(null, false, false, false, false, false, false, false, null, false), refused)
         assertEquals("between the fold and the bar that came back: the handle, and nothing else (no hide, no capture, no away, no touch)", listOf("HANDLE", "Wave 1"), between)
         assertEquals("the bar is back as it was", listOf(rest!!.status, rest!!.tone, alive(rest!!)), listOf(back!!.status, back!!.tone, alive(back!!)))
         assertEquals(listOf("session/start", "plan", "session/stop"), service.calls)
@@ -334,16 +334,13 @@ class ClientTest {
 
     @Test
     fun `the bar has no switch for the speed - the speed of the session is the choice of the settings screen, without a session and in one`() {
-        // Work order 153: the key Fast / Full left the bar. What `OverlayService` still calls for it changes nothing, starts no session and answers "the tap did not count"
-        val said = ArrayList<Boolean?>()
+        // Work order 153: the key Fast / Full left the bar
         val (c, _, service) = client({ _, r -> Act.Answer(200, if (r.call == "session/start") rows[0].answer else "{}") }) { bar, _ ->
             assertEquals("no key of the row has the speed", emptyList<String>(), bar.places.map { it.label }.filter { it == "Fast" || it == "Full" })
             assertEquals("eight places", 8, bar.places.size)
-            said += speed()
             if (bar.status == "Wave 1") close()
         }
         service.use { c.run() }
-        assertTrue(said.isNotEmpty() && said.all { it == null })
         assertEquals("one session, with the speed of the form", listOf("fast"), service.seen.filter { it.call == "session/start" }.map { it.fields["speed"] })
     }
 

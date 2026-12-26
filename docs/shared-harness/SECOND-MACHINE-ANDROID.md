@@ -36,7 +36,7 @@ It needs one local file on the PC, `<main folder>/.git/info/remote-run.json`. Al
 
 ### The permitted skips
 
-`docs/shared-harness/android-skips.json` names each test that can skip there, as `CLASS :: TEST`, with the reason. There are no patterns. Today these are the four tests of `LiveServiceTest`: a person runs them by hand against the real service.
+`docs/shared-harness/android-skips.json` names each test that can skip there, as `CLASS :: TEST`, with the reason. There are no patterns. Today these are the five tests of `LiveServiceTest`: a person runs them by hand against the real service.
 
 - A skipped test that is not on the list makes the call INCOMPLETE, with its name. The last line of a pass says how many tests skipped, and that each one is on the list.
 - An entry without its test in the commit is an error: `REFUSED`, exit 2, and nothing runs. If a test gets another name, change the entry in the same commit.
@@ -44,7 +44,7 @@ It needs one local file on the PC, `<main folder>/.git/info/remote-run.json`. Al
 - The list excuses only a skip. A test on the list that fails is a FAIL, and one without a result is INCOMPLETE.
 - The program cannot see why a test skipped: the result files of Gradle do not say it.
 
-A branch from before the merge of order 137 does not have all four tests, so the call refuses it. Merge master into the branch, or send a trial merge. This is a commit without a branch:
+A branch from before the merge of order 137 does not have all these tests, so the call refuses it. Merge master into the branch, or send a trial merge. This is a commit without a branch:
 
 ```
 T=$(git merge-tree --write-tree HEAD master) && node docs/shared-harness/remote-android.js $(git commit-tree "$T" -p HEAD -p master -m "trial merge")

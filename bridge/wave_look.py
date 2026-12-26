@@ -21,6 +21,11 @@ bar at another place), the rule had nothing to compare or compared the wrong thi
 Measured (round 2): on the recorded pairs of frames of ONE wave the whole bar makes `the same wave` out of a `yes` of the tools on 15 (a heart in front of one end of the bar; the picture changed by a
 share of 0.00 to 0.04), and on none of the 1,099 recorded captures after a real wave change or an ended bar.
 
+THE BAR ITSELF IS A WITNESS (work order 167, issue #146). It is the first witness of the rule and no second reading: a new enemy and a new bar stand at 100 percent, so a bar at its place that is lower
+after ONE move and surely below full is the bar of the same enemy, also when a sign turned in front of it or a book flew behind the count (wave_change.by_the_bar, the one place of this). The service
+gives the rule what it needs for that and no tool gives: the limits of the bars (bar_ends.seen), NEAR (only this one move, or nothing, lies between the two frames), and the digits of the counts, which can only
+take the witness away: with another digit an enemy died, and the bar proves nothing. The same digits still prove nothing alone (the notes above).
+
 `again` names what another capture of the same screen can clear. It decides only if the service ASKS for one; that capture is judged from zero, by the same rule.
 """
 import bar_ends
@@ -50,7 +55,8 @@ def judge_frames(before, after, arena=False, moved=True, near=False, earlier=Non
     """wave_change.Verdict of two frames: the rule of the tools on the HP bars as the service reads them, and nothing else. `note` ('' | 'counter' | 'coins') is what the digits of the two counts would
     say (the module text); no answer depends on it. ARENA and MOVED as in wave_change.judge.
     NEAR (work order 167): the caller knows that nothing but this one move, or nothing at all, lies between the two frames; then the bars are a witness for the same enemy (wave_change.by_the_bar).
-    EARLIER: another capture of the same untouched screen as BEFORE (the planning frame of the move): a sign that turns can hide the end of a bar on one of the two (`_together`)."""
+    EARLIER: another capture of the same untouched screen as BEFORE (the planning frame of the move): a sign that turns can hide the end of a bar on one of the two (`_together`).
+    The verdict also has BEFORE (every bar before the move), KNOWN (each of them has a number or limits), NOW (the fingerprint of AFTER) and HELD (only the counts could not be read)."""
     (plain_old, old), (plain_now, now) = _fingerprints(before, arena), _fingerprints(after, arena)
     if near and earlier is not None and not arena:
         old = _together(old, _fingerprints(earlier, arena)[1])

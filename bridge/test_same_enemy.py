@@ -212,10 +212,9 @@ class Rule(unittest.TestCase):
                 verdict = self.judge(strip(one), after)
                 self.assertTrue(wave_look.is_same(verdict), (one, new, verdict))
                 self.assertEqual(wave_look.judge_frames(strip(one), after).sub_wave, 'unknown')
-        verdict = self.judge(strip('arc'), sign('arc again'))   # no damage: the limits are not lower, so they prove nothing
-        self.assertEqual((verdict.changed, verdict.sub_wave, verdict.proof), ('unsure', 'same', ''))
-        self.assertEqual(self.judge(strip('stroke'), strip('planning')).sub_wave, 'unknown')   # surely higher
-        self.assertEqual((self.judge(strip('green rim'), strip('green circle')).sub_wave, self.judge(strip('purple circle'), strip('green circle')).sub_wave), ('same', 'same'))
+        for one, new in (('arc', 'arc again'), ('stroke', 'planning'), ('green rim', 'green circle'), ('purple circle', 'green circle'), ('narrow', 'stroke')):   # limits that do not say if the bar is lower, or say that it rose
+            verdict = self.judge(strip(one), strip(new))
+            self.assertEqual((verdict.sub_wave, verdict.proof), ('unknown', ''), (one, new))
 
     def test_two_captures_of_the_screen_before_the_move(self):
         hidden, covered = drag.raw_frame(base.frame(bars=None)), strip('planning')

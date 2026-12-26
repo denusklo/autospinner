@@ -200,33 +200,35 @@ def by_the_bar(before, after, moved, sub, why):
     """Work order 167: what the bars prove when the two frames are NEAR (module text). SUB, WHY: the answer of `sub_wave`. Returns (sub, why, damaged, proof): the HP-bar answer, now with the limits of the
     bars; DAMAGED, a bar is surely below full; PROOF, the words that say why this is the same enemy, or ''.
 
-    The proof needs every enemy at its place with its number of bars, the limits of every active bar on both frames, no bar that is empty and none that is higher. `At its place` is stricter here than
-    _same_place: both ends within enemy.CAP_SHIFT (2) columns. The bar of one enemy had its ends within 1 column on all 238 recorded stage moves; of the 68 new enemies that _same_place takes for the
-    old one, 20 were 3 columns or more beside it. Then one bar that is SURELY below full is
-    enough, because the bars of a new wave are all full: after a move it must also be surely LOWER than before (two columns or more: READ_COLUMNS); between two captures without a move
-    it must stand where it stood. HP bar `same`: every bar is surely below full, so none of them is a new one. A bar that was surely below full and reads full is `ended`: full again (99 to 100 percent
-    too: a kill in one move of an enemy that had lost a little)."""
+    The proof needs every enemy at its place with its number of bars, the limits of every active bar on both frames, no bar that is empty and none that can be higher than before. `At its place` is stricter
+    here than _same_place: both ends within enemy.CAP_SHIFT (2) columns. The bar of one enemy had its ends within 1 column on all 238 recorded stage moves; of the 68 new enemies that _same_place takes for
+    the old one, 20 were 3 columns or more beside it. Then one bar that is SURELY below full is enough, because the bars of a new wave are all full: after a move it must also be surely LOWER than before
+    (READ_COLUMNS), and between two captures without a move it must stand where it stood.
+    HP bar `same`: every bar is surely below full, so none of them is a new one. A bar that was surely below full and is full now is `ended`: full again (99 to 100 percent too: a kill in one move of an
+    enemy that had lost a little)."""
     old, now, was, is_ = stack_of(before), stack_of(after), before.get('limits'), after.get('limits')
-    nothing = sub, why, False, ''
     if sub == 'ended' or not was or not is_ or not len(old) == len(now) == len(was) == len(is_) or None in was or None in is_:
-        return nothing
-    lower, below, above = [], [], False
+        return sub, why, False, ''
+    fell, below, rose, unclear = [], [], False, False
     for a, b, new, gone in zip(now, old, is_, was):
         if max(abs(a[0] - b[0]), abs(a[1] - b[1])) > enemy.CAP_SHIFT or (a[3] is None) != (b[3] is None) or (a[3] is not None and ('?' in (a[2], b[2]) or a[2] < b[2] - 1)):
-            return nothing   # another place, one bar more or less, a lower bar that fell while the upper one is there
-        values, widths = [enemy.active(*bar[2:]) for bar in (b, a)], [bar[1] - bar[0] for bar in (b, a)]
+            return sub, why, False, ''   # another place, one bar more or less, a lower bar that fell while the upper one is there
+        width, wide, one, two = b[1] - b[0], a[1] - a[0], enemy.active(*b[2:]), enemy.active(*a[2:])
         first, last = (b[0] + gone[0], b[0] + gone[1]), (a[0] + new[0], a[0] + new[1])   # columns of the frame: the place of an end of the bar differs by a column or two between two readers
-        if new[0] == 0 or values[1] == 0 or ('?' not in values and values[1] > values[0] + 1):
-            return nothing   # empty, or higher
-        full = [limits[1] >= width for limits, width in ((gone, widths[0]), (new, widths[1]))]   # not SURELY below full
-        if last[0] > first[1] + READ_COLUMNS and full[1] and not full[0]:
+        numbers, higher = '?' not in (one, two), last[0] > first[1] + READ_COLUMNS
+        if new[0] == 0 or two == 0 or (numbers and two > one + 1):
+            return sub, why, False, ''   # empty, or higher: `sub_wave` has said it
+        if higher and new[1] >= wide and gone[1] < width:
             return 'ended', 'an enemy HP bar is full again', False, ''
-        above = above or last[0] > first[1] + READ_COLUMNS
-        below.append(not full[1])
-        lower.append((not full[1] and last[1] < first[0] - READ_COLUMNS, f'{show_bar(values[0], gone, widths[0])} to {show_bar(values[1], new, widths[1])}'))
-    if above:
-        return ('unknown', 'an enemy HP bar rose', any(below), '') if sub == 'unknown' else nothing
-    fell = [text for less, text in lower if less]
+        rose = rose or higher
+        unclear = unclear or not (numbers or not moved or last[1] <= first[0] + READ_COLUMNS)   # a bar without a number after a move: its limits must say that it is not higher
+        below.append(new[1] < wide)
+        if below[-1] and last[1] < first[0] - READ_COLUMNS:
+            fell.append(f'{show_bar(one, gone, width)} to {show_bar(two, new, wide)}')
+    if rose and sub == 'unknown':
+        why = 'an enemy HP bar rose'
+    if rose or unclear:
+        return sub, why, any(below), ''
     if all(below) and sub == 'unknown':
         sub, why = 'same', 'the same bars, none higher than before, and each one is below full'
     proof = (f'a bar is lower at its place ({", ".join(fell)})' if moved and fell else 'a bar below full stands where it stood' if not moved and any(below) and not fell else '')

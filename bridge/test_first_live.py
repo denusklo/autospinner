@@ -29,7 +29,7 @@ import turn  # noqa: E402
 FIX = tb.FIX
 DATA = Path(os.environ.get('TOS_CELLS_DATA') or enhanced.DATA)
 model = unittest.skipUnless((DATA / 'models/ACTIVE').is_file() or (DATA / 'model.npz').is_file(), 'no cell model (set TOS_CELLS_DATA)')
-NAMES = ('no_entry_sign', 'lock_glow', 'sticky', 'glass_under_go_end', 'shocked_series', 'shocked_cell')
+NAMES = ('no_entry_sign', 'lock_glow', 'sticky', 'glass_under_go_end', 'shocked_series', 'shocked_cell', 'owner_cells')   # the last one: work order 161, test_board_service.py
 LOCKED = [(0, 0), (3, 0), (0, 1), (3, 1), (1, 2), (4, 2), (5, 3), (4, 4)]   # the eight locked Wood runes of fixtures/marks/v2
 # kind -> (the recorded board, the flags of the wave, the special cells of the recorded board). The glass board needs the shield decision of its wave, as in spin.sh; the sticky cells in the
 # gallery board leave no plan of 5 first combos in the 20,000 states of these tests, so its wave has the combo policy off.

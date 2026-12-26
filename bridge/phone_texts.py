@@ -69,6 +69,9 @@ LATER = {
     'rules_refused': 'The PC does not take this rule. The rules did not change.',
     'options_changed': 'The list of rules on the PC is new. Tap Rules again.',
     'rules_check': 'The enemy may have changed. Check the rules of this wave, then tap Auto.',
+    # work order 161 (issue #144): a rune that the owner set carries a mark that the tools name (the tool gives the code), and a picture with the square of a window of the app on it
+    'owner_cell_mark': "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.",
+    'overlay_on_frame': 'The board pane is on the picture. Close it, then tap Plan.',
 }
 
 ICONS = {

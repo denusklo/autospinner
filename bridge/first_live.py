@@ -23,6 +23,7 @@ HELD = {
                        'shocked runes read from a series'),
     'shocked_cell': ('the plan has a named shocked cell, --dissolve-later (work order 90; replay-proven only as the others. It names a cell, so it can come in preview only: the entry marks it)',
                      'a shocked rune'),
+    'owner_cells': ('the owner set the colour of a rune in the app for this plan (work order 161, issue #144; preview only: the service takes no set cell in auto-wave)', 'runes that you set'),
 }
 
 
@@ -32,7 +33,7 @@ def _value(options, name):
 
 def kinds(call, options, log):
     """The names of HELD that this plan rests on, in the order of HELD; [] for every other plan. CALL: the arguments of drag.execute_plan as spin_one.run made them (animated = the shocked and
-    the sticky cells, shocked, shocked_series). OPTIONS: the options that the solver got. LOG: the text of the plan log."""
+    the sticky cells, shocked, shocked_series), with the cells that the owner set (owner_cells: core.py keeps them with the call). OPTIONS: the options that the solver got. LOG: the text of the plan log."""
     names = {o.partition('=')[0] for o in options}
     shocked = {tuple(c) for c in call.get('shocked') or ()}
     shields = re.search(r'^\[TOS\] SHIELD_CELLS=((?:[0-5],[0-4] ?)+)', log or '', re.M)
@@ -40,10 +41,11 @@ def kinds(call, options, log):
     found = {
         'no_entry_sign': '--no-solvable' in names,
         'lock_glow': bool(names & {'--avoid-clear', '--avoid-clear-penalty'}),
-        'sticky': bool({tuple(c) for c in call.get('animated') or ()} - shocked),
+        'sticky': bool({tuple(c) for c in call.get('animated') or ()} - shocked - {tuple(c) for c in call.get('owner_cells') or ()}),
         'glass_under_go_end': bool(shields and ends & set(shields[1].split())),
         'shocked_series': bool(call.get('shocked_series')),
         'shocked_cell': bool(shocked) and not call.get('shocked_series'),
+        'owner_cells': bool(call.get('owner_cells')),
     }
     return [name for name in HELD if found[name]]
 

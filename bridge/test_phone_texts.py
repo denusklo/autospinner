@@ -56,6 +56,8 @@ def tools():
 
 
 class Service(unittest.TestCase):
+    OF_A_TOOL = {'owner_cell_mark'}   # work order 161: the tool gives this code (`owner_cells` of spin_one.run); its text is in LATER, because the frozen interface names it there
+
     def codes(self, name):
         """The first argument of every call of NAME(...) in core.py."""
         return {node.args[0].value for node in ast.walk(CORE) if isinstance(node, ast.Call) and called(node) == name and node.args and isinstance(node.args[0], ast.Constant)}
@@ -64,7 +66,7 @@ class Service(unittest.TestCase):
         codes = self.codes('Refusal') | {code for _, code, _ in core.TEXTS} | {'gate_refused'}
         self.assertGreaterEqual(len(codes), 30)
         self.assertEqual({c for c in codes if c not in core.PHONE and c not in phone_texts.LATER}, set())
-        self.assertEqual(set(phone_texts.LATER) - self.codes('Refusal') - self.codes('Why'), set(), 'a text that no refusal has')   # work order 138: core.PHONE is the copy of the app and does not grow; a later refusal has its text in LATER
+        self.assertEqual(set(phone_texts.LATER) - self.codes('Refusal') - self.codes('Why'), self.OF_A_TOOL, 'a text that no refusal has')   # work order 138: core.PHONE is the copy of the app and does not grow; a later refusal has its text in LATER
         self.assertEqual(len(core.PHONE), 40, 'core.PHONE changed: Words.TABLE of the app must change with it (bridge/README.md)')
         # every other way to make a Refusal names its code by a variable: only `named` does
         dynamic = [ast.unparse(node.args[0]) for node in ast.walk(CORE) if isinstance(node, ast.Call) and called(node) == 'Refusal' and node.args and not isinstance(node.args[0], ast.Constant)]

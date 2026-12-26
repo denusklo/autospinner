@@ -176,6 +176,10 @@ class Answers(unittest.TestCase):
         gettemp = patch.object(tempfile, 'gettempdir', return_value=str(self.data))
         gettemp.start()
         self.addCleanup(gettemp.stop)
+        # The live gate gives the Node reader 10 s. On a full PC its start took longer, and the refusal was "TimeoutExpired" and not the one that the test reads (issue #136).
+        patient = patch.object(special_cells._REAL_INSPECT, '__defaults__', (120, *special_cells._REAL_INSPECT.__defaults__[1:]))
+        patient.start()
+        self.addCleanup(patient.stop)
         self.review = self.data/'review'
         self.tag = 0
 

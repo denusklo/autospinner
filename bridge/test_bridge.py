@@ -1604,6 +1604,22 @@ class WaveRules(Http):
         answer = self.app.confirm(self.app.plan(self.shot(60))['plan'], lambda: self.shot(75))   # a refused confirm that is the sign itself
         self.assertEqual((answer['refused']['code'], answer['rules_now']), ('wave_not_same', dict(line='total 5+', open=True)), answer)
 
+    def test_a_wave_step_with_two_rules_that_cannot_go_together(self):
+        """Work order 166 (review 158, L2): `Enemy read` of the app adds the rule of the enemy icon to the rules of the wave. Beside L shapes the answer was status 400 and a text for programmers on the
+        bar; beside `first try most` the step was taken, and the solver refused each plan."""
+        self.app.start(flags={'--l-groups': '3'})
+        for flags, option, phone in (({'--l-groups': '3', '--first-wave-no': 'f'}, '--l-groups', 'L shapes go alone: clear the other rules first.'),
+                                     ({'--first-combos': 'max', '--total-combos': '6+'}, '--first-combos', "'Try most' goes without a rule for 'Combos, whole move'."),
+                                     ({'--first-wave-have': 'f', '--first-wave-no': 'f'}, '--first-wave-have', "One colour cannot be 'must clear' and 'never' in the first batch.")):
+            with self.subTest(flags=flags):
+                answer = self.app.post('session/wave', dict(step='same', flags=flags, icon_read='first_no:f'))
+                self.assertEqual({k: answer['refused'][k] for k in ('code', 'option', 'phone', 'again', 'cells')}, dict(code='rules_refused', option=option, phone=phone, again='look', cells=[]), answer)
+                self.assertEqual((self.session.flags, self.session.wave, self.session.stop), ({'--l-groups': '3'}, 1, None))   # nothing changed
+        self.assertEqual(self.app.post('session/wave', dict(step='same', flags={'--first-wave-no': 'f'}))['flags'], {'--first-wave-no': 'f'})
+        with self.assertRaisesRegex(ValueError, '^400 '):   # a flag that is not valid stays a request that is not valid
+            self.app.post('session/wave', dict(step='same', flags={'--first-wave-no': 5}))
+        self.assertTrue(self.app.post('session/start', dict(mode='preview', flags={'--first-wave-have': 'f', '--first-wave-no': 'f'}))['session'])   # a session start is as before
+
     def test_the_rules_in_the_answers_and_the_calls_of_before(self):
         """`rules` = `rules_now` = {line, open} in a session start, a wave step, `session/rules` and a result; a plan answer keeps its long list `rules` and has `rules_now`. The calls of before take
         what they took: a pair that `session/rules` refuses, a flag that the list does not offer."""
@@ -2798,6 +2814,18 @@ class Nodes(unittest.TestCase):
     def test_a_search_that_takes_too_long_is_ended(self):
         with self.assertRaises(subprocess.TimeoutExpired):
             self.pool.run([*self.CMD[:2], '--spin-frame', '--dry', '--first-combos=9+', '--search-ms=0'], input=turn.frame_input(drag.raw_frame(frame())), timeout=0.05)
+        self.assertEqual([what for what, *_ in self.pool.take_calls()], ['solve'])   # work order 166: its time is in the table too
+
+    def test_the_search_whose_plan_is_played(self):
+        """Work order 166 (review 164, L4): under the green grid the tools make several searches, and the log of the plan is the output of one of them."""
+        data, outs = turn.frame_input(drag.raw_frame(frame())), {}
+        for floor in ('3+', '4+', '20+'):   # the last one has no path
+            outs[floor] = self.pool.run([*self.CMD[:2], '--spin-frame', '--dry', '--raw-board-log', f'--first-combos={floor}', '--search-ms=0', '--search-states=20000'], input=data).stdout
+        for floor, out in outs.items():
+            self.assertIn(f'--first-combos={floor}', self.pool.played(out))
+        self.assertIn('--first-combos=20+', self.pool.played(b'another text'))   # no such search: the last one, as before
+        self.pool.take_calls()
+        self.assertEqual((self.pool.searches, self.pool.played(outs['3+'])), ([], self.pool.last_search))   # the next plan starts with none
 
 
 if __name__ == '__main__':

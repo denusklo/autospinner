@@ -389,6 +389,19 @@ def skulls_of(raw):
     return set(marks.analyse(raw).skulls)
 
 
+def grid_doubt(raw):
+    """[(x, y, label)]: the cells of RAW, a capture under the green grid, that the cell reader flags although the rune without the grid IS a saved plain one of that colour (the limits of rule a). The haze does not
+    come off to the last level, so a number of the reader that lies near its limit can cross it at ONE phase of the pulse (review 166, M1: `Light$`, a fire share of 0.1803, limit 0.18, on one of the 36 pictures of the
+    battle). It explains nothing and passes nothing: the flag stops the board as before. The service asks for another picture, which is judged from zero. [] without the grid or when a reader says nothing."""
+    try:
+        clean, grid = take_grid(raw)
+        flagged = special_cells.inspect(clean) if grid else None
+    except (turn.Stop, special_cells.Refused):
+        return []
+    tiles = turn.tiles(drag.board(clean)) if flagged else []
+    return [(x, y, label) for x, y, label in flagged or [] for name in [re.match('[A-Za-z]*', label)[0]] if name in turn.LETTER and turn.tolerant_cell_match(tiles[6 * y + x], name, turn.atlas(), bottom=y == 4)]
+
+
 def grid_alone(grid, **special):
     """Raise a Stop when a grid board has another special thing (SPECIAL: name -> cells or anything that is true): no board with both was recorded. A Pandora skull, an enhanced rune and an eye badge
     are no such thing: the owner's boards of 2026-12-26 have them."""
@@ -423,9 +436,9 @@ def grid_changed(raw, live, labels, rule):
 FIRST_BATCH_LINE = 'Grid: only the first batch clears.'
 GRID_UNSEEN_LINE = 'The PC sees no green grid on this board.'
 TWOS_LATER_LINE = 'Grid: no batch after the first one clears, so 2消 "not 1st" never counts here.'   # work order 168
-FIRST_FLOORS = (5, 4, 3, 0)   # the first floor of the climb and the way down when no plan meets it (0: the rules of the wave alone), as the combo policy of the solver starts
-FLOOR_MISSED = r'ABORT=(?:first-|clear-all|no-route|shield-rule|start-end)|NOT_FOUND|INFEASIBLE|MISS'   # the search ran and no path meets the floor (or the rules of the wave): a lower floor can help
-CLIMB_S = 15.0                # no new search after this many seconds: a floor that no path meets costs the whole search budget, one that is met about a second
+SEARCH_S = 26.0        # the ONE time limit of all searches of a climb together: the search that runs at its end is ended too
+SEARCH_LEAST_S = 2.0   # no search of a higher floor starts with less time than this
+SEARCH_UNTIL = None    # the service sets it for a plan call (bridge/seam.py): the time (time.monotonic) at which the last search of the CALL has ended, the ones of its second pass included. The app waits 41 s
 
 
 def take_overlay(flags):
@@ -461,39 +474,46 @@ def first_batch_options(options):
     return rest, least, lines
 
 
-def first_batch_search(solve, floor):
-    """The plan with the most first-batch combos that a climb finds. SOLVE(options) runs the solver once with more options and returns the finished process (its output as bytes). FLOOR: the floor of the
-    user (never undercut), or 0. It starts at 5+ (4+, 3+, then no floor, when no path meets it) and asks for one more than it got, until no path meets the floor, every rune that can form a group is used, or
-    CLIMB_S is over. A refusal that is about the board and not about the floor (an unknown rune) ends it at once. (`--first-combos=max` of the solver found 4 combos on two of three grid boards where this climb found 6 and 9.) Returns (the process of the best plan, or of the last try; one line)."""
-    began, best, said = time.monotonic(), None, []
+def first_batch_search(solve, floor, until):
+    """The plan with the most first-batch combos that a climb finds before the time UNTIL (time.monotonic). SOLVE(options, seconds) runs the solver once with more options, for SECONDS at most, and returns
+    the finished process (its output as bytes); subprocess.TimeoutExpired when the time ended it. FLOOR: the floor of the user (never undercut), or 0.
 
-    def ask(least):
-        done = solve([f'--first-combos={least}+'] if least else [])
+    The rules of the wave ALONE come first (work order 166; with FLOOR: that floor), then upward: one more than the last plan has, until no path meets it, every rune that can form a group is used, or
+    the time is over. So a wave whose rules cost the whole search gets its path at once, and a wave without a path costs ONE search (before: the floors 5, 4 and 3 came first and cost the whole budget
+    each, 44.5 s with the second pass of the service). A higher floor that the time ends takes nothing away: the best plan so far is played. A first search that the time ends raises TimeoutExpired.
+    Returns (the process of the best plan, or of the only try; one line)."""
+    best, got, said, everywhere = None, floor - 1, [], [(x, y) for y in range(5) for x in range(6)]
+    while True:
+        left = until - time.monotonic()
+        if best is not None and left < SEARCH_LEAST_S:
+            said.append('then the time was over')
+            break
+        least = got + 1
+        try:
+            done = solve([f'--first-combos={least}+'] if least else [], max(left, SEARCH_LEAST_S))
+        except subprocess.TimeoutExpired:
+            if best is None:
+                raise
+            said.append(f'{least}+ not found in the time')
+            break
         text = (done.stdout or b'').decode('utf-8', 'replace')
         try:
             turn.parse_plan(done.returncode, text, frozen=everywhere, shielded=everywhere)
             got = int(re.search(r'^\[TOS\] SOLVE .*\bfirst=(\d+)', text, re.M)[1])
         except (turn.Stop, RuntimeError, TypeError):
-            got = None
-        said.append(f'{least}+ gave {got}' if got is not None else f'{least}+ has no path' if least else 'no path')
-        return done, got, text
-    everywhere = [(x, y) for y in range(5) for x in range(6)]
-    for least in [floor] if floor else FIRST_FLOORS:
-        done, got, text = ask(least)
-        if got is not None:
-            best = done
-        if got is not None or not re.search(FLOOR_MISSED, text):
+            if best is None:
+                best = done
+                said.append(f'{least}+ has no plan' if least else 'no plan')
+            else:
+                said.append(f'{least}+ is not possible' if 'NOT_FOUND by count' in text else f'{least}+ not found' + (' in the time' if 'stopped_by=time' in text else ''))
             break
-    while best is not None and time.monotonic() - began < CLIMB_S:
-        letters, two = list(special_cells.plan_letters(text).values()), plan_replay.twos_in(1, plan_replay.twos(text), plan_replay.kind(text))   # work order 168: a colour that clears in twos in the first batch makes a combo of two runes
+        said.append(f'{least}+ gave {got}' if least else f'the rules alone gave {got}')
+        best, letters = done, list(special_cells.plan_letters(text).values())
+        two = plan_replay.twos_in(1, plan_replay.twos(text), plan_replay.kind(text))   # work order 168: a colour that clears in twos in the first batch makes a combo of two runes
         if letters and got >= sum(letters.count(c) // plan_replay.need(c, two) for c in set(letters)):
             said.append('every group of the board')
             break
-        done, more, text = ask(got + 1)
-        if more is None:
-            break
-        best, got = done, more
-    return best or done, 'Grid: the most first-batch combos: ' + ', '.join(said)
+    return best, 'Grid: the most first-batch combos: ' + ', '.join(said)
 
 
 def two_match_counted(options, text):
@@ -547,6 +567,9 @@ def _run(folder, name, flags):
         # Work order 52: an enhanced rune that the one-frame reader calls X^ (confirmed by turn.enhanced_marks) is passed as
         # its base colour; a real shock or any other special cell is not, and the solver stops as before.
         enhanced, enhanced_lines = turn.enhanced_marks(frame)
+        dead = skulls_of(raw)
+        glowing, glow_lines = turn.skull_marks(frame, dead)   # work order 166: an enhanced rune with a Pandora skull that the reader flags (`Heart+`)
+        enhanced, enhanced_lines = {**glowing, **enhanced}, enhanced_lines + glow_lines
         frozen, frozen_lines = turn.frozen_marks(frame)   # work order 73: frozen runes (look + the user's answer) go to the solver as `w#`
         shielded, shield_lines = turn.shield_marks(frame)   # work order 74: glass-shield runes (look + the user's answer) go to the solver as `d@`
         grid_alone(grid, frozen_runes=frozen, shielded_runes=shielded, a_shape_outline=outline)
@@ -599,7 +622,8 @@ def _run(folder, name, flags):
                                     timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
         else:   # work order 164: the most first-batch combos; the log of the move is the one of the plan that is played
             picture = turn.frame_input(frame)
-            result, line = first_batch_search(lambda more: subprocess.run([*cmd, *more], input=picture, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires)), floor)
+            until = min(expires, time.monotonic() + SEARCH_S if SEARCH_UNTIL is None else SEARCH_UNTIL)
+            result, line = first_batch_search(lambda more, seconds: subprocess.run([*cmd, *more], input=picture, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=seconds), floor, until)
             out.write(result.stdout or b'')
             print(line, flush=True)
             with (folder/'actions.log').open('a', encoding='utf-8') as note:
@@ -630,7 +654,7 @@ def _run(folder, name, flags):
     turn.sticky_plan_check(sticky, labels, path)   # work order 127: the second guard behind --stop-cell and --no-end-cell
     before = drag.board(frame)
     accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **sticky, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
-                             spill=turn.spill_of(route_marked['marked']), dead=skulls_of(raw))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
+                             spill=turn.spill_of(route_marked['marked']), dead=dead)   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
     grid_rule = grid_cells(grid, frame, raw, labels, accepted) if grid else None
     if grid:
         accepted = [f'GRID {grid_board.TEXT}: taken out of the picture (phase {grid.phase:.2f}, it explains {grid.share:.0%} of the wood between the runes); all 30 cells read by hue and symbol as the plan has them'] + accepted

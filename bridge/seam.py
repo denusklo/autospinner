@@ -260,22 +260,24 @@ class Seam:
                 call()
 
     # ---- the two uses of the tools -------------------------------------------------------------------------------------------------
-    def plan(self, folder, name, options, frames, on_plan):
+    def plan(self, folder, name, options, frames, on_plan, until=None):
         """spin_one.run on FRAMES (raw bytes; the first is the reference, the others are further captures of the same board). ON_PLAN(call) runs in the place of
-        drag.execute_plan and returns its code. Returns (exit code, printed text). turn.Stop, ValueError and FramesNeeded go to the caller."""
+        drag.execute_plan and returns its code. UNTIL (work order 166): the time of the service at which the last search of a climb must have ended (spin_one.SEARCH_UNTIL). Returns (exit code, printed
+        text). turn.Stop, ValueError and FramesNeeded go to the caller."""
         self.frames, self.gate, self.version = list(frames), None, None
-        out, before = io.StringIO(), (drag.execute_plan, spin_one.time, drag.time)
+        out, before = io.StringIO(), (drag.execute_plan, spin_one.time, drag.time, spin_one.SEARCH_UNTIL)
 
         def execute_plan(adb, run, ref, plan, path, reference, **kw):
             return on_plan(dict(adb=adb, run=run, ref=ref, plan=plan, path=path, reference=reference, **kw))
         drag.execute_plan = execute_plan
         spin_one.time = drag.time = PlanClock(self.service_clock)   # one clock: spin_one sets the end of the plan, drag counts the time that is left
+        spin_one.SEARCH_UNTIL = until
         self.pool.beside = lambda: self._beside(drag.raw_frame(frames[0]))
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                 code = spin_one.run(folder, name, list(options))
         finally:
-            drag.execute_plan, spin_one.time, drag.time = before
+            drag.execute_plan, spin_one.time, drag.time, spin_one.SEARCH_UNTIL = before
             self.pool.beside = None
             self.frames = []
         return code, out.getvalue()

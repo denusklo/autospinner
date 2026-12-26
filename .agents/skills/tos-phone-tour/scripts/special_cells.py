@@ -553,8 +553,11 @@ class PreTouch:
         import marks
         import overlay_read
         small = _small(frame)
-        seen_overlays = marks.find_overlays(small)
+        seen_overlays = marks.typed_overlays(small)
         if self.overlay not in seen_overlays:
+            if self.overlay in marks.find_overlays(small):   # review 166, M3
+                raise Refused(f'Overlay {self.overlay}: the green grid is at the bright part of its pulse (its edge {marks.overlay_scores(small)["grid_value"]:.0f}). A typed plan takes it up to {marks.GRID_VALUE}: '
+                              'the rules for what the haze hides were measured there. Capture again. No touch.')
             return set()
         skip = {tuple(c) for c in (found.go, found.end) if c} | self.replaced
         bad = []

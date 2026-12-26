@@ -1182,7 +1182,9 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         if badges is None:
             badges = special_cells.badges_of(framed)
         if skulls is None:
-            skulls = set(marks.analyse(framed).skulls) if badges.accepted else set()   # a skull on a badge cell: the fast loop never plays a board with a skull (mark_info)
+            # a skull on a badge cell: the fast loop never plays a board with a skull (mark_info). DEAD too (review 166, M2): the skull lies ABOVE the green grid, so on the board without the grid its score can
+            # fall below the limit, and rule d would then take the rune before rule e compares the part that the skull leaves free
+            skulls = set(dead) | (set(marks.analyse(framed).skulls) if badges.accepted else set())
         rule_d = badge_rule(badges, (col, row), label, flagged, skulls)   # work order 85: the kind race_badge (the eye badge): the base colour, by the standing rule of the user
         if rule_d:
             covered.add((col, row))
@@ -1195,8 +1197,8 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule c ({enhanced_describe((col, row), note)})')
             continue
-        if (col, row) in dead and not reader_says():
-            why = skull_rule(framed, (col, row), label, cells[i], gallery, badges)   # work order 164: a Pandora skull is harmless; the colour under it is read and the rest of the rune is plain
+        if (col, row) in dead:   # work order 164: a Pandora skull is harmless; the colour under it is read and the rest of the rune is a saved one (work order 166: also an enhanced one, which the reader can flag)
+            why = skull_rule(framed, (col, row), label, cells[i], gallery, badges, reader_label(framed, (col, row)) if reader_says() else None)
             if why:
                 covered.add((col, row))
                 notes.append(f'cell {where} {label}: accepted by rule e ({why})')
@@ -1223,35 +1225,85 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
 @lru_cache(maxsize=1)
 def skull_mask():
     """Boolean 90x90: the part of a cell that a Pandora skull covers (the skull, the small one and the purple flames): where a saved rune with the skull differs from the saved plain rune of its colour
-    that is nearest to it, for any of the six colours, grown by 3 px. About half of the cell, the lower right; the rest shows the rune."""
+    that is nearest to it, grown by 3 px. In at least two of the six colours (work order 166): one colour alone also differs at the lines of its symbol, which no skull covers. 43 percent of the
+    cell, the lower right; the rest shows the rune."""
     saved = atlas()
     plain, marked = saved[:-6], saved[-6:]   # atlas(): the six runes with the skull are the last ones
-    out = np.zeros((90, 90), bool)
+    seen = np.zeros((90, 90), int)
     for name, cell in marked:
-        out |= min((cell_difference(cell, example) > CELL_WEAK * 3 for base, example in plain if base == name), key=lambda diff: int(diff.sum()))
-    return cv2.dilate(out.astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
+        seen += min((cell_difference(cell, example) > CELL_WEAK * 3 for base, example in plain if base == name), key=lambda diff: int(diff.sum()))
+    return cv2.dilate((seen >= 2).astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
 
 
-def skull_rule(framed, cell, label, tile, gallery, badges):
+@lru_cache(maxsize=1)
+def enhanced_atlas():
+    """[(colour name, 90x90 picture)] of the six ENHANCED runes (the bright rune with the white symbol, no eye badge): fixtures/turn-enhanced.png, made by make_wo166_fixtures.py. The picture of an
+    enhanced rune does not move, and under an eye badge the same rune lies (outside BADGE_DISC)."""
+    image = screen.read_frame(HERE / 'fixtures/turn-enhanced.png')
+    if image.shape != (90, 540, 3):
+        raise ValueError('Invalid enhanced-rune reference.')
+    return [(NAMES[k], cell) for k, cell in zip('wfgldh', np.hsplit(image, 6), strict=True)]
+
+
+BADGE_DISC = np.hypot(*(np.mgrid[:90, :90] - np.array([22, 68])[:, None, None])) <= 27   # the round eye badge at the top right of a cell (recorded: 24 px round (68, 22), and its gold ring)
+GLOW_FLAG = r'[A-Za-z]+[+^]'   # what the reader can say of an enhanced rune with a skull: its pale rim reads as a glass shield (`Heart+`), its bright picture as the electric candidate (`Water^`)
+
+
+def skull_rule(framed, cell, label, tile, gallery, badges, flag=None):
     """Work order 164, rule e of ordinary(): a Pandora skull is harmless (verified by the user: the head comment of special_cells.py), so a rune with a skull plays as its colour. The text for the note
-    line, or None when the rule does not cover the cell. The caller has seen the skull and the reader does not flag the cell (another mark on it stops as before). The colour beside the skull
-    (marks.base_colour with skull=True) must be the solver's colour LABEL and no confident reading (hue, symbol) may name another one; and either the rest of the rune looks like a saved plain rune of that
-    colour (the limits of rule a, without the pixels of skull_mask), or the cell has an eye badge whose colour vote was split by the skull alone and LABEL is one of its two candidates."""
+    line, or None when the rule does not cover the cell. The caller has seen the skull. The colour beside the skull (marks.base_colour with skull=True) must be the solver's colour LABEL, no confident
+    reading (hue, symbol) may name another one, and the rest of the cell (without the pixels of skull_mask, the limits of rule a) must be ONE of three saved looks of that colour:
+      a plain rune;
+      an ENHANCED rune (work order 166; enhanced_atlas). Only here the reader may flag the cell (FLAG: its label), and only with a flag that the glow makes (GLOW_FLAG): the picture says what the flag
+        is, because a glass shield, ice, a shock or a sign changes the rim and the symbol, which the skull leaves free;
+      one of the two with an eye badge (without BADGE_DISC) whose badge colour is LABEL, or whose colour vote was split by the skull alone and LABEL is one of its two candidates.
+    Another mark on the rune stops as before."""
     import overlay_read
     x, y = cell
-    if marks.base_colour(framed, x, y, skull=True) != label:
+    if flag is not None and not re.fullmatch(GLOW_FLAG, flag) or marks.base_colour(framed, x, y, skull=True) != label:
         return None
     found = overlay_read.read_cell(framed, x, y)
     if found.how == 'conflict' or found.letter not in (None, LETTER[label]):
         return None
+    rest = lambda saved, hidden: tolerant_cell_match(tile, label, saved, bottom=y == 4, mask=hidden)   # noqa: E731
     names, why = badges.refused.get(cell) or badges.unsure.get(cell) or ('', '')
+    if badges.accepted.get(cell) or names:
+        if flag is not None or not any(rest(saved, skull_mask() | BADGE_DISC) for saved in (gallery, enhanced_atlas())):   # review 164, L1: a mark that no reader names (weathered) passed here
+            return None
     if badges.accepted.get(cell):
         return f'a Pandora skull on an eye-badge rune: the badge and the colour beside the skull are {label}' if badges.accepted[cell] == LETTER[label] else None
     if names:
         return f'a Pandora skull on an eye-badge rune: the colour beside the skull is {label}, one of the candidates {names}' if 'Pandora skull' in why and label in names.split('/') else None
-    if not tolerant_cell_match(tile, label, gallery, bottom=y == 4, mask=skull_mask()):
-        return None
-    return f'a Pandora skull: the colour beside it is {label} and the rest of the rune is plain'
+    if flag is None and rest(gallery, skull_mask()):
+        return f'a Pandora skull: the colour beside it is {label} and the rest of the rune is plain'
+    if rest(enhanced_atlas(), skull_mask()):
+        return f'a Pandora skull on an enhanced rune: the colour beside it is {label} and the rest is the saved enhanced {label} rune' + (f' (the reader flag {flag} is its glow)' if flag else '')
+    return None
+
+
+def reader_label(framed, cell):
+    """The label with which the reader flags CELL on FRAMED, or None."""
+    import special_cells
+    return next((label for x, y, label in special_cells.inspect(framed) or [] if (x, y) == cell), None)
+
+
+def skull_marks(frame, dead):
+    """Work order 166 (the owner's battle of 2026-12-26: an enhanced Heart with a skull, `ABORT=unknown-or-special 0,0:Heart+`): the runes with a Pandora skull (DEAD: their cells) that the reader flags
+    only because they are enhanced. Returns ({(x, y): letter}, [log lines]) for the solver, as enhanced_marks; ordinary() judges the same cells again with the solver's letters. A cell that skull_rule
+    does not take is not returned: the solver stops on it as before."""
+    import special_cells
+    try:
+        flagged = {(x, y): label for x, y, label in special_cells.inspect(frame) or []} if dead else {}
+    except special_cells.Refused:
+        return {}, []   # the planning run reports it
+    out, lines = {}, []
+    for cell in sorted(set(flagged) & set(dead), key=lambda c: (c[1], c[0])):
+        colour = marks.base_colour(frame, *cell, skull=True)
+        why = skull_rule(frame, cell, colour, tiles(drag.board(frame))[6 * cell[1] + cell[0]], (), special_cells.badges_of(frame), flagged[cell]) if colour else None
+        if why:
+            out[cell] = LETTER[colour]
+            lines.append(f'cell {cell[0]},{cell[1]}: read as {flagged[cell]}, passed to the solver as {colour} (rule e: {why})')
+    return out, lines
 
 
 def badge_rule(badges, cell, label, flagged=None, skulls=None):

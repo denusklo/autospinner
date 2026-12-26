@@ -591,7 +591,7 @@ def overlay_ignored(frame, name, plan_text, path):
     """(cells to leave out of the comparison, log line). The picture test must see NAME on FRAME (a 540x1170 frame) and the plan must name its first batch; else (set(), line
     that says why the comparison stays as it is)."""
     import marks
-    seen = marks.find_overlays(small_frame(frame))
+    seen = marks.typed_overlays(small_frame(frame))
     if name not in seen:
         return set(), f'overlay {name}: not recognised on the gate frame (pictures seen: {", ".join(sorted(seen)) or "none"}); the board comparison stays on all cells'
     keep = overlay_compare_cells(plan_text, path)
@@ -1664,7 +1664,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
                 frame_veto(live)
             if ignore:
                 import marks
-                if overlay not in marks.find_overlays(small_frame(live)):
+                if overlay not in marks.typed_overlays(small_frame(live)):
                     raise GuardRefusal(f'The overlay {overlay} is no longer recognised on the live frame, so the limited board comparison does not apply. No touch.')
                 record(log, f'{gate.name} | live frame, overlay {overlay}: ' + overlay_board_check(live, plan_text, keep))   # work order 104: every live frame's reading and risk line is logged
             seen = len(pre.notes)

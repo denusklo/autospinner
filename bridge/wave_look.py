@@ -35,13 +35,17 @@ import wave_change
 
 # The reasons why the service asks for another capture: code -> (ms to wait before it, the most captures that it asks for, the text for the phone). A spark or a heart hides the end of a bar for 0.1 to
 # 0.4 s (gods-night videos, 10 pictures a second: REPORT, work order 130), so 0.4 s later is another picture. `board_moves` has no number of tries: 30 s after the move the service decides. `too_old` is about
-# the time (core.py, confirm): the live frame was more than 3.0 s old when its checks ended; the number of its tries is the one of the live frames of a plan (core.TRIES).
+# the time (core.py, confirm): the live frame was more than 3.0 s old when its checks ended; the number of its tries is the one of the live frames of a plan (core.TRIES). `grid_hidden` (work order 166) is about
+# the board: the user said that the green grid is there, and the picture does not show it. `grid_doubt`: under the grid the cell reader flags a rune that is a saved plain one; the grid pulses, so another
+# moment reads it right. Two captures: the app takes no smaller number.
 WAIT_MS, LOOKS = 400, 3
 AGAIN = {
     'board_moves': (1050, None, 'The board still moves.'),
     'bar_hidden': (WAIT_MS, LOOKS, 'Something is in front of an enemy HP bar. Looking again.'),
     'picture_moves': (WAIT_MS, LOOKS, 'The enemy picture moves. Looking again.'),
     'too_old': (WAIT_MS, None, 'The checks of this picture took too long. Looking again.'),
+    'grid_hidden': (WAIT_MS, 2, 'The picture does not show the green grid. Looking again.'),
+    'grid_doubt': (WAIT_MS, 2, 'A rune is not clear under the green grid. Looking again.'),
 }
 
 

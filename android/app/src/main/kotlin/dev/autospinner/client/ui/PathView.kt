@@ -7,10 +7,14 @@ import android.graphics.Paint
 import android.view.View
 import dev.autospinner.client.net.Cell
 
-/** The route above the board: a line with a green start (S) and a yellow end (E), and a red frame around each refused cell. */
+/**
+ * The route above the board: a line with a green start (S) and a yellow end (E), and a red frame around each refused cell. Over the route: the ring and the sign of each rune of the owner that the plan
+ * counts (work order 162).
+ */
 class PathView(context: Context) : View(context) {
     private var drawing: Drawing? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; textAlign = Paint.Align.CENTER; textSize = 44f }
+    private val pen = ShapePen()
 
     val isEmpty get() = drawing == null
 
@@ -34,6 +38,7 @@ class PathView(context: Context) : View(context) {
         paint.strokeWidth = 12f
         for (c in d.red) (Cell.SIZE / 2f - 10).let { r -> canvas.drawRect(c.x - r, c.y - Place.BOARD_TOP - r, c.x + r, c.y - Place.BOARD_TOP + r, paint) }
         paint.style = Paint.Style.FILL
+        pen.draw(canvas, PadDrawing.rings(d.runes, 0)) // the window of the path begins at the first row of the board
     }
 
     private fun end(canvas: Canvas, at: Lane.Point, color: Int, letter: String) {

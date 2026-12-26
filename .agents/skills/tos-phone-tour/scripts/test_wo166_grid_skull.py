@@ -385,11 +385,36 @@ class Skull(Once):
         for flag in ('Heart*', 'Heart#', 'Heart%', 'Heart$', 'Heart&', 'Heart!', 'Heart~', 'Heart+&', 'Heart*+', 'Hurricane', 'Badge?Heart/Fire', 'Fog', ''):
             self.assertIsNone(rule(flag), flag)
 
+    def test_a_rune_that_the_owner_set_beside_a_skull_rune(self):
+        """turn.ordinary with DEAD (orders 164 and 166) and OWNER (order 160): a set cell is judged by no rule here, rule e too; a skull rune that nobody set keeps rule e and its comparison, whatever is set
+        beside it."""
+        board, letters = core.BOARDS['one']
+        burst = (turn.cell_difference(RUNES['weathered Light'], next(g for k, g in GALLERY[-1:])) > 40) & ~turn.skull_mask()
+        weathered = RUNES['badge on a plain Dark'].copy()
+        weathered[burst] = RUNES['weathered Light'][burst]
+        shown, i = with_rune(board, (0, 0), RUNES['heart']), 3 + 2 * 6
+        core.cell(shown, 3, 2)[:] = RUNES['badge on a plain Dark']
+        dead = {(0, 0), (3, 2)}
+        self.assertLessEqual(dead, spin_one.skulls_of(shown))
+        judged = lambda picture, first, owner: turn.ordinary(drag.board(picture), core.names(first + letters[1:i] + 'd' + letters[i + 1:]), GALLERY, dead=dead, owner=owner)   # noqa: E731
+        rule_e = lambda notes: [note[5:8] for note in notes if 'accepted by rule e' in note]   # noqa: E731
+        self.assertEqual(rule_e(judged(shown, 'h', None)), ['0,0', '3,2'])
+        with self.assertRaisesRegex(Stop, 'unknown_or_special_cell:0,0'):
+            judged(shown, 'w', None)
+        notes = judged(shown, 'w', {(0, 0): None})   # his word: Water. The gate and spin_one.owner_planned judge the cell, not this function
+        self.assertEqual((rule_e(notes), [note for note in notes if note.startswith('cell 0,0')]), (['3,2'], []))
+        self.assertEqual(rule_e(judged(shown, 'h', {(3, 2): None})), ['0,0'])
+        core.cell(shown, 3, 2)[:] = weathered
+        with self.assertRaisesRegex(Stop, 'unknown_or_special_cell:3,2'):
+            judged(shown, 'w', {(0, 0): None})
+        self.assertEqual(rule_e(judged(shown, 'h', {(3, 2): None})), ['0,0'])
+
     def test_the_caller_of_the_run(self):
         """spin_one._run looks for the skulls on the capture as it came and gives the glowing ones to the solver together with the enhanced runes."""
         source = inspect.getsource(spin_one._run)
         self.assertRegex(source, r'dead = skulls_of\(raw\)\n\s+glowing, glow_lines = turn\.skull_marks\(frame, dead\)')
         self.assertRegex(source, r'\{\*\*glowing, \*\*enhanced\}')
+        self.assertLess(source.index('{**glowing, **enhanced}'), source.index('if cell not in owner'))   # (order 160) the filter for the set cells comes after both: no cell gets two marks for the solver
 
 
 if __name__ == '__main__':

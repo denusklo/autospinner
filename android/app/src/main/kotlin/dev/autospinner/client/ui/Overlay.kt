@@ -45,6 +45,9 @@ import java.util.concurrent.TimeUnit
  * check of a picture (`HiddenFrames`). A window that cannot be removed is an exception of the window manager: [onMain] turns it into the fault of a display that does not follow, so
  * there is no picture and no touch, and the app lives.
  *
+ * The pane "Board" (work order 162) is a sixth window ([Pane.BOARD], [BoardView]) with the frame and with each rule of the panel of the rules. It is on the screen exactly while the bar that is shown has
+ * a pane ([Bar.pad]). It draws no veil over the board, so the waits below hold for it as for the panel: [show] ends when the display has its first frame, or the first empty frame of its shield.
+ *
  * [onSpeed] is not used: the bar has no key for the speed since work order 153. The parameter stays for the two callers that are no files of that order (`OverlayService`, the test screen).
  */
 class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Unit, @Suppress("UNUSED_PARAMETER") onSpeed: () -> Unit = {}) : Windows {
@@ -53,9 +56,11 @@ class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Un
     private val keys = KeyRest(PhoneClock)
     private val grip = KeyRest(PhoneClock)
     private val marks = KeyRest(PhoneClock)
+    private val signs = KeyRest(PhoneClock)
     private val bar = BarView(context, fingers, keys, onTap)
     private val handle = HandleView(context, fingers, grip) { onTap(Tap.Unfold) }
     private val rules = RulesView(context, fingers, marks, onTap)
+    private val board = BoardView(context, fingers, signs, onTap)
     private val path = PathView(context)
     private val watcher = object : View(context) {
         override fun dispatchTouchEvent(e: MotionEvent): Boolean {
@@ -69,16 +74,17 @@ class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Un
         override fun add(pane: Pane) = manager.addView(view(pane), place(pane))
         override fun remove(pane: Pane) = manager.removeViewImmediate(view(pane))
 
-        /** The bar and the panel of the rules are asked to draw nothing while they are the shield of their place: the window stays and takes each touch of its frame. */
+        /** The bar, the panel of the rules and the pane "Board" are asked to draw nothing while they are the shield of their place: the window stays and takes each touch of its frame. */
         override fun blank(pane: Pane, on: Boolean) {
             if (pane == Pane.BAR) bar.content.alpha = if (on) 0f else 1f
             if (pane == Pane.RULES) rules.alpha = if (on) 0f else 1f
+            if (pane == Pane.BOARD) board.blank(on)
         }
 
         override fun later(ms: Long, then: () -> Unit) {
             main.postDelayed(then, ms) // the main looper never runs it sooner
         }
-    }, fingers, keys, grip, marks)
+    }, fingers, keys, grip, marks, signs)
 
     /** Main thread. [ready]: the window is there. */
     fun open(ready: () -> Unit) {
@@ -98,12 +104,14 @@ class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Un
             panes.bar() // after a move, and after a fold (then each key begins its half second again, before the keys are set)
             this.bar.set(bar)
             path.set(drawing)
-            val shown = Pane.RULES in panes.on && Pane.RULES !in panes.shields // the panel shows something now
+            val before = panes.on - panes.shields // the windows that show something now
             panes.rules(bar.panel != null) // the panel comes (its keys begin their half second, before they are set), or it is the shield of its place from now on
+            panes.board(bar.pad != null) // the pane "Board", in the same way
             rules.set(bar.panel)
-            // The display is waited for when the panel changes what it shows, or stops to show it (the first frame of its shield). A shield of an earlier view is not waited for: its
+            board.set(bar.pad)
+            // The display is waited for when a panel changes what it shows, or stops to show it (the first frame of its shield). A shield of an earlier view is not waited for: its
             // timer can remove the window in the middle of the wait, and its empty frame was on the display before. A panel that was added now has no window yet, as a new path.
-            display(done, rules.takeIf { (shown || bar.panel != null) && Pane.RULES in panes.on && it.isAttachedToWindow })
+            display(done, listOf(Pane.RULES to (bar.panel != null), Pane.BOARD to (bar.pad != null)).filter { (pane, on) -> (on || pane in before) && pane in panes.on }.map { view(it.first) }.filter { it.isAttachedToWindow })
         }
     }
 
@@ -111,7 +119,7 @@ class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Un
         if (!panes.picture()) return@onMain done(false) // folded: the handle stays, and there is no picture
         bar.content.alpha = 0f
         path.set(null)
-        display(done, null) // the panel of the rules is not on the screen any more: `picture` removed it
+        display(done, emptyList()) // the panel of the rules and the pane "Board" are not on the screen any more: `picture` removed them
     }
 
     override fun unhide() {
@@ -127,11 +135,11 @@ class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Un
         afterFrames(AWAY_FRAMES) { done(free) }
     }
 
-    /** The bar is on the screen and has what it must show: calls [done] when the display has it. [panel]: the panel of the rules, when the display must also have its next frame. */
-    private fun display(done: (Boolean) -> Unit, panel: View?) {
+    /** The bar is on the screen and has what it must show: calls [done] when the display has it. [panels]: the panel of the rules and the pane "Board", when the display must also have their next frame. */
+    private fun display(done: (Boolean) -> Unit, panels: List<View>) {
         attached(bar) {
             // A path that has just gone must be off the display too. A new path has nobody who waits for it.
-            committed(listOf(bar) + listOfNotNull(path.takeIf { Pane.PATH in panes.on }, panel)) {
+            committed(listOf(bar) + listOfNotNull(path.takeIf { Pane.PATH in panes.on }) + panels) {
                 afterFrames(FRAMES) {
                     if (path.isEmpty) panes.path(false) // also: a window above the board marks each touch of the game as covered
                     done(true)
@@ -195,6 +203,7 @@ class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Un
         Pane.PATH -> path
         Pane.HANDLE -> handle
         Pane.RULES -> rules
+        Pane.BOARD -> board
     }
 
     /** The window of [pane]: exactly its frame. Not focusable, so each touch outside the frame goes to the window below (the game). */

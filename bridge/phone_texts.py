@@ -39,6 +39,8 @@ TOOLS = _by_code({
     'Sticky runes are on the board. Play this turn by hand.': 'sticky_declared_not_seen sticky_under_mark sticky_with_shocked sticky_refused plan_sticky_cell',
     'A shape and a special rune are on one board. Play this turn by hand.': 'outline_with_shocked_rune outline_with_sticky_rune',
     'The shape on the board is not clear. Play this turn by hand.': 'outline_ignored_refused',
+    # work order 160: the runes that the owner set in the app. The tools have two such stops (`owner_cell_mark` is in LATER: the frozen interface of the board pane names it there)
+    'The PC cannot use the runes that you set. Set them again.': 'owner_cell_board',
     'The start or the end mark is not clear. Look at the game, then plan again.':
         'go_mark_without_end_mark end_mark_without_go_mark start_end_marks_not_seen start_end_marks_moved typed_start_differs_from_the_mark typed_end_differs_from_the_mark plan_not_go_to_end',
     'Some runes have the no-entry sign, and no path is safe. Play this turn by hand.':
@@ -82,6 +84,16 @@ LATER = {
     'rules_refused': 'The PC does not take this rule. The rules did not change.',
     'options_changed': 'The list of rules on the PC is new. Tap Rules again.',
     'rules_check': 'The enemy may have changed. Check the rules of this wave, then tap Auto.',
+    # work order 157: after a move the screen shows no battle any more (VICTORY, a black screen, the result and the reward screens). The code is also the reason of the stop of auto-wave. No plan comes
+    # before the wave step `next`, in both modes, and that wave starts with no rule. The app of that work order shows a text of its own, because it knows which of its keys are alive
+    'battle_over': 'The battle is over. On the board of the next battle: tap Next wave.',
+    # work order 162 (review 159, M1): the ONE question of auto-wave with Enemy read OFF, when a planning frame shows another enemy and nobody made the wave step `next` (core.Bridge._other_enemy)
+    'another_enemy': 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again.',
+    # work order 161 (issue #144): a rune that the owner set carries a mark that the tools name (the tool gives the code), and a picture with the square of a window of the app on it
+    'owner_cell_mark': "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.",
+    'owner_cell_closed': 'The PC cannot play a rune with this mark. Play this turn by hand.',   # the same refusal for a cell that has `Don't touch` already, and for a mark that this box does not open (board_pane.box_helps)
+    'owner_cell_grid': 'Under the green grid the PC takes no rune that you set. Clear them, then tap Plan.',   # `grid_with_mark` of the tools (work order 164) for a plan with set cells
+    'overlay_on_frame': 'The board pane is on the picture. Close it, then tap Plan.',
 }
 
 ICONS = {
@@ -110,7 +122,6 @@ STOPS = {
     'picture_moved': 'The enemy picture changed. Is it the same enemy? Look at the game.',
     'count_stepped': 'The coin count went up: an enemy died. Look at the game.',
     'count_scene': 'The picture behind the coin count moved. Is it the same enemy? Look at the game.',
-    'battle_over': 'The battle is over.',
     'no_battle_screen': 'The game does not show the battle. Look at the game.',
     'wave_banner': 'The next wave comes. Read the enemy, then tap Next wave.',
     'team_hp_unread': 'The HP of the team cannot be read. Look at the game.',
@@ -124,6 +135,10 @@ STOPS = {
 # Review 138 round 2 (R2-M1): the last line of `warnings` of the first preview plan after a move that read `the same wave` with an HP bar that was full before and after it (core.make_plan). No
 # code: it is a warning, not a refusal and not a stop. test_phone_texts.py holds it to the rules of the short texts.
 STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave.'
+
+# Work order 157: `again.phone` of a `result` while the screen after a move shows no board (dark, or one flat colour). The code of the wish stays `board_moves`; its own text says that the board
+# still moves, which is not true there. test_phone_texts.py holds it to the rules of the short texts.
+NO_BOARD = 'No board is on the screen. Is the battle over? Looking again.'
 
 
 # Work order 167: `again.phone` of a `result` while an enemy HP bar still falls on a board that stands still. The code of the wish stays `board_moves`: an app waits and sends the next picture.

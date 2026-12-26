@@ -78,6 +78,16 @@ class Store:
                 notify(line)
         return out
 
+    def at_hand(self, review):
+        """Work order 161, for the memory of the board pane: the saved answers of REVIEW as this process read them last, when no sheet of the user's answers changed since then; else None. It looks at three
+        files and reads no answer (a new reading takes 1 to 5 s, and the next plan that comes to the check before the touch makes it anyway). A service that has read nothing yet reads now."""
+        review = Path(review)
+        if not any(folder == review for folder, _ in self.known):
+            self.KnownStates(review)
+        sheets = review / 'labels.csv', review.parent / 'labelled' / 'labels.csv', known_states.HOLD_FILE
+        now = {str(path): _stat(path) for path in sheets}
+        return next((known for (folder, _), (known, files) in self.known.items() if folder == review and all(files.get(path) == seen for path, seen in now.items())), None)
+
     def same_board(self, board, meta, similar, cache, skip=()):
         """In the place of board_answers.same_board: its small cells of a saved picture are kept (0.7 MB for each picture; it reads up to 100 PNG files for a plan)."""
         try:

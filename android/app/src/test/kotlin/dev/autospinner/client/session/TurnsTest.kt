@@ -541,17 +541,20 @@ class TurnsTest {
         val busy = setOf(Button.STOP, Button.END)
         val table = mapOf(
             Phase.OFF to setOf(Button.START, Button.FOLD, Button.END), Phase.IDLE to setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.FOLD, Button.RULES, Button.END),
-            Phase.CHANGED to setOf(Button.START, Button.WAVE, Button.FOLD, Button.END), Phase.UNSURE to setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.FOLD, Button.END),
+            Phase.CHANGED to setOf(Button.START, Button.WAVE, Button.FOLD, Button.RULES, Button.END), Phase.UNSURE to setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.FOLD, Button.RULES, Button.END),
+            Phase.OVER to setOf(Button.START, Button.WAVE, Button.FOLD, Button.RULES, Button.END), // work order 157: the battle is over. No key that plans or plays: no Plan, no Go, no Re-plan, no Auto, no Enemy read
             Phase.READY to setOf(Button.GO, Button.REPLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.STOP, Button.RULES, Button.END), Phase.ASKING to setOf(Button.YES, Button.NO, Button.STOP, Button.END), Phase.CLOSED to emptySet(),
             Phase.STARTING to busy, Phase.PLANNING to busy, Phase.CHECKING to busy, Phase.MOVING to busy, Phase.WATCHING to busy, Phase.STEPPING to busy,
             // work order 153: the panel of the rules has its own taps and no other one (no Stop, no Fold, no Auto, no Plan), and the call of `session/rules` is a busy phase
             Phase.RULES to setOf(Button.MARK, Button.USE, Button.CLEAR, Button.BACK, Button.END), Phase.SENDING to busy,
+            // work order 162: the pane "Board" has its own taps too. The key that opens it is in no list: it counts by the view (`BoardTurnsTest`)
+            Phase.BOARD to setOf(Button.CELL, Button.TYPE, Button.HOLD, Button.REMOVE, Button.USE_RUNES, Button.CLEAR, Button.BACK, Button.END),
         )
         assertEquals(Phase.entries.toSet(), table.keys)
         assertEquals(table, Phase.entries.associateWith { it.buttons })
         // Review 137, M1: ONE tap more counts, by the view: Stop at rest (IDLE) while the user has a "no rule". In each other phase the word changes nothing, and without it nothing changes at rest
-        // Work order 153: Rules counts by the view too. It is in the list of IDLE and READY, and the view takes it only in a session whose service gave its list of options
-        assertEquals(setOf(Phase.IDLE, Phase.READY), Phase.entries.filter { Button.RULES in it.buttons }.toSet())
+        // Work order 153: Rules counts by the view too. The view takes it only in a session whose service gave its list of options. Work order 157: it is in the list of each phase of a session at rest
+        assertEquals(setOf(Phase.IDLE, Phase.READY, Phase.UNSURE, Phase.CHANGED, Phase.OVER), Phase.entries.filter { Button.RULES in it.buttons }.toSet())
         for (phase in Phase.entries) for (word in listOf(false, true)) for (listed in listOf(false, true)) {
             val view = View(phase, "x", null, emptyList(), false, 1, false, null, word = word, listed = listed)
             val taken = Button.entries.filter { view.takes(it) }.toSet()
@@ -563,7 +566,7 @@ class TurnsTest {
             assertEquals("$phase folded, a word: $word", setOf(Button.UNFOLD, Button.END), Button.entries.filter { folded.takes(it) }.toSet())
         }
         // Fold counts where the app rests without a path and without a question, and in no busy phase: auto and a move are never folded
-        assertEquals(setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED), Phase.entries.filter { Button.FOLD in it.buttons }.toSet())
+        assertEquals(setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.OVER), Phase.entries.filter { Button.FOLD in it.buttons }.toSet())
     }
 
     @Test
@@ -577,7 +580,7 @@ class TurnsTest {
             onView = { v ->
                 for (tap in all(v)) {
                     val old = (tap is Tap.Go && tap.plan == "old") || (tap is Tap.Replan && tap.plan == "old")
-                    val same = tap is Tap.Wave && !tap.step.next && v.phase == Phase.CHANGED
+                    val same = tap is Tap.Wave && !tap.step.next && (v.phase == Phase.CHANGED || v.phase == Phase.OVER)
                     val nothing = tap == Tap.Enemy && v.read == null // the service asks nothing
                     if (!v.takes(tap.button) || old || same || nothing) assertFalse("${tap.button} in ${v.phase}", turns.tap(tap)) // also Stop at rest when no word about the enemy counts
                 }
@@ -1061,8 +1064,8 @@ class TurnsTest {
             }
             assertEquals(listOf("unknown", "unknown", null), touch.said())
         }
-        // UNSURE (the wave is not known, the board never settled, the battle is over): the question "Still wave 1?" comes first, and the step after Yes says nothing about the enemy
-        for (result in listOf(goes.replace("\"wave\": \"same\"", "\"wave\": \"unknown\""), goes.replace("\"settled\": true", "\"settled\": false"), goes.replace("\"battle_over\": false", "\"battle_over\": true"))) {
+        // UNSURE (the wave is not known, the board never settled): the question "Still wave 1?" comes first, and the step after Yes says nothing about the enemy
+        for (result in listOf(goes.replace("\"wave\": \"same\"", "\"wave\": \"unknown\""), goes.replace("\"settled\": true", "\"settled\": false"))) {
             val rig = script(*turn, "result" to result, *again) {
                 run(start(), plan, *auto, { v ->
                     assertEquals(listOf(Phase.UNSURE, true), listOf(v.phase, v.dropped))
@@ -1071,14 +1074,16 @@ class TurnsTest {
             }
             assertEquals(listOf("unknown", "unknown", null), rig.said())
         }
-        // CHANGED: only the step to the next wave, and the first Auto of that wave says nothing
-        val next = script(*turn, "result" to CHANGED, "session/wave" to WAVE.replace("\"wave\": 1", "\"wave\": 2"), "session/wave" to STEPPED.replace("\"wave\": 1", "\"wave\": 2"), "plan" to GONE, "session/stop" to "{}") {
-            run(start(), plan, *auto, { v ->
-                assertEquals(listOf(Phase.CHANGED, true), listOf(v.phase, v.dropped))
-                Tap.Wave(WaveStep(next = true))
-            }, yes, autoKey)
+        // CHANGED and OVER (work order 157): only the step to the next wave, and the first Auto of that wave says nothing. After the end of a battle the bar has no word about an enemy that is gone
+        for ((result, phase) in listOf(CHANGED to Phase.CHANGED, goes.replace("\"battle_over\": false", "\"battle_over\": true") to Phase.OVER)) {
+            val next = script(*turn, "result" to result, "session/wave" to WAVE.replace("\"wave\": 1", "\"wave\": 2"), "session/wave" to STEPPED.replace("\"wave\": 1", "\"wave\": 2"), "plan" to GONE, "session/stop" to "{}") {
+                run(start(), plan, *auto, { v ->
+                    assertEquals(listOf(phase, phase == Phase.CHANGED), listOf(v.phase, v.dropped))
+                    Tap.Wave(WaveStep(next = true))
+                }, yes, autoKey)
+            }
+            assertEquals("$phase", listOf("unknown", "unknown", null, null), next.said())
         }
-        assertEquals(listOf("unknown", "unknown", null, null), next.said())
     }
 
     @Test
@@ -1822,11 +1827,11 @@ class TurnsTest {
 
     @Test
     fun `a lost result - what the late judgement closes stays closed`() {
-        for ((said, phase) in listOf(CHANGED to Phase.CHANGED, SAME.replace("\"wave\": \"same\"", "\"wave\": \"unknown\"") to Phase.UNSURE, OVER to Phase.UNSURE, READ to Phase.IDLE, GONE to Phase.UNSURE)) for (tap in listOf(plan, autoKey)) {
+        for ((said, phase) in listOf(CHANGED to Phase.CHANGED, SAME.replace("\"wave\": \"same\"", "\"wave\": \"unknown\"") to Phase.UNSURE, OVER to Phase.OVER, READ to Phase.IDLE, GONE to Phase.UNSURE)) for (tap in listOf(plan, autoKey)) {
             val rig = script(*opening, "result" to "!", "result" to said, "session/stop" to "{}") { run(start(), plan, go, tap, yes) }
             assertEquals(1, rig.plays.size)
             assertEquals(phase, rig.last.phase)
-            assertTrue(rig.last.look || phase == Phase.CHANGED)
+            assertTrue(rig.last.look || phase == Phase.CHANGED || phase == Phase.OVER)
         }
     }
 
@@ -1843,7 +1848,7 @@ class TurnsTest {
     /** Every way to lose the result of a move that was played: what the service said, and the taps until nobody can judge it any more. */
     private val lost = listOf(
         listOf("result" to "!", "result" to GONE) to listOf(plan, yes), listOf("result" to "!", "result" to GONE) to listOf(autoKey, yes), listOf("result" to GONE) to emptyList(),
-        listOf("result" to SAME.replace("\"wave\": \"same\"", "\"wave\": \"unknown\"")) to emptyList(), listOf("result" to SAME.replace("\"settled\": true", "\"settled\": false")) to emptyList(), listOf("result" to OVER) to emptyList(),
+        listOf("result" to SAME.replace("\"wave\": \"same\"", "\"wave\": \"unknown\"")) to emptyList(), listOf("result" to SAME.replace("\"settled\": true", "\"settled\": false")) to emptyList(),
     )
 
     @Test

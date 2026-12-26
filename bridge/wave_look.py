@@ -27,6 +27,8 @@ gives the rule what it needs for that and no tool gives: the limits of the bars 
 can only take the witness away: with another digit an enemy died, and the bar proves nothing. The same digits still prove nothing alone (the notes above).
 
 `again` names what another capture of the same screen can clear. It decides only if the service ASKS for one; that capture is judged from zero, by the same rule.
+
+`another_enemy` (work order 162) is for ONE question to the user, and there the digits of the counts are a witness: no plan, no GO, no judgement and no other answer of this module reads it.
 """
 import bar_ends
 import counter
@@ -39,6 +41,7 @@ import wave_change
 # the board: the user said that the green grid is there, and the picture does not show it. `grid_doubt`: under the grid the cell reader flags a rune that is a saved plain one; the grid pulses, so another
 # moment reads it right. Two captures: the app takes no smaller number.
 WAIT_MS, LOOKS = 400, 3
+OTHER_SHARE = 0.5   # `another_enemy`: from this share of the enemy picture on it is another enemy, whatever his HP bar says. The largest share inside one wave that the counts do not explain: 0.378 (7,098 recorded pairs)
 AGAIN = {
     'board_moves': (1050, None, 'The board still moves.'),
     'bar_hidden': (WAIT_MS, LOOKS, 'Something is in front of an enemy HP bar. Looking again.'),
@@ -144,3 +147,46 @@ def _pieces(before, after):
     inside = lambda now, old: old[0] - enemy.EDGE_SHIFT <= now[0] and now[1] <= old[1] + enemy.EDGE_SHIFT   # noqa: E731
     shorter = lambda now: not any(abs(now[0] - old[0]) <= enemy.EDGE_SHIFT and abs(now[1] - old[1]) <= enemy.EDGE_SHIFT for old in before)   # noqa: E731
     return len(after) <= len(before) and all(any(inside(now, old) for old in before) for now in after) and (len(after) < len(before) or any(map(shorter, after)))
+
+
+def another_enemy(before, after):
+    """Work order 162 (review 159, M1): does the planning frame AFTER show another enemy than BEFORE, the newest frame that surely shows the enemy of this wave? (True | False | None, why): another one, the
+    same one, not clear. Only for the question of auto-wave with Enemy read OFF (core.Bridge._other_enemy): a wrong answer is one question too many or one too few, and never `the same wave`. A stage only
+    (in the arena the read of the defender holds), and both frames show an enemy HP bar.
+
+    The rule of the tools says it, as `judge_frames` has it. The chest and coin counts are the second witness, because a battle begins with 0 coins and each enemy that dies gives some:
+      * other digits: an enemy died since, or another battle has begun. Another enemy, but for a frame with one bar less (one of several enemies died: the same wave);
+      * the same digits, coins above 0, and each bar at its old place: the same battle, and nobody died. The same enemy, also when its picture is another one (its next bar, a sign that turns in front of it).
+        The FIRST enemy of another battle never has this: its count says 0;
+      * 0 and 0 (two battles of one wave each), or no counts (a practice stage): the pictures alone. A `yes` of the rule with another enemy PICTURE (a sign in front of the end of a bar makes a `yes` by the
+        place alone, with the same picture), or with full bars at other places (`_elsewhere`: small enemies change less than a quarter of the scene; review 159 round 2, R2-L1), or a share of OTHER_SHARE, also
+        when a bar is not full: the user has hit the new enemy by hand before he tapped Auto.
+    Measured on the recorded planning frames of stages, each with the next one, 525 pairs in 221 waves (REPORT, work order 162 round 2): True on 198 of 206 changes, and on 0 of 319 pairs of one wave. The
+    `yes` of the rule alone: on 197, and on 21 of the 319 (15 of them the next bar of a boss)."""
+    verdict, digits = judge_frames(before, after, moved=False), counter.same(before, after)
+    unclear = False if verdict.changed == 'no' else None
+    if verdict.code == 'fewer':
+        return unclear, verdict.reason
+    if digits is False:
+        return True, f'the chest or the coin count is another one ({verdict.reason})'
+    if digits and counter.collected(after) and _stand(before, after):
+        return False, 'the same bar places, and the chest and coin counts did not change'
+    if verdict.share >= (enemy.NEW_SHARE if verdict.changed == 'yes' else OTHER_SHARE) or (verdict.changed == 'yes' and verdict.code == 'place' and _elsewhere(before, after)):
+        return True, verdict.reason
+    return unclear, verdict.reason
+
+
+def _elsewhere(before, after):
+    """True when the full bars of AFTER are another line-up by their places alone: NONE of them stands at the place of a bar of BEFORE, and one has BOTH ends at another place than each old one, or two of them
+    have a new place. A sign in front of a bar moves ONE end of ONE bar. A bar that an effect had hidden as a whole comes back beside the old ones, which stand where they stood: two of the 7,098 recorded pairs
+    of one wave, so one old place is enough for `no`."""
+    old, now = bar_ends.read(before), bar_ends.read(after)
+    far = lambda a, b: abs(a - b) > enemy.EDGE_SHIFT   # noqa: E731
+    new = [n for n in now if all(far(n[0], o[0]) or far(n[1], o[1]) for o in old)]
+    return len(new) == len(now) and (len(new) > 1 or any(all(far(n[0], o[0]) and far(n[1], o[1]) for o in old) for n in new))
+
+
+def _stand(before, after):
+    """True when AFTER has as many enemy HP bars as BEFORE, each at its old place, as the service reads them."""
+    old, now = bar_ends.read(before), bar_ends.read(after)
+    return len(old) == len(now) and all(abs(a[0] - b[0]) <= enemy.EDGE_SHIFT and abs(a[1] - b[1]) <= enemy.EDGE_SHIFT for a, b in zip(old, now))

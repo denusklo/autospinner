@@ -30,6 +30,7 @@ HELD = {
     'two_match_later': ('the solver got --2-match with --2-match-when=later: in every batch but the first (replay-proven only)', 'a rule for runes that clear in twos after the first batch'),
     'grid': ('drag.execute_plan got overlay = grid_board.PLANNED: a board under the green grid 結界地型, planned and judged on the picture with the grid taken out (work order 164, issue #145)',
              'the green grid over it'),
+    'owner_cells': ('the owner set the colour of a rune in the app for this plan (work order 161, issue #144; preview only: the service takes no set cell in auto-wave)', 'runes that you set'),
 }
 
 
@@ -39,7 +40,8 @@ def _value(options, name):
 
 def kinds(call, options, log):
     """The names of HELD that this plan rests on, in the order of HELD; [] for every other plan. CALL: the arguments of drag.execute_plan as spin_one.run made them (animated = the shocked and
-    the sticky cells, shocked, shocked_series, overlay). OPTIONS: the options that the solver got. LOG: the text of the plan log."""
+    the sticky cells, shocked, shocked_series, overlay), with the cells that the owner set (owner_cells: core.py keeps them with the call). OPTIONS: the options that the solver got. LOG: the text of the
+    plan log."""
     names = {o.partition('=')[0] for o in options}
     shocked = {tuple(c) for c in call.get('shocked') or ()}
     shields = re.search(r'^\[TOS\] SHIELD_CELLS=((?:[0-5],[0-4] ?)+)', log or '', re.M)
@@ -56,6 +58,7 @@ def kinds(call, options, log):
         'two_match_first': _value(options, '--2-match-when') == 'first',
         'two_match_later': _value(options, '--2-match-when') == 'later',
         'grid': call.get('overlay') == 'grid',
+        'owner_cells': bool(call.get('owner_cells')),
     }
     return [name for name in HELD if found[name]]
 

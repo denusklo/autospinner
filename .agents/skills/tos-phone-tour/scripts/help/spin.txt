@@ -131,7 +131,7 @@ ARENA DEFENDER LIST (work order 90)
 ignores (with the profile key and the evidence), the hand-off cases and the lessons. The name never adds a flag. It switches the arena rule on, on every stage: the move stops with `read_defender` until the read step `status.py --capture --run RUN_DIR --defender NAME` was made in this run
 folder (WAVE CHANGE below). An entry with the route `stop` (黑嘉嘉: the look of the runes is false)
 stops spin.sh before the capture. So does the sticky entry (夸父; route `tool+hand`, flag `--sticky`) by its name alone; `--defender NAME --sticky` plays the move (work order 127 round 2). A name that no entry has is refused (exit 1), and so is an option with a control character (a line feed would forge a line of the log). An arena battle without a name prints, above the STATUS line, the rule entries that the icon of the frame after the
-move points to, or `READ_DEFENDER` when the icon is unknown or none of the list: read the text, then name the defender. The STATUS line is always the last line. `defender_list.py show NAME` prints one entry.
+move points to, or `READ_DEFENDER` when the icon is unknown or none of the list: read the text, then name the defender. With a name it prints the entry of that name as long as `wave_changed=no` (issue #115). The STATUS line is always the last line. `defender_list.py show NAME` prints one entry.
 
 FREE CUSTOM STAGE (召喚師自設關卡, preview; work order 133; replay-proven, NOT phone-proven)
 ------------------------------------------------------------------------------------------

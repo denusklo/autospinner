@@ -17,6 +17,7 @@ for arg in "$@"; do
   esac
 done
 options=()
+defender=''   # the value of --defender
 typed=''   # one mark `seen[KEY]` per option typed so far. A string, not an associative array: macOS has bash 3.2, which has none (work order 135, issue #86)
 has() { [[ $typed == *"seen[$1]"* ]]; }
 target='(0?[1-9]|[1-9][0-9])[+]?'
@@ -68,6 +69,7 @@ while (( $# )); do
     value=$1; shift
   fi
   [[ $value =~ $pattern ]] || die "Invalid value for $key."
+  if [[ $key == --defender ]]; then defender=$value; fi
   options+=("$key=$value")
 done
 if has --first-runes && { has --first-combos || has --first-attr-combos; }; then
@@ -117,6 +119,7 @@ wave_args=()
 # adds the entry of the defender list, or READ_DEFENDER, above the STATUS line. The STATUS line is always the LAST line.
 arena_args=()
 if has --arena || has --defender; then arena_args=(--arena); fi
+if has --defender; then arena_args+=(--named "$defender"); fi   # issue #115: the name is known while the wave is the same: no READ_DEFENDER for it. It is no read (--defender of status.py would be one)
 status_out=$("$py" -B "$tools/status.py" --capture --ref "$d/$name.ref.raw" --plan-log "$d/$name.log" --run "$d" ${arena_args[@]+"${arena_args[@]}"} ${wave_args[@]+"${wave_args[@]}"} 2>/dev/null) || true
 status=$(printf '%s\n' "$status_out" | grep '^STATUS' | tail -n 1) || true
 printf '%s\n' "$status_out" | grep -v '^STATUS' || true

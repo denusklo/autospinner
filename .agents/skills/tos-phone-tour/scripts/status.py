@@ -439,6 +439,7 @@ def main(argv=None):
     p.add_argument('--run', type=Path, metavar='DIR', help='Work order 90: the run folder. wave_changed= compares with --ref, else with the state of the folder (wave-state.json); adds wave_seen=N and prints WAVE_CHANGED and READ_DEFENDER above the line after a change, and on the first wave of an arena battle.')
     p.add_argument('--arena', action='store_true', help='Work order 90: an arena battle: print the entry of the defender list (defender_list.py) that the icon points to, or READ_DEFENDER, above the STATUS line. With --run the arena is also seen on the frame (work order 118).')
     p.add_argument('--defender', metavar='NAME', help='Work order 90: the defender the operator read (a name or key of defender_list.py list, or unlisted): its entry is printed above the STATUS line.')
+    p.add_argument('--named', metavar='NAME', help='Issue #115: the defender that spin.sh --defender named for the move that was just played. While wave_changed=no its entry is printed and not READ_DEFENDER. It is never a read: after yes or unsure it counts for nothing.')
     a = p.parse_args(argv)
     if a.capture == (a.frame is not None):
         p.error('Give FRAME or --capture.')
@@ -463,8 +464,12 @@ def main(argv=None):
     if arena:   # work order 90: the defender list prints the next instruction; READ_DEFENDER when it cannot name the defender
         import defender_list
         label = re.search(r' defender=(\S+)', status_line)
+        same = a.named and not a.defender and status_line.startswith('STATUS wave_changed=no ')   # issue #115: the enemy that was named for the move before
         try:
-            listed, _, ask = defender_list.next_lines(label[1] if label else None, a.defender)
+            if same and label is None:
+                listed, ask = [], False   # the result screen: no enemy is there
+            else:
+                listed, _, ask = defender_list.next_lines(label[1] if label else None, a.named if same else a.defender)
         except defender_list.ListError as error:
             print(error, file=sys.stderr)
             return 2

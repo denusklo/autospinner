@@ -1,12 +1,12 @@
 {
  "version": 1,
  "id": "1-30",
- "name": "Team slot 1-30: 夢魘 ‧ 時崎狂三 leader, three 四糸乃, 士道 (DATE A LIVE collab; recorded on the free stage and on 戰鬥準備 only, 2026-12-19 to 2026-12-24: no move was ever recorded with it)",
+ "name": "Team slot 1-30: a leader with the skill 蝕時之城 (her name was not read), three 四糸乃, 士道 (DATE A LIVE collab; recorded on the free stage and on 戰鬥準備 only, 2026-12-19 to 2026-12-24: no move was ever recorded with it)",
  "kind": "slot",
  "slot": "1-30",
  "stub": false,
  "leader": {
-  "name": "夢魘 ‧ 時崎狂三",
+  "name": null,
   "card": null,
   "skill": "蝕時之城"
  },
@@ -14,22 +14,22 @@
   {
    "slot": 2,
    "name": "隱居者 ‧ 四糸乃 (EP 4 on the strip)",
-   "card": 11328
+   "card": null
   },
   {
    "slot": 3,
    "name": "隱居者 ‧ 四糸乃 (second copy, EP 4)",
-   "card": 11328
+   "card": null
   },
   {
    "slot": 4,
    "name": "隱居者 ‧ 四糸乃 (third copy; EP 8 on the strip of 2026-12-20, EP 4 on 2026-12-24)",
-   "card": 11328
+   "card": null
   },
   {
    "slot": 5,
    "name": "五河士道 (CD 5 on the strip)",
-   "card": 11325
+   "card": null
   }
  ],
  "helper": {
@@ -70,8 +70,8 @@
    "Only the leader skill is read. The tabs 戰友技能 and 隊伍技能 of 戰鬥準備 were never opened for this slot (68 recorded frames show its label), and the battle menu was not opened.",
    "The team skill of the SAME leader skill with an [X] ally was read on another team, the forced team P3 (teams/preset-kurumi.json): 移動符石時間 必延 3 秒; members ignore 起結有序 and 燃燒, 黏腐, 瘴氣地型; every rune becomes race-enhanced at entry and at each turn end; +3 combos for each group.",
    "Of these lines of P3 two were SEEN on this slot: 30 of 30 eye badges at entry, the greyed icon of 起結有序. The others were not checked here.",
-   "The actives were not read for this slot. The same cards: 四糸乃 冰結傀儡 and 士道 聖潔約會 in teams/1-29.json; 狂三 刻刻帝 only in phone/screenshots/preset-run/s3/TEAM-TEXT.md.",
-   "The name of the leader is the one of P3 (the same leader skill, EP 3): no recorded page of this slot shows the name or the card number. The members were named by their portraits: equal to slots 2 and 5 of 1-29 on phone/screenshots/free-1218/b_goend29/t2b.png."
+   "The actives were not read for this slot. The same portraits: 四糸乃 冰結傀儡 and 士道 聖潔約會 in teams/1-29.json; 狂三 刻刻帝 only in phone/screenshots/preset-run/s3/TEAM-TEXT.md.",
+   "The name of the leader is null: no recorded page of this slot shows it. A hint and no read: P3 (teams/preset-kurumi.json) has the same leader skill with EP 3, and its leader is 夢魘 ‧ 時崎狂三. The members were named by their portraits: equal to slots 2 and 5 of 1-29 on phone/screenshots/free-1218/b_goend29/t2b.png. The card numbers are null: no recorded page shows one."
   ]
  },
  "text": {

@@ -115,7 +115,8 @@ class Schema(unittest.TestCase):
         """Work order 133: the profile was written from recorded frames only (the leader tab of 戰鬥準備, the first boards of the free stage). What no frame shows is `unread`, null or a gap."""
         p = tp.load(tp.path_of('1-30'))
         self.assertEqual((p['stub'], p['read']['text_complete']), (False, False))
-        self.assertEqual((p['leader']['skill'], p['leader']['card']), ('蝕時之城', None))   # no recorded page shows the number of the leader
+        self.assertEqual((p['leader']['skill'], p['leader']['name'], p['leader']['card']), ('蝕時之城', None, None))   # issue #115: no recorded page shows the name or the number of the leader
+        self.assertEqual([m['card'] for m in p['members']], [None] * 4)                                          # nor a number of a member: they were named by their portraits
         self.assertEqual((p['text']['ally'], p['text']['team_skill'], p['text']['actives'], p['actives']), ([], [], [], []))   # the two other tabs were never opened
         rules = p['board_rules']
         self.assertEqual({n for n in rules if n != 'combo_bonuses' and rules[n]['status'] != 'unread'}, {'badge'})
@@ -650,7 +651,8 @@ class Engine89(unittest.TestCase):
         self.assertTrue(e['launch']['a_tap_may_miss'] and e['launch']['resets_member'])
         self.assertEqual([a['name'] for a in e['proven_actives']], ['鏖殺公', '冰結傀儡', '聖潔約會', '數據解析', '最後之劍'])   # work order 99: the 5th was added by 8ba35ea (the class had never run: it stood below unittest.main())
         self.assertIn('GO/END marks', e['proven_actives'][0]['does_not_remove'])
-        self.assertEqual([m['card'] for m in p['members']], [11328, 11329, 11323, 11325])
+        self.assertEqual([m['card'] for m in p['members']], [11328, None, 11323, 11325])   # issue #115: slot 3 has a third 四糸乃 since 2026-12-18 (no page with her number); 琴里 (11329) played the runs
+        self.assertIn('third copy', p['members'][1]['name'])
         self.assertEqual(p['helper']['accept'], [11327])
         self.assertEqual([r['outcome'] for r in p['results']], ['cleared', 'cleared', 'cleared'])   # work order 99: a third clear was added later; the class had never run
         self.assertIn(2305170, [h['value'] for h in p['battle_hp']])

@@ -365,7 +365,7 @@ OFF is for each of the three questions: `icon_unnamed`, `icon_uncovered` (an ico
 
 **OFF changes nothing else.** These answers are the same with ON and with OFF:
 
-- A plan waits for the wave step after a wave that changed, after an HP bar that ended and after a frame that shows nothing sure (`wave_step`, `hp_bar_ended`, `wave_unsure`).
+- A plan waits for the wave step after a wave that changed, after an HP bar that ended, after a frame that shows nothing sure and after the end of a battle (`wave_step`, `hp_bar_ended`, `wave_unsure`, `battle_over`).
 - `rules_check` after a sign that the enemy can be another one. (A wave without a rule about the enemy has a question of its own there: below.)
 - `shield_decision`, every other refusal of the tools and of the gate, and every stop of auto-wave after a move.
 - The hold of auto-wave for a first live kind.
@@ -386,7 +386,7 @@ OFF is for each of the three questions: `icon_unnamed`, `icon_uncovered` (an ico
 
 ### The options (work order 154)
 
-The service owns the list of what an app can offer as a choice. An app has no table of options: it draws what `GET /v1/options` gives, and it sends back values that the list gave. The one table is `options.py`: each option of `spin.sh` and each field of a session start has a class there (A: a choice of the app; B: later; C: never), and a test fails for an option without a class. One field has no row there yet: `enemy_read` (work order 159), a switch of the settings screen of the app and no choice of this list.
+The service owns the list of what an app can offer as a choice. An app has no table of options: it draws what `GET /v1/options` gives, and it sends back values that the list gave. The one table is `options.py`: each option of `spin.sh` and each field of a session start has a class there (A: a choice of the app; B: later; C: never), and a test fails for an option without a class.
 
 `GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
 
@@ -496,7 +496,7 @@ Six refusals take the word away and are NO sign for the rules: `enemy_rule` (a q
 
 **A battle that ended where the service did not see it (work order 157).** The last move was played by hand, or a skill ended the battle, and the client stands in another battle with the rules of the one before. So the service compares each planning frame with the newest frame of this wave (a planning frame, a judged frame that said `same`, the frame of a read), in both modes, by the ONE rule of the tools. A clear `yes` (other bar places or another picture, and every bar full) is a sign: `open` is true, auto-wave refuses with `rules_check`, preview warns. The rules are not dropped: it can be the next wave of the same battle. An accepted `session/rules` and a step with `flags` begin the comparison anew (the user said the rules for the enemy that stands there now). Only for a wave with a rule about the enemy. On 667 recorded pairs of planning frames the rule says `yes` on 286 of 339 real changes, on 15 of 27 ended bars and on 5 of 301 pairs of one enemy.
 
-After an ended HP bar on a wave with a rule, the taps of an app are: Auto (the wave step `same`; the plan is refused with `rules_check`), Rules, Use, Auto.
+After an ended HP bar on a wave with a rule, the taps of the app are: Auto (the wave step `same`; the plan is refused with `rules_check`), Strategy (the key of its panel), Use, Auto.
 
 #### Versions
 

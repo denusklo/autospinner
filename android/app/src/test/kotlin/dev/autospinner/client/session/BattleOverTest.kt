@@ -32,6 +32,10 @@ class BattleOverTest {
     private val keep = mapOf("--shield-rule" to "keep_one")
 
     private val start = { _: View -> Tap.Start(Settings()) }
+    private val off = { _: View -> Tap.Start(Settings(enemyRead = false)) }
+
+    /** The two positions of the switch Enemy read: the tap on Start and its answer (review 159, L1: the end of a battle is the same with OFF). */
+    private val switches = mapOf("ON" to (start to START), "OFF" to (off to OFF))
     private val plan = { _: View -> Tap.Plan }
     private val go = { v: View -> Tap.Go(v.plan!!.id) }
     private val auto = { _: View -> Tap.Auto }
@@ -93,11 +97,12 @@ class BattleOverTest {
 
     @Test
     fun `the battle is over - one clear state in preview and in auto, in which no tap plans or plays, and only the next wave and the strategy lead on`() {
-        val stops = """{"may_continue": false, "reason": "the battle is over", "code": "battle_over", "phone": "The battle is over. On the board of the next battle: tap Next wave."}"""
-        for (mode in listOf("preview", "auto")) {
-            val turn = if (mode == "preview") arrayOf("session/start" to START, "plan" to path(), "ticket" to TICKET, "confirm" to GO_ON, "result" to over("plain"))
-            else arrayOf("session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to path(auto = GOES), "ticket" to TICKET, "confirm" to GO_ON, "result" to over("plain", auto = stops))
-            val user = if (mode == "preview") arrayOf(start, plan, go) else arrayOf(start, auto)
+        for ((switch, session) in switches) for (preview in listOf(true, false)) {
+            val (start, started) = session
+            val mode = "${if (preview) "preview" else "auto"} with Enemy read $switch"
+            val turn = if (preview) arrayOf("session/start" to started, "plan" to path(), "ticket" to TICKET, "confirm" to GO_ON, "result" to over("plain"))
+            else arrayOf("session/start" to started, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to path(auto = GOES), "ticket" to TICKET, "confirm" to GO_ON, "result" to over("plain", auto = OVER_STOP))
+            val user = if (preview) arrayOf(start, plan, go) else arrayOf(start, auto)
             var before = emptyList<Int>()
             val rig = script(*turn, "session/stop" to "{}") {
                 run(*user, { v ->
@@ -142,9 +147,11 @@ class BattleOverTest {
     @Test
     fun `a plan that the service refuses because the battle is over - the text of the last move was read beside it - ends in the same state`() {
         // review 138, R2-L4: the pictures after the move said `the same wave`, and the text reading that ran beside the next plan says that the battle is over
-        for (mode in listOf("preview", "auto-wave")) {
-            val turn = if (mode == "preview") arrayOf("session/start" to START, ruledFire(), "plan" to ENDED) else arrayOf("session/start" to START, ruledFire(), "session/wave" to step(mode = mode, auto = GOES, line = "never: Fire", flags = FIRE), "plan" to ENDED)
-            val rig = script(*turn, "session/stop" to "{}") { run(start, *setFire, if (mode == "preview") plan else auto) }
+        for ((switch, session) in switches) for (preview in listOf(true, false)) {
+            val (start, started) = session
+            val mode = "${if (preview) "preview" else "auto"} with Enemy read $switch"
+            val turn = if (preview) arrayOf("session/start" to started, ruledFire(), "plan" to ENDED) else arrayOf("session/start" to started, ruledFire(), "session/wave" to step(mode = "auto-wave", auto = GOES, line = "never: Fire", flags = FIRE), "plan" to ENDED)
+            val rig = script(*turn, "session/stop" to "{}") { run(start, *setFire, if (preview) plan else auto) }
             assertEquals(mode, listOf(Phase.OVER, "battle_over", null, false, false), rig.last.let { listOf(it.phase, it.code, it.rules, it.auto, it.look) })
             assertEquals("$mode: the bar", "W1 | The battle is over. New battle: tap Strategy or Next wave.", rig.bar(rig.last).status)
             assertEquals(mode, 0, rig.plays.size)
@@ -157,16 +164,18 @@ class BattleOverTest {
         val over = "W1 | The battle is over. New battle: tap Strategy or Next wave."
         val gone = ByHand.refused("plan_gone", "This plan is not open any more. Plan again.", line = "never: Fire", open = true)
         // the judgement of the last move was lost, and the service has it no more: each of the three keys asks "Still wave 1?", and Yes is that step
-        for (tap in listOf(plan, auto, strategy)) {
-            val rig = script("session/start" to START, ruledFire(), "plan" to path("never: Fire"), "ticket" to TICKET, "confirm" to GO_ON, "result" to "!", "result" to gone, "session/wave" to ENDED, "session/stop" to "{}") {
+        for ((start, started) in switches.values) for (tap in listOf(plan, auto, strategy)) {
+            val rig = script("session/start" to started, ruledFire(), "plan" to path("never: Fire"), "ticket" to TICKET, "confirm" to GO_ON, "result" to "!", "result" to gone, "session/wave" to ENDED, "session/stop" to "{}") {
                 run(start, *setFire, plan, go, tap, yes, tap, yes)
             }
             assertEquals(listOf(Phase.OVER, null, false, 1, over), rig.last.let { listOf(it.phase, it.rules, it.auto, rig.plays.size, rig.bar(it).status) })
             assertEquals("the word of the user, one time", listOf("same"), rig.sent("session/wave").map { it["step"] })
         }
         // the refusal of the plan was lost: the app knows the wave, so the tap on Auto is that step at once
-        val rig = script("session/start" to START, ruledFire(), "plan" to "!", "session/wave" to ENDED, "session/stop" to "{}") { run(start, *setFire, plan, auto) }
-        assertEquals(listOf(Phase.OVER, null, false, 0, over), rig.last.let { listOf(it.phase, it.rules, it.auto, rig.plays.size, rig.bar(it).status) })
+        for ((start, started) in switches.values) {
+            val rig = script("session/start" to started, ruledFire(), "plan" to "!", "session/wave" to ENDED, "session/stop" to "{}") { run(start, *setFire, plan, auto) }
+            assertEquals(listOf(Phase.OVER, null, false, 0, over), rig.last.let { listOf(it.phase, it.rules, it.auto, rig.plays.size, rig.bar(it).status) })
+        }
     }
 
     // ---- 2. a new battle starts with no rule
@@ -359,7 +368,6 @@ class BattleOverTest {
 
     // ---- 5. another battle that the PC did not see begin, with Enemy read OFF (work order 162 round 2; review 159, M1). With the real service: `EnemyReadOffTest`
 
-    private val off = { _: View -> Tap.Start(Settings(enemyRead = false)) }
     private val most = mapOf("--total-combos" to "max")
 
     /** Enemy read OFF, the strategy `total most`, and the tap on Auto: the service asks "Another enemy?". [plan]: another answer to that first plan of auto. */

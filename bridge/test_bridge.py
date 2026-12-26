@@ -2411,6 +2411,37 @@ class EnemyRead(Http):
             self.app.plan(frame=self.judged(plan, raw(filled(60), other_board()))['frame_ids'][-1])
         self.assertEqual(self.both(scene), ['unknown_rune', 'board_changed', 'wave_not_same', 'enemy_bar_unreadable', 'last_hit', 'phone_state', 'auto_stopped', 'auto_stopped'])
 
+    def test_off_the_stops_between_two_turns_are_as_with_on(self):
+        """Review 159, L1 (its mutations R5, R7, R10 and R11): another enemy on the next planning frame of a running auto, a hard hit in the text beside that plan, a sign that comes between the plan and its GO, and
+        a move that took too long."""
+        rule, after = {'--total-combos': '5+'}, (lambda n=1: raw(filled(60), other_board(n)))
+
+        def another(step):
+            self.assertTrue(self.judged(self.go(raw(filled(80)), raw(filled(80))), after())['auto']['may_continue'])
+            self.app.plan(frame(other_board(2), bars='one_a100', art=200))
+
+        def hard_hit(step):
+            self.judged(self.go(raw(filled(80)), raw(filled(80))), after())
+            plan = self.go(after(), after())   # the text beside this plan has the HP of the team after the first move
+            type(self).screen = dict(hp=(450, 1000))
+            answer = self.app.plan(frame=self.judged(plan, raw(filled(40), other_board(2)))['frame_ids'][-1])
+            self.assertIn('the last hit took more than', answer['refused']['text'])
+
+        def sign(step):
+            plan = self.app.plan(raw(filled(80)))['plan']
+            with self.assertRaisesRegex(ValueError, '^400 '):
+                self.app.post('session/wave', dict(step='same', nonsense=1))
+            self.app.confirm(plan, lambda: raw(filled(80)))
+
+        def too_long(step):
+            plan = self.go(raw(filled(80)), raw(filled(80)))
+            self.app.touch_ms = 9000
+            self.assertEqual(self.judged(plan, after())['auto']['code'], 'time_wrong')
+            self.app.plan(after())
+        for scene, flags, codes in ((another, None, ['wave_not_same']), (hard_hit, None, ['auto_stopped']), (sign, rule, ['rules_check']), (too_long, None, ['auto_stopped'])):
+            with self.subTest(scene.__name__):
+                self.assertEqual(self.both(scene, flags=flags), codes)
+
     def test_off_the_read_of_the_arena_is_as_with_on(self):
         """The read of the defender is a rule of the tools: OFF does not cover it. The first wave, a step without a read, a name without a frame, an open dialog, and the wave after a change."""
         shot, new = (lambda: raw(filled(80, arena=True))), (lambda: frame(other_board(), bars='one_a100', art=200, arena=True))

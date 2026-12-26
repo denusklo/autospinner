@@ -4,7 +4,7 @@ This page is made from the one table in `options.py`. Do not change it by hand: 
 
 **In short**
 
-- The PC tools and the PC service have 42 options. The Rules panel of the app has 11 of them, in 12 lines of keys. The panel has room for 12 lines.
+- The PC tools and the PC service have 43 options. The Rules panel of the app has 11 of them, in 12 lines of keys. The panel has room for 12 lines.
 - 715 commands were typed with the PC tools until 2026-12-26. The app can make 517 of them as they were typed. It can make 547 when the PC reads the arena and the GO and END marks on the picture by itself, as it does today.
 - With the wider searches of the PC in the place of `--beam` and `--max-path` it is 593. The path is then not always the same one.
 - The largest gap is `--use-team-ignores`: 98 commands. 70 of them also name the enemy of the arena.
@@ -75,6 +75,7 @@ The last column says how many of the recorded commands have the option. A `-` is
 | `stage` | A text for the log. | no | Nothing reads it. Today you can type it on the settings screen. **Not planned: only when a battle shows that it is missing** | - |
 | `mode` | Preview (a Go for each move) or auto. | no | The keys Plan and Auto say it. **Never** | - |
 | `flags` | Rules that count from Start on. | no | Each wave starts with no rule, so that no rule is forgotten in another battle. **Never** | - |
+| `enemy_read` | The PC asks about the enemy icon, or it does not. | no | It is the box Enemy read on the settings screen. **Never** | - |
 | `--team-incomplete-ok` | Takes a team whose text was not read in full. | no | A decision at the PC. **Never** | 0 |
 | `--sticky` | The enemy text says sticky positions: the path keeps out of the glowing cells. | no | No live wave has proven it. **A live proof first: issue #3** | 0 |
 | `--shocked-series` | Reads the shocked runes from 4 to 8 pictures. | no | It names files of the PC. **Never** | 0 |

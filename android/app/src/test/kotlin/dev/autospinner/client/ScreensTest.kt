@@ -35,7 +35,7 @@ class ScreensTest {
         val box = onCreate("MainActivity.kt").lines().single { "enemyRead = CheckBox(this)" in it }
         assertTrue(box, "isChecked = f.enemyRead" in box && box.trimEnd().endsWith(".also(page::addView)"))
         val text = box.substringAfter("text = \"").substringBefore("\"")
-        assertEquals("Enemy read: the PC asks about the enemy icon. Off: you read the enemy and set the rules (in the arena the PC still asks for the read)", text)
+        assertEquals("Enemy read: the PC asks about the enemy icon. Off: it does not ask, and Auto plays at once with the strategy on the bar (plain = none). The arena still asks", text)
         // where the other box stands, this one stands too
         assertTrue("noTouch.isChecked, enemyRead.isChecked)" in source.substringAfter("private fun form()").substringBefore("\n"))
         val name = source.substringAfter("private fun name(running: Boolean) {").substringBefore("\n    }")

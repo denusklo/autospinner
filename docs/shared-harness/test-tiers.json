@@ -50,6 +50,8 @@
     ".agents/skills/tos-phone-tour/scripts/test_wo133_commands.py",
     "bridge/test_first_live.py",
     "bridge/test_editor_table.py",
+    "bridge/test_battle_over.py",
+    "bridge/test_battle_over_recorded.py",
     "docs/shared-harness/test-remote-run.js",
     "docs/shared-harness/test-remote-data.js",
     "docs/shared-harness/test-per-test.js",

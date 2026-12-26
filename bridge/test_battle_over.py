@@ -41,7 +41,18 @@ def shot(percent=80, board=None, **look):
     return raw(filled(percent, **look), board)
 
 
-class Moves(base.Http):
+class Started(base.Http):
+    """Each session of the class starts with the fields SWITCH too. With OFF a class plays all its scenes again with Enemy read OFF (review 159, L1): the end of a battle holds as with ON."""
+    SWITCH = {}
+    OFF = dict(enemy_read=False)
+
+    def setUp(self):
+        super().setUp()
+        start = self.app.start
+        self.app.start = lambda **fields: start(**{**self.SWITCH, **fields})
+
+
+class Moves(Started):
     """A move of the app is under way in each test. The plan and the GO are real, and made ONE time for the class: each test puts that move into a session of its own. So the tests cost no search."""
     @classmethod
     def setUpClass(cls):
@@ -205,6 +216,10 @@ class TheEnd(Moves):
         self.assertEqual(self.app.plan(frame(other(), bars='one_a100', art=200))['refused']['code'], 'battle_over')
 
 
+class TheEndOff(TheEnd):
+    SWITCH = Started.OFF
+
+
 class NoWord(Moves):
     """Screens after a move for which the text reader has no word. Of 969 recorded frames after a move 50 have a dark board: the reader names the end on 43, and by this rule on 6 more (a VICTORY behind
     a star, a result page without its keys, a reward screen, three times GAME OVER). The last one is the window of a revival."""
@@ -268,6 +283,10 @@ class NoWord(Moves):
         self.open(self.after(plan, frame(other(), bars=None), 31))
 
 
+class NoWordOff(NoWord):
+    SWITCH = Started.OFF
+
+
 class TheOtherCalls(Moves):
     def test_a_flat_picture_is_judged_after_a_move_only(self):
         plan = self.moved()
@@ -294,6 +313,16 @@ class TheOtherCalls(Moves):
         self.assertNotIn('refused', self.after(plan, blank()))
         self.assertEqual(self.after(plan, blank())['refused']['code'], 'old_frame')
 
+    def test_a_move_that_a_replay_puts_in_has_what_a_real_move_has(self):
+        """Review 159, L6: order 157 gave a move three keys more, and auto_stops.py, which puts recorded moves into a session by itself, got the status 500 at each of them."""
+        import auto_stops
+        self.app.start()
+        plan, self.app.touch_ms = auto_stops.by_hand(self.service, drag.raw_frame(shot()), False), 1040
+        self.assertEqual(set(self.session.move), set(self.move))
+        self.waits(self.after(plan, shot(60, other())), 'The board still moves.')
+        answer = self.after(plan, shot(60, other()))
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer['settled']), ('same', 'same', True), answer)
+
     def test_the_reading_beside_the_next_plan_ends_the_battle_in_both_modes(self):
         """Review 138, R2-L4: the pictures after the move say `the same wave`, and the text says that the battle is over. Before, preview gave the next plan and its GO, with a warning."""
         for mode in MODES:
@@ -314,7 +343,11 @@ class TheOtherCalls(Moves):
                 self.assertIn('plan', self.app.plan(shot(60, other()), wave_step=dict(step='next', icon_read='unknown')))
 
 
-class Carried(base.Http):
+class TheOtherCallsOff(TheOtherCalls):
+    SWITCH = Started.OFF
+
+
+class Carried(Started):
     """A battle that ended where the service did not see it: the last move by hand, a skill, a folded overlay. The owner stands in another stage with the rules of the battle before. On 667 recorded
     pairs of planning frames the rule sees another enemy on 286 of 339 real changes, and on 5 of 301 pairs of one enemy (there the owner looks at his rules one time too often)."""
     WARNING = 'the rules of this wave are to check (total 5+): the enemy may be another one, or in another phase, since they were set'
@@ -359,6 +392,10 @@ class Carried(base.Http):
         self.app.post('session/wave', dict(step='next'))
         self.app.rules(RULE)
         self.assertEqual(self.app.plan(shot(100))['rules_now']['open'], False)   # each wave begins with its own enemy
+
+
+class CarriedOff(Carried):
+    SWITCH = Started.OFF
 
 
 class AnotherBattle(Moves):

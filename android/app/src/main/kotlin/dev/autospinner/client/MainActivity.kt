@@ -62,7 +62,7 @@ class MainActivity : Activity() {
         stage = field("Stage (free text)", f.stage, InputType.TYPE_CLASS_TEXT)
         fast = CheckBox(this).apply { text = "Fast search (off: full search)"; isChecked = f.fast }.also(page::addView)
         noTouch = CheckBox(this).apply { text = "NO TOUCH: the app plans and checks, and never moves a rune. Switch it off only for a supervised move"; isChecked = f.noTouch }.also(page::addView)
-        enemyRead = CheckBox(this).apply { text = "Enemy read: the PC asks about the enemy icon. Off: you read the enemy and set the rules (in the arena the PC still asks for the read)"; isChecked = f.enemyRead }.also(page::addView)
+        enemyRead = CheckBox(this).apply { text = "Enemy read: the PC asks about the enemy icon. Off: it does not ask, and Auto plays at once with the strategy on the bar (plain = none). The arena still asks"; isChecked = f.enemyRead }.also(page::addView)
         button("Test connection") { valid()?.let { form -> later("Connecting") { Health.check(form.server()) } } }
         root = label("Root: " + if (Root.isThere()) "su is there, not asked yet" else "su is missing")
         button("Ask for root") { later("Allow root when the phone asks") { Root.ask().also { answer -> runOnUiThread { root.text = "Root: $answer" } } } }

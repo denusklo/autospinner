@@ -398,9 +398,13 @@ class BattleOverTest {
             })
         }
         assertEquals(listOf("same -", "next -", "same -"), next.steps())
-        // Strategy and Use: a strategy for the enemy that stands there now
-        val other = script(*asked(), ruledFire(), "session/wave" to step(mode = "auto-wave", auto = GOES, flags = FIRE, line = "never: Fire"), "plan" to "!", "session/stop" to "{}") {
-            run(*intoAuto, strategy, mark("--total-combos", "max"), mark("--first-wave-no", "f"), use, auto)
+        // Strategy and Use: a strategy for the enemy that stands there now. The answer still has the stop of before the set, and it is no text of the bar
+        val stop = """{"may_continue": false, "reason": "plan was refused: another_enemy", "code": "another_enemy", "phone": "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again."}"""
+        val other = script(*asked(), "session/rules" to ByHand.ruled(fire, "never: Fire", mode = "auto-wave", auto = stop), "session/wave" to step(mode = "auto-wave", auto = GOES, flags = FIRE, line = "never: Fire"), "plan" to "!", "session/stop" to "{}") {
+            run(*intoAuto, strategy, mark("--total-combos", "max"), mark("--first-wave-no", "f"), use, { v ->
+                assertEquals(listOf(Phase.IDLE, null, "Strategy set. Tap Plan or Auto"), listOf(v.phase, v.code, v.text))
+                Tap.Auto
+            })
         }
         assertEquals(listOf("same -", "same -"), other.steps())
         // Plan and a fold are no answer: a path in preview, and the question stays open until the tap on Auto

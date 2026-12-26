@@ -4,7 +4,9 @@ import ast
 import itertools
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -13,6 +15,7 @@ import seam  # noqa: E402  (the import path of the tools)
 import core  # noqa: E402
 import first_live  # noqa: E402
 import phone_texts  # noqa: E402
+import turn  # noqa: E402
 import wave_look  # noqa: E402
 
 TABLES = dict(PHONE=core.PHONE, LATER=phone_texts.LATER, ICONS=phone_texts.ICONS, TOOLS=phone_texts.TOOLS, STOPS=phone_texts.STOPS, AGAIN={code: text for code, (_, _, text) in wave_look.AGAIN.items()})
@@ -158,6 +161,60 @@ class Texts(unittest.TestCase):
         self.assertIn('no damage', line)
         self.assertNotIn('no_damage', core.PHONE)
         self.assertFalse([code for code, text in core.PHONE.items() if 'still full' in text])
+
+    def test_a_reason_that_the_solver_has_proven(self):
+        """Work order 158, from the owner's battle of 2026-12-26: `No path meets the rules of this wave.` came four times, and the solver had said that the board had 1 Dark rune. Each proof line of
+        autospin.js, made by the real solver on a typed board (dry) and taken as the tools take it (turn.parse_plan, core.named), gives a text that names the rule and the reason."""
+        def refused(flags, rows):
+            board = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'board.txt'
+            board.write_text(rows.replace('/', '\n') + '\n', encoding='utf-8')
+            done = subprocess.run(['node', str(seam.ROOT / 'phone' / 'autospin.js'), '--board', str(board), '--dry', *(() if '--l-groups' in flags[0] else ('--workers=2', '--search-ms=2000', '--search-states=20000')), *flags],
+                                  capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
+            with self.assertRaises(turn.Stop) as stop:
+                turn.parse_plan(0, done.stdout)
+            return core.named(str(stop.exception)).answer()
+        one = 'w w g h l l/h g g l f l/w f l g l d/f g w g l l/h h f h f l'   # the board of the owner's battle: 1 Dark, 4 Water, 5 Fire
+        two = 'w w g h l l/h g g l w l/d f l g l d/w g w g l l/h h f h g l'   # 2 Fire and 2 Dark
+        cases = {
+            'Clear ALL Dark is not possible: the board has 1 Dark rune. Tap Rules.': (['--clear-all=d', '--total-combos=max'], one),
+            'Clear ALL is not possible: the board has only 2 Fire, 2 Dark. Tap Rules.': (['--clear-all=w,f,d'], two),
+            'Must clear Dark is not possible: 1 Dark rune can clear, 3 are necessary. Tap Rules.': (['--first-wave-have=w,d'], one),
+            'Must clear is not possible: only 2 Fire, 2 Dark can clear (3 are necessary). Tap Rules.': (['--first-wave-have=w,f,d'], two),   # three colours: another line of the solver
+            'This board has runes for 2 L shapes at most.': (['--l-groups=3', '--max-moves=48'], 'w w w w w f/f f f f g g/g g l l l l/d d d d h h/h h w f g g'.replace('w f g g', 'l d w f')),
+            'No path makes so many L shapes on this board.': (['--l-groups=3', '--max-moves=4', '--search-states=20000'], one),
+            'The PC cannot make L shapes on a board with these marks. Play this turn by hand.': (['--l-groups=1', '--start=0,0'], one),
+            'Must clear enhanced Water is not possible: the PC sees no such rune. Tap Rules.': (['--first-wave-have-enhanced=w'], one),
+            'Must clear enhanced Dark is not possible: the board has 1 Dark rune. Tap Rules.': (['--first-wave-have-enhanced=d'], one.replace('d', 'de')),
+            'So many non-Heart combos are not possible: with these rules 6 at most. Tap Rules.': (['--first-attr-combos=7+', '--first-wave-no=f'], one),
+            'So many combos are not possible: this board can make 9 at most. Tap Rules.': (['--total-combos=10+'], two),
+            'Keep 4 shielded runes is not possible: the board has 2. Tap Rules.': (['--shield-rule=keep:4'], one.replace('l l/h g', 'l+ l+/h g')),
+        }
+        for phone, (flags, rows) in cases.items():
+            with self.subTest(phone):
+                answer = refused(flags, rows)
+                self.assertEqual((answer['code'], answer['phone'], len(phone) <= 90), ('no_plan', phone, True), answer)
+        self.assertEqual(refused(['--first-combos=9+', '--max-moves=4'], one)['phone'], core.PHONE['no_plan'])   # a search that found nothing is no proof: the text of before
+        self.assertEqual(core.PHONE['no_plan'], 'No path meets the rules of this wave.')   # the copy of the app
+
+    def test_every_proof_of_the_solver_has_its_words(self):
+        """A new line `X_INFEASIBLE=` or `ABORT=x-infeasible`, `-impossible`, `-too-few` in autospin.js fails here until phone_texts.PROOFS has a text for it, or this list says why it needs none."""
+        source = (seam.ROOT / 'phone' / 'autospin.js').read_text(encoding='utf-8')
+        found = set(re.findall(r'\b([A-Z_]+_INFEASIBLE)=', source)) | set(re.findall(r'ABORT=([a-z-]+-(?:infeasible|impossible|too-few))\b', source))
+        said = {'CLEAR_ALL_INFEASIBLE', 'FIRST_WAVE_HAVE_INFEASIBLE', 'first-wave-have-too-few', 'first-wave-have-enhanced-impossible', 'first-attr-combos-infeasible', 'total-combos-infeasible', 'shield-rule-keep-impossible'}   # (the L shapes are in mech-search.js: `mech-not-found`)
+        self.assertEqual({name for name in said if not any(name in pattern for pattern, _ in phone_texts.PROOFS)}, set())
+        self.assertEqual(found - said, {'clear-all-infeasible', 'first-wave-have-infeasible'})   # each stands behind its *_INFEASIBLE line, and the tools take the first line
+
+    def test_a_long_list_of_colours_stays_short(self):
+        colours = ('Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart')
+        for n in range(1, 7):
+            for some in itertools.combinations(colours, n):
+                for text in ('CLEAR_ALL_INFEASIBLE=' + ','.join(f'{c}=2' for c in some), 'FIRST_WAVE_HAVE_INFEASIBLE=' + ','.join(f'{c}=0 dissolvable (need 3)' for c in some),
+                             'ABORT=first-wave-have-too-few ' + '; '.join(f'need 3 {c}, board has 2' for c in some)):
+                    phone = phone_texts.no_path('no_plan', f'solver_refused:[TOS] {text}')
+                    self.assertLessEqual(len(phone), 90, phone)
+                    self.assertTrue(phone.endswith(' Tap Rules.') and (n > 3 or all(c in phone for c in some)), phone)
+        self.assertIsNone(phone_texts.no_path('unknown_rune', 'CLEAR_ALL_INFEASIBLE=Dark=1'))   # another code keeps its own text
+        self.assertIsNone(phone_texts.no_path('no_plan', 'FIRST_WAVE_HAVE_INFEASIBLE=Dark=shield-conflict (2 shielded, 1 plain'))   # only without a shield rule, and then the tools stop before the search
 
     def test_no_code_is_in_two_tables(self):
         for one, two in itertools.combinations(TABLES, 2):

@@ -23,6 +23,7 @@ HELD = {
                        'shocked runes read from a series'),
     'shocked_cell': ('the plan has a named shocked cell, --dissolve-later (work order 90; replay-proven only as the others. It names a cell, so it can come in preview only: the entry marks it)',
                      'a shocked rune'),
+    'l_shield': ('the solver got --l-groups: the first batch must make L shapes (work order 75; replay-proven only; the owner sets it with the rule of the panel, work order 158)', 'a rule for L shapes'),
 }
 
 
@@ -44,6 +45,7 @@ def kinds(call, options, log):
         'glass_under_go_end': bool(shields and ends & set(shields[1].split())),
         'shocked_series': bool(call.get('shocked_series')),
         'shocked_cell': bool(shocked) and not call.get('shocked_series'),
+        'l_shield': '--l-groups' in names,
     }
     return [name for name in HELD if found[name]]
 

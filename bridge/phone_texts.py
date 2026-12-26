@@ -8,8 +8,11 @@ wave_look.AGAIN has the texts of the wishes. The answers carry the text (`refuse
 
 Work order 138 added two tables. core.PHONE did not change (the copy of the app must not differ), so a refusal that came later has its text here and goes with the answer:
   LATER        the refusals of the service that are not in core.PHONE, and the texts of a refusal of core.PHONE for the cases in which its own text is not true (`capture_too_old`).
+  no_path      (a function; the owner's battle of 2026-12-26, work order 158) the text of a `no_plan` whose reason the solver has PROVEN by counting the runes of the board: it names the rule
+               and the reason. Every other `no_plan` keeps the text of core.PHONE: a search that found nothing is no proof.
   ICONS        what the service must still hear about the enemy icon (`icon.code`): the refusal keeps the code `enemy_rule` of the app of work order 132, and `refused.phone` is one of these texts.
 """
+import re
 
 
 def _by_code(texts):
@@ -111,6 +114,66 @@ STOPS = {
 # Review 138 round 2 (R2-M1): the last line of `warnings` of the first preview plan after a move that read `the same wave` with an HP bar that was full before and after it (core.make_plan). No
 # code: it is a warning, not a refusal and not a stop. test_phone_texts.py holds it to the rules of the short texts.
 STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave.'
+
+
+TAP_RULES = 'Tap Rules.'   # the name of the key of the app that opens the panel
+_COLOUR = '(Water|Fire|Wood|Light|Dark|Heart)'
+
+
+def _runes(number, colour):
+    return f'{number} {colour} rune{"" if number == "1" else "s"}'
+
+
+def _colours(rule, found, one, more):
+    """RULE cannot be met for the colours FOUND [(colour, number of runes)]: the sentence ONE for one colour; for more of them MORE with each number, or only their names when that is longer than
+    90 characters."""
+    names, numbers = ', '.join(colour for colour, _ in found), ', '.join(f'{number} {colour}' for colour, number in found)
+    if len(found) == 1:
+        return f'{rule} {names} is not possible: {one(*found[0])}. {TAP_RULES}'
+    texts = f'{rule} is not possible: {more(numbers)}. {TAP_RULES}', f'{rule} {names} is not possible: too few runes. {TAP_RULES}', f'{rule} is not possible: too few runes. {TAP_RULES}'
+    return next(text for text in texts if len(text) <= 90)
+
+
+def _too_few(found):
+    return _colours('Must clear', found, lambda colour, number: f'{_runes(number, colour)} can clear, 3 are necessary', lambda some: f'only {some} can clear (3 are necessary)')
+
+
+# (the line of autospin.js that proves it, the text from its match). The colours and the numbers are those of the line. test_phone_texts.py reads autospin.js: a new proof there needs its text here.
+PROOFS = (
+    (rf'CLEAR_ALL_INFEASIBLE=({_COLOUR}=\d+(?:,{_COLOUR}=\d+)*)', lambda m: _colours('Clear ALL', re.findall(rf'{_COLOUR}=(\d+)', m[1]), lambda colour, number: f'the board has {_runes(number, colour)}',
+                                                                                 lambda some: f'the board has only {some}')),
+    (rf'FIRST_WAVE_HAVE_INFEASIBLE=.*?{_COLOUR}=\d+ dissolvable', lambda m: _too_few(re.findall(rf'{_COLOUR}=(\d+) dissolvable', m.string))),
+    (rf'ABORT=first-wave-have-too-few .*?need \d {_COLOUR}, board has \d+', lambda m: _too_few(re.findall(rf'need \d {_COLOUR}, board has (\d+)', m.string))),
+    (rf'ABORT=first-wave-have-enhanced-impossible no enhanced {_COLOUR} rune', lambda m: f'Must clear enhanced {m[1]} is not possible: the PC sees no such rune. {TAP_RULES}'),
+    (rf'ABORT=first-wave-have-enhanced-impossible only (\d+) {_COLOUR} runes', lambda m: f'Must clear enhanced {m[2]} is not possible: the board has {_runes(m[1], m[2])}. {TAP_RULES}'),
+    (r'ABORT=first-attr-combos-infeasible only (\d+) attribute', lambda m: f'So many non-Heart combos are not possible: with these rules {m[1]} at most. {TAP_RULES}'),
+    (r'ABORT=total-combos-infeasible at most (\d+) combo', lambda m: f'So many combos are not possible: this board can make {m[1]} at most. {TAP_RULES}'),
+    (r'ABORT=mech-not-found count: .*?: at most (\d+) group\(s\) of 5 runes', lambda m: f'This board has runes for {m[1]} L shape{"" if m[1] == "1" else "s"} at most.' if m[1] != '0' else 'This board has runes for no L shape: it needs five of one colour.'),
+    (r'ABORT=mech-not-found no configuration of (\d) separate', lambda m: f'No path makes {m[1]} L shape{"" if m[1] == "1" else "s"} on this board.'),
+    (r'ABORT=mech-not-found no exact route', lambda m: 'No path makes so many L shapes on this board.'),   # (the search found none: no proof; the words name the rule)
+    (r'ABORT=mech-(?:unknown-cell|combined)', lambda m: 'The PC cannot make L shapes on a board with these marks. Play this turn by hand.'),   # a rune with a mark, or an option that a mark brings (--start of a GO tag)
+    (r'ABORT=shield-rule-keep-impossible keep (\d+) shielded runes, the board has (\d+)', lambda m: f'Keep {m[1]} shielded runes is not possible: the board has {m[2]}. {TAP_RULES}'),
+)
+
+
+def own(code, text):
+    """The short text that a refusal brings in its own TEXT (core.Refusal.answer), or None: the words of a pair of rules that cannot go together (`rules_refused`: options.NOT_TOGETHER, ALONE), or
+    the reason of a `no_plan` (`no_path`)."""
+    if code == 'rules_refused':
+        pair = re.search(r'cannot go together \(\w+\): (.{1,89}\.)\. Nothing changed', text)
+        return pair[1] if pair else None
+    return no_path(code, text)
+
+
+def no_path(code, text):
+    """The short text of a refusal `no_plan` whose TEXT is a line of the solver that proves by counting that a rule of the wave cannot be met on this board: it names the rule and the reason. None:
+    another code, or no proof (the search found nothing: another board, a longer search or a longer path can meet the rules)."""
+    if code == 'no_plan':
+        for pattern, words in PROOFS:
+            found = re.search(pattern, text)
+            if found:
+                return words(found)
+    return None
 
 
 class Why(str):

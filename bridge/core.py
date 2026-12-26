@@ -114,7 +114,8 @@ class Refusal(Exception):
 
     def answer(self):
         # (work order 154: a reason can carry its own words for this one answer, `words`: `rules_refused` names the title of the rule. Not `phone` of a stop: an `auto_stopped` keeps its text)
-        phone = getattr(self.why, 'words', None) or phone_text(self.why.code if self.why else self.code, self.cells)
+        # (work order 158: a `no_plan` that the solver has proven names the rule and the reason, and two rules that cannot go together have the words of their pair)
+        phone = phone_texts.own(self.code, self.text) or getattr(self.why, 'words', None) or phone_text(self.why.code if self.why else self.code, self.cells)
         # work order 127 round 2: the app shows `text`. What tells the user to run an option that the app cannot set is cut there; the whole text of the tools stays in actions.log (_refused).
         return dict(code=self.code, phone=phone, text=rules.app_text(self.text, self.code, phone), cells=[f'{x},{y}' for x, y in self.cells], again=self.again, **self.more)
 

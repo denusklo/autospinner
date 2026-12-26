@@ -12,7 +12,7 @@ finished plan and PreTouch proves it again before the touch. The rune can still 
 
 What it is not:
   * a word about a MARK. A set cell that the route may touch carries no mark that a reader of the tools NAMES (MARKS); with "Don't touch" only the marks that say so there. No evidence: refused.
-    A mark that NO reader names (a weathered rune, a no-entry sign on Light, a red tint) is not seen by this rule: the owner looks at the rune, in preview only.
+    A mark that NO reader names (a weathered rune, the red tint of one cell) is not seen by this rule: the owner looks at the rune, in preview only.
   * a word about the BOARD. A selection prompt, fog, 淨化印記, a dark board and the outline of a shape stop before or in the solver as without a set cell; a black-and-white board and a dragon board
     with a cell that nothing reads are refused by `whole_board`, also with 30 set cells.
   * a word about ANOTHER cell. turn.ordinary counts and judges the other cells as if the set cell had been read (see its argument `owner`).
@@ -45,6 +45,7 @@ MARKS = {
     'fire': (False, 'a rune on a burning position must not dissolve'),
     'briar': (False, 'the reader names each dark cell so: 0 of 65 recorded cells with this label were one (35 under a dialog, 30 of a black-and-white board)'),
     'hurricane': (False, 'its cell does not match and is no part of a route'),
+    'dimmed': (False, 'a Light rune that is dimmed: the orange no-entry sign lies over it (7 of 7 recorded cells), and its colour dissolves in no batch'),
     'skull': (True, 'the mark of Pandora is harmless (user): the rune plays as its colour; 86 of 87 recorded cells had the same pixels on the capture before the touch'),
     'brackets': (True, 'information only, the rune inside plays as its colour (user, 2026-12-12); they pulse, so few captures before the touch show the same pixels (2 of 24)'),
 }
@@ -89,10 +90,18 @@ def line(owner):
     return 'OWNER_CELLS=' + ' '.join(f'{x},{y}:{owner[(x, y)][0]}' + ('' if owner[(x, y)][1] else '!') for x, y in in_order(owner))
 
 
-def named(cell, label, *, found, seen, rim, badge='', enhanced=(), shocked=(), lightning=()):
+def dimmed(frame, cell):
+    """True when the LIGHT rune at CELL is dimmed: the value of its disc is below marks.CLEAN_V (170; work order 127, marks.sign_over). The orange no-entry sign does that, and no other reader names it
+    (marks.find_noentry knows the grey sign). Measured: 7 signed cells 135 to 146 (gods-night/b c44-after.png and m144); without the sign, on 61 recorded boards: 129 plain Light runes 182 to 203, 56 enhanced
+    225 to 244, 3 weathered 188, 6 under a grid 188 to 199; the lowest is one under the red tint of 血浴地型, 174. For Light only: clean runes of another colour have other values (Wood 168 to 181)."""
+    import marks
+    return marks.disc_stats(frame, *cell)[2] < marks.CLEAN_V
+
+
+def named(cell, label, *, found, seen, rim, badge='', enhanced=(), shocked=(), lightning=(), dim=()):
     """The names of MARKS that the readers see on CELL, the most telling first. LABEL: the node reader's word for the cell, or '' for a plain rune. FOUND: marks.analyse; SEEN: state_kinds.recognise;
     RIM: the glass-shield rim score of the cell; BADGE: why the badge reader does not take the cell ('' when it does or sees no badge); ENHANCED: the cells whose glow is a confirmed enhanced rune (the
-    enhanced look plays as its colour, a rule of the user: no mark); SHOCKED, LIGHTNING: marks.find_shocked and marks.halo_cells."""
+    enhanced look plays as its colour, a rule of the user: no mark); SHOCKED, LIGHTNING: marks.find_shocked and marks.halo_cells; DIM: the Light runes that `dimmed` names."""
     kinds = [s for s in seen.cells.get(cell, []) if s.confident]
     out = {KINDS[s.state] for s in kinds if s.state in KINDS}
     out |= {name for name, there in (('GO', cell == found.go), ('END', cell == found.end), ('skull', cell in found.skulls or 'Pandora skull' in badge), ('no-entry', cell in found.noentry),
@@ -117,6 +126,8 @@ def named(cell, label, *, found, seen, rim, badge='', enhanced=(), shocked=(), l
         out.add('glow')
     if 'frozen' in out:   # the full crystal looks white and blue to every other test
         out -= {'ice', 'shocked', 'glow'}
+    if cell in dim and not out:   # another mark dims a rune too, and has its own name
+        out.add('dimmed')
     return tuple(name for name in MARKS if name in out)
 
 

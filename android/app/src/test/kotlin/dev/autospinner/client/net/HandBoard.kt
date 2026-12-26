@@ -3,8 +3,30 @@ package dev.autospinner.client.net
 /**
  * Answers of a service that takes the runes of the owner, WRITTEN BY HAND from PROTOCOL-NOTES-BOARD.md (work order 162). The service of those notes is order 161, built at the same time: no answer here
  * was recorded. The other answers of each conversation are recorded ones of the service of today with the field `reading` put in ([with]).
+ *
+ * [REAL] has the real answers of the service of order 161: a copy of its file `bridge/golden/board-answers.json` (`resources/bridge/board161.json`). The tests play them where one stands for a thing of the
+ * notes. The hand-written ones stay for what that file does not have: a service that answers for other runes, two unknown runes, another board, a wish for more pictures.
  */
 object HandBoard {
+    /** One case of that file: the request (without the session) with the number of its pictures, and the text of the answer. */
+    class Case(val name: String, val call: String, val request: Map<String, Any?>, val pictures: Int, val status: Int, val answer: String)
+
+    @Suppress("UNCHECKED_CAST")
+    val REAL: List<Case> by lazy {
+        fun text(v: Any?): String = when (v) { // `Json.write` knows no broken number: the app never sends one
+            is Map<*, *> -> v.entries.joinToString(", ", "{", "}") { (name, value) -> "${Json.write(name)}: ${text(value)}" }
+            is List<*> -> v.joinToString(", ", "[", "]", transform = ::text)
+            is Double -> "$v"
+            else -> Json.write(v)
+        }
+        (Json.parse(HandBoard::class.java.getResourceAsStream("/bridge/board161.json")!!.reader().readText()) as List<Map<String, Any?>>).map { c ->
+            Case(c["case"] as String, c["call"] as String, c["request"] as Map<String, Any?>, (c["pictures"] as Long).toInt(), (c["status"] as Long).toInt(), text(c["answer"]))
+        }
+    }
+
+    /** The case whose name is [name]. */
+    fun real(name: String) = REAL.single { it.name == name }
+
     /** The service: `health` with the word `board`, and the list of options [list] (null: a service that has no list). */
     fun get(list: String? = ByHand.LIST): (String) -> Act = { name ->
         when {

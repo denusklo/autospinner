@@ -1,6 +1,6 @@
 # The states of the phone client
 
-`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service), and for the rules of a wave `RulesTurnsTest` (R) and `OptionsTest` (O).
+`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service), and for the rules of a wave `RulesTurnsTest` (R) and `OptionsTest` (O). For the pane "Board": `BoardTurnsTest` (W) and `ReadingTest` (D). `Board.kt` has the taps, the draft and the memory of that pane.
 
 **The word of the user.** `session/wave` has one call, in `Turns.step`. Only a tap of the user reaches it:
 
@@ -81,6 +81,7 @@ The codes. The first part is the table `PHONE` of `bridge/core.py` (all 40 codes
 | each other code (the service makes codes from the texts of the tools: `named`) | gone | not known |
 | of the app: `too_late`, `not_sent`, `no_capture`, `old_picture`, `no_format`, `no_alternative` | stays | too slow, no event was injected (also NO TOUCH), no picture: nothing was played, and nothing is said about the game |
 | of the app: `stopped` | gone | the Stop of the user (work order 137, decision 7): after it he can play by hand |
+| of the app, about the runes of the owner (work order 162): `other_runes`, `new_pictures`; of the service: `owner_cell_mark`, `overlay_on_frame` | gone | the app and the service do not agree, or a mark of an enemy skill is on the board: the stricter side |
 | of the app: `phone_state`, `icon_rule`, `auto_stopped`, `first_live_kind`, `broken_answer`, `other_session`, `not_judged`, `timeout`, `no_connection`, `status_NNN`, `token`, `too_long`, a fault in the app | gone | the app did not see the game, or nobody knows what the service did. `first_live_kind`: a mark of an enemy skill is on the board |
 | a plan or a wave step in auto without `may_continue: true`: the code of its stop (`auto.code`), or `auto_stopped` when it has none | gone, whatever the code is (review 137, L2). The list `KEPT` is for a refusal. The service can put each refusal code into `auto.code` (`_refused` in `bridge/core.py`), and a stop of auto is not that refusal. The service of today sends `first_live_kind` there | `auto - a plan or a wave step that stops auto takes the word ...` |
 
@@ -171,18 +172,19 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 |---|---|---|
 | OFF | Start, Fold, End | no session |
 | STARTING | Stop, End | `session/start`, always in preview |
-| IDLE | Start, Plan, Auto, Wave, Fold, End; Enemy read when `read` has an answer; Stop while `word` is set (the app has a "no rule" that counts); Rules when the service gave its list (`listed`) | a session, no plan. `look`: the user must look at the game first. `dropped`: "no rule" does not count any more |
+| IDLE | Start, Plan, Auto, Wave, Fold, End; Enemy read when `read` has an answer; Stop while `word` is set (the app has a "no rule" that counts); Rules when the service gave its list (`listed`); Board when the app has a reading of this wave | a session, no plan. `look`: the user must look at the game first. `dropped`: "no rule" does not count any more |
 | UNSURE | Start, Plan, Auto, Wave, Fold, End | a move was played and its result is not known, so nobody can say if the wave has changed. Auto is off, and `look` is set. Plan and Auto only ask "Still wave N?" |
 | CHANGED | Start, Wave (next only), Fold, End | the service said that the wave has changed |
 | PLANNING | Stop, End | capture, `plan` |
-| READY | Go, Re-plan, Auto, Wave, Stop, End; Enemy read when `read` has an answer; Rules when the service gave its list | preview only: the path is on the screen |
+| READY | Go, Re-plan, Auto, Wave, Stop, End; Enemy read when `read` has an answer; Rules when the service gave its list; Board (the plan has its reading) | preview only: the path is on the screen |
 | CHECKING | Stop, End | the path is hidden; `ticket`, capture, `confirm`. Auto: again with a new ticket and a new picture while the service asks for another live frame (`said` says why) |
 | MOVING | Stop, End | the finger; a Stop waits for the UP |
 | WATCHING | Stop, End | capture and `result` until the service has judged |
 | ASKING | Yes, No, Stop, End | the question "Wave N+1?" before each step to the next wave, "Still wave N?" when nobody knows it, and the question about the enemy (`read` is what Yes sends) |
 | STEPPING | Stop, End | `session/wave`; after Plan or Auto the turns follow |
-| RULES | Mark (a value that the panel offers and that can go with the marked ones), Use (for the set that the bar shows), Clear, Back, End | the panel of the rules is on the screen. The worker waits: no picture, no call, no touch. No Stop, no Fold, no Auto |
+| RULES | Mark (a value that the panel offers and that can go with the marked ones), Use (for the set that the bar shows), Clear, Back, End; Board when the app has a reading of this wave | the panel of the rules is on the screen. The worker waits: no picture, no call, no touch. No Stop, no Fold, no Auto |
 | SENDING | Stop, End | `session/rules` (after Use, or the question after a lost answer), or the list of the service again. A Stop does not cut the call |
+| BOARD | a cell, a rune type (for the selected cell), Don't touch (for a selected cell with a colour), Remove (for a selected cell with a mark), Use (for the set that the pane shows), Clear, Back, End | the pane "Board" is on the screen. The worker waits: no picture, no call, no touch. No Stop, no Fold, no Auto, no Plan |
 | CLOSED | none | the end of `run` |
 
 ## The rules of a wave (work order 153)
@@ -243,6 +245,67 @@ The design is `DESIGN-OPTIONS-20261225.md` (sections 3.2, 3.4, 4 and 5), with th
 | the whole app with the real rules of the windows; a panel that cannot be removed stops a picture and a move | `RulesPanelTest`, `the panel through the whole app - ...`, `a panel that cannot be removed stops the turn - ...` |
 
 **The window of the panel** (`ui/Panes.kt`, `Pane.RULES`; `ui/RulesView.kt`): rows 970 to 2144 of the screen, from above the team row down to the bar, the whole width. It takes each touch of its frame. It is on the screen exactly while the view has a panel. Use and Back are keys of the BAR: no tap on the panel closes it, and no timer removes a panel that shows something. When a view sends it away, the window stays for half a second as the shield of its place (it draws nothing, no key of it takes a tap), as the bar does after Fold. `hide` (a picture) and `away` (a move) remove the panel and its shield first, in each state; a window that cannot be removed ends the call with an exception, and there is no picture and no move. The third guard is in the picture: the panel has its own square of the lamp colour (`Lamp.RULES`), and a picture that shows it is thrown away.
+
+## The runes that the owner sets: the pane "Board" (work order 162)
+
+The interface is `PROTOCOL-NOTES-BOARD.md` (frozen; order 161 builds the service). The tests play answers that are written by hand from it (`HandBoard`). In this section W is `BoardTurnsTest` and D is `ReadingTest`.
+
+**The feature.** `Bridge.options` reads `features` of `health`: with the word `board` the session has the key Board (`View.board` is there), and `plan` can carry `cells`. Without the word there is no key, no tap of the pane counts in any phase, no request has `cells`, and a field `reading` is not read. The word `options` is not necessary for it.
+
+**The reading** (`net/Reading.kt`). Each answer of `plan` can say how the PC reads the 30 runes of the planning picture. A plan MUST say it, for its own picture, or the answer is not valid (`broken_answer`). `BoardMemory` keeps the last one:
+
+- Each answer of `plan` replaces it. An answer without a reading (a wish for more pictures, a picture that the PC cannot read) leaves none. No answer (a lost one, a Stop, a fault of the phone) changes nothing.
+- It is gone after a move (from the moment when the finger can have moved), after the step to the next wave, in UNSURE and CHANGED, in a new session, after the refusal `board_changed`, and after the read of the arena (the service has no picture of before then).
+- It decides nothing. The key Board is alive with it, and the pane draws it.
+
+**The set.** What the owner taps in the pane is a draft (`BoardDraft`). It is his word only with Use, for ONE plan on ONE picture. The answer says which runes the plan counts (`Plan.runes`). READY draws the rings and the line "Your runes: ..." from there, and never from the draft.
+
+**The last set is a proposal.** After Use the app keeps the set. The pane then opens with it: solid where the answer that brought the reading counted it, else dashed. So does what the PC remembers (`known`). A proposal is never sent without Use. The last set ends with a move of the app (`not_sent` is no move), the next wave, UNSURE and CHANGED, a new session, and when a new picture has another colour on one cell than the picture on which he made it. That is the one sign of a move by hand: the app does not see such a move.
+
+**Use goes the way of the tap on Plan.** The rules are not known: the app asks for them and stops. The service is in auto-wave, or it must forget a word about the enemy: the step `same` to preview first. The mode is not known: "Still wave N?" first. Then ONE `plan` with the ID of the picture and the whole set. No new picture is taken for it.
+
+| Rule | Test |
+|---|---|
+| Board counts in IDLE, READY and RULES, only with a reading of this wave, and in no other phase. The key is in each view of a session with the feature | W `Board counts at rest with a known wave and in the panel of the rules, ...`; `BoardPresenterTest`, `the key Board has the eighth place ...` |
+| a service without the word `board`: no key, no tap, no field, and a reading that comes all the same is not read | W `a service without the word board - ...`; D `the word board in features - ...`; T `a tap at the wrong time is dropped and changes nothing` |
+| the reading: each part as the notes say, or no answer; a plan must have one, for its own picture | D `the reading of the notes is read as it is - ...`, `a reading that is not as the notes say is no reading - ...`, `a plan of such a service must say how the PC reads the board of ITS picture - ...` |
+| in BOARD: no picture, no call, no touch; a tap that is not in the table is dropped; nothing counts before Use | W `the pane - no picture, no call and no touch while it is open, ...`, and the rig in each test of W (no call and no capture in BOARD; the pane exactly in BOARD, never beside a path; `cells` only with `plan` and the ID of a picture, never with a new picture, only in preview) |
+| the pane opens at the first cell of the refusal, else at the first `?`; a type moves the selection to the next `?` | W `where the pane opens and where the selection goes - ...` |
+| one unknown rune is three taps; Use sends one time, on the picture that the PC has, and drops the plan first; Back gives the same plan | W `one unknown rune - Board, the type, Use - ...`, `Use sends the whole set one time and drops the plan first, ...`; `BoardPaneTest`, `one unknown rune is three taps - ...` |
+| READY only when the plan counts exactly the runes that were sent, on the picture that was named; also when none was sent | W `an answer that counts other runes than the ones that were sent gives no path - ...` |
+| Re-plan sends the set of the plan on the screen again; without another path that plan stays, with its runes and its reading | W `Re-plan says the whole set of the plan on the screen again - ...` |
+| a proposal is never sent without Use; what ends it | W `a picture that is gone - ...`, `what the PC remembers is a proposal - ...`, `the end of a proposal - ...`; D `two pictures of one board - ...` |
+| auto: Use steps to preview first; auto never starts from the pane and never plays a plan with a rune of the owner | W `in auto at rest Use makes the wave step to preview first - ...`, `an answer that counts other runes ...` (its last case) |
+| a lost answer: nothing is sent again | W `a lost answer and a Stop - ...` |
+| a double tap on a type sets one rune: the six types wait half a second after a type that moved the selection; the box waits after each tap | `BoardPresenterTest`, `a double tap - ...` |
+| the hint behind a refusal that names cells; not behind a text that asks for something else (a shield rule, a shape, a skill, locked runes, no path, another board) | `BoardPresenterTest`, `the hint after a refusal that names cells - ...` |
+| READY: the line begins with the runes that the plan counts; the caution, the combos and the plan time are whole beside it; the rings are those of the plan | `BoardPresenterTest`, `a path with runes of the owner - ...`, `the rings over the path are the runes that the PLAN counts, ...` |
+| the window `Pane.BOARD`: it comes with a view, waits half a second, leaves as the shield of its place; never on a picture and never there during a move; a window that cannot be removed is an exception | `BoardPanesTest` (6 tests); `BoardPaneTest`, `a pane that cannot be removed stops the turn - ...` |
+| the square of the pane is the one of the panel of the rules: a picture that shows it is thrown away | `PadDrawingTest`, `the square that the check of a picture looks for ...`; `HiddenFramesTest`, `a picture with the panel of the rules on it is thrown away - ...`, `the recorded frames of the game - the square of the panel ...` |
+| no veil over the board; each sign has a contrast of 4.5 to 1 or more, and each disc a black and a white edge | `PadDrawingTest`, `over the board there is no veil - ...`, `each sign stands out from its disc, ...`, `what each cell shows - ...` |
+| each place of the window belongs to one part at most; the free place takes no tap | `PadDrawingTest`, `each place of the window belongs to one part at most - ...` |
+
+| From | Event | To | Test (W) |
+|---|---|---|---|
+| IDLE, READY | Board, with a reading of this wave | BOARD. From READY the path leaves the screen, and the plan waits | `Board counts at rest ...`, `Use sends the whole set one time ...` |
+| RULES | Board | BOARD. The marks of the panel go, as with Back | `from the panel of the rules - ...` |
+| each other phase, or no reading | Board | nothing: the tap is dropped | `Board counts at rest ...` |
+| BOARD | a cell, a type, Don't touch, Remove, Clear | BOARD with the new draft. Nothing is sent | `the pane - ...` |
+| BOARD | each other tap but Use, Back and End; a Use for another set than the one of the pane | nothing: the tap is dropped | `the pane - ...` |
+| BOARD | Back | READY with the same plan, or IDLE. Nothing was sent, and what he only tapped is not kept | `the pane - ...`, `from the panel of the rules - ...` |
+| BOARD | Use, the service is in preview | PLANNING: `plan` with the picture and the set. The plan on the screen was dropped before | `one unknown rune - ...`, `Use sends the whole set one time ...` |
+| BOARD | Use, the service is in auto-wave (or it must forget a word) | STEPPING (`same`, preview), then PLANNING as above | `in auto at rest ...` |
+| BOARD | Use, the mode is not known | ASKING "Still wave N?"; Yes goes on with the set, No keeps it as a proposal | `nobody knows the mode or the rules - ...` |
+| BOARD | Use, the rules are not known | SENDING (the question of the rules), then IDLE. No plan follows; the set is a proposal | the same test |
+| PLANNING (after Use) | a plan that counts exactly this set | READY, with the rings and "Your runes: ..." | `one unknown rune - ...` |
+| PLANNING (each plan) | a plan that counts another set, or (after Use) is on another picture | IDLE `other_runes` with `look`: "The PC answered for other runes. Tap Plan again." No reading; the set is a proposal | `an answer that counts other runes ...` |
+| PLANNING (after Use or Re-plan with runes) | `frame_gone` | IDLE: "The picture is old. Tap Plan, then Board: your runes are kept." No new picture is taken | `a picture that is gone - ...`, `Re-plan says the whole set ...` |
+| PLANNING (after Use) | the service wants more pictures | the pictures, a `plan` without runes, then IDLE `new_pictures` (or its refusal). Its path is never shown; the next Use names the new picture | `the PC wants new pictures after a Use - ...` |
+| PLANNING (after Use) | any other refusal | IDLE with its text; Board is alive when the refusal has a reading | `another unknown rune, or a mark on a set one - ...` |
+| PLANNING (after Use) | no answer, Stop | IDLE. Nothing is sent again; the reading stays, and the set is a proposal | `a lost answer and a Stop - ...` |
+| CHECKING | the refusal `board_changed` | IDLE without a reading | `a live picture that shows another board - ...` |
+
+**The window** (`ui/Panes.kt`, `Pane.BOARD`; `ui/BoardView.kt`; what it draws and where its parts are: `ui/PadDrawing.kt`) has the frame of the panel of the rules and each of its rules, but NO veil over the board: a picture that showed it would look like a board. So the guards count here more than for the panel: no picture in the phase; the window (also as a shield) is REMOVED before each picture and each move, and one that cannot be removed ends the turn; and a picture with the square is thrown away. The service looks for the same square too.
 
 ## Transitions
 

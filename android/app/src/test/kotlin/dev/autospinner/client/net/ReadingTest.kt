@@ -136,6 +136,63 @@ class ReadingTest {
     }
 
     @Test
+    fun `the real answers of the service of order 161 - the app sends each request as that service got it, and reads each answer`() {
+        val device = this.device
+        val got = LinkedHashMap<String, Any?>()
+        fun said(reading: Reading?) = reading?.let { r -> "${r.frame} ${Reading.CELLS.filter { r.base(it) == null }.map(::name)} ${r.marks.map { (c, word) -> "${name(c)} $word" }} ${r.cells.map(::name)} ${r.known.map { (c, base) -> "${name(c)}$base" }}" }
+        for (case in HandBoard.REAL) {
+            if (case.call == "health") {
+                FakeService(get = { name -> if (name == "health") Act.Answer(200, case.answer) else Act.Answer(200, ByHand.answer()) }) { _, _ -> Act.Die }.use { val bridge = it.bridge(); bridge.options(); got[case.name] = bridge.board }
+                continue
+            }
+            FakeService(get = HandBoard.get()) { _, _ -> Act.Answer(case.status, case.answer) }.use { service ->
+                val bridge = service.bridge()
+                bridge.options()
+                val cells = (case.request["cells"] as List<*>?)?.map { c -> (c as Map<*, *>).let { SetCell(Cell.of(it["cell"] as String), (it["base"] as String)[0], it["touch"] as Boolean) } }
+                got[case.name] = try {
+                    when (case.call) {
+                        "plan" -> (if ("frame" in case.request) bridge.plan(case.request["frame"] as String, device, emptyList(), cells = cells) else bridge.plan(listOf(frame()))).first!!.let { listOf("plan", it.firstLiveKind, it.runes.map(::name), said(it.reading)) }
+                        "confirm" -> bridge.confirm(case.request["plan"] as String, case.request["ticket"] as String, frame(), 0).let { listOf("GO", it.path.size > 1) }
+                        else -> bridge.result(case.request["plan"] as String, case.request["touch"] as String, case.request["down_to_up_ms"] as Long?, frame()).let { "judged" }
+                    }
+                } catch (f: Fault) {
+                    listOf(f.kind, f.code, f.cells.map(::name), f.again, said(f.reading))
+                }
+                // the request of the app is the recorded one. The order of the set cells is free, and the one request with cells beside a new picture (status 400) cannot come from this app
+                val sent = service.seen.single()
+                fun loose(m: Map<String, Any?>) = (m - "session" + ("cells" to (m["cells"] as List<*>?)?.toSet())).filterValues { it != null }
+                assertEquals(case.name, if (case.status == 400) loose(case.request - "cells") else loose(case.request), loose(sent.fields))
+                assertEquals(case.name, case.pictures, sent.frames.size)
+            }
+        }
+        fun refused(code: String, cells: List<String>, again: String, reading: String?) = listOf(Fault.Kind.REFUSED, code, cells, again, reading)
+        assertEquals(
+            linkedMapOf<String, Any?>(
+                "health" to true,
+                "a plan on a plain board" to listOf("plan", null, emptyList<String>(), "f1 [] [] [] []"),
+                "a rune with a mark that nobody names (the check of the cells)" to refused("unknown_rune", listOf("2,2"), "look", "f1 [] [2,2 ?] [] []"),
+                "set cells, and another unknown rune" to refused("unknown_rune", listOf("4,3"), "look", "f1 [] [2,2 ?, 4,3 ?] [2,2w] []"),
+                "a plan with set cells" to listOf("plan", "owner_cells", listOf("0,0h!", "2,2w", "4,3d"), "f1 [] [2,2 ?, 4,3 ?] [0,0h!, 2,2w, 4,3d] []"),
+                "the square of the pane on the live frame" to refused("overlay_on_frame", emptyList(), "fresh_frame", null),
+                "the GO of a plan with set cells" to listOf("GO", true),
+                "the square of the pane on a frame after the move" to refused("overlay_on_frame", emptyList(), "fresh_frame", null),
+                "a glowing rune (the reader of the board)" to refused("unknown_rune", listOf("3,0"), "look", "f1 [3,0] [3,0 ?] [] []"),
+                "the same rune again after a played set: a proposal" to refused("unknown_rune", listOf("3,0"), "look", "f1 [3,0] [3,0 ?] [] [3,0l]"),
+                "a frozen rune without an answer of the owner" to refused("unknown_rune", listOf("1,3"), "look", "f1 [1,3] [1,3 frozen] [] []"),
+                "a set cell on a rune with a named mark" to refused("owner_cell_mark", listOf("1,3"), "look", "f1 [1,3] [1,3 frozen] [1,3f] []"),
+                "the square of the pane on the planning frame" to refused("overlay_on_frame", emptyList(), "fresh_frame", null),
+                "set cells on a frame that is gone" to refused("frame_gone", emptyList(), "new_plan", null),
+                "set cells with a new picture" to listOf(Fault.Kind.REJECTED, "status_400", emptyList<String>(), "look", null),
+                "set cells in auto-wave" to refused("preview_only", emptyList(), "look", "f1 [] [2,2 ?] [] []"),
+            ) as Map<String, Any?>,
+            got as Map<String, Any?>,
+        )
+    }
+
+    private fun name(c: Cell) = "${c.column},${c.row}"
+    private fun name(c: SetCell) = name(c.cell) + c.base + if (c.touch) "" else "!"
+
+    @Test
     fun `the caution of a plan with runes of the owner - their own kind is not named, each other kind is`() {
         fun plan(kind: String?, runes: Boolean) = Plan("p", 1, "f1", emptyList(), emptyList(), 1, 2, emptyList(), null, null, null, kind, reading = read(HandBoard.reading(cells = if (runes) listOf(HandBoard.cell("3,1", 'h')) else emptyList())))
         assertEquals("Look at the path before Go", plan("owner_cells", true).caution)

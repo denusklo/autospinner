@@ -256,10 +256,11 @@ The settings are in the private storage of the app, and no backup takes them. Th
 | Next wave | asks "Wave N?" one time |
 | Stop | ends what is under way. It cannot stop a move that has started. It also takes your "no rule" about the enemy away (see "Enemy read"). While the app rests, the key is alive only while your "no rule" counts: one tap takes it away, and nothing else happens |
 | Rules | the seventh key. It opens the panel of the rules of this wave. Only with a PC service that has the list of rules (a later version of the service); with the service of today the place is empty. Alive only while the app rests and knows the wave: the first key says Plan and is alive, or a path waits for Go. See "Rules" below |
-| Enemy read | the eighth place, only while the PC asks about the enemy; at each other time the place is empty. It opens one question. See "Enemy read" below |
+| Enemy read | the eighth place, only while the PC asks about the enemy; at each other time the place has the key Board, or it is empty. It opens one question. See "Enemy read" below |
+| Board | the eighth place while "Enemy read" is not there, and always while the panel of the rules is open (Rules, then Board). Only with a PC service that takes the runes of the owner. Alive at rest when the PC has read a board of this wave. It opens the pane in which you say what a rune is. See "Board" below |
 | Fold | at the right end of the status line. It folds the bar to its handle, so that you reach the keys of the game below the bar. Alive only while the app rests without a path and without a question. It also takes your "no rule" about the enemy away, as Stop does. See "The fold" below |
 
-- **The row has eight places of 135 pixels** (it had seven of 154): Plan, Go, Re-plan, Auto, Next wave, Stop, Rules, Enemy read. Each key has its place in each view. The key Fast / Full is gone from the bar: the search speed is the box "Fast search" of the settings screen, and it belongs to the overlay that runs (Close overlay, change the box, Start overlay).
+- **The row has eight places of 135 pixels** (it had seven of 154): Plan, Go, Re-plan, Auto, Next wave, Stop, Rules, Enemy read or Board. Each key has its place in each view. The key Fast / Full is gone from the bar: the search speed is the box "Fast search" of the settings screen, and it belongs to the overlay that runs (Close overlay, change the box, Start overlay).
 - **Brown bar: look at the game before the next tap.** "Still wave N?" comes only when the app does not know it. After a touch that is not sure the bar names the reason in one word: `touched` (the app saw a real finger), `late` (the whole path was played, but not on time), `fault`.
 - **The bar is gone: the finger moves. Do not touch the screen at all until the bar is back.** A real touch during a move makes Android cancel the move (seen on the emulator). The app then counts the move as not sure, if it saw the touch (below).
 - The path has a green S (start) and a yellow E (end). Cells that the PC refuses have a red frame. The path takes no touches.
@@ -299,7 +300,7 @@ Where the handle is on each recorded screen of the walk to the free stage and of
 
 Not in the table, because the walk of 2026-12-25 does not have them: the arena, a stage that costs stamina, the backpack, a story dialog, the windows of the daily login. The builder looked at the top strip (columns 120 to 460, rows 0 to 90) of 1,042 older captures of 8 folders with such screens on one sheet: 99 distinct strips, and no key in rows 0 to 40 by eye (a notice window has its text from row 67, the card filter of the backpack has its slots from row 57). This look is no proof for those screens. **If a screen has a key under the handle: Close overlay for that screen, and tell the commander the name of the screen.**
 
-**The capture never shows the panel of the rules.** No picture is taken while the panel is open: the app takes none in that state, each picture removes the window of the panel first (also in the half second after Back or Use, when the window is still there and shows nothing), and the panel has its own magenta square at its left edge (rows 1204 to 1227): a picture that shows it is thrown away ("the panel of the rules is still on it"). For a move the panel is removed with each other window. A window that Android cannot remove gives no picture and no move.
+**The capture never shows the panel of the rules.** No picture is taken while the panel is open: the app takes none in that state, each picture removes the window of the panel first (also in the half second after Back or Use, when the window is still there and shows nothing), and the panel has its own magenta square at its left edge (rows 1204 to 1227): a picture that shows it is thrown away ("the panel of the rules is still on it"). For a move the panel is removed with each other window. A window that Android cannot remove gives no picture and no move. **The pane "Board" follows the same rules and has the same square.** It has no veil, so a picture of it would look like a board: the PC looks for the square too.
 
 **The capture never shows the bar.** Before each picture the bar and the path draw nothing. The app waits until Android says that this frame went to the display, and then for two more frames. After the picture it looks for the small magenta square of the bar: if it is there, the picture is thrown away. So the bar blinks at each picture. **The handle has the same square at its own place, and a picture that shows it is thrown away in the same way** ("the handle of the bar is still on it"). While the bar is folded no picture is taken at all: the state machine asks for none, and the windows refuse one. This is also why the shield of the bar (the half second after Fold) is never on a picture: it exists only while the bar is folded. The shield of the handle (the half second after the tap on it) is removed before a picture, whatever its time says, and it keeps its magenta square until then.
 
@@ -336,6 +337,27 @@ A rule tells the PC which path to look for: "no Fire rune clears in the first ba
 - **A rule of the wave that the panel cannot show** (a rule from "Use rule" that the list does not have): the panel says "1 of the rules that count is not in this list: Use takes it away." The status line still names it, in the words of the PC.
 - The panel has no key Save and no presets yet (a later order), and the choices of a session (team, search, HP floor) stay on the settings screen.
 - **What a wrong rule does:** the move is right for the PC and wrong for the game. No rule of the panel changes a check before the touch. Read the enemy text before you choose.
+
+### Board: you say what a rune is
+
+The PC stops when it cannot read a rune: "A rune is not known. Look at the red cells. Tap Board to set it." With the pane "Board" you say what the rune is, and the PC plans with it. Your word counts for ONE plan of ONE picture, in preview only: you see the path and tap Go yourself. Auto never plays such a path.
+
+**One unknown rune is three taps: Board, the type, Use.**
+
+1. **Board** opens the pane over the team row and the board. The game stays visible: there is no veil. Each cell has a small disc in its upper left corner with the sign that the PC reads (水 火 木 光 暗 心), or a red `?`. A mark has its word at the lower edge of the cell. The first unknown rune is selected (the bright blue frame).
+2. **Tap the type.** The rune gets a thick frame and a large sign. The selection goes to the next `?`. Tap a cell to select another one; you can also set a rune that the PC reads.
+3. **Use** plans at once. The path comes with a ring on each of your runes, and the bar begins with "Your runes: 3,1 Heart. Look at the path before Go."
+
+- **Don't touch** (for the selected rune, when it has a colour): the path never starts on it, never passes it and never ends on it. The rune can still clear in a group. It has a cross.
+- **Remove** takes your mark of the selected cell away. **Clear** takes each mark away; Clear, then Use, plans without your runes. **Back** leaves the pane, and nothing was sent.
+- **A dashed frame is a proposal:** your runes of the last picture of the same board, or what the PC remembers from earlier words of yours. It counts only after Use. Look at each dashed rune before Use, and remove a wrong one. Your runes are proposed until a move, the next wave, or a picture with another board.
+- "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.": Board, Don't touch, Use.
+- "The picture is old. Tap Plan, then Board: your runes are kept.": the PC keeps a picture for 3 minutes. Plan, Board, Use.
+- "The PC needed new pictures. Tap Board, then Use: your runes are kept.": the board has marks for which the PC wants five pictures. The runes of these pictures are on the pane now: look at them, then Use.
+- "The PC answered for other runes. Tap Plan again.": no path is shown.
+- While "Enemy read" has the eighth place, the key is one tap further: Rules, then Board.
+- The free place beside Remove is for the marks of a shape shield (拼圖盾), a later order. Nothing is there yet.
+- **What a wrong word does:** the path is right for the runes that you said and wrong for the game. A move without damage is the usual cost. No word of yours changes a check of another rune, and the picture before the touch is compared with the picture of the plan as always.
 
 ### Enemy read: the PC does not know what the enemy wants
 

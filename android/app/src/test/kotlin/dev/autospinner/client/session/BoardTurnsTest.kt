@@ -384,6 +384,59 @@ class BoardTurnsTest {
         }
     }
 
+    @Test
+    fun `with the real answers of the service of order 161 - two runes with a mark that nobody names, one more that is not touched, the path, and the GO for it`() {
+        val water = SetCell(Cell(2, 2), 'w', true)
+        val dark = SetCell(Cell(4, 3), 'd', true)
+        val held = SetCell(Cell(0, 0), 'h', false)
+        fun real(name: String) = HandBoard.real(name).answer
+        script(
+            "session/start" to START, "plan" to real("a rune with a mark that nobody names (the check of the cells)"), "plan" to real("set cells, and another unknown rune"), "plan" to real("a plan with set cells"),
+            "ticket" to TICKET, "confirm" to real("the GO of a plan with set cells"), "result" to same(), "plan" to real("a glowing rune (the reader of the board)").replace("\"f1\"", "\"f4\""), "session/stop" to "{}",
+        ) {
+            run(start, plan, open, { v ->
+                assertEquals("the PC reads the colour and not the mark: this cell is the one to say", listOf(Cell(2, 2), 'w', "?"), listOf(v.pane!!.selected, v.pane!!.reading.base(Cell(2, 2)), v.pane!!.reading.marks[Cell(2, 2)]))
+                BoardTap.Type('w')
+            }, use, { v ->
+                assertEquals(listOf(Phase.IDLE, "unknown_rune", listOf(Cell(4, 3))), listOf(v.phase, v.code, v.cells))
+                assertTrue("Tap Board to set it." in dev.autospinner.client.ui.Presenter(clock).bar(v, dev.autospinner.client.ui.Form()).status)
+                BoardTap.Open
+            }, { v ->
+                assertEquals(listOf(Cell(4, 3), listOf(water), emptyList<SetCell>()), v.shown())
+                BoardTap.Type('d')
+            }, pick(Cell(0, 0)), type('h'), { BoardTap.Hold }, use, { v ->
+                assertEquals(listOf(Phase.READY, listOf(held, water, dark)), listOf(v.phase, v.plan!!.runes))
+                val bar = dev.autospinner.client.ui.Presenter(clock).bar(v, dev.autospinner.client.ui.Form(noTouch = false)).status
+                assertTrue(bar, bar.startsWith("W1 \u00B7 plain | Your runes: 0,0 Heart (not touched); 2,2 Water; 4,3 Dark. Look at the path before Go. ${v.plan.brief}"))
+                assertEquals("the line of the service about them is not on the bar a second time", 1, Regex("Your runes").findAll(bar).count())
+                assertTrue("the path does not come near the rune that is not touched", held.cell !in v.plan.path)
+                Tap.Go(v.plan.id)
+            }, { v ->
+                assertEquals("the next board has another unknown rune, and nothing of the last one", listOf(Phase.IDLE, "unknown_rune", listOf(Cell(3, 0))), listOf(v.phase, v.code, v.cells))
+                BoardTap.Open
+            }, { v ->
+                assertEquals(listOf(Cell(3, 0), emptyList<SetCell>(), emptyList<SetCell>()), v.shown())
+                Tap.End
+            })
+            assertEquals(listOf("-", "2,2w", "0,0h! 2,2w 4,3d", "-"), sets())
+            assertEquals("the GO of the real service was for this plan, and one move was played", 1, plays.size)
+        }
+        // what the PC remembers from a set that was played, a mark that it names, and a set that comes in auto-wave
+        script("session/start" to START, "plan" to real("the same rune again after a played set: a proposal"), "session/stop" to "{}") {
+            run(start, plan, open, { v ->
+                assertEquals("dashed: Light, two taps to a path", listOf(Cell(3, 0), emptyList<SetCell>(), listOf(SetCell(Cell(3, 0), 'l', true))), v.shown())
+                Tap.End
+            })
+        }
+        script("session/start" to START, "plan" to real("a frozen rune without an answer of the owner"), "plan" to real("a set cell on a rune with a named mark"), "session/stop" to "{}") {
+            run(start, plan, open, type('f'), use, open, { v ->
+                assertEquals("the pane opens at the frozen rune, set: Don't touch is the next tap", listOf(Cell(1, 3), listOf(SetCell(Cell(1, 3), 'f', true)), emptyList<SetCell>(), "frozen"), v.shown() + v.pane!!.reading.marks[Cell(1, 3)])
+                assertTrue(v.pane!!.takes(BoardTap.Hold))
+                Tap.End
+            })
+        }
+    }
+
     // ---- the proposals
 
     @Test

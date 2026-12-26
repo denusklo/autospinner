@@ -457,7 +457,9 @@ class BoardTurnsTest {
             "session/start" to START, "plan" to real("a skull on a rune that the PC reads: it plays by itself"), "plan" to real("a set cell on a rune with a named mark"), "plan" to real("the same cell with \"Do not touch\""), "session/stop" to "{}",
         ) {
             run(start, plan, open, pick(skull), type('w'), use, { v ->
-                assertEquals("W1 \u00B7 plain | Look at the game. The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand. Tap Board to set it.", bar(v))
+                // the first plan asked about the enemy icon, so "Enemy read" has the eighth place: the key Board is behind Strategy
+                assertEquals("unknown", v.read?.iconRead)
+                assertEquals("W1 \u00B7 plain | Look at the game. The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand. Tap Strategy, then Board, to set it.", bar(v))
                 BoardTap.Open
             }, { v ->
                 assertEquals("the pane opens at that rune, set: Don't touch is the next tap", listOf(skull, listOf(SetCell(skull, 'w', true)), emptyList<SetCell>(), "skull"), v.shown() + v.pane!!.reading.marks[skull])

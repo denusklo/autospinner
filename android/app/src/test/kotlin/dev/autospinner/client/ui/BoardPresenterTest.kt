@@ -204,7 +204,9 @@ class BoardPresenterTest {
             val status = bar(v, noTouch, enemyRead).status
             val name = "$n $kind $noTouch $enemyRead ${rules.line}: $status"
             assertTrue(name, status.length <= Presenter.STATUS_MOST && status.endsWith(" | 12.3 s"))
-            assertTrue(name, status.startsWith((if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + "W2 \u00B7 ${if (rules.open) "strategy? " else ""}${rules.line} | Your runes: "))
+            // the shortest words only where nothing else fits: both switches in front, the longest line of the rules, and another kind of first live use
+            val words = if (noTouch && !enemyRead && rules.open && kind != "owner_cells") "Runes: $n. " else "Your runes: "
+            assertTrue(name, status.startsWith((if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + "W2 \u00B7 ${if (rules.open) "strategy? " else ""}${rules.line} | $words"))
             assertTrue("the caution and the combos: $name", "${v.plan!!.caution}. 7 combos, first 5" in status)
             assertTrue("two lines of the bar: $name", wide(status) <= 1_810)
         }

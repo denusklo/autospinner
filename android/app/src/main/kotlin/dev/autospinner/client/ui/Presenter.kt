@@ -142,7 +142,8 @@ class Presenter(private val clock: Clock) {
             v.wave > 0 && v.phase != Phase.OFF && !text.startsWith("Wave ") -> "W${v.wave} | "
             else -> ""
         }
-        val room = STATUS_MOST - front.length - tail.length
+        // With both switches in front (NO TOUCH, no ER) one of the 14,080 lines of the test needs a third line at this length: their capitals are wide. Two characters less, only there
+        val room = STATUS_MOST - (if (form.noTouch && !form.enemyRead) 2 else 0) - front.length - tail.length
         text = Runes.first(v, text, room) // the runes of the owner that this plan counts come first of all
         return front + (if (text.length <= room) text else text.take(room - 1).dropLastWhile(Char::isHighSurrogate) + "\u2026") + tail
     }

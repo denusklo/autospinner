@@ -497,8 +497,8 @@ class PresenterTest {
             }
         }
         // 14,080 lines of the bar (work order 157: UNSURE is a row more; work order 159: each one also with `no ER` in front); the widest one has 1,770 of the 1,810 pixels of two lines in this model,
-        // and 0 of them have the longest length: they lost the end of their text
-        assertEquals(listOf(14080, 1770, 0), listOf(count, widest.toInt(), cut))
+        // and 2,320 of them have the longest length: they lost the end of their text (with both switches in front the longest line has two characters less, and is not counted here)
+        assertEquals(listOf(14080, 1770, 2320), listOf(count, widest.toInt(), cut))
         // a text that fits is not changed, and a cut text ends with the mark
         assertEquals("W12 | " + "x".repeat(164), bar(view(Phase.IDLE, "x".repeat(164), wave = 12)).status)
         assertEquals("W12 | " + "x".repeat(163) + "\u2026", bar(view(Phase.IDLE, "x".repeat(165), wave = 12)).status)

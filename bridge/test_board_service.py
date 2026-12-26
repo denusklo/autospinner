@@ -55,7 +55,9 @@ WEATHERED = with_cell('weathered-wood', (3, 0))                # the reader of t
 GLOW = te.holding('run8-c2-board.png', (3, 0), 3, 0)           # a glowing rune: the reader of the board says `Water^`, whatever its colour is
 FROZEN = with_cell('frozen-full1', (1, 3))
 SKULL = with_cell('skull-water', (4, 1))
-DIMMED = with_cell('noentry-light', (2, 3))                    # a Light rune under the orange no-entry sign: no reader names the sign, and the PC sees that the rune is dimmed when somebody says Light
+SIGNED = with_cell('noentry-light', (2, 3))                    # a Light rune under the orange no-entry sign
+DIMMED = tb.PLAIN.copy()                                       # a Wood rune that is a little darker than the limit for a clean LIGHT rune: the tools ask that of a Light rune alone
+te.cell_of(DIMMED, 4, 2)[:] = (te.cell_of(DIMMED, 4, 2) * 0.9).astype(np.uint8)
 
 
 def with_square(picture, left_out=()):
@@ -295,18 +297,21 @@ class Cells(Pane):
                     self.assertEqual(self.refused(answer, 'owner_cell_mark')['phone'], phone_texts.LATER['owner_cell_closed'])
 
     def test_a_mark_that_the_tools_see_with_the_colour_of_the_owner(self):
-        """The orange no-entry sign on a Light rune (work order 160). The answer with the stop has its name; what the PC reads by itself does not change, and the next answer says that again."""
-        self.app.start()
-        first = self.app.plan(tb.frame(DIMMED))
-        self.refused(first, 'unknown_rune')
-        self.assertEqual(first['reading']['marks'], {'2,3': '?'})
-        for touch, text in ((True, 'owner_cell_mark'), (False, 'owner_cell_closed')):
-            answer = self.set(first, cell('2,3', 'l', touch))
-            refused = self.refused(answer, 'owner_cell_mark')
-            self.assertEqual((refused['cells'], refused['phone']), (['2,3'], phone_texts.LATER[text]))
-            self.assertIn('owner_cell_mark:2,3 dimmed: ', refused['text'])
-            self.assertEqual(answer['reading'], dict(first['reading'], marks={'2,3': 'dimmed'}, cells=[cell('2,3', 'l', touch)]))
-        self.assertEqual(self.app.plan(frame='f1')['reading'], first['reading'])
+        """The orange no-entry sign on a Light rune (work order 160: `dimmed`). Where the PC reads Light itself, the pane has the word from the start. Where only the owner says Light, the answer with the
+        stop has it; what the PC reads by itself does not change, and the next answer says that again."""
+        for board, at, before in ((SIGNED, '2,3', {'2,3': 'dimmed'}), (DIMMED, '4,2', None)):
+            self.app.start()
+            first = self.app.plan(tb.frame(board))
+            self.assertEqual(first['reading']['rows'][int(at[2])][int(at[0])], 'l' if before else 'g')
+            self.assertEqual(first['reading']['marks'].get(at), (before or {}).get(at))
+            for touch, text in ((True, 'owner_cell_mark'), (False, 'owner_cell_closed')):
+                with self.subTest(at, touch=touch):
+                    answer = self.set(first, cell(at, 'l', touch))
+                    refused = self.refused(answer, 'owner_cell_mark')
+                    self.assertEqual((refused['cells'], refused['phone']), ([at], phone_texts.LATER[text]))
+                    self.assertIn(f'owner_cell_mark:{at} dimmed: ', refused['text'])
+                    self.assertEqual(answer['reading'], dict(first['reading'], marks={**first['reading']['marks'], at: 'dimmed'}, cells=[cell(at, 'l', touch)]))
+            self.assertEqual(self.app.plan(frame='f1')['reading'], first['reading'])
 
     def test_every_other_stop_is_as_before(self):
         """A set cell opens no stop of the wave and no stop about the board: a shield without the decision of the wave, and fog (the reader names it, and no colour from outside goes behind it)."""
@@ -606,8 +611,10 @@ class Golden(Pane):
         case('a frozen rune', 'plan', dict(device=device), picture(FROZEN))
         case('a frozen rune is not taken with "Do not touch" either', 'plan', dict(device=device, frame='f1', cells=[cell('1,3', 'f', False)]))
         self.app.start()
-        case('a Light rune under the orange no-entry sign', 'plan', dict(device=device), picture(DIMMED))
-        case('a mark that the PC sees only with the colour of the owner', 'plan', dict(device=device, frame='f1', cells=[cell('2,3', 'l')]))
+        case('a Light rune under the orange no-entry sign', 'plan', dict(device=device), picture(SIGNED))
+        self.app.start()
+        self.app.plan(picture(DIMMED))
+        case('a mark that the PC sees only with the colour of the owner', 'plan', dict(device=device, frame='f1', cells=[cell('4,2', 'l')]))
         case('the square of the pane on the planning frame', 'plan', dict(device=device), with_square(picture()))
         self.app.plan(picture())
         case('set cells on a frame that is gone', 'plan', dict(device=device, frame='f1', cells=[cell('1,3', 'f')]))

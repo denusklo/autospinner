@@ -159,8 +159,8 @@ A spark, a heart or a hit effect hides an enemy HP bar for 0.1 to 0.4 s, and som
 | Code | What the service saw |
 |---|---|
 | `bar_hidden` | an enemy HP bar cannot be read, or only a piece of it, and it was readable before |
-| `picture_moves` | every bar is known and none is higher, but the enemy picture changed too much for one look. Also: a bar proves the same enemy, but something moved in front of the counts and their digits cannot be read (work order 167) |
-| `board_moves` | (`result` only) the board is not still, or an enemy HP bar still falls (then `phone` says so: "An enemy HP bar still moves. Looking again."). It has no `try` and no `of`: 30 s after the move the service decides |
+| `picture_moves` | every bar is readable and none is higher, but the enemy picture changed too much for one look |
+| `board_moves` | (`result` only) the board is not still. It has no `try` and no `of`: 30 s after the move the service decides |
 | `too_old` | (`confirm` only) the checks ended more than 3.0 s after the ticket: a busy PC or a slow network. This says nothing about the game |
 
 | Call | How the service asks | What the app does |
@@ -265,8 +265,8 @@ One GO for each plan. If the answer does not arrive, do not touch and do not rep
 | "full before and after" | only when the bar is full on both pictures. 100 to 99 percent is a lower bar, and 97 percent before and after is the same bar without damage |
 | 99 percent, then 100 | `sub_wave: ended` ("an enemy HP bar is full again"): a kill in one move of an enemy that had lost a little looks so. The user is asked |
 | when it counts | in a stage, for the first settled frame within 30 s after the GO: a later one can show what the user played by hand. Never in the arena |
-| what takes the proof away | a picture share of 0.25 or more, another place (more than 2 columns), one bar more or less, a bar that is or can be higher, a digit of the counts that is another one (an enemy died), something in front of the counts that hides their digits. Then the answer is the one of the rule, as before |
-| a bar that still falls | the bar must stand on the same column on the two frames that settle the screen. If not, the answer is "not judged yet" with `board_moves` |
+| what takes the proof away | a picture share of 0.25 or more, another place (more than 2 columns), one bar more or less, a bar that is or can be higher, a digit of the counts that is another one (an enemy died), something in front of the counts that hides their digits. Then the answer is the one of the rule, as before: `wave_unsure` for a picture between the limits or a step of a count |
+| another capture | `picture_moves` also when only the hidden digits take the proof away. `board_moves` also when an enemy HP bar still falls: it must stand on the same column on the two frames that settle the screen. `again.phone` is then "An enemy HP bar still moves. Looking again." |
 | the live frame hides a bar | the bar of the planning frame counts: it shows the same untouched screen |
 | auto-wave | the live frame of a `confirm`, and the next planning frame: a bar surely below full that stands where it stood proves the same enemy in the same way. A bar whose edge is hidden (`57-66%`) does not stop the plan of auto-wave any more |
 
@@ -491,7 +491,7 @@ The first live session of the app (2026-12-25): a move killed the enemy of a sta
 
 The fence of "An HP bar that ended" had a hole (review 138, M1). The screen after a kill is often no battle screen: the banner of the next battle, a dialog, the result screen. On such a frame the service does not believe the pictures (`wave: unknown`, `sub_wave: unknown`), and before this round it then asked for no wave step: preview gave the next plan and its GO, also when a bar had ended behind that screen.
 
-- **After a move, `plan` is refused in preview and in auto-wave until a wave step, whenever the answer of `result` was not `wave: same`.** `changed`: `wave_step`, as before. `sub_wave: ended`: `hp_bar_ended`. Every other `unknown`: **`wave_unsure`** ("The enemy is not clear. The same enemy: tap Plan, then Yes. A new enemy: tap Next wave."). The cases: a frame that is no battle screen (`screen` is `dialog`, `result`, `other` or `?`: a dialog, the result screen, the banner of a wave, a team HP that cannot be read), an enemy HP bar that the service cannot read before or after the move, no bar at all, bars at other places, an enemy picture between the two limits of the rule, a step of the chest or coin count (the last two only when no lower bar proves the same enemy: "A lower bar is the same enemy").
+- **After a move, `plan` is refused in preview and in auto-wave until a wave step, whenever the answer of `result` was not `wave: same`.** `changed`: `wave_step`, as before. `sub_wave: ended`: `hp_bar_ended`. Every other `unknown`: **`wave_unsure`** ("The enemy is not clear. The same enemy: tap Plan, then Yes. A new enemy: tap Next wave."). The cases: a frame that is no battle screen (`screen` is `dialog`, `result`, `other` or `?`: a dialog, the result screen, the banner of a wave, a team HP that cannot be read), an enemy HP bar that the service cannot read before or after the move, no bar at all, bars at other places, an enemy picture between the two limits of the rule, a step of the chest or coin count.
 - The refusal opens nothing, and nothing counts down: every `plan` gets it again (with new frames, with more frames, by a frame ID: `frame_gone`). Only a wave step opens it: `same` (the user looked: the same enemy) or `next`.
 - **A frame that reads `wave: same` needs no step, as before.** That is the same bar places and the same picture with HP bars that the service can read. A bar that is full before and after the move is `sub_wave: unknown` and stops auto-wave (`no_damage`); preview plans on, and the plan says both readings in its last warning (`result`, "A bar that is full before and after the move").
 - A planning frame that is judged as the frame after a move (preview, no `result` was sent) follows the same rule: `wave_unsure` when the rule of the tools says `unsure` or a bar cannot be read. Before: a plan with a warning.

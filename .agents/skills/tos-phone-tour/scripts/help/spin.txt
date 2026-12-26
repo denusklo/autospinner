@@ -239,4 +239,4 @@ Three kinds of lines come from such a plan. `OWNER_CELLS=3,1:h 0,4:w!` is the fi
 the owner in the app, for this plan only; the PC reads Badge?Heart/Fire` stands in actions.log, one line for each set rune with what the PC read there. A stop that starts with `owner_cell_mark:C,R NAME`
 says that a reader sees a mark on such a rune (his word names a colour, not a mark; a skull and position brackets are taken only when the route does not touch the rune). Another stop is
 `owner_cell_board:` (no such cell or type, or a plan that does not obey), and before the touch `The board changed after planning: a rune that the owner set ...` (his word is about the pixels of the planning capture).
-The rules are in `owner_cells.py`.
+Under the green grid 結界地型 no set rune is taken (`grid_with_mark: ... runes that the owner set at C,R`): the grid pulses, so no two captures have the same pixels. The rules are in `owner_cells.py`.

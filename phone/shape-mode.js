@@ -19,8 +19,9 @@ THE SEARCH (order 152 measured the parts, order 163 the score): searchType of pu
   floor only when no other type met it at that rung. The plan names its type.
 
 THE BUDGET is a number of states, so the plan is the same on every run and on every machine. --search-ms=N stands for N x 100 states: 2000 (fast) = 200,000, 8000 (full, the default) = 800,000.
---search-states=N gives the number itself. A time limit of 4 x --search-ms stands beside it (--search-ms=0: no time limit, and 800,000 states). It can only cut: the plan is then the best one so far, the
-log says stopped_by=time, and another run can find another plan. One state took 6 to 8 microseconds on a quiet PC (200,000 states: 1.2 to 1.5 s) and 15 to 60 on a full one. Above 40 the time limit cuts.
+--search-states=N gives the number itself. A time limit stands beside it (search-limit.js: 10 s for 2000, 18 s for the default, from the start of the program; --search-ms=0: no time limit, and 800,000
+states). It can only cut: the plan is then the best one so far, the log says stopped_by=time, and another run can find another plan. One state took 6 to 8 microseconds on a quiet PC (200,000 states: 1.2 to
+1.5 s) and 15 to 60 on a full one: above 50 the limit cuts the fast search, above 22 the default one.
 
 THE STOPS (ABORT=WORD, no plan):
   shape-with-rule   another target or rule beside the shape, with its name
@@ -35,6 +36,7 @@ THE LINES of a plan: SHAPE_TARGET, SHAPE_BORDER, SHAPE_TYPES, SHAPE_STEP, SHAPE_
 const util = require('node:util');
 const { Board, BoardSimulator } = require('../algorithm.js');
 const { verifyPuzzle, runeCounts, searchType, maskBoundary, validMatchShape } = require('./puzzle-route');
+const { limitOf } = require('./search-limit');
 
 const W = 6, H = 5, SIZE = W * H;
 const LETTERS = 'wfgldh', NAMES = ['Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart'], HEART = 5;
@@ -42,7 +44,7 @@ const RUNGS = [[700, 30], [1200, 45], [2000, 60]];   // beam, route length (cut 
 const TARGETED = true, SCORED = false, MIXED = 4;    // the argument `targeted` of searchType. MIXED: the distance of the runes to the shape, plus 4 points for each combo
 const PASSES = [[MIXED], [TARGETED, SCORED]];
 const FIRST_FLOOR = 3;                               // after the shape alone (1 or 2 combos by chance)
-const DEFAULT_MS = 8000, STATES_PER_MS = 100, TIME_FACTOR = 4;
+const DEFAULT_MS = 8000, STATES_PER_MS = 100;
 
 const at = i => `${i % W},${Math.floor(i / W)}`;
 const rowsOf = flat => Array.from({ length: H }, (_, y) => flat.slice(y * W, y * W + W));
@@ -104,16 +106,16 @@ function anyOrder(types, mask, feasible) {
 // ---- the search ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 /**
  * The budget and the time limit as ONE deadline. searchType compares its clock with the deadline one time for each state that it opens (and `performance.now() >= meter` asks valueOf). So each question
- * counts one state, and the answer is "over" when the budget is used or the time limit is reached. The clock decides nothing before the limit.
+ * counts one state, and the answer is "over" when the budget is used or the time limit is reached. The clock decides nothing before the limit. STARTED: from when the limit counts (null: from here).
  */
 class Meter {
-  constructor(budget, limitMs, now) { Object.assign(this, { budget, limitMs, now, started: now(), states: 0, over: null }); }
-  ms() { return this.now() - this.started; }
+  constructor(budget, limitMs, now, started) { const began = now(); Object.assign(this, { budget, limitMs, now, began, started: started ?? began, states: 0, over: null }); }
+  ms() { return this.now() - this.began; }
   valueOf() {
     if (this.over === null) {
       this.states++;
       if (this.states >= this.budget) this.over = 'states';
-      else if (this.limitMs > 0 && this.ms() >= this.limitMs) this.over = 'time';
+      else if (this.limitMs > 0 && this.now() - this.started >= this.limitMs) this.over = 'time';
     }
     return this.over === null ? Infinity : -Infinity;
   }
@@ -133,8 +135,8 @@ function play(types, path) {
  *   over   'states' or 'time' when the search was cut, else null: it tried every rung, or (all = true) no more combos are possible by count.
  * ONPLAN(plan, { floor, beam, width, states }) is called for each plan, each one better than the one before. A bigger budget only adds plans at the end.
  */
-function search(types, mask, { candidates, demand = 1, maxMoves, budget, limitMs = 0, passes = PASSES, now = () => performance.now(), onPlan = () => {} }) {
-  const set = new Set(mask), boundary = maskBoundary(set), meter = new Meter(budget, limitMs, now), most = byCount(types, mask).map(c => c.most);
+function search(types, mask, { candidates, demand = 1, maxMoves, budget, limitMs = 0, started = null, passes = PASSES, now = () => performance.now(), onPlan = () => {} }) {
+  const set = new Set(mask), boundary = maskBoundary(set), meter = new Meter(budget, limitMs, now, started), most = byCount(types, mask).map(c => c.most);
   const rungs = RUNGS.map(([width, moves]) => [width, Math.min(moves, maxMoves)]);
   const attempt = (type, floor, [width, moves], beam) => {
     if (meter.over !== null || floor > most[type]) return null;
@@ -204,7 +206,8 @@ const BORDER = {
 };
 const cellText = mask => mask.map(at).join('+');
 
-/** RUN(args, io), called by autospin.js. io: solve (the ordinary solve on process.argv, used for its frame reader), readBoard(file), cellLabel(cell), logBoard; a test can give its own search. */
+/** RUN(args, io), called by autospin.js. io: solve (the ordinary solve on process.argv, used for its frame reader), readBoard(file), cellLabel(cell), logBoard, started (the start of the program on the clock
+ *  performance.now()); a test can give its own search and its own clock (now). */
 async function run(args, io) {
   const out = line => console.log('[TOS] ' + line), stop = (word, text) => { out(`ABORT=${word} ${text} (no touch sent)`); };
   const { given, shapes, refused, frame } = parse(args);
@@ -214,7 +217,7 @@ async function run(args, io) {
   if (shape.why) return stop('shape-cells', shape.why);
   if (!frame && !given.has('--board')) throw Error('--shape-cells plans a frame on stdin (--spin-frame or --turn-frame) or a typed board (--board FILE): there is no live capture (no touch sent)');
   const number = (key, def, min) => { const raw = given.get(key) ?? String(def); if (!/^\d{1,9}$/.test(raw) || +raw < min) throw Error(`${key} must be a whole number, ${min} or more (no touch sent)`); return +raw; };
-  const maxMoves = number('--max-moves', 30, 1), ms = number('--search-ms', DEFAULT_MS, 0), budget = number('--search-states', (ms || DEFAULT_MS) * STATES_PER_MS, 1), limitMs = ms * TIME_FACTOR;
+  const maxMoves = number('--max-moves', 30, 1), ms = number('--search-ms', DEFAULT_MS, 0), budget = number('--search-states', (ms || DEFAULT_MS) * STATES_PER_MS, 1), limitMs = limitOf(ms);
   const { mask } = shape, demand = given.has('--first-combos') ? parseInt(given.get('--first-combos'), 10) : 1;
 
   let labels, unread, border = 'typed';
@@ -247,9 +250,9 @@ async function run(args, io) {
   if (shape.type === null) out(`SHAPE_TYPES=${candidates.map(t => NAMES[t]).join(',')} (the order of the search${candidates.includes(HEART) && candidates.length > 1 ? ', Heart last' : ''}; not possible by count: ${count.filter(c => !enough.includes(c)).map(c => `${NAMES[c.type]} ${c.have}`).join(', ') || 'none'})`);
 
   let step = 0;
-  const found = (io.search ?? search)(types, mask, { candidates, demand, maxMoves, budget, limitMs,
+  const found = (io.search ?? search)(types, mask, { candidates, demand, maxMoves, budget, limitMs, started: io.started, now: io.now,
     onPlan: (p, by) => out(`SHAPE_STEP=${++step} ${by.floor === 1 ? 'the shape alone' : `${by.floor}+`}: ${NAMES[p.type]} first=${p.first} combos=${p.total} moves=${p.moves} beam=${by.width} states=${by.states}`) });
-  const cut = found.over === 'time' ? `stopped_by=time (the time limit of ${limitMs} ms cut the search: another run can find another plan)`
+  const cut = found.over === 'time' ? `stopped_by=time (the time limit of ${limitMs} ms from the start of the program cut the search: another run can find another plan)`
     : found.over === 'states' ? 'stopped_by=states (the same plan on every machine)' : `finished=${found.all ? 'most_by_count' : 'all_rungs'} (the same plan on every machine)`;
   out(`SHAPE_WORK states=${found.states} of ${budget} ms=${Math.round(found.ms)} ${cut}`);
   const plan = found.best;
@@ -271,4 +274,4 @@ async function run(args, io) {
   out('DRY_RUN=1 (no touch sent)');
 }
 
-module.exports = { run, search, faults, play, shapeOf, parse, byCount, anyOrder, readFrame, RUNGS, PASSES, TARGETED, SCORED, MIXED, FLAGS, VALUES, TIME_FACTOR, STATES_PER_MS };
+module.exports = { run, search, faults, play, shapeOf, parse, byCount, anyOrder, readFrame, RUNGS, PASSES, TARGETED, SCORED, MIXED, FLAGS, VALUES, STATES_PER_MS };

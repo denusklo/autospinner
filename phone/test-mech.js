@@ -414,6 +414,82 @@ test('autospin --l-groups=3 on a board of the first L shield of the phone: the t
   assert.doesNotMatch(out, /ABORT|MISS|WARNING/i);
 });
 
+/** mech-mode.js in this process on TYPES: its lines. IO: the clock of the test (now, started). FAKE: functions in the place of those of mech-search.js. */
+function mode(types, args, io = {}, fake = {}) {
+  const lines = [], log = console.log, real = Object.fromEntries(Object.keys(fake).map(name => [name, M[name]])), cells = [0, 1, 2, 3, 4].map(y => types.slice(y * 6, y * 6 + 6).map(type => ({ type })));
+  Object.assign(M, fake);
+  console.log = text => lines.push(text.replace('[TOS] ', ''));
+  try { require('./mech-mode.js').run(['--board', 'x', '--dry', ...args], cells, { cellLabel: c => M.NAMES[c.type], logBoard() {}, ...io }); return lines; } finally { Object.assign(M, real); console.log = log; }
+}
+const lineOf = (lines, name) => lines.filter(l => l.startsWith(name)).join('\n');
+/** A clock of the test: STEP ms more at each look. The search looks one time for each move of a beam (about 240 states with beam 100). */
+const ticking = (step, start = 0) => { const clock = { at: start, started: 0, now: () => (clock.at += step) }; return clock; };
+
+test('the time limit of --l-groups (review 163, M1): 10 s for the fast search and 18 s for the default one, from the start of the program; the best plan so far is the answer', () => {
+  const first = M.planShapes(HARD_L, FIRST_ROUTE), whole = beyond(HARD_L, first, 600000);
+  for (const [options, budget, limit] of [[['--search-ms=2000'], 6000000, 10000], [[], 12000000, 18000], [['--search-ms=60000'], 12000000, 18000]]) {
+    const clock = ticking(10), lines = mode(HARD_L, ['--l-groups=3', '--max-moves=120', ...options], clock), work = lineOf(lines, 'L_GROUPS_WORK');
+    const [, states, of] = /^L_GROUPS_WORK states=(\d+) of (\d+) ms=\d+ stopped_by=time \(the time limit of \d+ ms from the start of the program cut the search for more combos: /.exec(work) ?? [0, NaN, NaN];
+    assert.strictEqual(+of, budget, work);
+    assert.ok(work.includes(` ${limit} ms from the start`) && clock.at >= limit && clock.at < limit + 100, `${work} | the clock stands at ${clock.at}`);
+    const best = whole.seen.filter(p => p.states <= +states).pop();
+    assert.strictEqual(lineOf(lines, 'PATH='), 'PATH=' + best.path.map(p => `${p.x},${p.y}`).join(' '), 'the plan that the search had at that moment');
+    assert.strictEqual(lineOf(lines, 'L_GROUPS_RESULT'), 'L_GROUPS_RESULT=3/3 ok');
+    assert.ok(best.groups.length > first.groups.length);
+  }
+  const free = mode(HARD_L, ['--l-groups=3', '--max-moves=120', '--search-ms=0', '--search-states=100000'], ticking(1e6));
+  assert.match(lineOf(free, 'L_GROUPS_WORK'), /^L_GROUPS_WORK states=\d+ of 100000 ms=\d+ stopped_by=states /, 'no limit');
+});
+
+test('the first phase lies inside the time limit and has half of it: a board of the battle where it finds nothing gets its plan from the second phase also on a slow PC', () => {
+  const types = [...'hfddhlhhdwdhfglflgdwlgfdhwglwd'].map(c => M.LETTERS.indexOf(c)), clock = ticking(10), lines = mode(types, ['--l-groups=3', '--max-moves=120', '--search-ms=2000'], clock);
+  assert.match(lineOf(lines, 'ESCALATE'), /^ESCALATE beam=100 maxPath=120 result=short states=\d+ stopped_by=time$/, 'one rung, and the time cut it');
+  assert.match(lineOf(lines, 'L_GROUPS_STEP=1 '), /^L_GROUPS_STEP=1 beam 100: groups=3 /);
+  assert.match(lineOf(lines, 'L_GROUPS_WORK'), /stopped_by=time /);
+  assert.strictEqual(lineOf(lines, 'L_GROUPS_RESULT'), 'L_GROUPS_RESULT=3/3 ok');
+  assert.ok(clock.at >= 10000 && clock.at < 10100, String(clock.at));
+  // the time cut the first phase and not the second one: the log says that another run can find another plan
+  const cut = mode(types, ['--l-groups=3', '--max-moves=120', '--search-ms=2000', '--search-states=20000'], ticking(1, 4990));   // 10 ms are left for the first phase, then 5 s for the second one
+  assert.match(lineOf(cut, 'L_GROUPS_WORK'), /^L_GROUPS_WORK states=2\d{4} of 20000 ms=\d+ stopped_by=time \(the time limit of 10000 ms from the start of the program cut the search for the groups, /);
+  // no time at all: no plan, no search, and the words say that it is no proof
+  const none = mode(types, ['--l-groups=3', '--max-moves=120'], { started: 0, now: () => 1e6 });
+  assert.match(lineOf(none, 'L_GROUPS_WORK'), /^L_GROUPS_WORK states=0 of 12000000 ms=0 stopped_by=time /);
+  assert.match(lineOf(none, 'ABORT'), /^ABORT=mech-not-found no exact route within 120 moves and 0 states \(the time limit cut the search; NOT a proof\) \(no touch sent\)$/);
+  const squares = mode(HARD_L, ['--squares=3,a', '--max-moves=20', '--search-states=3000'], { started: 0, now: () => 1e6 });
+  assert.doesNotMatch(squares.join('\n'), /stopped_by=time/, '--squares has no time limit, as before');
+});
+
+test('the time limits fit the callers: the app waits for two searches in one plan call, turn.py for one', () => {
+  const { limitOf } = require('./search-limit.js'), read = file => fs.readFileSync(path.join(__dirname, '..', ...file.split('/')), 'utf8'), number = (file, pattern) => Number(pattern.exec(read(file))[1].replace(/_/g, ''));
+  assert.deepStrictEqual([0, 1000, 2000, 8000, 999999].map(limitOf), [0, 5000, 10000, 18000, 18000]);
+  assert.match(read('bridge/core.py'), /^SPEEDS = \{'full': \(\(\), None\), 'fast': \(\('--search-ms=2000',\), \(\)\)\}/m, 'the searches that the service starts: fast, and the default one when it gave no plan');
+  const app = number('android/app/src/main/kotlin/dev/autospinner/client/net/Bridge.kt', /^class Limits\(.*\bplan: Int = ([\d_]+)/m), turn = 1000 * number('.agents/skills/tos-phone-tour/scripts/turn.py', /'--solver-seconds', type=int, default=(\d+)/);
+  assert.ok(limitOf(2000) + limitOf(8000) + 10000 <= app, `10 s of ${app} ms are left for the rest of a plan call (4.0 s at most in 102 recorded ones)`);
+  assert.ok(limitOf(8000) + 1500 <= turn, `turn.py ends the program after ${turn} ms`);
+});
+
+test('autospin.js hands the start of the program to --l-groups: a program that runs since 1000 s when the board is read has no time left', () => {
+  const file = path.join(SCRATCH, 'late-clock.js'), rows = path.join(SCRATCH, 'late.board');   // the first look at the clock is the one of autospin.js at its start
+  fs.writeFileSync(file, 'let looks = 0; globalThis.performance = { now: () => (looks++ ? 1e6 : 0) };\n');
+  fs.writeFileSync(rows, board(HARD_L));
+  const run = spawnSync(process.execPath, ['-r', file, path.join(__dirname, 'autospin.js'), '--board', rows, '--dry', '--raw-board-log', '--l-groups=3'], { encoding: 'utf8' });
+  assert.match(run.stdout, /^\[TOS\] L_GROUPS_WORK states=0 of 12000000 ms=0 stopped_by=time /m, run.stdout + run.stderr);
+});
+
+test('the budgets of the two phases (review 163, L1): the first one never has more than 600,000 states, the second one 6 million for the fast search and 12 million for the default one', () => {
+  const budgets = (...args) => {
+    const asked = [], lines = mode(HARD_L, ['--l-groups=3', ...args], {}, { planShapes: (_, o) => { asked.push(o.states); return { path: null, why: 'nothing', states: o.states }; }, moreCombos: (_, found, o) => { asked.push(o.states); return { best: found, states: 0, over: null }; } });
+    assert.deepStrictEqual(lines.filter(l => l.startsWith('ESCALATE')).map(l => Number(/states=(\d+)/.exec(l)[1])), asked.slice(0, 2));
+    assert.match(lineOf(lines, 'L_GROUPS_WORK'), new RegExp(`^L_GROUPS_WORK states=0 of ${asked[2]} `));
+    return asked;
+  };
+  assert.deepStrictEqual(budgets('--search-ms=2000'), [240000, 360000, 6000000]);
+  assert.deepStrictEqual(budgets(), [240000, 360000, 12000000]);
+  assert.deepStrictEqual(budgets('--search-ms=60000'), [240000, 360000, 12000000]);
+  assert.deepStrictEqual(budgets('--search-states=2000000'), [240000, 360000, 2000000]);
+  assert.deepStrictEqual(budgets('--search-states=5000'), [2000, 3000, 5000]);
+});
+
 test('a plan of the second phase that is not what it says is an error and no plan: the groups, the combos and the route limit are replayed', () => {
   const mode = require('./mech-mode.js'), good = M.planShapes(HARD_L, FIRST_ROUTE), real = M.moreCombos, log = console.log;
   const go = (change, limit = 120) => {

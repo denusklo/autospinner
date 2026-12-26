@@ -14,7 +14,7 @@
 //  a  冰炎印記 等: 「每回合所有<colour>符石 ⇒ 添加…印記」「每消除 1 粒…印記符石 ⇒ 敵人減少 1 層…之氣」: every rune of the paired colour is marked each
 //     turn, so the marked runes of a turn are the runes of that colour and the target is the count of that colour in the FIRST batch (寒: only first-batch runes can be cleared).
 //
-// Search: a deterministic beam. Work is counted in generated states (opts.states), never in time. A solution is only returned after an
+// Search: a deterministic beam. Work is counted in generated states (opts.states). A time limit (opts.late, only --l-groups has one) can only cut. A solution is only returned after an
 // exact replay of the route (verify*), so a heuristic cannot return a plan that misses its target.
 // Work order 163, points 9 and 9b (the first L shield on the phone, 2026-12-26: a move with 3 combos did 107 million damage, a move with 5 or 6 did 37 to 65 billion): moreCombos is a second phase after
 // planShapes. The first route with the groups stays; then a quick beam looks for more combos in the first batch beside the groups. Each of its plans has the groups that were asked for.
@@ -178,7 +178,7 @@ function configurations(types, rots, count, colourFilter, limit) {
 
 function targetKey(flat, pos) { return String.fromCharCode(...flat, 64 + pos); }
 
-// One beam search towards ONE configuration. Returns {path, states} or {path: null, states}.
+// One beam search towards ONE configuration. Returns {path, states} or {path: null, states}, with late: true when the time limit (o.late) cut it.
 function beamToConfiguration(types, config, o) {
   const perColour = new Map();
   config.placements.forEach((p, i) => perColour.set(config.colours[i], [...(perColour.get(config.colours[i]) ?? []), ...p.cells]));
@@ -194,6 +194,7 @@ function beamToConfiguration(types, config, o) {
   const seen = new Set();
   let used = 0;
   for (let move = 1; move <= o.maxMoves; move++) {
+    if (o.late()) return { path: null, states: used, late: true };
     const next = [];
     for (const s of states) {
       for (const n of NEIGHBORS[s.pos]) {
@@ -217,10 +218,10 @@ function beamToConfiguration(types, config, o) {
   return { path: null, states: used };
 }
 
-// planShapes(types, {shape: 'L'|'square3'|'square4', count, colour: 0..5|null, maxMoves, beam, states, configs})
-// -> {path, hits, groups, states, config} or {path: null, why, states}. `hits` are the matching first-batch groups of the replayed route.
+// planShapes(types, {shape: 'L'|'square3'|'square4', count, colour: 0..5|null, maxMoves, beam, states, configs, late})
+// -> {path, hits, groups, states, config} or {path: null, why, states, late}. `hits` are the matching first-batch groups of the replayed route. late(): the time limit is reached (it can only cut).
 function planShapes(types, opt) {
-  const o = { count: 1, colour: null, maxMoves: 30, beam: 300, states: 600000, configs: 60, ...opt };
+  const o = { count: 1, colour: null, maxMoves: 30, beam: 300, states: 600000, configs: 60, late: () => false, ...opt };
   if (!(o.shape in SHAPES)) throw Error('unknown shape ' + o.shape);
   const rots = SHAPES[o.shape];
   const counts = colourCounts(types);
@@ -235,16 +236,17 @@ function planShapes(types, opt) {
   // one configuration gets what a beam needs to reach the full route length (beam x 3 children x moves); more configurations are tried as far as the budget goes
   const share = Math.min(o.states, Math.max(1000, o.beam * 3 * o.maxMoves));
   const accept = flat => shapeGroups(flat, o.shape, o.colour).hits.length >= o.count;
-  let best = null;
+  let best = null, late = false;
   for (const [i, config] of configs.entries()) {
     const limit = best ? best.path.length - 2 : o.maxMoves;
     if (limit < 1) break;
-    const found = beamToConfiguration(types, config, { maxMoves: limit, beam: o.beam, states: Math.min(share, o.states - total), accept });
+    const found = beamToConfiguration(types, config, { maxMoves: limit, beam: o.beam, states: Math.min(share, o.states - total), accept, late: o.late });
     total += found.states;
     if (found.path) { best = { path: found.path, config: i }; break; }   // the first configuration in rank order that gives an exact route
+    if (found.late) { late = true; break; }
     if (total >= o.states) break;
   }
-  if (!best) return { path: null, why: `no exact route within ${o.maxMoves} moves and ${o.states} states (${configs.length} configurations tried; NOT a proof)`, states: total };
+  if (!best) return { path: null, why: `no exact route within ${o.maxMoves} moves and ${late ? total : o.states} states (${late ? 'the time limit cut the search' : `${configs.length} configurations tried`}; NOT a proof)`, states: total, late };
   const flat = replay(types, best.path);
   const { hits, groups } = shapeGroups(flat, o.shape, o.colour);
   return { path: best.path, hits, groups, states: total, config: best.config, after: flat };
@@ -381,6 +383,7 @@ function beamBeside(types, config, o) {
 const MORE_RUNGS = [[100, 60], [300, 60], [300, 999], [1000, 60], [1000, 999]];
 function moreCombos(types, found, opt) {
   const o = { count: 1, colour: null, maxMoves: 30, states: 12000000, configs: 60, rungs: MORE_RUNGS, late: () => false, onPlan: () => {}, ...opt };
+  if (o.late()) return { best: found, states: 0, over: 'time' };
   const counts = colourCounts(types), size = SHAPES[o.shape][0].length, configs = configurations(types, SHAPES[o.shape], o.count, o.colour, o.configs);
   // no first batch with the groups of a configuration has more combos: each other combo takes three runes of one colour that no group holds
   const most = configs.map(c => o.count + counts.reduce((sum, n, colour) => sum + Math.floor(Math.max(0, n - size * c.colours.filter(x => x === colour).length) / 3), 0));

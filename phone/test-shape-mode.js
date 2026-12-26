@@ -79,13 +79,14 @@ const boardText = types => [0, 1, 2, 3, 4].map(y => types.slice(y * W, y * W + W
 const program = (board, ...args) => command(['--board', boardFile(typeof board === 'string' ? board : boardText(board)), '--dry', '--raw-board-log', ...args]);
 const frame = name => bench.native(bench.picture(path.join(FRAMES, `${name}.png`))).buf;
 const framed = (name, ...args) => command(['--spin-frame', '--dry', '--raw-board-log', ...args], frame(name));
-/** The same command in this process (quicker): shape-mode.js with a board of plain runes and a printer in the place of those of autospin.js. */
-async function typed(types, ...args) {
+/** The same command in this process (quicker): shape-mode.js with a board of plain runes and a printer in the place of those of autospin.js. MORE: the clock of the test (now, started). */
+async function typedAt(more, types, ...args) {
   const text = [], log = console.log;
-  const io = { readBoard: () => [0, 1, 2, 3, 4].map(y => types.slice(y * W, y * W + W).map(type => ({ type }))), cellLabel: c => NAMES[c.type], logBoard: (_, rows, name) => rows.forEach((row, y) => console.log(`[TOS] ${name}${y}=${row.join(',')}`)) };
+  const io = { ...more, readBoard: () => [0, 1, 2, 3, 4].map(y => types.slice(y * W, y * W + W).map(type => ({ type }))), cellLabel: c => NAMES[c.type], logBoard: (_, rows, name) => rows.forEach((row, y) => console.log(`[TOS] ${name}${y}=${row.join(',')}`)) };
   console.log = line => { text.push(line); };
   try { await shape.run(['--board', 'x', '--dry', '--raw-board-log', ...args], io); return answer(0, text.join('\n')); } finally { console.log = log; }
 }
+const typed = (types, ...args) => typedAt({}, types, ...args);
 const SMALL = ['--search-ms=0', '--search-states=20000', '--max-moves=60'];
 /** No plan: no route in any form, exit 0, and the stop has the WORD. */
 function stops(run, word, pattern) {
@@ -320,6 +321,31 @@ test('any: the log names the type, the order with Heart last, and the types that
   assert.match(run.line('SHAPE_TYPE'), new RegExp(`^${NAMES[own.type]} asked=any$`));
 });
 
+test('the time limit (review 163, M1): 10 s for the fast search and 18 s for the default one, from the start of the program; the best plan so far is the answer; --search-ms=0 has no limit', async () => {
+  // A clock of the test: half a millisecond more at each look, and the search looks one time for each state. So 10 s are 20,000 states, long before the budget ends.
+  const from = start => { let t = start; return { started: 0, now: () => (t += 0.5) }; }, ask = (start, ...options) => typedAt(from(start), L.types, optionOf(L, 'w'), '--max-moves=60', ...options);
+  const whole = go(L, { maxMoves: 60, budget: 40000 }), text = path => path.map(p => `${p.x},${p.y}`).join(' ');
+  for (const [options, budget, limit] of [[['--search-ms=2000'], 200000, 10000], [[], 800000, 18000], [['--search-ms=60000'], 6000000, 18000]]) {
+    const run = await ask(0, ...options), work = /^states=(\d+) of (\d+) ms=(\d+) stopped_by=time \(the time limit of (\d+) ms from the start of the program cut the search: /.exec(run.line('SHAPE_WORK'));
+    assert(work, run.line('SHAPE_WORK'));
+    const [states, of, ms, said] = work.slice(1).map(Number);
+    assert.deepEqual([of, said], [budget, limit]);
+    assert(Math.abs(states - limit / 0.5) < 5 && Math.abs(ms - limit) < 5, run.line('SHAPE_WORK'));
+    assert.equal(run.line('PATH'), text(whole.plans.filter(p => p.states <= states).at(-1).path), 'the plan that the search had at that moment');
+    readPlan(run, L.mask);
+  }
+  const late = await ask(6000, '--search-ms=2000');   // the program runs since 6 s when the search begins (a slow reading of the frame): 4 s are left, too few for the shape alone
+  stops(late, 'shape-not-found', /was found in (?:79|80)\d\d states, stopped_by=time after 10000 ms: NOT a proof that none exists/);
+  assert.match((await ask(1e9, '--search-ms=0', '--search-states=20000')).line('SHAPE_WORK'), /^states=20000 of 20000 ms=\d+ stopped_by=states /);
+});
+
+test('autospin.js hands the start of the program to the search: a program that runs since 1000 s when the board is read has no time left', () => {
+  const file = path.join(SCRATCH, 'late-clock.js');   // the first look at the clock is the one of autospin.js at its start
+  fs.writeFileSync(file, 'let looks = 0; globalThis.performance = { now: () => (looks++ ? 1e6 : 0) };\n');
+  const run = spawnSync(process.execPath, ['-r', file, path.join(__dirname, 'autospin.js'), '--board', boardFile(boardText(L.types)), '--dry', '--raw-board-log', optionOf(L, 'w'), '--search-ms=2000'], { encoding: 'utf8' });
+  assert.match(run.stdout, /^\[TOS\] SHAPE_WORK states=1 of 200000 ms=0 stopped_by=time /m, run.stdout + run.stderr);
+});
+
 test('the budget: --search-ms gives the states and a time limit, --search-states gives the number itself', async () => {
   assert.match((await typed(L.types, optionOf(L, 'w'), '--search-ms=60', '--max-moves=60')).line('SHAPE_WORK'), /^states=\d+ of 6000 /);
   const no = await typed(L.types, optionOf(L, 'w'), '--search-ms=20', '--max-moves=60');   // 2,000 states: too few for the shape
@@ -343,6 +369,9 @@ test('stop shape-count: too few runes, and a demand that the runes cannot give; 
   stops(few, 'shape-count', /^shape-count the shape needs 5 Heart, the board has 4 \(a proof by counting under the rule of the planner/);
   assert.equal(few.line('SHAPE_WORK'), undefined, 'no search');
   stops(await typed(L.types, optionOf(L, 'w'), '--first-combos=8+', ...SMALL), 'shape-count', /Water: at most 7 combos in the first batch with this shape, 8\+ was asked/);
+  const most = await typed(L.types, optionOf(L, 'w'), '--first-combos=7+', '--search-ms=0', '--search-states=2000');   // review 163, L1: exactly what the runes allow is no proof: the search looks
+  stops(most, 'shape-not-found', /with 7\+ combos in the first batch was found in 2000 states.*NOT a proof/);
+  assert.match(most.line('SHAPE_WORK'), /^states=2000 of 2000 /);
   stops(await typed(typesOf('wfg ldh wfg ldh wfg ldh wfg ldh wfg ldh wfg ldh'.replace(/ /g, '').slice(0, 30)), '--shape-cells=0,0+1,0+2,0+3,0+4,0+5,0:a', ...SMALL), 'shape-count', /needs 6 Water, the board has 5; .*needs 6 Heart, the board has 5/);
 });
 

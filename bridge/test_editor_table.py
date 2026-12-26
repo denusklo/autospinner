@@ -203,6 +203,41 @@ class Copy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no copy there'), et.answers_from(self.tmp):
             self.fail('an empty folder was taken')
 
+    def test_the_tool_refuses_the_real_answers_before_it_writes(self):
+        """Work order 165: the reason why two source scans of work order 145 (phone/tools/test_judge_145_app.py and test_judge_145_r2.py) let this ONE file of the bridge ask board_answers and call a
+        writer of the store: it works on a copy. A made-up checkout stands for the real one, and review_queue.real_stores finds its store as it finds the real one. Each command that takes a store,
+        and --copy, with the folder of this store, the store, a folder in it, and a folder whose `review` is a link to it: refused, the service does not start, and not one file or folder is new, changed or gone."""
+        real = store(self.tmp / 'home' / 'phone' / 'datasets')
+        linked, rows, out = self.tmp / 'linked', self.tmp / 'rows.jsonl', self.tmp / 'out.jsonl'
+        linked.mkdir()
+        rows.write_text(json.dumps(dict(name='a', file='a.raw', code='unknown_rune', cells=[['0,0', 'Fire']])) + '\n', encoding='utf-8')
+        try:
+            os.symlink(real, linked / 'review', target_is_directory=True)
+        except OSError:   # Windows gives a symbolic link to an administrator only, and a junction to everybody
+            import _winapi
+            _winapi.CreateJunction(str(real), str(linked / 'review'))
+        self.addCleanup(lambda: os.unlink(linked / 'review'))
+        self.enterContext(patch.dict(os.environ))
+        for owner, name in ((et, 'quiet'), (replay_session, 'use_main_folder_data')):   # they change this process: its priority, its environment
+            self.enterContext(patch.object(owner, name))
+        store(self.tmp / 'main' / 'phone' / 'datasets')
+        self.enterContext(patch.object(replay_session, 'main_folder', lambda: self.tmp / 'main'))   # where --copy takes the answers from: made up here too
+        self.enterContext(patch.object(review_queue, 'REPO', self.tmp / 'home'))
+        self.assertEqual(review_queue.real_stores(), {real.resolve()})
+        there = lambda: (content(self.tmp), sorted(self.tmp.rglob('*')))   # noqa: E731  (every file with its bytes, and every folder)
+        desk, before = self.enterContext(patch.object(et, 'Desk')), there()
+        for folder in (real.parent, real, real / 'items', real / 'items' / 'new', linked):
+            for command in ('--frames', '--answers', '--saved', '--time', '--copy'):
+                with self.subTest(command, folder=folder.relative_to(self.tmp).as_posix()):
+                    typed = [command, str(folder)] if command == '--copy' else [command, str(rows), '--store', str(folder), '--out', str(out)]
+                    with self.assertRaisesRegex(ValueError, 'names the real answers of the user'):
+                        et.main(typed)
+                    self.assertEqual(there(), before)
+        desk.assert_not_called()
+        copy = store(self.tmp / 'copy')   # the control: a copy is taken
+        with et.answers_from(copy.parent) as review:
+            self.assertEqual(review, copy.resolve())
+
     def test_no_writer_of_the_tools_reaches_the_real_answers(self):
         review, before = store(self.tmp), known_states.REVIEW
         with patch.dict(os.environ):

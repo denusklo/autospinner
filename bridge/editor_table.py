@@ -72,8 +72,18 @@ POLICY = 'base_decide'                       # the function of judge_store that 
 
 
 # ---- the copy of the saved answers ---------------------------------------------------------------------------------------------------
+def no_real_store(folder, words):
+    """`review` in FOLDER, with every link followed. A ValueError with WORDS when it is a real store of the answers of the user, lies in one, or holds one (review_queue.real_stores). Each command
+    that reads or writes a store asks this before it writes anything: `copy_store` and `answers_from`."""
+    review = (Path(folder) / 'review').resolve()
+    if any(review == real or real in review.parents or review in real.parents for real in review_queue.real_stores()):
+        raise ValueError(words)
+    return review
+
+
 def copy_store(to, without=''):
     """`review` and `labelled` of the main folder in TO. The originals are only read. WITHOUT: the starts of the IDs of the answers that the copy does not have (in both sheets), joined by commas."""
+    no_real_store(to, '--copy names the real answers of the user: give a folder outside of them')
     real, to = replay_session.main_folder() / 'phone' / 'datasets', Path(to)
     for name in ('review', 'labelled'):
         shutil.copytree(real / name, to / name)
@@ -92,9 +102,7 @@ def copy_store(to, without=''):
 @contextlib.contextmanager
 def answers_from(store):
     """The tools read their saved answers from the copy STORE. A real store is refused here, and the eval marker makes every writer of the tools refuse it too."""
-    review = Path(store).resolve() / 'review'
-    if any(review == real or real in review.parents or review in real.parents for real in review_queue.real_stores()):
-        raise ValueError('--store names the real answers of the user: make a copy with --copy')
+    review = no_real_store(store, '--store names the real answers of the user: make a copy with --copy')
     if not (review / 'labels.csv').is_file():
         raise ValueError('--store: no copy there (make one with --copy)')
     if (review.parent / OPEN).exists():

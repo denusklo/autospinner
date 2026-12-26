@@ -466,7 +466,9 @@ class Scope(App):
                                  'known_states.py': ['current', 'review, entries, provisional, portable']})       # the store-wide reader: portable
         # "The board of the answer": rule b has an older branch for a caller WITHOUT a board (an answer of the last 10 minutes, tied to the cell and the pixels of
         # its crop only). No tool calls it so: each call of board_answers.recent gives the live board, so the unchanged-board test always runs.
-        self.assertEqual(boards, {'turn.py': [True, True], 'seam.py': [True]})
+        # editor_table.py (work order 136) is the ONE measuring tool of the bridge: it asks with the board too, and only in a COPY of the answers. It refuses the real ones before it writes
+        # (work order 165: bridge/test_editor_table.py, Copy.test_the_tool_refuses_the_real_answers_before_it_writes; test_judge_145_r2.py fails when that proof is gone).
+        self.assertEqual(boards, {'turn.py': [True, True], 'seam.py': [True], 'editor_table.py': [True]})
 
 
 if __name__ == '__main__':

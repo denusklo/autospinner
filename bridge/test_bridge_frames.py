@@ -118,8 +118,32 @@ class Heads(Stamped):
         self.app.stamps = True
         self.assertEqual(self.code(self.app.confirm(plan, frame)), 'plan_gone')
 
+    def test_a_read_needs_the_format_recorder(self):
+        """Issue #107: one rule for a plan, a confirm and a read. The frame of a read is the one that auto-wave compares with the next picture. A refused read changes nothing."""
+        body, picture = dict(step='same', defender='unlisted', device=replay_client.DEVICE), lambda: frame(arena=True)
+        png = lambda image: cv2.imencode('.png', image)[1].tobytes()   # noqa: E731
+        for entry, make, read in ((dict(format='recorder'), picture, True), (dict(format='reduced'), picture, False), (dict(format='screencap'), lambda: self.native(picture()), False), (dict(format='png'), lambda: png(drag.raw_frame(picture())), False),
+                                  (dict(format='png'), lambda: png(cv2.resize(drag.raw_frame(picture()), (1080, 2340), interpolation=cv2.INTER_NEAREST)), False)):
+            with self.subTest(entry):
+                self.app.start(flags=RULES)
+                answer = self.raw_post('session/wave', body, entry, make())
+                self.assertEqual(('read' in answer, self.code(answer), self.session.read, self.session.last is not None), (True, None, True, True) if read else (False, 'format_refused', False, False), answer)
+                self.assertEqual(self.code(self.app.plan(picture())), 'plan' if read else 'read_defender')
+        self.bare()   # a bare size: the first frame of a session, and then after one with a stamp
+        self.assertEqual((self.code(self.app.read(picture())), self.session.read), ('format_refused', False))
+        self.app.stamps = True
+        self.assertIn('read', self.app.read(picture()))
+        self.app.stamps = False
+        self.assertEqual(self.code(self.app.read(picture())), 'no_stamp')
+
+    def test_a_bare_size_never_comes_to_a_result(self):
+        """Issue #107: a result follows a plan, and a plan needs a frame with a time stamp."""
+        plan = self.go(base.raw(base.filled(80)), base.raw(base.filled(80)))
+        self.app.stamps = False
+        self.assertEqual(self.code(self.app.result(plan, base.raw(base.filled(60), base.other_board()))), 'no_stamp')
+
     def test_a_result_without_a_format_is_no_planning_frame(self):
-        """`result` still takes a bare size. The ID of such a frame does not make it a planning frame."""
+        """The judgement of a move does not look at the format (no request comes there with a bare size: the test above). The ID of such a frame does not make it a planning frame."""
         plan = self.go(base.raw(base.filled(80)), base.raw(base.filled(80)))
         self.app.stamps, self.session.stamp = False, None
         after = base.raw(base.filled(60), base.other_board())
@@ -254,12 +278,12 @@ class Differences(Stamped):
         self.assertEqual(self.code(self.plan_with(*self.packed(frame(), first, base='f5'))), 'base_gone')
 
     def test_native_frames_too(self):
-        """Not for a plan (Heads), but a read step and a result may be native."""
-        frames = [Heads.native(self, frame()) for _ in range(2)]
+        """Not for a plan or a read (Heads), but a result may be native."""
+        plan, frames = self.go(frame(), frame()), [Heads.native(self, frame(base.other_board())) for _ in range(2)]
         for wanted, data in zip((2_000_000, 100_000), frames):
-            self.app.read(data)
+            self.assertNotIn('refused', self.app.result(plan, data))
             self.assertLess(self.app.wire, wanted)
-        self.assertEqual(list(self.session.bases.values()), frames)
+        self.assertEqual(list(self.session.bases.values())[-2:], frames)
 
 
 class SamePixels(Stamped):

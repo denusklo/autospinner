@@ -395,10 +395,10 @@ class Bridge:
 
     @staticmethod
     def _scaled(label):
-        return Refusal('format_refused', f'A plan needs a frame with the format `recorder`: the picture that the recorder of the phone made smaller. This one {"says `" + label + "`" if label else "has no format"}. The readers are not proven on native frames and on frames that the app made smaller. No touch.')
+        return Refusal('format_refused', f'A plan, a confirm and a read need a frame with the format `recorder`: the picture that the recorder of the phone made smaller. This one {"says `" + label + "`" if label else "has no format"}. The readers are not proven on native frames and on frames that the app made smaller. No touch.')
 
     def _planable(self, shot):
-        """The frame of a plan or a confirm needs the label `recorder`. A frame without a label is never one: nobody said how it was made."""
+        """The frame of a plan, of a confirm or of a read (issue #107) needs the label `recorder`. A frame without a label is never one: nobody said how it was made."""
         if shot.label != 'recorder' and not (ACCEPT_2X2 and shot.label):
             raise self._scaled(shot.label)
 
@@ -580,7 +580,9 @@ class Bridge:
     def _read(self, s, body, name, data):
         """The read step of the tools, `status.py --capture --run DIR --defender NAME`: status.wave_signal decides and records it. Nothing else in the bridge records a read."""
         self._device(body)
-        frame = self._decode(s, data).frame
+        shot = self._decode(s, data)
+        self._planable(shot)   # issue #107: auto-wave compares the next picture with this one, and its icon goes into the answer. Nobody has shown that the two are the same for a picture in another scaling
+        frame = shot.frame
         found = turn.scan(frame, self._reader())
         state = seam.screen_state(frame, found)
         signal, lines = status.wave_signal(s.folder, frame, None, found, state, read=name, arena=True)

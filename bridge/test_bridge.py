@@ -1858,6 +1858,21 @@ class Arena(Http):
             self.assertEqual(self.code(plan), 'plan', plan)
         self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
 
+    def test_the_answer_of_a_wave_step_has_the_fields_of_the_table(self):
+        """Issue #107: the app needs `flags` there, and an answer without it is a broken answer. The table of PROTOCOL.md has each field, and which ones come with a read only."""
+        text = (HERE / 'PROTOCOL.md').read_text(encoding='utf-8')
+        rows = [row.split('|')[1:3] for row in text[text.index('The answer (work order 138: one table'):].split('\n\n')[1].splitlines()[2:]]
+        of_a_read, always = ({name for names, content in rows for name in re.findall(r'`(\w+)`', names) if content.strip().startswith('only') == only} for only in (True, False))
+        self.assertTrue({'wave', 'mode', 'flags', 'auto'} <= always and 'read' in of_a_read, rows)
+        for mode in MODES:
+            self.app.start()
+            step = self.app.post('session/wave', dict(step='next', mode=mode, flags={'--total-combos': '5+'}))
+            self.assertEqual(set(step), always)
+            self.assertEqual((step['wave'], step['mode'], step['flags'], step['auto'] and step['auto']['may_continue']), (2, mode, {'--total-combos': '5+'}, None if mode == 'preview' else True))
+            read = self.app.read(self.shot())
+            self.assertEqual(set(read), always | of_a_read | {'frame_ids', 'line'})
+            self.assertEqual((set(read['read']), read['read']['defender'], read['flags']), ({'defender', 'signal', 'icon', 'lines'}, 'unlisted', {'--total-combos': '5+'}))
+
     def test_a_read_counts_on_a_settled_battle_screen_only(self):
         for screen in (dict(dialog=['ok']), dict(transition=True), dict(result=True), dict(hp=None)):
             with self.subTest(screen):

@@ -18,7 +18,7 @@ The first line is one JSON object (UTF-8, at most 16 KB). It ends with a line fe
 | `packed`, `sha256` | true: the bytes are a zlib stream (`java.util.zip.Deflater`, level 1 is enough). `sha256` is then the hash of the whole frame |
 | `base` | the packed bytes are the difference to this earlier frame: see "Differences" |
 
-**The app sends the full entry for every frame.** A bare number in the place of an entry is the size of a whole frame, as before work order 122. Such a frame has no format and no stamp: `plan` and `confirm` refuse it (`format_refused`, or `no_stamp` after a frame with a stamp). Only `result` and `session/wave` still take it.
+**The app sends the full entry for every frame.** A bare number in the place of an entry is the size of a whole frame, as before work order 122. Such a frame has no format and no stamp, and no call takes it: `plan`, `confirm` and `session/wave` refuse it (`format_refused`, or `no_stamp` after a frame with a stamp). A `result` follows a plan, and a plan needs a frame with a stamp, so there it is always `no_stamp`.
 
 - `Content-Length` is necessary. A chunked body is refused.
 - A field that is not in this document is refused. No field is a path, and the service opens no path from a request.
@@ -27,15 +27,17 @@ The first line is one JSON object (UTF-8, at most 16 KB). It ends with a line fe
 
 ### Formats
 
-| `format` | Bytes of the whole frame | `plan`, `confirm` | `result`, `session/wave` |
+| `format` | Bytes of the whole frame | `plan`, `confirm`, `session/wave` (a read) | `result` |
 |---|---|---|---|
 | `recorder` | 1,895,400: 540x1170 RGB, as `screenrecord --size 540x1170 --output-format=raw-frames` gives it | yes | yes |
 | `png` | a PNG of 540x1170 or of 1080x2340 | **`format_refused`** | yes |
 | `screencap` | 10,108,816: a raw `screencap` file with its head of 16 bytes | **`format_refused`** | yes |
 | `reduced` | 1,895,400: made by the app, the average of 2x2 pixels | **`format_refused`** | **`format_refused`** |
-| none (a bare size) | a whole frame in one of these forms | **`format_refused`** | yes |
+| none (a bare size) | a whole frame in one of these forms | **`format_refused`**, or `no_stamp` after a frame with a stamp | **`no_stamp`** |
 
 The ID of an earlier frame (`frame`) does not help: a result frame that is not `recorder` gets no plan.
+
+**Why a read needs it too (issue #107).** Auto-wave compares the next picture with the frame of the read, and the answer has the enemy icon of that frame. Nobody has shown that the two are the same for a picture in another scaling. Until 2026-12-27 a read took each format but `reduced`. A `result` takes `png` and `screencap`: it only judges what is on the screen after the move.
 
 **The label is a claim.** The label `recorder` is a claim of the root helper, and the service cannot check it. A frame that was made smaller with the average of 2x2 pixels has the same size and looks the same. If it comes with the label `recorder`, it gets a plan and `go: true`. Thus this is a requirement for the helper:
 
@@ -308,7 +310,7 @@ In the arena the service has the bars of the tools, so its wave answer is theirs
 
 `session/wave {session, step, mode?, flags?, icon_read?, defender?, device?, frames?}`: the step that the user makes. `next` is another wave: its flags replace the old ones. `same` means that the user looked and it is still this wave: the flags stay unless new ones are given. `flags` of a step replace the flags of the wave, also at `same`: to add a rule, send it together with the flags that the wave has. `icon_read` is the word of the user about an enemy icon that the PC cannot name: see "The enemy icon". It is the word of THIS step: a step that leaves the field out has no word, whatever an earlier step said.
 
-The answer (work order 138: one table):
+The answer (work order 138: one table; a test compares it with the answers). An answer to a step with a frame has `frame_ids` and `line` too, as each answer to a request with frames:
 
 | Field | Content |
 |---|---|

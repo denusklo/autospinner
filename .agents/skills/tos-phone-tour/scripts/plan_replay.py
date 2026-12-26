@@ -8,12 +8,13 @@ above are not counted: nobody knows them before the move. A frozen rune moves an
 `check` holds a plan log against this count: spin_one.py asks it before a plan with 2消 goes on, because what the solver counts as a clear decides what is played.
 `keeps` does it for a wave that KEEPS colours (work order 170, `--keep`): no rune of them clears in any batch of the plan, and the move clears something.
 """
-from collections import namedtuple
+from collections import Counter, namedtuple
 import re
 
 LETTER = {'Water': 'w', 'Fire': 'f', 'Wood': 'g', 'Light': 'l', 'Dark': 'd', 'Heart': 'h'}
 FROZEN = '#'   # a rune without a colour: it can stand in no line
 KINDS = ('all', 'first', 'later')
+NOTHING = 'the move clears nothing'
 Batch = namedtuple('Batch', 'combos cells colours')   # colours: the letters of the runes that clear in it
 
 
@@ -177,4 +178,14 @@ def keeps(text, keep, want='', when='all', first_only=False):
         lost = set(keep) & set(batch.colours)
         if lost:
             return f'batch {number} clears runes that must stay: {_name("".join(lost), "all")}'
-    return None if found else 'the move clears nothing'
+    return None if found else NOTHING
+
+
+def left_to_clear(text, blocked, want='', when='all'):
+    """{letter: number} of the runes on the board of the log TEXT that could make a combo of the first batch: the colours that are not in BLOCKED and have runes enough for one line. Empty: a proof that
+    no path clears anything there (a path only moves the runes). None: the board of the log cannot be read."""
+    rows = _rows(text, 'BOARD_ROW')
+    if rows is None:
+        return None
+    counts, two = Counter(_letter(token) for token in rows.values()), twos_in(1, want, when)
+    return {colour: counts[colour] for colour in LETTER.values() if colour not in blocked and counts[colour] >= need(colour, two)}

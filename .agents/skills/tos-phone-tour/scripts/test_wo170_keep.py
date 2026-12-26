@@ -212,6 +212,18 @@ class Places(unittest.TestCase):
         source = (HERE / 'spin_one.py').read_text(encoding='utf-8')
         self.assertIn('first_batch_options(keep_first_batch(options))', source)
 
+    def test_a_path_that_clears_nothing_under_the_grid_is_no_path(self):
+        """The solver was asked for a first batch without the kept types, and a path of one step that clears nothing is such a one. It is refused with the words of the solver, and it is a proof only by count."""
+        for keep, more, says in (('wfgdh', '', 'ABORT=keep-too-few '), ('wfg', '', 'ABORT=keep nothing clears in this move'), ('wfg', '--first-wave-no=d,h,w,f,g', 'ABORT=keep-too-few '), ('wfg', '--no-solvable=d,h', 'ABORT=keep-too-few ')):
+            rows = 'wflwfd/flwfdw/wfdwfh/dgwfhw/gdgwfh'   # 2 Light, 5 Dark, 3 Hearts, and no line of three
+            with self.subTest(keep, more=more), self.assertRaises(turn.Stop) as stop:
+                spin_one.keep_counted(keep, [more] if more else [], log(rows, no=keep), only_first=True)
+            self.assertIn(says, str(stop.exception))
+            self.assertTrue(str(stop.exception).startswith('solver_refused:[TOS] '))
+        self.assertEqual(plan_replay.left_to_clear(log('wflwfd/flwfdw/wfdwfh/dgwfhw/gdgwfh'), 'wfg'), {'d': 5, 'h': 3})
+        self.assertEqual(plan_replay.left_to_clear(log('wflwfd/flwfdw/wfdwfh/dgwfhw/gdgwfh'), 'wfg', 'l', 'first'), {'d': 5, 'h': 3, 'l': 2})
+        self.assertEqual(plan_replay.left_to_clear(log('wflwfd/flwfdw/wfdwfh/dgwfhw/gdgwfh'), 'wfg', 'l', 'later'), {'d': 5, 'h': 3})
+
     def test_the_climb_under_the_grid_ends_at_once_when_every_type_is_kept(self):
         asked = []
 

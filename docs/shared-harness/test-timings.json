@@ -181,6 +181,7 @@
  "phone/test-combo-policy.js": 3,
  "phone/test-combo-112.js": 2,
  "phone/test-split-134.js": 102,
+ "phone/test-two-match-workers.js": 26.2,
  "phone/test-convert-start.js": 27,
  "phone/test-dissolve-later.js": 64.7,
  "phone/test-frozen-73.js": 21,

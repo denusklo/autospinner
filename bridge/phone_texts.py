@@ -87,8 +87,8 @@ LATER = {
     'another_enemy': 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again.',
     # work order 161 (issue #144): a rune that the owner set carries a mark that the tools name (the tool gives the code), and a picture with the square of a window of the app on it
     'owner_cell_mark': "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.",
-    'owner_cell_closed': 'The PC cannot play a rune with this mark. Play this turn by hand.',   # the same refusal for a cell that has `Don't touch` already
-    'owner_cell_grid': 'Under the green grid the PC takes no rune that you set. Play this turn by hand.',   # `grid_with_mark` of the tools (work order 164) for a plan with set cells
+    'owner_cell_closed': 'The PC cannot play a rune with this mark. Play this turn by hand.',   # the same refusal for a cell that has `Don't touch` already, and for a mark that this box does not open (board_pane.box_helps)
+    'owner_cell_grid': 'Under the green grid the PC takes no rune that you set. Clear them, then tap Plan.',   # `grid_with_mark` of the tools (work order 164) for a plan with set cells
     'overlay_on_frame': 'The board pane is on the picture. Close it, then tap Plan.',
 }
 

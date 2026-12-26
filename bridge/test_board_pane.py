@@ -210,6 +210,11 @@ class Words(unittest.TestCase):
                             ('owner_cell_mark:0,0 black-white: a black-and-white board', {(0, 0): 'black-white'}), ('owner_cell_mark', {}), ('unknown_or_special_cell:2,2', {})):
             self.assertEqual(bp.said(text), words)
             self.assertEqual(set(words.values()) - set(bp.WORDS), set())
+        # review 161B, N1: only `skull` alone and `brackets` alone are taken with "Don't touch"
+        for head, helps in (('1,1 skull', True), ('0,0 3,1 brackets', True), ('1,1 skull; 2,2 brackets', True), ('1,1 skull and brackets', False), ('1,1 skull; 2,2 dimmed', False), ('2,2 frozen', False), ('0,0 black-white', False), ('0,0 grid', False)):
+            self.assertIs(bp.box_helps(f'owner_cell_mark:{head}: the readers see a mark on a rune that the owner set. skull: taken only when the route does not touch it'), helps, head)
+        self.assertEqual([name for name, (free, _) in owner_cells.MARKS.items() if free], ['skull', 'brackets'])
+        self.assertIs(bp.box_helps('owner_cell_mark'), False)
         self.assertEqual(bp.field('f1', bp.Look(LETTERS, {(3, 3): '?', (1, 0): 'skull'}), {}, {})['marks'], {'1,0': 'skull', '3,3': '?'})
         self.assertEqual(list(bp.field('f1', bp.Look(LETTERS, {(3, 3): '?', (1, 0): 'skull'}), {}, {})['marks']), ['1,0', '3,3'])   # in the order of the board
 

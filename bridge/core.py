@@ -781,7 +781,7 @@ class Bridge:
                 self._log(s, f'{name} | guarded spin {" ".join(options)} | {name}.log')
                 answer = self._run_plan(s, name, options, second, f'full after {s.speed}', merged, flags, shots, received, icon)
         except Refusal as refusal:
-            if refusal.code == 'owner_cell_mark' and not any(cells.get(cell, ('', False))[1] for cell in refusal.cells):   # work order 161: `Tap Don't touch` is not true for a cell that has it already
+            if refusal.code == 'owner_cell_mark' and not (board_pane.box_helps(refusal.text) and any(cells.get(cell, ('', False))[1] for cell in refusal.cells)):   # work order 161: `Tap Don't touch` is not true for a cell that has it already, nor for a mark that this box does not open
                 refusal.why = Why('owner_cell_closed', refusal.text)
             elif refusal.code == 'grid_with_mark' and cells:   # with set cells this stop is always about them (spin_one.take_grid, before any reader): the text of the tool speaks of a mark
                 refusal.why, refusal.cells = Why('owner_cell_grid', refusal.text), list(cells)

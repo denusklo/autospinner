@@ -248,6 +248,14 @@ def said(text):
     return out
 
 
+def box_helps(text):
+    """True when `Don't touch` lets the tools take every rune of the TEXT of a stop `owner_cell_mark`: each one has ONE mark, and that mark refuses only a rune that the route may touch (owner_cells.MARKS:
+    `skull` and `brackets`). With each other mark that box loses the owner one more plan (review 161B, N1)."""
+    head = re.match(r'owner_cell_mark:(.*?): ', text)
+    marks = [re.sub(r'^(?:[0-5],[0-4] )+', '', one) for one in head[1].split('; ')] if head else []
+    return bool(marks) and all(one in owner_cells.MARKS and owner_cells.MARKS[one][0] for one in marks)
+
+
 def field(frame_id, seen, cells, known):
     """The field `reading` of an answer."""
     return dict(frame=frame_id, rows=list(seen.rows), marks={text_of(cell): seen.marks[cell] for cell in BOARD if cell in seen.marks}, cells=echo(cells),

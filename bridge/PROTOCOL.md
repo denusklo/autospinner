@@ -571,9 +571,9 @@ The owner sees what the PC reads on the board. He sets a rune that the PC does n
 |---|---|---|---|
 | `preview_only` | the session is in auto-wave | "Another path is possible in preview only." | `look` |
 | `frame_gone` | the service does not have this picture any more (180 s, another plan, a result) | "The PC does not have this picture any more. Plan again." | `new_plan` |
-| `owner_cell_mark` | a set cell with `touch: true` carries a mark that a reader of the tools names. `cells`: these cells | "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand." | `look` |
-| `owner_cell_mark` | the same for cells that all have `touch: false`, and the mark is not `skull` or `brackets` (or the whole board is closed: `black-white`, `dragon`, the outline of a shape) | "The PC cannot play a rune with this mark. Play this turn by hand." | `look` |
-| `grid_with_mark` | set cells on a board under the green grid 結界地型, with and without `touch`. `cells`: the set cells | "Under the green grid the PC takes no rune that you set. Play this turn by hand." | `look` |
+| `owner_cell_mark` | each refused cell has `touch: true` and ONE mark that `touch: false` opens: `skull` or `brackets`. `cells`: these cells | "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand." | `look` |
+| `owner_cell_mark` | a set cell carries another mark that a reader of the tools names, or two marks, with and without `touch` (also when the whole board is closed: `black-white`, `dragon`, the outline of a shape) | "The PC cannot play a rune with this mark. Play this turn by hand." | `look` |
+| `grid_with_mark` | set cells on a board under the green grid 結界地型, with and without `touch`. `cells`: the set cells | "Under the green grid the PC takes no rune that you set. Clear them, then tap Plan." | `look` |
 | `overlay_on_frame` | the square of the pane is on a picture of `plan`, `confirm`, `result` or `session/wave` | "The board pane is on the picture. Close it, then tap Plan." | `fresh_frame` |
 | every other stop of the tools | as without `cells` | as before | as before |
 

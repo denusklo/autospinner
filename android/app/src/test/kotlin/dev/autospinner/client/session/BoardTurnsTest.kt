@@ -480,7 +480,7 @@ class BoardTurnsTest {
         // under the green grid no rune of the owner counts, and a mark that the PC does not play at all does not play with Don't touch either: the text says so, and the bar does not send him back to the pane
         script("session/start" to START, "plan" to real("a rune with a mark that nobody names under the green grid"), "plan" to real("set cells under the green grid"), "session/stop" to "{}") {
             run(start, plan, open, type('w'), use, { v ->
-                assertEquals("W1 \u00B7 plain | Look at the game. Under the green grid the PC takes no rune that you set. Play this turn by hand.", bar(v))
+                assertEquals("W1 \u00B7 plain | Look at the game. Under the green grid the PC takes no rune that you set. Clear them, then tap Plan.", bar(v))
                 Tap.End
             })
         }

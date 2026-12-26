@@ -112,6 +112,7 @@ object Runes {
     fun hint(v: View): String = when {
         v.phase != Phase.IDLE || v.cells.isEmpty() || v.code in OTHER || !v.takes(Button.BOARD) -> ""
         v.board!!.reading!!.cells.filter { !it.touch }.map { it.cell }.containsAll(v.cells) -> ""
+        v.said?.contains(BY_HAND) == true -> "" // the PC says that no word about this rune helps (review 161B, N1: a frozen rune, for example, also before he taps Don't touch)
         v.read == null -> " $TO_SET"
         v.takes(Button.RULES) -> " $TO_SET_BEHIND"
         else -> ""
@@ -119,4 +120,7 @@ object Runes {
 
     /** The refusals with cells that no word about a rune opens: a decision about the shield, a shape, a skill that waits, locked runes, no path, another board, the green grid (PROTOCOL-NOTES-BOARD, the last rows of section 4). */
     private val OTHER = setOf("shield_decision", "shape_outline", "selection_prompt", "selection_prompt_maybe", "locked_runes_cleared", "no_plan", "board_changed", "same_move", "grid_with_mark")
+
+    /** The end of a text of the PC for which the pane has no answer. "Tap Don't touch, or play this turn by hand." is no such text. */
+    private const val BY_HAND = "Play this turn by hand."
 }

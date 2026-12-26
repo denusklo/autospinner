@@ -174,6 +174,10 @@ class BoardPresenterTest {
         assertEquals("A rune is not known. Look at the red cells. Tap Board to set it.", line("unknown_rune", HandBoard.UNKNOWN))
         for (code in listOf("answer_missing", "owner_cell_mark", "mark_colour_unreadable", "a_code_of_next_year")) assertEquals(code, "A text. Tap Board to set it.", line(code, "A text."))
         assertEquals("a refusal without a short text", "a text of the tools [a_code] Tap Board to set it.", line("a_code", null))
+        // review 161B, N1: for most marks Don't touch does not help, and the text says so at once. Then the bar does not send him to the pane
+        val closed = "The PC cannot play a rune with this mark. Play this turn by hand."
+        val opens = "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand."
+        assertEquals(listOf(closed, "$opens Tap Board to set it."), listOf(closed, opens).map { line("owner_cell_mark", it) })
         // Enemy read has the eighth place: the key Board is behind Strategy
         assertEquals("${HandBoard.UNKNOWN} Tap Strategy, then Board, to set it.", line("unknown_rune", HandBoard.UNKNOWN, read = noRule))
         assertEquals("no way to the key: no hint", HandBoard.UNKNOWN, line("unknown_rune", HandBoard.UNKNOWN, read = noRule, listed = false))

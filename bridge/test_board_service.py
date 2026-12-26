@@ -283,8 +283,8 @@ class Cells(Pane):
         self.assertNotIn('GO given', self.log())
 
     def test_a_named_mark(self):
-        """The word of the reading is the name with which the tool refuses the set cell. With "Don't touch" a skull is taken and the route keeps out; a frozen rune and a glow are not, and then the text does not
-        send the owner to the box that he has ticked already."""
+        """The word of the reading is the name with which the tool refuses the set cell. With "Don't touch" a skull is taken and the route keeps out; a frozen rune and a glow are not, so the text does not send
+        the owner to that box, before he has ticked it and after it (review 161B, N1)."""
         for board, at, letter, word, taken in ((FROZEN, '1,3', 'f', 'frozen', False), (GLOW, '3,0', 'l', 'glow', False), (SKULL, '4,1', 'w', 'skull', True)):
             with self.subTest(word):
                 self.app.start()
@@ -292,7 +292,7 @@ class Cells(Pane):
                 self.assertEqual(first['reading']['marks'], {at: word})
                 answer = self.set(first, cell(at, letter))
                 refused = self.refused(answer, 'owner_cell_mark')
-                self.assertEqual((refused['cells'], refused['again'], refused['phone']), ([at], 'look', phone_texts.LATER['owner_cell_mark']))
+                self.assertEqual((refused['cells'], refused['again'], refused['phone']), ([at], 'look', phone_texts.LATER['owner_cell_mark' if taken else 'owner_cell_closed']))
                 self.assertIn(f'owner_cell_mark:{at} {word}: ', refused['text'])
                 self.assertEqual((answer['reading']['marks'], answer['reading']['cells']), ({at: word}, [cell(at, letter)]))
                 answer = self.set(first, cell(at, letter, False))
@@ -310,11 +310,11 @@ class Cells(Pane):
             first = self.app.plan(tb.frame(board))
             self.assertEqual(first['reading']['rows'][int(at[2])][int(at[0])], 'l' if before else 'g')
             self.assertEqual(first['reading']['marks'].get(at), (before or {}).get(at))
-            for touch, text in ((True, 'owner_cell_mark'), (False, 'owner_cell_closed')):
+            for touch in (True, False):
                 with self.subTest(at, touch=touch):
                     answer = self.set(first, cell(at, 'l', touch))
                     refused = self.refused(answer, 'owner_cell_mark')
-                    self.assertEqual((refused['cells'], refused['phone']), ([at], phone_texts.LATER[text]))
+                    self.assertEqual((refused['cells'], refused['phone']), ([at], phone_texts.LATER['owner_cell_closed']))
                     self.assertIn(f'owner_cell_mark:{at} dimmed: ', refused['text'])
                     self.assertEqual(answer['reading'], dict(first['reading'], marks={**first['reading']['marks'], at: 'dimmed'}, cells=[cell(at, 'l', touch)]))
             other = self.set(first, cell(at, 'f'))   # directly after the stop, with another colour
@@ -334,13 +334,13 @@ class Cells(Pane):
         self.refused(first, 'unknown_rune')
         self.assertEqual((first['reading']['marks'], first['reading']['rows'][2]), (dict.fromkeys(at, 'unclear'), LETTERS[2][0] + '???' + LETTERS[2][4:]))
         self.assertIs(owner_cells.MARKS['unclear'][0], False)
-        for touch, text in ((True, 'owner_cell_mark'), (False, 'owner_cell_closed')):
+        for touch in (True, False):
             for cells in (at, at[1:2]):
                 with self.subTest(cells, touch=touch):
                     given = [cell(one, 'h', touch) for one in cells]
                     answer = self.set(first, *given)
                     refused = self.refused(answer, 'owner_cell_mark')
-                    self.assertEqual((refused['cells'], refused['phone'], refused['again']), (cells, phone_texts.LATER[text], 'look'))
+                    self.assertEqual((refused['cells'], refused['phone'], refused['again']), (cells, phone_texts.LATER['owner_cell_closed'], 'look'))
                     self.assertTrue(refused['text'].startswith('owner_cell_mark:' + '; '.join(f'{one} unclear' for one in cells) + ': '), refused['text'])
                     self.assertIn(f'unclear: not taken ({owner_cells.MARKS["unclear"][1]})', refused['text'])
                     self.assertEqual(answer['reading'], dict(first['reading'], cells=given))

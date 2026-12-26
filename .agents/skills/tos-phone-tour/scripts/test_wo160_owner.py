@@ -181,6 +181,8 @@ class Argument(unittest.TestCase):
         self.assertEqual(rules.log_lines(cells, looks, {(0, 4): 'Dark'}),
                          ['OWNER_CELL 3,1 Heart: set by the owner in the app, for this plan only; the PC reads Badge?Heart/Fire',
                           'OWNER_CELL 0,4 Water (not touched): set by the owner in the app, for this plan only; the PC reads Dark, marks: skull'])
+        self.assertTrue(rules.log_lines({(3, 1): ('h', True)}, {(3, 1): rules.Look('Heart', ())}, {})[0].endswith('the PC reads Heart (not sure)'))
+        self.assertTrue(rules.log_lines({(3, 1): ('h', True)}, {(3, 1): rules.Look('plain', ())}, {})[0].endswith('the PC reads plain'))
 
 
 class Names(unittest.TestCase):

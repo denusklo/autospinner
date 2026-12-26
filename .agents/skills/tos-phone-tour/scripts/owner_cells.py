@@ -35,7 +35,7 @@ MARKS = {
     'ice': (False, 'a look of ice, or a bomb (the reader names both `#`): what a dissolving bomb does was never seen'),
     'shield': (False, 'the rule of the wave counts each shielded rune; a plain colour would hide it from that count'),
     'sticky': (False, 'its glow moves: 0 of 4 recorded cells had the same pixels on the capture before the touch'),
-    'shot': (False, 'no answer of the user for this state, and the beam moves'),
+    'shot': (False, 'a touch stops the move, and no answer of the user exists for this state'),
     'shocked': (False, 'its light moves (0 of 15 recorded cells had the same pixels on the capture before the touch), and the enemy skill can ask for a later batch'),
     'glow': (False, 'a glow that no reader explains: a sticky rune, a shocked one, or an effect'),
     'no-entry': (False, 'its colour dissolves in no batch'),
@@ -169,7 +169,7 @@ def log_lines(owner, looks, plain):
     for cell in in_order(owner):
         letter, touch = owner[cell]
         look = looks[cell]
-        read = plain.get(cell) if look.label == 'plain' else look.label
-        out.append(f'OWNER_CELL {cell[0]},{cell[1]} {NAMES[letter]}{"" if touch else " (not touched)"}: set by the owner in the app, for this plan only; the PC reads {read or look.label}'
+        read = plain.get(cell) or look.label if look.label == 'plain' else look.label + (' (not sure)' if look.label in NAMES.values() else '')   # a colour that is far from every known one is flagged too
+        out.append(f'OWNER_CELL {cell[0]},{cell[1]} {NAMES[letter]}{"" if touch else " (not touched)"}: set by the owner in the app, for this plan only; the PC reads {read}'
                    + (f', marks: {", ".join(look.marks)}' if look.marks else ''))
     return out

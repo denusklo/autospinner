@@ -195,10 +195,16 @@ def table_stops():
           [(by, look, seen, len(v), len({x[1] for x in v}), counted(x[2] for x in v)) for (by, look, seen), v in sorted(groups.items(), key=lambda kv: (kv[0][0], -len(kv[1])))])
 
 
+def marks_at(data, frame, cell):
+    """The marks that I see at CELL of FRAME, without what plays as its colour (an enhanced rune, a race badge)."""
+    board = [mark for mark, where in data['boards'][frame['board']]['marks'].items() if where == 'all' or cell in where]
+    return [m for m in dict.fromkeys(board + [m for stop in frame['stops'] if stop[0] == cell for m in stop[4]]) if m not in ('enhanced', 'badge', 'dragon')]
+
+
 def table_after(rows):
     data = truth()
-    marks = {f['name']: {s[0]: s[4] for s in f['stops']} for f in data['frames']}
-    boards = {f['name']: f['board'] for f in data['frames']}
+    named = {f['name']: f for f in data['frames']}
+    boards = {name: f['board'] for name, f in named.items()}
     kind = lambda row: ('a path, go of the early gate and on the recorded capture' if row['early'] == 'go' and row['live'] == 'go' and row['recorded'] else   # noqa: E731
                         'a path, go of the early gate and on the planning capture again (no other was kept)' if row['early'] == 'go' and row['live'] == 'go' else
                         'a path and go of the early gate; the recorded capture is refused' if row['early'] == 'go' else 'a path; the early gate refuses' if row['end'] == 'path' else f'no path: {row["left"]}')
@@ -208,7 +214,7 @@ def table_after(rows):
     table(f'The {len(rows)} frames ({len({boards[r["name"]] for r in rows})} boards) with the true colours of the owner', ('end', 'frames', 'boards'), [(k, len(v), len({boards[r['name']] for r in v})) for k, v in sorted(groups.items(), key=lambda kv: -len(kv[1]))])
     lines = []
     for row in rows:
-        special = {c: [m for m in marks[row['name']].get(c, []) if m not in ('enhanced', 'badge', 'dragon')] for c in row['set']}
+        special = {c: marks_at(data, named[row['name']], c) for c in row['set']}
         lines.append((row['name'], ' '.join(f'{c}:{v}' for c, v in row['set'].items()) or '-', '; '.join(f'{c} {" and ".join(m)}' for c, m in special.items() if m) or '-', kind(row), (row['text'] or (row['live'] if row['live'] != 'go' else '') or '')[:230]))
     table('Each frame', ('frame', 'the set', 'a mark that I see on a set rune', 'end', 'the text that is left'), lines)
 

@@ -3,7 +3,8 @@ cell check and the gate are the real ones. No recordings of the phone, no saved 
 
   Words       what a refusal says, read from texts that the tools themselves make here
   Recorded    which planning frames of a run folder count, and how often
-  Copy        the copy of the saved answers: the real ones are refused, and no writer of the tools can reach them
+  Copy        the copy of the saved answers: the real ones are refused under each name, also as the place of an output file, a copy with a link in it is refused, and no writer of the tools can reach
+              the real ones
   Opened      an answer for the named cell and the plan again: which stops it opens, and which it does not. Since the merge of work orders 145 and 148 (round 2 of this order): the stand-in of the
               policy is at the place where the readers ask the policy, and the real mark guard decides after it (a clean rune of the user for this look, no flag of the reader)
   Learned     point 5 of the order: what a CONFIRMED answer changes for the cell check (turn.ordinary) of another board
@@ -16,6 +17,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -111,6 +113,14 @@ def no_guard():
     return stack
 
 
+def spellings(folder):
+    """Other names that the system takes for FOLDER, and that Path.resolve keeps: the four of review 165 (L1). Windows: `\\\\?\\` in front, and the share of the drive. The Mac: another case, and the data
+    volume in front. Only the names that this machine knows."""
+    folder = str(Path(folder).resolve())
+    names = [f'\\\\?\\{folder}', f'\\\\localhost\\{folder[0]}${folder[2:]}'] if os.name == 'nt' else [folder.swapcase(), f'/System/Volumes/Data{folder}']
+    return [Path(name) for name in names if os.path.isdir(name)]
+
+
 def content(folder):
     return {p.relative_to(folder).as_posix(): sha256(p.read_bytes()).hexdigest() for p in Path(folder).rglob('*') if p.is_file()}
 
@@ -203,40 +213,134 @@ class Copy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no copy there'), et.answers_from(self.tmp):
             self.fail('an empty folder was taken')
 
-    def test_the_tool_refuses_the_real_answers_before_it_writes(self):
-        """Work order 165: the reason why two source scans of work order 145 (phone/tools/test_judge_145_app.py and test_judge_145_r2.py) let this ONE file of the bridge ask board_answers and call a
-        writer of the store: it works on a copy. A made-up checkout stands for the real one, and review_queue.real_stores finds its store as it finds the real one. Each command that takes a store,
-        and --copy, with the folder of this store, the store, a folder in it, and a folder whose `review` is a link to it: refused, the service does not start, and not one file or folder is new, changed or gone."""
-        real = store(self.tmp / 'home' / 'phone' / 'datasets')
-        linked, rows, out = self.tmp / 'linked', self.tmp / 'rows.jsonl', self.tmp / 'out.jsonl'
-        linked.mkdir()
-        rows.write_text(json.dumps(dict(name='a', file='a.raw', code='unknown_rune', cells=[['0,0', 'Fire']])) + '\n', encoding='utf-8')
-        try:
-            os.symlink(real, linked / 'review', target_is_directory=True)
-        except OSError:   # Windows gives a symbolic link to an administrator only, and a junction to everybody
-            import _winapi
-            _winapi.CreateJunction(str(real), str(linked / 'review'))
-        self.addCleanup(lambda: os.unlink(linked / 'review'))
+    def checkout(self):
+        """A made-up checkout stands for the real one, and review_queue.real_stores finds its store as it finds the real one. The main folder that --copy reads is made up too. No service starts
+        (`self.desk` stands for it). A test that starts with this never names the real answers of the user. Returns the store."""
+        real, main = store(self.tmp / 'home' / 'phone' / 'datasets'), store(self.tmp / 'main' / 'phone' / 'datasets')
+        for review in (real, main):
+            (review.parent / 'labelled').mkdir()
+            (review.parent / 'labelled' / 'labels.csv').write_text('sample\n', encoding='utf-8')
+        self.rows, self.out = self.tmp / 'rows.jsonl', self.tmp / 'out.jsonl'
+        self.rows.write_text(json.dumps(dict(name='a', file='a.raw', code='unknown_rune', cells=[['0,0', 'Fire']])) + '\n', encoding='utf-8')
         self.enterContext(patch.dict(os.environ))
         for owner, name in ((et, 'quiet'), (replay_session, 'use_main_folder_data')):   # they change this process: its priority, its environment
             self.enterContext(patch.object(owner, name))
-        store(self.tmp / 'main' / 'phone' / 'datasets')
-        self.enterContext(patch.object(replay_session, 'main_folder', lambda: self.tmp / 'main'))   # where --copy takes the answers from: made up here too
+        self.enterContext(patch.object(replay_session, 'main_folder', lambda: self.tmp / 'main'))
         self.enterContext(patch.object(review_queue, 'REPO', self.tmp / 'home'))
         self.assertEqual(review_queue.real_stores(), {real.resolve()})
-        there = lambda: (content(self.tmp), sorted(self.tmp.rglob('*')))   # noqa: E731  (every file with its bytes, and every folder)
-        desk, before = self.enterContext(patch.object(et, 'Desk')), there()
-        for folder in (real.parent, real, real / 'items', real / 'items' / 'new', linked):
-            for command in ('--frames', '--answers', '--saved', '--time', '--copy'):
-                with self.subTest(command, folder=folder.relative_to(self.tmp).as_posix()):
-                    typed = [command, str(folder)] if command == '--copy' else [command, str(rows), '--store', str(folder), '--out', str(out)]
-                    with self.assertRaisesRegex(ValueError, 'names the real answers of the user'):
-                        et.main(typed)
-                    self.assertEqual(there(), before)
-        desk.assert_not_called()
+        self.desk = self.enterContext(patch.object(et, 'Desk'))
+        return real
+
+    def there(self):
+        """Every file with its bytes, and every folder."""
+        return content(self.tmp), sorted(self.tmp.rglob('*'))
+
+    def link(self, path, to):
+        """A link at PATH to TO. Windows gives a symbolic link to an administrator only, and a junction (to a folder) to everybody. False: no link, this Windows gives none to a file."""
+        try:
+            os.symlink(to, path, target_is_directory=to.is_dir())
+        except OSError:
+            if not to.is_dir():
+                return False
+            import _winapi
+            _winapi.CreateJunction(str(to), str(path))
+        self.addCleanup(lambda: os.unlink(path))
+        return True
+
+    def refused(self, folder, words, commands=('--frames', '--answers', '--saved', '--time', '--copy')):
+        """Each of COMMANDS with the store FOLDER: refused with WORDS, the service does not start, and not one file or folder is new, changed or gone."""
+        before = self.there()
+        for command in commands:
+            with self.subTest(command, folder=str(folder)):
+                typed = [command, str(folder)] if command == '--copy' else [command, str(self.rows), '--store', str(folder), '--out', str(self.out)]
+                with self.assertRaisesRegex(ValueError, words):
+                    et.main(typed)
+                self.assertEqual(self.there(), before)
+        self.desk.assert_not_called()
+
+    def test_the_tool_refuses_the_real_answers_before_it_writes(self):
+        """Work order 165: the reason why two source scans of work order 145 (phone/tools/test_judge_145_app.py and test_judge_145_r2.py) let this ONE file of the bridge ask board_answers and call a
+        writer of the store: it works on a copy. Each command that takes a store, and --copy, with the folder of the real store, the store, a folder in it, a new folder in it, a folder whose `review` is
+        a link to it, and the store that --copy reads (review 165, L3: a copy of the tree without its `.git` file knows that one through git only)."""
+        real = self.checkout()
+        linked = self.tmp / 'linked'
+        linked.mkdir()
+        self.link(linked / 'review', real)
+        for folder in (real.parent, real, real / 'items', real / 'items' / 'new', linked, self.tmp / 'main' / 'phone' / 'datasets'):
+            self.refused(folder, 'names the real answers of the user')
         copy = store(self.tmp / 'copy')   # the control: a copy is taken
         with et.answers_from(copy.parent) as review:
             self.assertEqual(review, copy.resolve())
+
+    def test_another_spelling_of_the_real_answers_is_refused(self):
+        """Review 165, L1: names say nothing, the system decides. First a name that differs on each system: the store of the list is known by a link, so no name of the folder is in the list."""
+        real = self.checkout()
+        self.link(self.tmp / 'alias', real.parent)
+        with patch.object(review_queue, 'real_stores', lambda: {self.tmp / 'alias' / 'review'}):
+            for folder in (real.parent, real / 'items' / 'new'):
+                self.refused(folder, 'names the real answers of the user')
+        names = spellings(real.parent)
+        if os.name == 'nt' or sys.platform == 'darwin':
+            self.assertGreaterEqual(len(names), 1)
+        for folder in names:
+            self.assertNotEqual((folder / 'review').resolve(), real.resolve())   # by its name it is another folder
+            self.refused(folder, 'names the real answers of the user')
+
+    def test_a_copy_with_a_link_in_it_is_refused(self):
+        """Review 165, M1: a copy that a person made by hand, with a link at any place. It does not matter where the link leads."""
+        real = self.checkout()
+        (real / 'items' / 'one').mkdir()
+        other = store(self.tmp / 'other')
+        links = [('review/items', real / 'items'), ('review/questions', real / 'questions'), ('review/items/one', real / 'items' / 'one'), ('labelled', real.parent / 'labelled'),
+                 ('review/items', other / 'items'), ('review', other), ('review/labels.csv', real / 'labels.csv')]
+        for number, (name, to) in enumerate(links):
+            copy = store(self.tmp / f'copy{number}').parent
+            place = copy / name
+            if place.is_dir():
+                shutil.rmtree(place)
+            place.unlink(missing_ok=True)
+            if self.link(place, to):
+                self.refused(copy, 'is a link, and this tool writes and deletes in a copy', ('--frames', '--answers', '--saved', '--time'))
+
+    def test_what_a_link_in_a_copy_did(self):
+        """The reason for the test above, with the look for links taken out: at the end of a run `clear` deletes in the real store the question that the user asked in that time, and through a linked sheet
+        it takes back his answer."""
+        real = self.checkout()
+        copy = store(self.tmp / 'copy')
+        shutil.rmtree(copy / 'items')
+        self.link(copy / 'items', real / 'items')
+        (copy / 'labels.csv').unlink()
+        sheet = self.link(copy / 'labels.csv', real / 'labels.csv')
+        if not sheet:
+            shutil.copyfile(real / 'labels.csv', copy / 'labels.csv')
+        with patch.object(et, 'links_in', lambda folder: iter(())), et.answers_from(copy.parent) as review:
+            answers = et.Answers(review, self.tmp)
+            (real / 'items' / 'asked-by-the-user').mkdir()
+            with (real / 'labels.csv').open('a', encoding='utf-8') as labels:
+                labels.write('answered-by-the-user\n')
+            answers.clear()
+        self.assertFalse((real / 'items' / 'asked-by-the-user').exists())
+        self.assertEqual('answered-by-the-user' in (real / 'labels.csv').read_text(encoding='utf-8'), not sheet)
+        with self.assertRaisesRegex(ValueError, 'is a link'), et.answers_from(copy.parent):
+            self.fail('a copy with a link was taken')
+
+    def test_no_command_puts_its_rows_into_the_real_answers(self):
+        """Review 165, L2: --list and --out are files that the operator names. `--list` made the sheet of the answers empty, and `--out` put foreign lines into the store."""
+        real = self.checkout()
+        copy = store(self.tmp / 'copy').parent
+        self.enterContext(patch.object(et, 'listed', lambda shots: []))
+        before = self.there()
+        files = [real / 'labels.csv', real / judge_store.STORE, real / 'items' / 'new.jsonl', real.parent / 'labelled' / 'labels.csv', *(folder / 'review' / 'labels.csv' for folder in spellings(real.parent))]
+        for file in files:
+            for typed in (['--list', str(file)], *([command, str(self.rows), '--store', str(copy), '--out', str(file)] for command in ('--frames', '--answers', '--saved', '--time'))):
+                with self.subTest(typed[0], file=str(file)):
+                    with self.assertRaisesRegex(ValueError, f'{"--list" if typed[0] == "--list" else "--out"} names a file in the real answers of the user'):
+                        et.main(typed)
+                    self.assertEqual(self.there(), before)
+        self.desk.assert_not_called()
+        with patch('builtins.print'):   # the control: a file at another place is written
+            et.main(['--list', str(self.out)])
+        self.assertEqual(self.out.read_text(encoding='utf-8'), '')
 
     def test_no_writer_of_the_tools_reaches_the_real_answers(self):
         review, before = store(self.tmp), known_states.REVIEW

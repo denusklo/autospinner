@@ -11,6 +11,7 @@
 --part I/N does every N-th line; each part that runs at the same time needs a copy of its own. --seconds S takes no new frame after S seconds, and the same command again goes on where it stopped (it
 skips the frames of --out). All processes run below normal priority.
 --without leaves saved answers out of the copy (the start of each ID): what would be open if the user had not given them?
+The real answers of the user are refused as DIR and as the place of the LIST that --list writes and of the --out file, under each spelling of their path. A copy with a link in it is refused too.
 
 An answer here is what the design of the editor (section 4.2) gives to an answer of the app: a provisional record for one cell of the planning frame, with the colour that the reader gave, normal or
 enhanced, and no special handling. The record names a model of judge-policy.json (a judge record: it counts store-wide, as when the table was made; a record of the source `app` of work order 145
@@ -72,12 +73,44 @@ POLICY = 'base_decide'                       # the function of judge_store that 
 
 
 # ---- the copy of the saved answers ---------------------------------------------------------------------------------------------------
+def same_place(one, other):
+    """True when both names give one folder. The system says it (os.path.samefile), not the names: Path.resolve keeps `\\\\?\\` and the share `\\\\localhost\\C$` of Windows, and another case or
+    `/System/Volumes/Data` in front on the Mac (review 165, L1). For a folder that is not there yet, only its name can decide."""
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return Path(one) == Path(other)
+
+
+def in_real_answers(path):
+    """True when PATH, a file or a folder, also a new one, is a folder with the real answers of the user, lies in one, or holds one. These are `review` and `labelled` of this checkout and of its main
+    folder (review_queue.real_stores), and of the folder that --copy reads: replay_session.main_folder asks git, so it finds that one from a copy of the tree without its `.git` file too (L3)."""
+    path = Path(path).resolve()
+    stores = {*review_queue.real_stores(), (replay_session.main_folder() / 'phone' / 'datasets' / 'review').resolve()}
+    real = [folder for store in stores for folder in (store, store.parent / 'labelled')]
+    return any(same_place(here, folder) for folder in real for here in (path, *path.parents)) or any(same_place(path, above) for folder in real for above in folder.parents)
+
+
+def links_in(folder):
+    """FOLDER when it is a link (a symbolic link, or a junction of Windows), else each link in it, at any place. No link is followed."""
+    folder = Path(folder)
+    if folder.is_symlink() or folder.is_junction():
+        yield folder
+    elif folder.is_dir():
+        for name in folder.iterdir():
+            yield from links_in(name)
+
+
 def no_real_store(folder, words):
-    """`review` in FOLDER, with every link followed. A ValueError with WORDS when it is a real store of the answers of the user, lies in one, or holds one (review_queue.real_stores). Each command
-    that reads or writes a store asks this before it writes anything: `copy_store` and `answers_from`."""
+    """`review` in FOLDER, with every link followed. A ValueError with WORDS when it is a real store of the answers of the user, lies in one, or holds one (in_real_answers). A ValueError too when the
+    copy holds a link at any place (review 165, M1): through a link at `items` or `questions` the tool wrote its questions into the real store, and Answers.clear deleted there what was new, also a
+    question of the user. A copy that --copy makes has no link. Each command that reads or writes a store asks this before it writes anything: `copy_store` and `answers_from`."""
     review = (Path(folder) / 'review').resolve()
-    if any(review == real or real in review.parents or review in real.parents for real in review_queue.real_stores()):
+    if in_real_answers(review):
         raise ValueError(words)
+    link = next((found for name in ('review', 'labelled') for found in links_in(Path(folder) / name)), None)
+    if link:
+        raise ValueError(f'{link} is a link, and this tool writes and deletes in a copy: take a copy that --copy made (it has no link)')
     return review
 
 
@@ -689,6 +722,9 @@ def main(argv=None):
     p.add_argument('--most', type=int, default=MOST, help='with --answers: the most answers in a row for one frame (a board can ask for 30 cells, one after the other)')
     p.add_argument('--seconds', type=float, default=float('inf'), help='take no new frame after this time; the same command again goes on there')
     a = p.parse_args(argv)
+    for option, file in (('--list', a.list), ('--out', a.out)):   # review 165, L2: these two are files that the operator names
+        if file and in_real_answers(file):
+            raise ValueError(f'{option} names a file in the real answers of the user: give a file outside of them')
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     if a.tables:
         tables([row for path in a.tables for row in rows_of(path)])

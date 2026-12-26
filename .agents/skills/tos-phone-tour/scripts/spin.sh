@@ -35,6 +35,7 @@ while (( $# )); do
     --total-combos) pattern="^(0?[1-9]|[1-9][0-9])[+]$|^max$" ;;   # work order 70: combos of ALL waves of the drag, not the first batch
     --combo-policy) pattern='^(auto|off)$' ;;
     --first-wave-no|--first-wave-have|--first-wave-have-enhanced|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;
+    --2-match) pattern="^($letters|$color(,$color)*)$" ;;   # work order 168: 2消, the colours that the team clears in twos, in every batch
     --shield-rule) pattern='^(clear_all|keep_one|keep:[1-9]|clear_none)$' ;;   # work order 74: the decision of the wave for the glass-shield (加護) runes
     --stop-rows) pattern='^[0-4](,[0-4]){0,4}$' ;;
     --stop-cell|--enhanced-cell) pattern='^[0-5],[0-4](\+[0-5],[0-4]){0,29}$' ;;
@@ -73,7 +74,7 @@ fi
 mech=0; for k in --l-groups --squares --colour-runes; do if has "$k"; then mech=$((mech+1)); fi; done
 if (( mech > 1 )); then die 'Use one of --l-groups, --squares, --colour-runes.'; fi
 if (( mech == 1 )); then
-  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky; do
+  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --2-match --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky; do
     ! has "$k" || die "A mechanic target is solved alone: remove $k."
   done
 fi

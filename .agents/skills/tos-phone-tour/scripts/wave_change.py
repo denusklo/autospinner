@@ -192,7 +192,9 @@ def sub_wave(old, now, moved=True):
 
 
 def show_bar(value, limits, width):
-    """The active bar of an enemy as text: its number (`91%`), else what its limits say (`58-66%`), else `?`."""
+    """The active bar of an enemy as text: its number (`91%`), else what its limits say (`58-66%`), else `?`. A bar that is surely below full never shows `100%` (333 of 334 columns is 99.7 percent)."""
+    if value == 100 and limits is not None and limits[1] < width:
+        return '99%'
     if value != '?' or limits is None:
         return '?' if value == '?' else f'{value}%'
     return f'{min(100, 100 * limits[0] // width)}-{min(100, -(-100 * limits[1] // width))}%'

@@ -135,6 +135,11 @@ class Limits(unittest.TestCase):
                          [(False, True), (True, True), (False, False), (False, False)])
         two_bars = base.veil(drag.raw_frame(base.frame(bars='two_a81')))
         self.assertRegex(rules.hp_text(rules.bars(two_bars)), r'\A8[01]%\+100%\Z')
+        almost = shot(100)   # the last column that the tools count, and the four behind it, are empty (pot-1217, bm3): 99.7 percent, which is 100 rounded
+        x0, x1, _ = enemy.hp_bars(almost)[0]
+        almost[447:451, x1 - 1:x1 + 4] = (12, 13, 12)
+        self.assertEqual((enemy.hp_text(almost), bar_ends.read(almost)[0][2], rules.hp_text(rules.bars(almost)), rules.hp_text(rules.bars(shot(100)))), ('100%', 100, '99%', '100%'))
+        self.assertTrue(wave_look.is_same(wave_look.judge_frames(shot(100), turned(almost), near=True)))
 
 
 class Rule(unittest.TestCase):

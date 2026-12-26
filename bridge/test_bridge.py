@@ -1228,7 +1228,7 @@ class WaveRules(Http):
         found = self.app.get('options')
         self.assertEqual((found['service'], found['protocol'], found['options']), ('bridge', 1, options.listing('full')))
         self.assertEqual([entry['id'] for entry in found['options']['wave']], ['--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--shield-rule',
-                                                                                    '--l-groups', '--max-moves', '--move-time-ms'])
+                                                                                    '--l-groups', '--overlay', '--max-moves', '--move-time-ms'])
         for path in ('/v1/options', '/v1/health'):   # the token, as every call
             self.app.http.request('GET', path)
             reply = self.app.http.getresponse()

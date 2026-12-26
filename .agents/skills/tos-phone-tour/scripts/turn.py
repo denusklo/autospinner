@@ -2759,6 +2759,11 @@ def defender_flags(a, frame, record, seen, adb=None):
         if clash:   # review 90 round 1 (M): the name and the icon ask for different demands (毛倡妓: clear-all by the icon, first-wave-no by the text)
             raise Stop(f'plan_handoff:defender_list_conflict:{listed["key"]}: the entry says {" ".join(listed["move"]["flags"])} and the icon reading adds {" ".join(clash)}; '
                        'the icon is not the rule: play this wave with spin.sh and the flags of the entry, and KEEP every --total-combos=N+ of a side mark in the command (it is an added demand)')
+        second = defender_list.second_rule(listed, reading.flags)
+        if second:   # issue #110: the entry (`--sticky`) names no demand of the move, the icon has a second mark with one
+            raise Stop(f'plan_handoff:defender_list_conflict:{listed["key"]}: the entry says only {" ".join(listed["move"]["flags"])}, and the icon reading adds {" ".join(second)}, the rule of a second mark: '
+                       f'no such wave was recorded. Read the enemy text and play this wave with spin.sh --defender NAME {" ".join([*listed["move"]["flags"], *second])}: type the rule of the icon too, '
+                       'and every --total-combos=N+ of a side mark')
         listed_stop = defender_list.stop_text(listed, ('--sticky',) if getattr(a, 'sticky', False) else ()) if listed is not None else None   # work order 127 round 2: the sticky entry goes on only with --sticky
         if listed_stop:
             raise Stop(listed_stop)

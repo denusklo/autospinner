@@ -260,9 +260,12 @@ def contradicts(e, icon_flags):
     """The flags of an icon reading that disagree with a NAMED entry: the entry says what the move must do, and an icon flag of another kind of demand (毛倡妓: the icon
     adds --clear-all=l, the entry says --first-wave-no=l) would plan the opposite. [] when the entry has no flags (it says nothing about the target) or they agree. Review 90 round 1 (M).
     Work order 118 (review 90 round 2): the same flag with ANOTHER VALUE is a clash too (月讀 says --first-wave-no=d, the icon reads --first-wave-no=l). A placeholder of the entry (X, N, N+) names no
-    value and never clashes."""
+    value and never clashes.
+    Issue #110: an option of the tools (`--sticky`) is no demand of the move, so it clashes with no icon flag (see second_rule)."""
     said = {}
     for f in e['move']['flags']:
+        if f in TOOL_OPTIONS:
+            continue
         name, _, value = f.partition('=')
         said.setdefault(name, set()).add(value)
     if not said:
@@ -275,6 +278,12 @@ def contradicts(e, icon_flags):
         if name not in said or not any(re.search(r'\b[XN]\b', v) or set(v.split(',')) == set(value.split(',')) for v in said[name]):
             out.append(f)
     return out
+
+
+def second_rule(e, icon_flags):
+    """Issue #110: the demands of an icon reading beside a NAMED entry that says only an option of the tools (`--sticky`): the rule of a second mark of that wave. The entry does not know this rule, so
+    turn.py stops and says that it must be typed too. No such wave was recorded. [] for every other entry."""
+    return [f for f in icon_flags if f.partition('=')[0] in TARGET_FLAGS] if needs(e) and set(e['move']['flags']) <= set(TOOL_OPTIONS) else []
 
 
 def needs(e):

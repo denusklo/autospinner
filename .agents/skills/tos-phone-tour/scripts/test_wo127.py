@@ -10,7 +10,10 @@ Every newly accepted case has its negative tests here:
   a glass rune under GO or END, the spark on a red rune       Glass
   a no-entry sign over a 淨化印記 rune                          SignTest
 Round 2 (review 127): the sticky defender by its name (Medium 1)   StickyDefender; the Low rows that were closed   Round2
+Issue #110: a second mark beside the sticky icon   StickyDefender; the capture before the touch, through both tools to the touch-down on the fake phone   SendGuards
 """
+import contextlib
+import io
 from pathlib import Path
 import re
 import sys
@@ -26,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / 'phone' / 'tools'))
 import drag
+import fake_device
 import marks
 import special_cells
 import spin_one
@@ -743,6 +747,66 @@ class StickyDefender(unittest.TestCase):
             self.assertEqual(named['icon_stop_opened'], read['icon_stop_opened'])
             with self.assertRaisesRegex(Stop, r'plan_handoff:defender_skill:sticky: .*--sticky'):
                 turn.defender_flags(self.loop(None, False), self.icon(), {}, {}, None)   # the icon alone still stops, and its reason names the option
+
+
+    def test_a_second_mark_beside_the_sticky_icon_stops_and_its_rule_must_be_typed_too(self):
+        """Issue #110: the entry says `--sticky` and nothing about the runes. The text of the stop named only the flags of the entry, so the rule of the second mark was lost in the command."""
+        import defender
+        import defender_list as dl
+        e = dl.lookup(self.NAME)
+        self.assertEqual(dl.contradicts(e, ('--first-wave-no=d',)), [])          # an option of the tools is no demand: bridge/rules.py then asks the user for the rule of the mark
+        self.assertEqual(dl.second_rule(e, ('--first-wave-no=d', '--total-combos=6+')), ['--first-wave-no=d'])
+        self.assertEqual([x['key'] for x in dl.current()['entries'] if dl.second_rule(x, ('--first-wave-no=d',))], ['sticky'])
+        for sticky in (True, False):
+            with patch.object(defender, 'read', lambda f: defender.Reading('sticky', '', ['--first-wave-no=d', '--total-combos=6+'])), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(Stop) as stopped:
+                    turn.defender_flags(self.loop(self.NAME, sticky), self.icon(), {}, {}, None)
+            text = str(stopped.exception)
+            self.assertTrue(text.startswith('plan_handoff:defender_list_conflict:sticky: '), text)
+            self.assertIn('spin.sh --defender NAME --sticky --first-wave-no=d: type the rule of the icon too, and every --total-combos=N+', text)
+
+
+class SendGuards(unittest.TestCase):
+    """Issue #110: two guards had a test with the local recordings only (test_wo127_replay.py, test_wo127_replay_turn.py). Here fixture boards run through the real tools to the touch-down on the
+    fake phone. The recorded frames end there: `post` is None."""
+    def send(self, tool, planning, live):
+        """(the touch packets, the printed text) of the call TOOL with the planning frame PLANNING and the capture before the touch LIVE."""
+        raw = lambda image: cv2.cvtColor(image, cv2.COLOR_BGR2RGB).tobytes()   # noqa: E731
+        phone, text = fake_device.FakeDevice([fake_device.Scene('x', pre=[raw(planning)], gate=raw(live), post=None)], advance_on_drag=False), io.StringIO()
+        with patch.object(turn, 'enhanced_marks', lambda f: ({}, [])), phone.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+            with contextlib.suppress(fake_device.RecordingEnded):
+                tool()
+        return [event for d in phone.drags for event in d.events], text.getvalue()
+
+    def test_the_loop_judges_the_shocked_cell_again_on_the_capture_before_the_touch(self):
+        bright, dim = (TurnShock().shot(name) for name in ('a15b1w3-gate', 'a15b1w3'))
+        later = bright.copy()
+        later[620:1070] = dim[620:1070]   # the same board, the shocked rune at 4,4 in its dim phase (the numbers above the board differ in the two fixtures: they are not the point here)
+        labels, route = [turn.NAMES[c] for c in 'lwdfwfwdflhlldwffwdfglgwhhfldl'], [(0, 0), (1, 0)]
+        hud = dict(hp=[120, 200], enemy_cd=[2], cd_complete=True, warnings=[], buttons=[], dialog=[], transition=False, result=False)
+
+        def dry(frame, flags, timeout, log, *more):   # the search: a short route beside the shocked cell
+            log.write_text('\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(labels[6 * y:6 * y + 6]) for y in range(5)) + '\n[TOS] DRY_RUN=1 (no touch sent)\n', encoding='utf-8')
+            return route, labels
+
+        def loop():
+            run = Path(tempfile.mkdtemp())
+            cv2.imwrite(str(run / 'ref.png'), bright)
+            with patch.object(turn, 'dry', dry), patch.object(turn, 'scan', lambda f, reader: dict(hud)), patch.object(turn.screen, 'engine', lambda: None), patch.object(turn, 'shadow', lambda image: None):
+                turn.main([str(run), '--wave-ref', str(run / 'ref.png'), '--dissolve-later', '4,4', '--first-wave-no', 'd'])
+        touches, said = self.send(loop, bright, bright)
+        self.assertTrue(touches, said)
+        touches, said = self.send(loop, bright, later)
+        self.assertEqual(touches, [], said)
+        self.assertIn('shocked_refused:Named as shocked but not recognised as shocked', said)
+
+    def test_spin_sh_hands_the_sticky_cells_to_the_gate_of_the_send(self):
+        """Without the hand-over the gate sees a glow haze that no plan knows, and it refuses the move."""
+        run = Path(tempfile.mkdtemp())
+        with patch.object(special_cells.PreTouch, '_rules', lambda self: Rules({('water', 'sticky'): DO_NOT_TOUCH})):
+            touches, said = self.send(lambda: spin_one.run(run, 'x', ['--sticky', '--search-ms=0', '--search-states=20000']), frame('sticky-b5w5'), frame('sticky-b5w5-gate'))
+        self.assertTrue(touches, said)
+        self.assertIn('sticky cells 2,1 3,3: declared by the operator', (run / 'actions.log').read_text(encoding='utf-8'))
 
 
 class Round2(unittest.TestCase):

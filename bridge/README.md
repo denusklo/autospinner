@@ -104,6 +104,7 @@ When the Go fails again and again, play this turn by hand, or go to a network wi
 | `auto_stops.py`, `golden/auto-moves.json` | how often auto-wave stops on the recorded battles and why; the recorded moves with what really happened after each |
 | `golden_events.py`, `golden/touch-events.json` | the event lists against the packets of `drag.py`; the file for the tests of the app |
 | `reduced_table.py` | the readers and the gate on native pictures (2x2 average) against the frames of the recorder |
+| `editor_table.py` | work order 136: what an answer from the phone would open. Every recorded planning frame through the real service, an answer for each rune that the PC does not know, and the plan again. A measuring tool: no part of the service, and it works only on a copy of the answers (`--copy`) |
 | `wire_table.py`, `golden/base-rule.json` | work order 147: the bytes of each call as the app sends them (packed, differences), each recorded send through the service on both ways, and the time table of a session from its logs. Round 2: what a call without an answer costs (`--lost`, `--lost-session`). The JSON file has the rule of the app for a base as steps; the Kotlin code and its Python copy (`Phone`) both play it |
 | [PROTOCOL.md](PROTOCOL.md) | the calls |
 

@@ -3073,6 +3073,15 @@ class Nodes(unittest.TestCase):
             self.pool.run([*self.CMD[:2], '--spin-frame', '--dry', '--first-combos=9+', '--search-ms=0'], input=turn.frame_input(drag.raw_frame(frame())), timeout=0.05)
         self.assertEqual([what for what, *_ in self.pool.take_calls()], ['solve'])   # work order 166: its time is in the table too
 
+    def test_a_search_beside_the_readings_is_ended_too(self):
+        """Review 166, L5: in the service each search runs beside the readings of the gate check (Pool.beside). The time limit of a climb must hold on that way too."""
+        ran = []
+        self.pool.beside = lambda: ran.append(1)
+        self.addCleanup(setattr, self.pool, 'beside', None)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.pool.run([*self.CMD[:2], '--spin-frame', '--dry', '--first-combos=9+', '--search-ms=0'], input=turn.frame_input(drag.raw_frame(frame())), timeout=0.05)
+        self.assertEqual((ran, [what for what, *_ in self.pool.take_calls()]), ([1], ['solve']))
+
     def test_the_search_whose_plan_is_played(self):
         """Work order 166 (review 164, L4): under the green grid the tools make several searches, and the log of the plan is the output of one of them."""
         data, outs = turn.frame_input(drag.raw_frame(frame())), {}

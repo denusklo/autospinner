@@ -518,7 +518,33 @@ class Limit(Grid):
                 self.assertEqual([floor for floor, _ in asked[:2]], [[], []])
                 self.assertLessEqual(len(asked) - 2, floors)
                 self.assertLessEqual(asked[-1][1], core.SEARCH_END_S - 2 * cost)
-        self.assertLess(core.SEARCH_END_S + 4, 35)   # what follows the last search took 4.0 s at most on the PC of the owner
+        self.assertLess(core.SEARCH_END_S + 5, 35)   # all that is no search took 4.7 s at most on the PC of the owner
+
+    def test_the_limit_counts_from_the_head_of_the_request(self):
+        """Review 166, L5: the app counts from the moment when it sends. Here the upload took 5 s of the 28."""
+        real = self.bridge._came
+        with patch.object(self.bridge, '_came', lambda received, whole, frames: real(received - 5.0, received, frames)):
+            answer, asked, took = self.plan(4.0, lambda n: n > 0)
+        self.assertIn('plan', answer, answer)
+        self.assertGreater(len(asked), 2)
+        self.assertLessEqual(took, core.SEARCH_END_S - 5.0)
+        self.assertLessEqual(asked[0][1], core.SEARCH_END_S - 5.0)
+
+    def test_a_climb_is_not_cut_because_its_searches_together_take_long(self):
+        """Review 166, L4: `ms` is the time of all searches, and the limit is the one of a single search."""
+        cut = lambda *seconds: core.Bridge._cut('', ['--search-ms=8000'], *seconds)   # noqa: E731
+        self.assertEqual([cut(14.4, 2.1), cut(14.4, 8.0), cut(8.0), cut(2.1)], [dict(limit_ms=8000, ms=ms, cut_by_time=was) for ms, was in ((14400, False), (14400, True), (8000, True), (2100, False))])
+        given, real = [], core.Bridge._cut
+
+        def seen(*args):
+            given.append(args[2:])
+            return real(*args)
+        with patch.object(core.Bridge, '_cut', staticmethod(seen)):
+            self.app.start(flags={})
+            plan = self.app.plan(picture(0.4))
+        self.assertGreater(plan['search']['searches'], 1)
+        (together, longest), = given
+        self.assertTrue(0 < longest < together, given)
 
     def test_the_limit_holds_for_each_kind_of_two_match(self):
         """Work order 168: runes that clear in twos in every batch, in the first one only, or in each but the first. More combos are possible, so the climb goes on for longer: the one time limit ends it."""

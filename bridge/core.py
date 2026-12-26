@@ -48,7 +48,7 @@ GIVE_UP_S = drag.OBSERVE_MAX_SECONDS   # after a GO: a board that never settles
 TRIES = 5                 # live frames for one plan, only after a refusal for the age of the frame (tour skill, LESSONS 19 (a))
 HP_FLOOR, HIT_LIMIT = 35, 40   # percent of the team HP (LESSONS 4)
 # Work order 166 (review 164, M2: 44.5 s for a board with the green grid and hard rules; the app cuts a plan call after 41 s): the last search of a climb (spin_one.first_batch_search) has ended this many
-# seconds after the request came, in both passes together. All that is no search took 4.0 s at most on the PC of the owner (his 114 recorded plan calls), so the whole call stays under 35 s.
+# seconds after the request came, in both passes together. All that is no search took 4.7 s at most on the PC of the owner (his 114 recorded plan calls 4.0 s, 12 calls of review 166 4.7 s), so the whole call stays under 35 s.
 SEARCH_END_S = 28.0
 NATIVE = ('screencap', 'png1080', 'reduced')   # frames that came in the size of the screen, or that the app made smaller with the same rule as the service (the average of 2x2 pixels)
 # Work order 122: may a plan or a confirm use a frame made smaller by the average of 2x2 pixels (NATIVE: by the app or by this service)? No: only a frame with the label `recorder` (`_planable`).
@@ -1164,7 +1164,7 @@ class Bridge:
             self._look(s, shots[0].frame)
             if found:   # read: every reading and picture test before the search; solve: every search (a climb has several); check: every cell of the plan against the frame after them
                 first, last = found[0][0], found[-1][1]
-                self.searched = dict(speed=s.speed, ran=ran, **self._cut(self._log_text(s, name), search, last - first), **({'searches': len(found)} if len(found) > 1 else {}))
+                self.searched = dict(speed=s.speed, ran=ran, **self._cut(self._log_text(s, name), search, last - first, max(b - a for a, b in found)), **({'searches': len(found)} if len(found) > 1 else {}))
                 self.stages.update(read=first - began, solve=last - first, check=max(0.0, checked - last))
             else:
                 self.stages['read'] = time.perf_counter() - began
@@ -1194,11 +1194,11 @@ class Bridge:
         return log.read_text(encoding='utf-8-sig', errors='replace') if log.is_file() else ''
 
     @staticmethod
-    def _cut(text, search, seconds):
+    def _cut(text, search, seconds, longest=None):
         """Was the search ended by its time? By the words of the solver log, or because the whole call took as long as its budget (the combo policy does not say when a step that met its target was
-        cut: a `false` is what the log can show, not a proof)."""
+        cut: a `false` is what the log can show, not a proof). SECONDS: all searches of the plan together. LONGEST: the longest one of a climb, because the budget is the one of a single search (review 166, L4)."""
         limit = next((int(o.partition('=')[2]) for o in search if o.startswith('--search-ms=')), 8000)   # DEFAULT_SEARCH_MS of autospin.js
-        return dict(limit_ms=limit, ms=round(seconds * 1000), cut_by_time=bool(re.search('stopped_by=time|time cap used', text)) or 0 < limit <= seconds * 1000)
+        return dict(limit_ms=limit, ms=round(seconds * 1000), cut_by_time=bool(re.search('stopped_by=time|time cap used', text)) or 0 < limit <= (seconds if longest is None else longest) * 1000)
 
     @staticmethod
     def _rows(text):

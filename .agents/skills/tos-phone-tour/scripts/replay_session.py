@@ -22,6 +22,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[3] / 'phone' / 'tools'))
 
 import helptext
+import plan_replay
 
 LETTER = dict(Water='w', Fire='f', Wood='g', Light='l', Dark='d', Heart='h')
 SESSIONS = ['arena-1209', 'arena-task/run7', 'arena-task/run8', 'arena-task/run9', 'arena-task/run10', 'arena-task/run11',
@@ -231,6 +232,7 @@ def plan_facts(text):
     rows = re.findall(r'^\[TOS\] BOARD_ROW(\d+)=(.*)$', text, re.M)
     if len(rows) == 5:
         facts['rows'] = [r.split(',') for _, r in rows]
+    facts['twos'] = plan_replay.twos(text)   # work order 168: the colours that clear in twos (2消)
     return facts
 
 
@@ -258,7 +260,7 @@ def target(value):
 
 def simulate_first_batch(facts):
     """Independent count of the first batch (work order 65, review 65 M2): swap along the route on the BOARD_ROW colours, find every
-    run of three or more in a line, count the connected same-colour groups. Only for a board of six plain colours. Returns
+    run of three or more in a line (of two or more for a colour of facts['twos'], work order 168), count the connected same-colour groups. Only for a board of six plain colours. Returns
     (combos, matched cells) or None. On the 159 recorded plain-board plan logs it equals the solver's `first` and FIRST_WAVE_CLEARED."""
     rows, path = facts.get('rows'), facts.get('path')
     if rows is None or not path:
@@ -272,10 +274,11 @@ def simulate_first_batch(facts):
     for y in range(5):
         for x in range(6):
             c = grid[y][x]
-            if x + 2 < 6 and grid[y][x + 1] == c == grid[y][x + 2]:
-                matched |= {(x, y), (x + 1, y), (x + 2, y)}
-            if y + 2 < 5 and grid[y + 1][x] == c == grid[y + 2][x]:
-                matched |= {(x, y), (x, y + 1), (x, y + 2)}
+            n = plan_replay.need(c, facts.get('twos') or '')
+            if x + n <= 6 and all(grid[y][x + i] == c for i in range(n)):
+                matched |= {(x + i, y) for i in range(n)}
+            if y + n <= 5 and all(grid[y + i][x] == c for i in range(n)):
+                matched |= {(x, y + i) for i in range(n)}
     seen, combos = set(), 0
     for cell in sorted(matched):
         if cell in seen:
@@ -340,6 +343,8 @@ def constraints(options, facts, live_facts=None):
             result = facts['results'].get(key)
             if not result_ok(result):
                 broken.append(f'--{flag}={flags[flag]} but {key} is {result!r}')
+    if set(plan_replay.letters(flags.get('2-match'))) != set(facts.get('twos') or ''):   # work order 168: else the count below is the count of another rule
+        broken.append(f'--2-match={flags.get("2-match")} but the plan clears in twos: {facts.get("twos") or "none"}')
     if 'clear-all' in flags and not result_ok(facts.get('clear_all')):
         broken.append(f'--clear-all={flags["clear-all"]} but CLEAR_ALL is {facts.get("clear_all")!r}')
     for flag, index in (('start', 0), ('end', -1)):

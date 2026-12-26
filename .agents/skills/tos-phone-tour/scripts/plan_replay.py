@@ -1,0 +1,135 @@
+"""Work order 168: the combos of a finished plan, counted again by the rule of the game. No code of the solver, no picture, no device.
+
+The rule: runes of one colour that stand in a line of three or more, in a row or in a column, clear. For a colour of 2消 (the team clears it in twos: `--2-match`) a line of TWO is enough. Lines of one
+colour that touch are ONE combo. All of them clear at once: that is a batch. Then the runes above fall, and what stands in a line now is the next batch, until nothing does. Runes that fall in from
+above are not counted: nobody knows them before the move. A frozen rune moves and falls as every rune and never clears. A colour under the no-entry sign never clears, and nothing in a thorn column does.
+
+`check` holds a plan log against this count: spin_one.py asks it before a plan with 2消 goes on, because what the solver counts as a clear decides what is played.
+"""
+from collections import namedtuple
+import re
+
+LETTER = {'Water': 'w', 'Fire': 'f', 'Wood': 'g', 'Light': 'l', 'Dark': 'd', 'Heart': 'h'}
+FROZEN = '#'   # a rune without a colour: it can stand in no line
+Batch = namedtuple('Batch', 'combos cells')
+
+
+def letters(value):
+    """The colours of an option (`h,w` or `heart,water`) as letters."""
+    return ''.join(dict.fromkeys(LETTER.get(name.strip().capitalize(), name.strip().lower()) for name in (value or '').split(',') if name.strip()))
+
+
+def twos(text):
+    """The colours that clear in twos in the plan log TEXT (its line TWO_MATCH=), as letters; '' without that line."""
+    said = re.search(r'^\[TOS\] TWO_MATCH=([A-Za-z,]+)', text or '', re.M)
+    return letters(said[1]) if said else ''
+
+
+def need(colour, two=''):
+    """How many runes of COLOUR in a line clear."""
+    return 2 if colour in two else 3
+
+
+def in_line(board, two='', still=()):
+    """The cells that clear now. BOARD: {(x, y): letter}; a cell that is not there is empty. STILL: the columns in which nothing clears."""
+    out = set()
+    for (x, y), colour in board.items():
+        if colour == FROZEN:
+            continue
+        for dx, dy in ((1, 0), (0, 1)):
+            line = [(x + i * dx, y + i * dy) for i in range(need(colour, two))]
+            if all(board.get(cell) == colour and cell[0] not in still for cell in line):
+                out.update(line)
+    return out
+
+
+def combos(board, cells):
+    """How many groups the CELLS make: cells of one colour that touch are one."""
+    left, count = set(cells), 0
+    while left:
+        count += 1
+        todo = [left.pop()]
+        while todo:
+            x, y = todo.pop()
+            for near in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if near in left and board[near] == board[x, y]:
+                    left.discard(near)
+                    todo.append(near)
+    return count
+
+
+def batches(board, two='', still=()):
+    """[Batch] of BOARD: the combos and the cells of each batch, until nothing stands in a line."""
+    board, out = dict(board), []
+    while True:
+        cells = in_line(board, two, still)
+        if not cells:
+            return out
+        out.append(Batch(combos(board, cells), cells))
+        for x in range(6):
+            stay = [board[x, y] for y in range(4, -1, -1) if (x, y) in board and (x, y) not in cells]
+            for y in range(5):
+                board.pop((x, 4 - y), None)
+                if y < len(stay):
+                    board[x, 4 - y] = stay[y]
+
+
+def moved(board, path):
+    """BOARD after the finger went along PATH: each step changes the places of two runes."""
+    board = dict(board)
+    for one, two in zip(path, path[1:]):
+        board[one], board[two] = board[two], board[one]
+    return board
+
+
+def _rows(text, name):
+    """{(x, y): token} of the five lines NAME0= to NAME4= of a plan log, or None."""
+    rows = re.findall(rf'^\[TOS\] {name}([0-4])=(.*)$', text, re.M)
+    cells = {(x, int(y)): token.strip() for y, row in rows for x, token in enumerate(row.split(','))}
+    return cells if [y for y, _ in rows] == list('01234') and len(cells) == 30 and max(x for x, _ in cells) == 5 else None
+
+
+def _letter(token):
+    """The colour of a token of the log: a plain rune, a frozen one (`Fire#2`, `Frozen`) or one with a glass shield (`Dark+`: it clears as every rune). Another mark: None."""
+    if re.fullmatch(r'(?:[A-Z][a-z]+#[1-3]?|Frozen)', token):
+        return FROZEN
+    return LETTER.get(token.removesuffix('+'))
+
+
+def _name(two):
+    return ', '.join(name for name, letter in LETTER.items() if letter in two) or 'no colour'
+
+
+def check(text, want):
+    """None when the plan of the log TEXT is what this count says too, else one line that names the first thing that differs: the colours of 2消 (WANT: those that the wave asked for), the board that the
+    finger leaves, the cells and the combos of the first batch, the combos of all batches. A line that is missing, or a rune that this count does not know, is a difference as well."""
+    if set(twos(text)) != set(want):
+        return f'the solver counted with 2消 for {_name(twos(text))}, and the wave asks for {_name(want)}'
+    start, after = _rows(text, 'BOARD_ROW'), _rows(text, 'BOARD_AFTER_ROW')
+    path, first, solve = (re.search(rf'^\[TOS\] {name}(.*)$', text, re.M) for name in ('PATH=', 'FIRST_WAVE_CLEARED=', 'SOLVE '))
+    if None in (start, after, path, first, solve):
+        return 'the plan log is not complete'
+    counts = dict(re.findall(r'\b(first|combos)=(\d+)', solve[1]))
+    if set(counts) != {'first', 'combos'}:
+        return 'the plan log does not say its combos'
+    sealed, dead = re.search(r'^\[TOS\] SEALED_COLS=\[([0-5,]*)\]', text, re.M), re.search(r'^\[TOS\] NO_SOLVABLE=([A-Za-z,]+)', text, re.M)
+    still, dead = {int(c) for c in re.findall(r'\d', sealed[1])} if sealed else set(), letters(dead[1]) if dead else ''
+    boards = []
+    for rows in (start, after):
+        board = {cell: _letter(token) for cell, token in rows.items()}
+        unknown = [f'{x},{y}:{rows[x, y]}' for (x, y), letter in board.items() if letter is None]
+        if unknown:
+            return 'runes that the second count does not know: ' + ' '.join(unknown)
+        boards.append(board)
+    cells = lambda found: [tuple(map(int, cell.split(','))) for cell in found.split()]   # noqa: E731
+    here = moved(boards[0], cells(path[1]))
+    if here != boards[1]:
+        return 'the path leaves another board than the plan says: ' + ' '.join(f'{x},{y}' for x, y in sorted(here) if here[x, y] != boards[1][x, y])
+    found = batches({cell: FROZEN if letter in dead else letter for cell, letter in here.items()}, want, still)
+    mine = found[0].cells if found else set()
+    if mine != set(cells(first[1])):
+        return 'the first batch clears other cells: ' + ' '.join(f'{x},{y}' for x, y in sorted(mine ^ set(cells(first[1]))))
+    for name, count, said in (('the first batch', found[0].combos if found else 0, counts['first']), ('all batches', sum(batch.combos for batch in found), counts['combos'])):
+        if count != int(said):
+            return f'{name}: {count} combos by the second count, {said} in the plan'
+    return None

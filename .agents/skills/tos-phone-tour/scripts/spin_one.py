@@ -14,6 +14,7 @@ import grid_board
 import marked_board
 import route_limit
 import outline_play
+import plan_replay
 import special_cells
 import team_profile
 import turn
@@ -483,8 +484,8 @@ def first_batch_search(solve, floor):
         if got is not None or not re.search(FLOOR_MISSED, text):
             break
     while best is not None and time.monotonic() - began < CLIMB_S:
-        letters = list(special_cells.plan_letters(text).values())
-        if letters and got >= sum(letters.count(c) // 3 for c in set(letters)):
+        letters, two = list(special_cells.plan_letters(text).values()), plan_replay.twos(text)   # work order 168: a colour of 2消 makes a combo of two runes
+        if letters and got >= sum(letters.count(c) // plan_replay.need(c, two) for c in set(letters)):
             said.append('every group of the board')
             break
         done, more, text = ask(got + 1)
@@ -492,6 +493,17 @@ def first_batch_search(solve, floor):
             break
         best, got = done, more
     return best or done, 'Grid: the most first-batch combos: ' + ', '.join(said)
+
+
+def two_match_counted(options, text):
+    """Work order 168 (2消, `--2-match`): the finished plan of the log TEXT is counted again by code that is not the solver (plan_replay.check: the board after the path, the cells and the combos of the first
+    batch, the combos of all batches). A difference is a Stop before any touch: what counts as a clear decides what is played. Without the option nothing is asked: each plan goes on as before."""
+    want = [o.partition('=')[2] for o in options if o.startswith('--2-match=')]
+    if not want and not plan_replay.twos(text):
+        return
+    problem = plan_replay.check(text, plan_replay.letters(','.join(want)))
+    if problem:
+        raise turn.Stop(f'two_match_count: the plan with 2消 is counted in two ways, and they differ: {problem}')
 
 
 def _run(folder, name, flags):
@@ -602,6 +614,7 @@ def _run(folder, name, flags):
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
     turn.check_position_cells(plan.read_text(encoding='utf-8-sig'), frame)   # work order 77 round 2: the reader and marks.py see the same bracket cells
     path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'), frozen=frozen, shielded=shielded)
+    two_match_counted(options, plan.read_text(encoding='utf-8-sig'))   # work order 168: a plan with 2消 is counted again before it goes on
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:

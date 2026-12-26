@@ -271,7 +271,9 @@
  *                                             # full combo everywhere (scoring, first-wave
  *                                             # counts, clear-all). Types NOT listed still
  *                                             # need 3. Letters w/f/g/l/d/h or digits 0-5.
- *                                             # Composes with every other flag.
+ *                                             # Composes with every other flag but --no-solvable of the same
+ *                                             # type and the mechanic targets. Work order 168: the frame modes
+ *                                             # take it too (letters or names): 2消 of the team, from the app.
  *   node phone/autospin.js --sealed 0,5       # force sealed columns; --sealed none disables
  *   node phone/autospin.js --shock-bases l    # set electric-rune base element(s) when the
  *                                             # bright glow defeats auto-detection: one letter
@@ -2561,6 +2563,7 @@ async function mainSolve() {
       /^--shield-rule=(?:clear_all|keep_one|clear_none|keep:[1-9])$/.test(s) ||   // work order 74: what the wave wants done with the glass-shield (加護) runes
       /^--(?:l-groups|squares|colour-runes)=[a-z0-9,]+$/.test(s) ||   // work order 75 (phone/mech-mode.js)
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms|total-combos|combo-policy|min-total-combos)=[a-z0-9+,]+$/.test(s) ||
+      /^--2-match=(?:[wfgldh]|water|fire|wood|light|dark|heart)(?:,(?:[wfgldh]|water|fire|wood|light|dark|heart)){0,5}$/.test(s) ||   // work order 168: 2消, the colours that the team clears in twos
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
       /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced|no-end)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || /^--dissolve-later=[0-5],[0-4](?:\+[0-5],[0-4]){0,5}$/.test(s) || s === '--ladder')) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');

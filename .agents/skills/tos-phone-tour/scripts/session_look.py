@@ -243,16 +243,17 @@ def release_board(text):
     return grid if [n for n, _ in found] == list('01234') and all(len(row) == 6 for row in grid) else None
 
 
-def left_by(grid):
-    """The release board after its dissolves: three or more equal runes in a line go, the runes above them fall, and again. None = a rune that fell in new: nobody knows it before the move. New runes can
+def left_by(grid, twos=()):
+    """The release board after its dissolves: three or more equal runes in a line go (two or more of a rune of TWOS, work order 168), the runes above them fall, and again. None = a rune that fell in new: nobody knows it before the move. New runes can
     also dissolve with old ones, so a move as planned can leave fewer of these runes at their places."""
     grid = [list(row) for row in grid]
     while True:
         gone = set()
         for y in range(5):
             for x in range(6):
-                for line in ([(x, y), (x + 1, y), (x + 2, y)], [(x, y), (x, y + 1), (x, y + 2)]):
-                    if line[2][0] < 6 and line[2][1] < 5 and grid[y][x] and all(grid[v][u] == grid[y][x] for u, v in line):
+                n = 2 if grid[y][x] in twos else 3
+                for line in ([(x + i, y) for i in range(n)], [(x, y + i) for i in range(n)]):
+                    if line[-1][0] < 6 and line[-1][1] < 5 and grid[y][x] and all(grid[v][u] == grid[y][x] for u, v in line):
                         gone.update(line)
         if not gone:
             return grid
@@ -277,7 +278,8 @@ def lying(text, picture):
     if len(data) != drag.RAW_BYTES:
         return f'{picture.name} is no raw capture ({kind(data)})'
     frame = drag.raw_frame(data)
-    left = [(x, y, rune) for y, row in enumerate(left_by(grid)) for x, rune in enumerate(row) if rune]
+    twos = re.search(r'^\[TOS\] TWO_MATCH=([A-Za-z,]+)', text, re.M)
+    left = [(x, y, rune) for y, row in enumerate(left_by(grid, twos[1].split(',') if twos else ())) for x, rune in enumerate(row) if rune]
     seen = [marks.read_cell(frame, x, y)[0] for x, y, _ in left]
     there, unread = sum(a == rune for a, (_, _, rune) in zip(seen, left)), seen.count(None)
     return (f'{there} of the {len(left)} runes that the plan leaves lie at their places on {picture.name}' + (f', {unread} cannot be read' if unread else '')

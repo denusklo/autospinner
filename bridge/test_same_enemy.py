@@ -106,6 +106,15 @@ class Limits(unittest.TestCase):
                     for *_, limits in bar_ends.seen(covered):
                         self.assertTrue(limits is None or limits[1] >= x1 - x0, (colour, strength, end, limits))
 
+    def test_the_end_of_a_full_bar(self):
+        """A heart in front of the last columns: the fill behind it is seen at the very end, so the bar is full. When the heart hides the end too, nobody knows it."""
+        (x0, x1, _), = enemy.hp_bars(shot(100))
+        spot = base.veil(shot(100), x1 - 8, x1 - 1, 0.8, rows=slice(446, 452))
+        self.assertEqual((bar_ends._percent(spot, x0, x1, enemy.FILL_ROWS), self.one(spot)[1], self.one(spot)[0][0] >= x1 - x0), ('?', 100, True))
+        spot = base.veil(shot(100), x1 - 8, x1 + 4, 0.8, rows=slice(446, 452))
+        limits, number, width = self.one(spot)
+        self.assertTrue(number == '?' and (limits is None or limits[1] >= width), (limits, number))
+
     def test_no_limits_where_the_bar_is_not_known(self):
         self.assertEqual([bar[4] for bar in bar_ends.seen(base.three_bars())], [None])   # the third bar is the active one
         ring = shot(50)

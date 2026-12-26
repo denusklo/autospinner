@@ -169,7 +169,7 @@ def seen(frame, arena=False):
 
     LOWER and UPPER are the reading of the tools (enemy.hp_stack), completed from the ends when these have every bar that the tools saw (or saw a piece of). Where both have a number for one bar and the
     numbers differ, the bar is `?`. A drawn ring does that: one gold column of the right end inside the bar makes it `100%` for the tools. No recorded capture does.
-    LIMITS (work order 167) are those of the active bar, (low, high) in columns from X0, or None (`_active_limits`). An active bar without a number whose limits are NARROW gets their middle as number.
+    LIMITS (work order 167) are those of the active bar, (low, high) in columns from X0, or None (`_active_limits`). They can give a number to an active bar that has none (`_numbered`).
     ARENA: the reading of the tools alone, and no limits. There the next move is opened by the run state of the tools (wave_change.update), and that state must not say less than the service."""
     small = enemy.small_frame(frame)
     tools = [(int(x0), int(x1), lower, upper) for x0, x1, lower, upper in enemy.hp_stack(small)]
@@ -189,12 +189,13 @@ def seen(frame, arena=False):
 
 
 def _numbered(bar, limits):
-    """BAR (x0, x1, lower, upper) with a number for its active bar when that has none and its LIMITS are NARROW: the edge of the fill stands between two columns that are 2 percent of the bar apart or less."""
+    """BAR (x0, x1, lower, upper) with a number for its active bar when that has none and its LIMITS give one: the fill is seen at the very end (100), or the edge of the fill stands between two columns
+    that are 2 percent of the bar apart or less (NARROW)."""
     x0, x1, lower, upper = bar
     width = x1 - x0
-    if enemy.active(lower, upper) != '?' or limits is None or limits[1] >= width or 100 * (limits[1] - limits[0]) > NARROW * width:
+    if enemy.active(lower, upper) != '?' or limits is None or limits[0] < width and (limits[1] >= width or 100 * (limits[1] - limits[0]) > NARROW * width):
         return bar
-    number = min(99, max(1, round(50 * sum(limits) / width)))
+    number = 100 if limits[0] >= width else min(99, max(1, round(50 * sum(limits) / width)))
     return (x0, x1, number, upper) if upper is None else (x0, x1, lower, number)
 
 

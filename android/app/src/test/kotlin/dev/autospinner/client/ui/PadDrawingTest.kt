@@ -102,13 +102,16 @@ class PadDrawingTest {
         assertTrue("the frame of a proposal is in pieces", boxes(Cell(3, 2), color.getValue('d')) >= 12 && boxes(Cell(5, 1), color.getValue('l')) >= 12)
         assertEquals("Don't touch: a cross of two lines, each with its edges, and only there", listOf(6, 0, 0), listOf(Cell(2, 3), Cell(3, 1), Cell(3, 2)).map { c -> of(pad, c).count { it is Shape.Line } })
         assertEquals("the selected cell, and only that one", listOf(Cell(0, 4)), Reading.CELLS.filter { boxes(it, PadDrawing.SELECTED) > 0 })
-        // the rings over a path: the frame, the sign in the lower right corner, the cross. The middle of a rune that is touched, where the path runs, stays free
+        // the rings over a path: the frame, the sign in the lower left corner, the cross. The middle of a rune that is touched, where the path runs, stays free
         val rings = PadDrawing.rings(listOf(SetCell(Cell(3, 1), 'h', true), SetCell(Cell(2, 3), 'g', false)), 0)
         assertEquals(listOf("\u5FC3", "\u6728"), rings.filterIsInstance<Shape.Word>().map { it.text })
         assertEquals(6, rings.count { it is Shape.Line })
         val at = PadPlace.cell(Cell(3, 1), 0)
         assertTrue(PadDrawing.rings(listOf(SetCell(Cell(3, 1), 'h', true)), 0).none { s -> left(s) < at.left + 104 && right(s) > at.left + 76 && top(s) < at.top + 104 && bottom(s) > at.top + 76 })
         assertTrue(rings.all { top(it) >= 0 && bottom(it) <= Place.BOARD_HEIGHT })
+        // and the S and the E of the path (`PathView`: 36 pixels around the ends of the line) are not under the sign
+        val ends = Lane.points(listOf(Cell(3, 1), Cell(3, 2))).let { listOf(it.first(), Lane.points(listOf(Cell(3, 2), Cell(3, 1))).last()) }
+        for (disc in PadDrawing.rings(listOf(SetCell(Cell(3, 1), 'h', true)), 0).filterIsInstance<Shape.Disc>()) for (end in ends) assertTrue("${end.x},${end.y}", kotlin.math.hypot(disc.x - end.x, disc.y - end.y) > disc.radius + 36)
     }
 
     // ---- the square

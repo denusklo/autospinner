@@ -104,17 +104,17 @@ object PadDrawing {
     private fun ring(at: Area, rune: SetCell, dashed: Boolean): List<Shape> {
         val color = Runes.type(rune.base).color
         val frame = listOf(band(at, 14f, 17f, WHITE), band(at, 17f, 27f, color), band(at, 27f, 30f, BLACK)).flatten()
-        val cross = if (rune.touch) emptyList() else cross(at, 34f, 18f, BLACK) + cross(at, 34f, 12f, WHITE) + cross(at, 34f, 6f, RED)
+        val cross = if (rune.touch) emptyList() else cross(at, 20f, 28f, BLACK) + cross(at, 20f, 22f, WHITE) + cross(at, 20f, 14f, RED)
         return (if (dashed) frame.flatMap(::dashes) else frame) + cross
     }
 
     /**
-     * The runes of the owner that a plan counts, over its path: the frame, the sign in the lower right corner (the path runs through the middle of a cell), and the cross. [top]: the first row of the
-     * board in the window.
+     * The runes of the owner that a plan counts, over its path: the frame, the sign in the lower left corner, and the cross. The path runs through the middle of a cell, its S is a little above and to
+     * the left of the middle, and its E below and to the right ([Lane]): this corner covers none of them. [top]: the first row of the board in the window.
      */
     fun rings(runes: List<SetCell>, top: Int): List<Shape> = runes.flatMap { rune ->
         val at = PadPlace.cell(rune.cell, top)
-        ring(at, rune, dashed = false) + Runes.type(rune.base).let { disc(at.right - 40f, at.bottom - 40f, 32f, it.color, it.sign, 40f, it.ink) }
+        ring(at, rune, dashed = false) + Runes.type(rune.base).let { disc(at.left + 40f, at.bottom - 40f, 32f, it.color, it.sign, 40f, it.ink) }
     }
 
     private fun box(a: Area, color: Int) = Shape.Box(a.left.toFloat(), a.top.toFloat(), a.right.toFloat(), a.bottom.toFloat(), color)

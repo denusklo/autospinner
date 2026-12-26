@@ -2144,6 +2144,225 @@ class Word(Http):
         self.assertFalse(self.session.read)
 
 
+class EnemyRead(Http):
+    """Work order 159 (issue #141): the switch Enemy read, `enemy_read` of a session start. OFF: the icon of the enemy is never a reason to refuse or to ask. Every other refusal, stop and sign is as
+    with ON: `both` plays a scene two times, call for call, with ON (each wave step says the word about the icon of the fixture, so that the icon is never the question) and with OFF (no step says a
+    word), and every answer of the two must be the same."""
+    ICONS = (('unknown', (None, None), 'icon_unnamed'), ('combo_floor:5', ('combo5', None), 'icon_uncovered'), ('time_cut+combo_floor:6@side', ('hourglass', 'side_com6'), 'icon_stops'))
+
+    def shot(self, name=None, side=None, arena=False):
+        picture = filled(80, arena=arena)
+        return raw(with_icon(picture, name, side) if name else picture)
+
+    def both(self, scene, mode='auto-wave', flags=None):
+        """SCENE(step) in MODE with Enemy read ON and with OFF; `step` makes a wave step of the user. Returns the codes of the refusals, in their order."""
+        runs, real = [], type(self.app).post
+        for off in (False, True):
+            type(self).screen, rows = {}, []
+
+            def post(name, body, frames=(), rows=rows):
+                rows.append((name, real(self.app, name, body, frames)))
+                return rows[-1][1]
+
+            def step(what='same', off=off, **more):
+                return self.app.post('session/wave', dict(step=what, **({} if off else dict(icon_read='unknown')), **more))
+            self.app.post = post
+            self.app.start(mode=mode, flags=flags or {}, **(dict(enemy_read=False) if off else {}))
+            step()
+            scene(step)
+            runs.append(rows)
+        del self.app.post
+        self.assertEqual([name for name, _ in runs[0]], [name for name, _ in runs[1]])
+        self.assertEqual(replay_client.differences(runs[0][0][1], runs[1][0][1]), [('new', 'enemy_read', None, False)])   # the start says OFF back, and nothing else
+        for n, ((name, on), (_, off)) in enumerate(zip(runs[0][1:], runs[1][1:]), 1):
+            self.assertEqual(replay_client.differences(on, off), [], (n, name))
+        return [answer['refused']['code'] for _, answer in runs[1] if 'refused' in answer]
+
+    def test_the_field_of_the_session_start(self):
+        """ON for each client that does not say it, and for `true`: nothing in the answers says a switch. OFF only for `false`. No other value, no other call, and no other session has it."""
+        for fields in ({}, dict(enemy_read=True)):
+            started = self.app.post('session/start', dict(mode='auto-wave', **fields))
+            self.assertNotIn('enemy_read', started)
+            self.app.session = started['session']
+            self.assertEqual(self.app.plan(self.shot())['refused']['code'], 'enemy_rule', fields)
+            self.assertNotIn('enemy_read', (self.session.folder / 'actions.log').read_text(encoding='utf-8'))
+        for wrong in ('false', 'off', 0, 1, None, [], {}):
+            with self.assertRaisesRegex(ValueError, '^400 .*enemy_read: true or false', msg=repr(wrong)):
+                self.app.post('session/start', dict(mode='preview', enemy_read=wrong))
+        started = self.app.post('session/start', dict(mode='auto-wave', enemy_read=False))
+        self.assertIs(started['enemy_read'], False)
+        self.app.session = started['session']
+        self.assertIn('| session start | mode=auto-wave speed=full team=- arena=False enemy_read=off stage=""', (self.session.folder / 'actions.log').read_text(encoding='utf-8'))
+        self.assertEqual({call for call, names in server.FIELDS.items() if 'enemy_read' in names}, {'session/start'})
+        with self.assertRaisesRegex(ValueError, '^400 .*unknown field: enemy_read'):
+            self.app.post('session/wave', dict(step='same', enemy_read=True))
+        with self.assertRaisesRegex(ValueError, '^400 .*unknown field: enemy_read'):
+            self.app.plan(self.shot(), wave_step=dict(step='same', enemy_read=False))
+        self.app.start(mode='auto-wave')   # the next session says nothing: ON again
+        self.assertEqual(self.app.plan(self.shot())['refused']['code'], 'enemy_rule')
+
+    def test_off_the_icon_is_never_a_question(self):
+        """An icon that the PC cannot name, one with a rule that the wave does not have, one for which the tools always stop: with OFF a plan and its GO in both modes, no warning, and nothing open
+        (`icon.code`). What the PC read stays in the answer. With ON the same pictures get the warning and the refusal of before."""
+        for label, look, code in self.ICONS:
+            for mode in MODES:
+                with self.subTest((label, mode)):
+                    self.app.start(mode=mode)
+                    on = self.app.plan(self.shot(*look))
+                    if mode == 'auto-wave':
+                        self.assertEqual((on['refused']['code'], on['refused']['icon']['code'], on['auto']['may_continue']), ('enemy_rule', code, False), on)
+                    else:
+                        self.assertEqual((on['icon']['code'], len(on['warnings'])), (code, 1), on)
+                    self.app.start(mode=mode, enemy_read=False)
+                    off = self.app.plan(self.shot(*look))
+                    self.assertIn('plan', off, off)
+                    read = (on.get('refused') or on)['icon']
+                    self.assertEqual((off['icon'], off['enemy_icon'], off['warnings']), (dict(read, code=None, phone=None), label, []), off)
+                    self.assertEqual((off['auto'] or {}).get('may_continue'), True if mode == 'auto-wave' else None)
+                    self.assertTrue(self.app.confirm(off['plan'], lambda: self.shot(*look))['go'])   # noqa: B023
+                    self.assertEqual(self.app.result(off['plan'], None, touch='not_sent')['settled'], True)
+
+    def test_off_the_rules_of_the_owner_are_the_rules_of_the_wave(self):
+        """OFF asks nothing about the icon, and it takes nothing from the icon: the plan has the rules that the owner set (another floor than the one of the icon), and none after the next wave."""
+        self.app.start(mode='auto-wave', enemy_read=False)
+        self.assertEqual(self.app.rules({'--first-wave-no': 'h'})['flags'], {'--first-wave-no': 'h'})
+        plan = self.app.plan(self.shot('combo5'), wave_step=dict(step='same'))
+        wave = {r['rule']: r['value'] for r in plan['rules'] if r['source'] == 'the user, this wave'}
+        self.assertEqual((wave, plan['rules_now'], plan['auto']['may_continue']), ({'--first-wave-no': 'h'}, dict(line='never: Heart', open=False), True), plan)
+        self.assertNotIn('--total-combos', [r['rule'] for r in plan['rules']])
+        self.assertEqual(self.app.post('session/wave', dict(step='next'))['flags'], {})
+        self.assertEqual(self.app.plan(self.shot('combo5'))['rules_now'], dict(line='plain', open=False))
+
+    def test_off_the_steps_after_a_move_are_as_with_on(self):
+        """The fence of the wave: a bar that ended, a frame that shows nothing sure, a wave that changed. No plan in either mode before the step of the user."""
+        ended, later, new = (lambda: raw(filled(99), other_board())), (lambda: raw(filled(99), other_board(2))), (lambda: frame(other_board(3), bars='one_a100', art=200))
+
+        def scene(step):
+            self.assertEqual(self.judged(self.go(raw(filled(80)), raw(filled(80))), ended())['sub_wave'], 'ended')
+            self.app.plan(ended())
+            self.app.plan(ended())   # nothing counts down
+            step()
+            plan = self.go(ended(), ended())
+            type(self).screen = dict(dialog=['ok'])
+            self.judged(plan, later())
+            type(self).screen = {}
+            self.app.plan(later())
+            step()
+            self.assertEqual(self.judged(self.go(later(), later()), new())['wave'], 'changed')
+            self.app.plan(new())
+            step('next')
+            self.go(new(), new())
+        for mode in MODES:
+            with self.subTest(mode):
+                self.assertEqual(self.both(scene, mode), ['hp_bar_ended', 'hp_bar_ended', 'wave_unsure', 'wave_step'])
+
+    def test_off_the_rules_are_to_check_after_a_sign_as_with_on(self):
+        ended, rule = (lambda: raw(filled(99), other_board())), {'--total-combos': '5+'}
+
+        def scene(step):
+            self.judged(self.go(raw(filled(80)), raw(filled(80))), ended())
+            self.app.plan(ended())
+            step()                       # `it is still this wave` is no look at the rules
+            answer = self.app.plan(ended())
+            self.assertEqual((answer['refused']['code'], answer['rules_now']), ('rules_check', dict(line='total 5+', open=True)), answer)
+            self.app.rules(rule)         # the user looked: the same rules
+            self.app.plan(ended())
+            step()
+            self.go(ended(), ended())
+        self.assertEqual(self.both(scene, flags=rule), ['hp_bar_ended', 'rules_check', 'auto_stopped'])
+
+    def test_off_every_reason_of_the_tools_is_as_with_on(self):
+        """Each reason that a tool can give for a stop before the search or at the gate of the planning frame (phone_texts.TOOLS, and the texts that core.TEXTS knows): the same refusal."""
+        texts = [f'{name}: the words of the tool at 2,3.' for name in phone_texts.TOOLS]
+        texts += ['Capture age 3.2 s', 'Live attempt expired', 'read_defender: the first wave', 'plan_handoff:shield_decision: shielded runes at 4,1 5,3 3,4.', 'without a user answer', 'ABORT=unknown-or-special',
+                  'ABORT=puzzle_outline', 'Board comparison refused', 'NOT_FOUND', 'solver_timeout', 'Phone is not awake', 'plan_handoff:sticky_look_unnamed: run again with --sticky.']
+
+        def scene(step):
+            for text in texts:
+                with patch.object(self.bridge.seam, 'plan', side_effect=turn.Stop(text)):
+                    self.app.plan(raw(filled(80)))
+                step()
+        self.assertEqual(self.both(scene), [core.named(text).code for text in texts])
+
+    def test_off_every_look_at_the_board_and_at_the_bars_is_as_with_on(self):
+        """The real readers and the real gate: a rune that is not known, another board, a bar that rose, a hidden bar, an empty bar, a phone that is not awake, a move without damage, a low team HP."""
+        special = PLAIN.copy()
+        special[90:180, 180:270] = np.random.default_rng(3).integers(0, 255, (90, 90, 3), np.uint8)
+
+        def scene(step):
+            self.app.plan(raw(filled(80), special))
+            step()
+            self.app.confirm(self.app.plan(raw(filled(80)))['plan'], lambda: raw(filled(80), other_board()))
+            step()
+            self.app.confirm(self.app.plan(raw(filled(60)))['plan'], lambda: raw(filled(80)))
+            step()
+            self.assertEqual(self.app.plan(frame(bars=None))['need']['code'], 'bar_hidden')
+            self.app.plan(*(frame(bars=None) for _ in range(3)))
+            step()
+            self.app.plan(raw(filled(0)))
+            step()
+            self.app.plan(raw(filled(80)), device=dict(replay_client.DEVICE, awake=False))
+            step()
+            answer = self.judged(self.go(raw(filled(100)), raw(filled(100))), raw(filled(100), other_board()))
+            self.assertEqual(answer['auto']['code'], 'no_damage', answer)
+            self.app.plan(raw(filled(100), other_board()))
+            step()
+            plan = self.go(raw(filled(80)), raw(filled(80)))
+            type(self).screen = dict(hp=(300, 1000))
+            self.app.plan(frame=self.judged(plan, raw(filled(60), other_board()))['frame_ids'][-1])
+        self.assertEqual(self.both(scene), ['unknown_rune', 'board_changed', 'wave_not_same', 'enemy_bar_unreadable', 'last_hit', 'phone_state', 'auto_stopped', 'auto_stopped'])
+
+    def test_off_the_read_of_the_arena_is_as_with_on(self):
+        """The read of the defender is a rule of the tools: OFF does not cover it. The first wave, a step without a read, a name without a frame, an open dialog, and the wave after a change."""
+        shot, new = (lambda: raw(filled(80, arena=True))), (lambda: frame(other_board(), bars='one_a100', art=200, arena=True))
+
+        def scene(step):
+            self.app.plan(shot())
+            step()
+            self.app.plan(shot())
+            self.app.post('session/wave', dict(step='same', defender='unlisted'))
+            type(self).screen = dict(dialog=['ok'])
+            self.app.read(shot())
+            type(self).screen = {}
+            self.assertIn('read', self.app.read(shot()))
+            self.assertTrue(self.judged(self.go(shot(), shot()), new())['read_defender'])
+            self.app.plan(new())
+            step('next')
+            self.app.plan(new())
+            self.app.read(new())
+            self.go(new(), new())
+        for mode in MODES:
+            with self.subTest(mode):
+                self.assertEqual(self.both(scene, mode), ['read_defender', 'read_defender', 'read_not_recorded', 'read_not_recorded', 'wave_step', 'read_defender'])
+
+    def test_off_after_the_read_of_the_arena_the_icon_is_no_question(self):
+        """The icon has a rule. With OFF the refusal `read_defender` and the answer of the read say what the PC read and the same choices, and that nothing is open about the icon; after `unlisted`
+        auto-wave plays the wave. A read that NAMES an entry of the defender list is as with ON: the name is the word of the user about a rule, and the wave must hold it."""
+        shot = lambda: self.shot('combo5', arena=True)   # noqa: E731
+        for off in (False, True):
+            self.app.start(mode='auto-wave', **(dict(enemy_read=False) if off else {}))
+            asked = self.app.plan(shot())['refused']
+            read = self.app.read(shot())
+            code = None if off else 'icon_uncovered'
+            for icon, choices in ((asked['icon'], asked['choices']), (read['icon'], read['choices'])):
+                self.assertEqual((icon['label'], icon['flags'], icon['code'], icon['phone']), ('combo_floor:5', {'--total-combos': '5+'}, code, phone_texts.ICONS.get(code)))
+                self.assertEqual([c['defender'] for c in choices], ['combo-side-mark', 'combo-shield-8'])
+            self.assertEqual((asked['code'], read['read']['defender'], read['read']['icon']), ('read_defender', 'unlisted', 'combo_floor:5'))
+            answer = self.app.plan(shot())
+            if off:
+                self.assertEqual((answer['auto']['may_continue'], answer['warnings'], answer['icon']['code']), (True, [], None), answer)
+                self.assertTrue(self.app.confirm(answer['plan'], shot)['go'])
+            else:
+                self.assertEqual((answer['refused']['code'], answer['refused']['icon']['code']), ('enemy_rule', 'icon_uncovered'), answer)
+            self.app.start(mode='auto-wave', **(dict(enemy_read=False) if off else {}))
+            self.assertEqual(self.app.read(shot(), defender='combo-side-mark')['icon']['code'], 'icon_uncovered')
+            refused = self.app.plan(shot())['refused']
+            self.assertEqual((refused['code'], refused['icon']['code']), ('enemy_rule', 'icon_uncovered'), refused)
+            self.assertIn('the defender `combo-side-mark` of the list was named', refused['text'])
+            self.assertIsNone(self.app.read(shot(), defender='combo-side-mark', flags={'--total-combos': '5+'})['icon']['code'])
+            self.assertTrue(self.app.plan(shot())['auto']['may_continue'])
+
+
 class EndedBar(Http):
     """Work order 138, point 11 (the first live session of the app, 2026-12-25): after an HP bar that ended the picture never decides alone. The next enemy of a stage stood there with a full bar,
     the rule read `the same bars and the same picture`, and preview offered the next plan with Go. Now: `wave` is `unknown`, and no plan before the user has said `same` or `next`."""

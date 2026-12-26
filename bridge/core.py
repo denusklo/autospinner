@@ -170,6 +170,7 @@ class Session:
         self.icon_now = None       # the enemy icon on the last planning frame
         self.played = None         # (board, route) of the last move that was sent
         self.rules_sign = None     # work order 154: the first sign since the user last said the rules of this wave that the enemy may be another one (a text), or None: `_rules_open`
+        self.enemy_read = True     # work order 159: the switch Enemy read of the session start. False (OFF): the service asks nothing about the enemy icon (`_icon_open`, the one place that reads it)
 
 
 class Bridge:
@@ -404,6 +405,9 @@ class Bridge:
         speed = body.get('speed', self.speed)
         if speed not in tuple(self.speeds):
             raise BadRequest('speed: ' + ' or '.join(self.speeds))
+        asks = body.get('enemy_read', True)   # work order 159: ON for each client that does not say it (the stricter reading)
+        if not isinstance(asks, bool):
+            raise BadRequest('enemy_read: true or false')
         if team:
             try:
                 team_profile.for_tools(team, False)
@@ -414,8 +418,10 @@ class Bridge:
         if self.session:
             self._finish(self.session)
         s = self.session = Session(folder, team, stage, mode, flags, arena, name, floor, ignores, speed)
-        self._log(s, f'bridge | session start | mode={mode} speed={speed} team={team or "-"} arena={arena} stage={json.dumps(stage, ensure_ascii=False)}')
-        return dict(session=s.id, wave=s.wave, mode=mode, speed=speed, auto=self._auto(s), limits=dict(capture_age_ms=int(drag.MAX_CAPTURE_AGE * 1000), settle_ms=int(SETTLE_S * 1000)))
+        s.enemy_read = asks
+        off = {} if asks else dict(enemy_read=False)   # with ON the answer and the line of the log are those of before work order 159
+        self._log(s, f'bridge | session start | mode={mode} speed={speed} team={team or "-"} arena={arena} {"enemy_read=off " if off else ""}stage={json.dumps(stage, ensure_ascii=False)}')
+        return dict(session=s.id, wave=s.wave, mode=mode, speed=speed, **off, auto=self._auto(s), limits=dict(capture_age_ms=int(drag.MAX_CAPTURE_AGE * 1000), settle_ms=int(SETTLE_S * 1000)))
 
     def wave(self, s, body, frames, _received):
         """The step that the user makes: `next` (another wave, its own rules) or `same` (the user looked: it is still this wave). With `defender` it is also the read step of the arena.
@@ -811,19 +817,31 @@ class Bridge:
             self._log(s, f'{name} | a reading that decides nothing: `{verdict.note}`: the digits of the chest and coin count are the same, and the rule says: wave {verdict.changed}: {verdict.reason}')
 
     @staticmethod
-    def _icon_field(s, reading, merged):
+    def _icon_open(s, reading, merged):
+        """rules.icon_question for this session: (code, text) of what the service must still hear about the enemy icon READING with the rules MERGED, or (None, '') when nothing is open.
+
+        Work order 159 (issue #141): the ONE place of the switch Enemy read (`enemy_read` of the session start). OFF: the owner reads the enemy and sets the rules himself, so the icon is never a
+        reason to refuse or to ask, also an icon with a rule and an icon for which the tools always stop. What the PC read stays in the answers (`icon`, `enemy_icon`). One question is as with ON: a
+        read step was recorded and it NAMED an entry of the defender list. That name is the word of the user about a rule, and the wave must hold it (`unlisted` names nothing; the app names no
+        entry). No other refusal, stop or sign looks at the switch."""
+        name = s.defender if s.read else None
+        if not s.enemy_read and rules.entry_of(name) is None:
+            return None, ''
+        return rules.icon_question(reading, merged, s.icon, name)
+
+    def _icon_field(self, s, reading, merged):
         """Work order 138, point 2: the field `icon` of an answer: how the service reads the skill icon beside the enemy (`label`, the `flags` that it asks for, `stop`: a kind for which the tools
-        always stop), and what the service must still hear about it with the rules MERGED (`code` and its words for the phone; both null when nothing is open: rules.icon_question)."""
-        code, _ = rules.icon_question(reading, merged, s.icon, s.defender if s.read else None)
+        always stop), and what the service must still hear about it with the rules MERGED (`code` and its words for the phone; both null when nothing is open: `_icon_open`)."""
+        code, _ = self._icon_open(s, reading, merged)
         return dict(label=reading.label, flags=rules.icon_flags(reading), stop=reading.stop, code=code, phone=phone_text(code) if code else None)
 
     def _icon(self, s, reading, merged):
         """The skill icon beside the enemy (READING of defender.py) against the flags: (warnings for preview, the field `icon`). auto-wave refuses what the flags do not cover; preview says it.
 
         Work order 138, point 1: after `defender: unlisted` the service keeps its own reading (before, any name opened every icon). Point 6: the refusal keeps the code `enemy_rule` and the
-        sentence that the app of work order 132 reads; which of the three questions is open is `icon.code`, and its words are `refused.phone`. The rule is rules.icon_question."""
+        sentence that the app of work order 132 reads; which of the three questions is open is `icon.code`, and its words are `refused.phone`. The rule is rules.icon_question (`_icon_open`)."""
         s.icon_now = reading.label
-        code, text = rules.icon_question(reading, merged, s.icon, s.defender if s.read else None)
+        code, text = self._icon_open(s, reading, merged)
         field = self._icon_field(s, reading, merged)
         if code is None:
             return [], field

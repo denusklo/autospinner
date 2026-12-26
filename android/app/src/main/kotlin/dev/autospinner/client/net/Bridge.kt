@@ -74,10 +74,14 @@ class Server(val host: String, val port: Int, val token: String) {
  */
 class Limits(val connect: Int = 1_000, val session: Int = 5_000, val plan: Int = 40_000, val ticket: Int = 2_500, val confirm: Int = 2_500, val result: Int = 10_000, val read: Int = 15_000)
 
-/** The fields of `session/start` that the settings hold. The mode is not here: every session starts in preview. */
+/**
+ * The fields of `session/start` that the settings hold. The mode is not here: every session starts in preview.
+ * [enemyRead]: the switch Enemy read (work order 159). True (ON): the service asks about an enemy icon that it cannot name or whose rule the wave does not have. False (OFF): it does not ask;
+ * the user reads the enemy and sets the rules himself.
+ */
 class Settings(
     val team: String? = null, val stage: String = "", val flags: Map<String, String> = emptyMap(), val arena: Boolean = false, val useTeamIgnores: Boolean = false,
-    val hpFloor: Int? = null, val speed: String? = null,
+    val hpFloor: Int? = null, val speed: String? = null, val enemyRead: Boolean = true,
 )
 
 /**
@@ -134,10 +138,16 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         s.team?.let { fields["team"] = it }
         s.hpFloor?.let { fields["hp_floor"] = it }
         s.speed?.let { fields["speed"] = it }
-        return post("session/start", fields, limits.session, stopped) { Answers.started(it, listed) }.also {
-            session = it.session
-            packing.started()
+        if (!s.enemyRead) fields["enemy_read"] = false // only OFF is said. ON is what each service does by itself, also one from before the switch, which would refuse the field
+        val started = try {
+            post("session/start", fields, limits.session, stopped) { Answers.started(it, listed, s.enemyRead) }
+        } catch (f: Fault) {
+            if (s.enemyRead || f.kind != Fault.Kind.REJECTED || f.text != OLD_SERVICE) throw f
+            throw Fault(f.kind, "no_enemy_read", "This PC service has no switch Enemy read: switch it ON on the settings screen, or start the new service")
         }
+        session = started.session
+        packing.started()
+        return started
     }
 
     fun stop() = post("session/stop", mapOf("session" to session), limits.session, NEVER) { }
@@ -359,6 +369,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         const val MAX_TEXT = 300
         const val FOR_APP = "In the app: "
         const val FEATURE = "options" // `features` of `health` (DESIGN-OPTIONS, section 4.2)
+        const val OLD_SERVICE = "unknown field: enemy_read" // bridge/server.py, `parse`: the 400 of a service from before the switch Enemy read (work order 159)
 
         /** A long text starts with its part for the app, when it has one: the service puts it last, behind the commands of the PC. */
         fun short(text: String): String {

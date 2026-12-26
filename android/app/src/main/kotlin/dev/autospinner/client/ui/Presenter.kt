@@ -82,7 +82,7 @@ class Presenter(private val clock: Clock) {
         val fold = Key(FOLD, Tap.Fold.takeIf { view.takes(it.button) })
         // The key Rules exists only with a list of the service, and it is alive only when the state machine takes its tap: at rest with a known wave.
         val rules = if (view.listed) Key(RULES, Tap.Rules.takeIf { view.phase != Phase.MOVING && view.takes(it.button) }) else null
-        return Bar(status(view, doubt, form.noTouch), tone, keys(view, form), enemy = enemy(view), fold = fold, folded = view.folded, rules = rules, panel = panel(view, form))
+        return Bar(status(view, doubt, form), tone, keys(view, form), enemy = enemy(view), fold = fold, folded = view.folded, rules = rules, panel = panel(view, form))
     }
 
     /** The eighth place is empty but for this key. In the question about the enemy it is empty again: a second tap there answers nothing. */
@@ -107,9 +107,10 @@ class Presenter(private val clock: Clock) {
      * The status line: the wave, then the rules of the wave as the LAST answer of the service said them ([View.rules]; never a mark of the panel), then the text of the view.
      * Without a list of the service the line is the one of before work order 153. The whole line has [STATUS_MOST] characters at most: a longer one loses the end of its text, with a
      * mark, and never its front, the word about the touch or the plan time.
+     * The two switches of the settings screen that change what a tap does stand in front of each line: NO TOUCH, and [NO_ER] while Enemy read is OFF (work order 159).
      */
-    private fun status(v: View, doubt: String?, noTouch: Boolean): String {
-        val no = if (noTouch) "NO TOUCH | " else ""
+    private fun status(v: View, doubt: String?, form: Form): String {
+        val no = (if (form.noTouch) "NO TOUCH | " else "") + if (form.enemyRead) "" else "$NO_ER | "
         if (v.phase == Phase.MOVING) return no + "MOVING: hands off"
         // The short text that the answer of the service had (`refused.phone`, `auto.phone`, `again.phone`). The table of the app is only for a code that came without one (an older service).
         val short = (v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }
@@ -208,6 +209,9 @@ class Presenter(private val clock: Clock) {
 
         /** The codes whose short text says that the wave changed (`wave_step` in the table `PHONE` of bridge/core.py; `wave_changed`, `wave_banner` in `phone_texts.STOPS`). */
         private val WAVE = setOf("wave_changed", "wave_step", "wave_banner")
+
+        /** In front of the status line while Enemy read is OFF: the PC does not ask about the enemy icon, and the user sets the rules. */
+        const val NO_ER = "no ER"
 
         /** The label of the key that folds the bar. */
         const val FOLD = "Fold"

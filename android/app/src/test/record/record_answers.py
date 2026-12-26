@@ -415,6 +415,48 @@ def first_live(t):
     t.say('session/stop')
 
 
+def enemy_off(t):
+    """Order 159, a stage: the session starts with Enemy read OFF (`enemy_read: false`). The PC names the icon of the enemy and its rule, and it asks nothing: no warning in the preview plan, and auto
+    plays the wave with the rules of the wave (none here) and with no word about the icon in any step. In the next wave the PC cannot name the icon: the same. A bar that ended holds the next plan as
+    with ON, until the step of the user."""
+    now, later = (lambda: raw(with_icon(filled(80), 'combo5'))), (lambda: raw(with_icon(filled(60), 'combo5'), other()))
+    second = lambda percent, board: raw(filled(percent, art=200), board)   # noqa: E731  (another enemy, an icon without a name)
+    assert t.start(flags={}, enemy_read=False)['enemy_read'] is False
+    plan = t.plan(now())
+    assert (plan['warnings'], plan['icon']) == ([], dict(label='combo_floor:5', flags={'--total-combos': '5+'}, stop=False, code=None, phone=None)), plan
+    t.step('same', 'auto-wave')
+    said = t.move(t.plan(now()), now(), later())
+    assert said['auto']['may_continue'], said
+    assert t.move(t.plan(frame=said['frame_ids'][-1]), later(), second(100, other(2)))['wave'] == 'changed'
+    t.step('next')
+    t.step('same', 'auto-wave')
+    plan = t.plan(second(100, other(2)))
+    assert (plan['auto']['may_continue'], plan['icon']['label'], plan['icon']['code']) == (True, 'unknown', None), plan
+    said = t.move(plan, second(100, other(2)), second(70, other(3)))
+    assert said['auto']['may_continue'], said
+    said = t.move(t.plan(frame=said['frame_ids'][-1]), second(70, other(3)), second(99, other(4)))
+    assert (said['wave'], said['sub_wave'], said['auto']['code']) == ('unknown', 'ended', 'bar_ended'), said
+    t.step('same', 'auto-wave')
+    assert t.move(t.plan(second(99, other(4))), second(99, other(4)), frame(other(5), bars='one_a100'))['wave'] == 'changed'
+    t.say('session/stop')
+
+
+def enemy_off_arena(t):
+    """Order 159, the arena: Enemy read OFF does not cover the read of the defender (a rule of the tools): it is asked as with ON, and again after the wave change. After the read auto plays a wave
+    whose icon the PC reads as a rule (with ON the service refuses it: the scene `enemy_text_icon`)."""
+    now, then = (lambda: raw(with_icon(filled(80, arena=True), 'combo5'))), (lambda: frame(other(), arena=True, **NEW_WAVE))
+    t.start(flags={}, enemy_read=False)
+    refused = t.plan(now())['refused']
+    assert (refused['code'], refused['icon']['label'], refused['icon']['code']) == ('read_defender', 'combo_floor:5', None), refused
+    assert t.step('same', frames=[now()], defender='unlisted', device=DEVICE)['read']['icon'] == 'combo_floor:5'
+    assert t.plan(now())['warnings'] == []
+    t.step('same', 'auto-wave')
+    assert t.move(t.plan(now()), now(), then())['read_defender']
+    t.step('next')
+    assert t.plan(then())['refused']['code'] == 'read_defender'
+    t.say('session/stop')
+
+
 def rejected(t):
     """A flag that the service does not know (400), and a session that another start has ended."""
     t.start(flags={'--dry': ''})
@@ -460,7 +502,8 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
               enemy_bar_ended=enemy_bar(80, 99, 'ended'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
-              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, rules=rules)
+              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, enemy_off=enemy_off,
+              enemy_off_arena=enemy_off_arena, rules=rules)
 
 
 def live(folder):

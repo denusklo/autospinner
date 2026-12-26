@@ -115,9 +115,13 @@ internal object Answers {
      */
     private val BLANKS = Regex("[\\s\\p{Z}\\p{C}]+")
 
-    /** [listed] in each reader: the service has the list of options, so this answer must say which rules count (work order 153). From another service the field is not read at all. */
-    fun started(a: Fields, listed: Boolean = false): Started {
+    /**
+     * [listed] in each reader: the service has the list of options, so this answer must say which rules count (work order 153). From another service the field is not read at all.
+     * [enemyRead]: the switch Enemy read as the app sent it. The service says `enemy_read: false` back for OFF, and nothing for ON: the bar must never name a mode that the service does not have.
+     */
+    fun started(a: Fields, listed: Boolean = false, enemyRead: Boolean = true): Started {
         if (a.text("mode") != "preview") throw Broken("the session is not in preview")
+        if ((a.flagOrNull("enemy_read") ?: true) != enemyRead) throw Broken("Enemy read is ${if (enemyRead) "ON" else "OFF"} in the app and not on the PC")
         return Started(id(a, "session"), a.int("wave"), positive(a.fields("limits"), "capture_age_ms"), must(a, listed))
     }
 

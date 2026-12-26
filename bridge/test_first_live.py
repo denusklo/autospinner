@@ -90,7 +90,12 @@ class Planned(tb.Http):
         return held
 
     def test_a_no_entry_sign_board(self):
-        self.kind('no_entry_sign')
+        held = self.kind('no_entry_sign')
+        self.app.start(mode='auto-wave', enemy_read=False)   # work order 159: Enemy read OFF says nothing about the board. The hold is the same, and no word about the icon was necessary to get here
+        picture = board('no_entry_sign')
+        off = self.app.plan(tb.frame(picture))
+        self.assertEqual({k: off[k] for k in ('first_live_kind', 'auto', 'warnings', 'path')}, {k: held[k] for k in ('first_live_kind', 'auto', 'warnings', 'path')})
+        self.assertEqual(self.app.confirm(off['plan'], lambda: tb.frame(picture))['refused']['code'], 'auto_stopped')
 
     def test_a_lock_glow_board(self):
         self.kind('lock_glow')
@@ -151,8 +156,8 @@ class Planned(tb.Http):
     def test_a_shield_decision_names_the_rules_that_a_wave_step_takes(self):
         """Work order 138, point 3: the refusal `shield_decision` carries the shield rules that the flags permit, each as the flags of a wave step and with its words for the phone."""
         picture = board('glass_under_go_end')
-        for mode in ('preview', 'auto-wave'):
-            self.app.start(mode=mode)
+        for mode, fields in (('preview', {}), ('auto-wave', {}), ('preview', dict(enemy_read=False)), ('auto-wave', dict(enemy_read=False))):   # work order 159: Enemy read OFF asks it too
+            self.app.start(mode=mode, **fields)
             answer = self.app.plan(tb.frame(picture))
             refused = answer['refused']
             self.assertEqual(refused['code'], 'shield_decision', refused)

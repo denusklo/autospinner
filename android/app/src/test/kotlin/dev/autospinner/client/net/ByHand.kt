@@ -88,8 +88,11 @@ object ByHand {
     /** The calls without a body of the service of today: the words of its `health`, and [RECORDED]. */
     val TODAY: (String) -> Act = { name -> if (name == "health") Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options"]}""") else Act.Answer(200, RECORDED) }
 
-    /** The first warning of a preview plan of that service while the rules [line] are to check (`_rules_warning` in bridge/core.py of order 154 at fc1bbb7). 110 characters and the line. */
-    fun warning(line: String) = "the rules of this wave are to check ($line): the enemy may be another one, or in another phase, since they were set"
+    /** The first warning of a preview plan of that service while the rules [line] are to check (`_rules_warning` in bridge/core.py, the short words of issue #138). `OptionsTest` compares it with the recorded one. */
+    fun warning(line: String) = "rules to check ($line): the enemy may have changed"
+
+    /** The same sentence from a service of before issue #138 (order 154 at fc1bbb7): 110 characters and the line. */
+    fun longWarning(line: String) = "the rules of this wave are to check ($line): the enemy may be another one, or in another phase, since they were set"
 
     const val REFUSED = "The PC does not take this rule: Shielded runes. The rules did not change."
     const val CHANGED = "The list of rules on the PC is new. Tap Rules again."

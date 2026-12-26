@@ -717,7 +717,7 @@ class RulesTurnsTest {
         // Review 153, M1. The REAL first warning of the service of order 154 (`_rules_warning`, fc1bbb7) has 110 characters and the line of the rules: with the longest line, 150.
         // Before, it stood in front of the plan and filled the whole bar: "First live use", the combos and the icon warning were cut away while Go was alive.
         val line = "first 8+ \u00B7 never: 5 colours \u00B7 path 48 +1" // 40 characters, the longest line of the service
-        val real = ByHand.warning(line)
+        val real = ByHand.longWarning(line) // (since issue #138 it is shorter)
         assertEquals(listOf(40, 150), listOf(line.length, real.length))
         fun warned(open: Boolean) = ByHand.with(TURN[1].answer.replace("\"warnings\": [\"", "\"warnings\": [${if (open) "\"$real\", " else ""}\"first live use (no_entry_sign): a mark of an enemy skill\", \"").also { check(it != TURN[1].answer) }, line, open)
             .replaceFirst("{", "{\"first_live_kind\": \"no_entry_sign\", ")
@@ -762,7 +762,7 @@ class RulesTurnsTest {
         fun text(vararg said: String) = script("session/start" to START, "plan" to warned(*said), "session/stop" to "{}") { run(start, plan) }.last.text.substringAfter("Check it: tap Strategy")
         val low = "after the last move: the team HP is below 35 percent"
         assertEquals("", text(ByHand.warning("never: Fire")))
-        assertEquals("a service with shorter words", "", text("rules to check (never: Fire): the enemy may have changed"))
+        assertEquals("a service of before, with longer words", "", text(ByHand.longWarning("never: Fire")))
         assertEquals(". $low", text(ByHand.warning("never: Fire"), low))
         assertEquals(". $low", text(low))
         assertEquals(". $low", text(low, ByHand.warning("never: Fire")))

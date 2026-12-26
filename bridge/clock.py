@@ -29,6 +29,7 @@ REAL = {
     ('replay_client.py', 'time.perf_counter'): 'the measured time tables (--time, --speeds, --sizes): their purpose is the real time',
     ('replay_client.py', 'time.time_ns'): 'the name of a gate file',
     ('replay_client.py', 'timeout='): 'the limit of the HTTP connection of the test client',
+    ('options.py', 'datetime.date'): 'the day on which the typed commands were counted (--recorded --keep), for a text of the page OPTIONS-TABLE.md: the command line only, the service never calls it',
     ('auto_stops.py', 'getattr(time)'): 'the stopwatches and the file names of a service from before work order 130 (--tree): its rules get the clock by hand',
 }
 

@@ -24,6 +24,7 @@ import enhanced  # noqa: E402
 import first_live  # noqa: E402
 import judge_store  # noqa: E402
 import numpy as np  # noqa: E402
+import owner_cells  # noqa: E402
 import phone_texts  # noqa: E402
 import review_queue  # noqa: E402
 import special_cells  # noqa: E402
@@ -54,6 +55,9 @@ SPOT, SPOTS = te.spotted((2, 2)), te.spotted((2, 2), (4, 3))   # a mark that no 
 WEATHERED = with_cell('weathered-wood', (3, 0))                # the reader of the board says `Wood+`: a mark without a name, and no colour of the PC
 GLOW = te.holding('run8-c2-board.png', (3, 0), 3, 0)           # a glowing rune: the reader of the board says `Water^`, whatever its colour is
 FROZEN = with_cell('frozen-full1', (1, 3))
+HEARTS = tb.PLAIN.copy()                                       # three frozen Hearts in a row (review 161): the reader of the board says `Dark+`, and no reader names the pink crystal
+for _x in (1, 2, 3):
+    te.cell_of(HEARTS, _x, 2)[:] = cv2.imread(str(tb.FIX / 'wo160' / 'frozen.png'))[:, :90]
 SKULL = with_cell('skull-water', (4, 1))
 SIGNED = with_cell('noentry-light', (2, 3))                    # a Light rune under the orange no-entry sign
 DIMMED = tb.PLAIN.copy()                                       # a Wood rune that is a little darker than the limit for a clean LIGHT rune: the tools ask that of a Light rune alone
@@ -190,6 +194,8 @@ class Reading(Pane):
         self.assertIn('plan', plan)
         self.assertNotIn('reading', plan)
         self.assertIn('no reading for the board pane: RuntimeError: made up', self.log())
+        self.assertEqual(len(self.pane_faults), 1)   # every other test of a service fails on such a line (test_bridge.Http)
+        del self.pane_faults[:]
 
 
 class Cells(Pane):
@@ -315,6 +321,26 @@ class Cells(Pane):
             self.assertIn('plan', other, other)
             self.assertEqual(other['reading'], dict(first['reading'], cells=[cell(at, 'f')]))
             self.assertEqual(self.app.plan(frame='f1')['reading'], first['reading'])
+
+    def test_a_frozen_heart_that_no_reader_names(self):
+        """Review 161, High: the word Heart on a frozen Heart gave a plan that counts on a combo that cannot come. Its picture is no look that is known as harmless (`unclear`, owner_cells.look_of): the
+        pane says so before the owner sets a rune, and his word is refused with the text of the mark, with and without "Don't touch" (owner_cells.MARKS). What the PC reads does not change."""
+        self.app.start()
+        first, at = self.app.plan(tb.frame(HEARTS)), ['1,2', '2,2', '3,2']
+        self.refused(first, 'unknown_rune')
+        self.assertEqual((first['reading']['marks'], first['reading']['rows'][2]), (dict.fromkeys(at, 'unclear'), LETTERS[2][0] + '???' + LETTERS[2][4:]))
+        self.assertIs(owner_cells.MARKS['unclear'][0], False)
+        for touch, text in ((True, 'owner_cell_mark'), (False, 'owner_cell_closed')):
+            for cells in (at, at[1:2]):
+                with self.subTest(cells, touch=touch):
+                    given = [cell(one, 'h', touch) for one in cells]
+                    answer = self.set(first, *given)
+                    refused = self.refused(answer, 'owner_cell_mark')
+                    self.assertEqual((refused['cells'], refused['phone'], refused['again']), (cells, phone_texts.LATER[text], 'look'))
+                    self.assertTrue(refused['text'].startswith('owner_cell_mark:' + '; '.join(f'{one} unclear' for one in cells) + ': '), refused['text'])
+                    self.assertIn(f'unclear: not taken ({owner_cells.MARKS["unclear"][1]})', refused['text'])
+                    self.assertEqual(answer['reading'], dict(first['reading'], cells=given))
+        self.assertEqual(self.app.plan(frame='f1')['reading'], first['reading'])
 
     def test_every_other_stop_is_as_before(self):
         """A set cell opens no stop of the wave and no stop about the board: a shield without the decision of the wave, and fog (the reader names it, and no colour from outside goes behind it)."""

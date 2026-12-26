@@ -207,8 +207,8 @@ def look(notes, frame, cells=()):
         states = {one.state for one in seen.cells.get(cell, ())}
         word = 'fog' if label == 'Fog' or 'fogged' in states else 'purify' if label == 'PurifyMark' or 'purify_mark' in states else whole[1] if whole else None
         letter = letters.get(cell) or (by_name[label] if plain else UNNAMED)
-        dim = (cell,) if letter == 'l' and owner_cells.dimmed(frame, cell) else ()   # the tools ask this of a Light rune alone
-        word = word or next(iter(owner_cells.named(cell, '' if plain or spill else label, rim=float(state_kinds.blessed_score(state_kinds.tile(tiles, x, y))), badge=why, dim=dim, **known)), None)
+        dim, tile = (cell,) if letter == 'l' and owner_cells.dimmed(frame, cell) else (), state_kinds.tile(tiles, x, y)   # the tools ask `dimmed` of a Light rune alone
+        word = word or next(iter(owner_cells.named(cell, '' if plain or spill else label, rim=float(state_kinds.blessed_score(tile)), look=owner_cells.look_of(tile), badge=why, dim=dim, **known)), None)
         word = word or ('badge' if label.startswith('Badge?') else 'enhanced' if cell in glowing and not spill else None if plain or spill else UNNAMED)
         if word:
             out[cell] = word

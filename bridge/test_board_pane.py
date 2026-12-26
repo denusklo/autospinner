@@ -126,8 +126,8 @@ class Words(unittest.TestCase):
         self.assertEqual(signs - set(owner_cells.SIGNS), {'^', '+', '@'})   # a glow and a rim are judged by more than the sign (owner_cells.named); the GO tag has its own reader
         self.assertEqual(set(re.findall(r"'(Hurricane|Badge\?|Shock\?)'", label)), {'Hurricane', 'Badge?', 'Shock?'})
 
-    def look(self, labels, kinds=None, found=Marks(), shocked=(), halo=(), grey=None, enhanced=None, shields=None, badges=badge_kind.NONE, rims=None, cells=(), **more):
-        """The Look of a made-up reading: LABELS {cell: label, or (label, False)} on the gallery board, KINDS {cell: [Seen]}, RIMS {cell: the glass-shield score}."""
+    def look(self, labels, kinds=None, found=Marks(), shocked=(), halo=(), grey=None, enhanced=None, shields=None, badges=badge_kind.NONE, rims=None, looks=None, cells=(), **more):
+        """The Look of a made-up reading: LABELS {cell: label, or (label, False)} on the gallery board, KINDS {cell: [Seen]}, RIMS {cell: the glass-shield score}, LOOKS {cell: owner_cells.look_of}."""
         named = [(name, True) for name in PLAIN]
         for (x, y), label in labels.items():
             named[6 * y + x] = label if isinstance(label, tuple) else (label, True)
@@ -135,9 +135,10 @@ class Words(unittest.TestCase):
         notes = bp.Notes()
         notes.said = dict(remember_badges=(FRAME, (text,), None), recognise=(FRAME, (), state_kinds.Recognised(kinds or {}, {})), enhanced_marks=(FRAME, (), (enhanced or {}, [])), shield_marks=(FRAME, (), (shields or {}, [])))
         notes.said.update(more)
-        scores = iter([(rims or {}).get(cell, 0.1) for cell in bp.BOARD])
+        scores, shown = iter([(rims or {}).get(cell, 0.1) for cell in bp.BOARD]), iter([(looks or {}).get(cell, (0.0, 'plain', 'w')) for cell in bp.BOARD])
         with patch.multiple(marks, analyse=lambda frame: found, find_shocked=lambda frame: set(shocked), halo_cells=lambda frame: set(halo)), patch.object(symbol_runes, 'monochrome_board', lambda frame: grey), \
-                patch.object(special_cells, 'badges_of', lambda frame: badges), patch.object(state_kinds, 'blessed_score', lambda tile: next(scores)):
+                patch.object(special_cells, 'badges_of', lambda frame: badges), patch.object(state_kinds, 'blessed_score', lambda tile: next(scores)), \
+                patch.object(owner_cells, 'look_of', lambda tile: next(shown)):
             return bp.look(notes, FRAME.copy(), cells)
 
     def test_a_plain_board(self):
@@ -151,7 +152,10 @@ class Words(unittest.TestCase):
         for label, more, word, base in (
                 ('Water+', dict(kinds=sure('blessed'), shields={at: 'd@'}), 'shield', 'd'),          # the colour under the shield is the one that the tools gave to the solver
                 (None, dict(rims={at: 0.59}), 'shield', letter),                                     # a rim of glass on a rune that the reader calls plain
-                ('Water+', {}, '?', '?'),                                                             # the sign alone names nothing
+                ('Water+', dict(looks={at: (0.0, 'weathered', 'w')}), '?', '?'),                      # a weathered rune: a harmless look that the PC does not know
+                ('Water+', {}, 'unclear', '?'),                                                       # a sign that nothing explains
+                ('Dark+', dict(looks={at: (0.44, 'weathered', 'd')}), 'unclear', '?'),                # a frozen Heart under the pink crystal (review 161)
+                (None, dict(looks={at: (0.44, 'plain', 'w')}), 'unclear', letter),                    # a rune that the reader calls plain, with a look that nobody knows
                 ('Fire#', dict(kinds=sure('frozen'), shocked=[at]), 'frozen', '?'),
                 ('Water^', dict(kinds={at: [Seen('sticky', False)]}), 'glow', '?'),
                 ('Water^', dict(kinds=sure('sticky')), 'sticky', '?'),

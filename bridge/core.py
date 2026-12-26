@@ -180,7 +180,7 @@ class Session:
         self.played = None         # (board, route) of the last move that was sent
         self.rules_sign = None     # work order 154: the first sign since the user last said the rules of this wave that the enemy may be another one (a text), or None: `_rules_open`
         self.met = None            # work order 157: the newest frame of this wave on which the enemy of its rules stood (a planning frame, a judged frame, the frame of a read): `_met_another`
-        self.unclear = None        # issue #152, L3: the planning frame after `met` that did not surely show him
+        self.unclear = None        # the planning frame after `met` that did not surely show him (`_met_another`)
         self.enemy_read = True     # work order 159: the switch Enemy read of the session start. False (OFF): the service asks nothing about the enemy icon (`_icon_open`, the one place that reads it for the icon)
         self.asked = None          # work order 162: the planning frame for which auto-wave asked `another enemy?` with OFF (`_other_enemy`), until the user has said which enemy it is
         self.read_as = None        # work order 161: (frame ID, board_pane.Look) of the last planning frame that the tools read: the field `reading`
@@ -1030,6 +1030,9 @@ class Bridge:
                     self._still(s, s.last, shot.frame, now)
                 if rules.empty(now):   # work order 138, point 12 (after a wave step there is no frame to compare with: the bar itself says it)
                     raise self._last_hit()
+                if shot.frame is not frame:   # the first picture shows no bar that can be read, and THIS one is planned: it is compared with the enemy of this wave too
+                    self._met_another(s, shot.frame, keep=False)
+                    self._rules_check(s)
                 self._other_enemy(s, shot.frame)   # the frame of the plan itself: the first one can have something in front of the bar
                 return out, [shot, *shots[:n], *shots[n + 1:]]
             except Refusal as refusal:
@@ -1038,25 +1041,28 @@ class Bridge:
                 first = first or refusal
         raise first
 
-    def _met_another(self, s, frame):
+    def _met_another(self, s, frame, keep=True):
         """Work order 157: a rule about the enemy never goes into another battle in silence, also when the service did not see the battle end (the last move was played by hand, the overlay was folded:
         the owner stood in another stage with the rules of the battle before, 2026-12-26). When the planning FRAME surely shows another enemy than the newest frame of this wave (the `yes` of the ONE
         rule: other bar places or another picture, and every bar full), that is a sign as each other one: the rules are to check. They are not dropped: it can be the next wave of the same battle.
-        So is an HP bar that ended (`sub_wave`; issue #138, L2: a rule is the word about ONE phase, and after a Stop he can have played by hand). On 667 recorded pairs of planning pictures: 288 of 339 changes, 26 of
-        27 ended bars (the last one only reads empty, and the enemy stands there), and 5 of 301 pairs of one enemy. An `unsure` says nothing here. Only for a wave with a rule about the enemy: nothing changes for a plain wave. In auto-wave only while there is no judged frame of this wave (after the tap on
-        Auto): else `_still` compares with that one, more strictly, and its refusal (`wave_not_same`: the exact reason) is a sign too."""
+        An `unsure` says nothing here. Only for a wave with a rule about the enemy: nothing changes for a plain wave. In auto-wave only while there is no judged frame of this wave (after the tap on
+        Auto): else `_still` compares with that one, more strictly, and its refusal (`wave_not_same`: the exact reason) is a sign too.
+
+        A FRAME that is `unsure` never takes the place of the enemy: it stands beside him (`s.unclear`), and the next one is compared with BOTH, so no question of before gets lost. Else a new enemy gets a GO with the rule
+        of the old one (2026-12-27, made of recorded pictures): something hid the whole bar of the first picture (gods-night/b m36) or its last part, so it had no number (m137), and the clear pictures of the new enemy
+        were then compared with that one. KEEP false: FRAME is only compared."""
         if not options.enemy(s.flags):
             return
         if s.met is not None and s.rules_sign is None and (s.mode != 'auto-wave' or s.last is None):
-            arena = self._arena(s, frame)
-            verdicts, now = [wave_look.judge_frames(one, frame, arena=arena, moved=False) for one in (s.met, s.unclear) if one is not None], rules.bars(frame, arena)
-            another = next((verdict for verdict in verdicts if verdict.changed == 'yes' or verdict.sub_wave == 'ended' and not self._only_empty(verdict, now)), None)   # (a bar that reads empty with the enemy behind it is no other phase)
+            verdicts = [wave_look.judge_frames(one, frame, arena=self._arena(s, frame), moved=False) for one in (s.met, s.unclear) if one is not None]
+            another = next((verdict for verdict in verdicts if verdict.changed == 'yes'), None)
             if another:
-                self._doubt(s, f'the planning frame shows another enemy than the last frame of this wave: {another.reason}' if another.changed == 'yes' else f'an enemy HP bar ended since the last frame of this wave: {another.sub_reason}')
-            elif verdicts[0].changed == 'unsure' and verdicts[0].before:   # issue #152, L3: a picture that is not clear does not take the place of the enemy: the next one is compared with both
-                s.unclear = frame
+                self._doubt(s, f'the planning frame shows another enemy than the last frame of this wave: {another.reason}')
+            elif verdicts[0].changed == 'unsure':
+                s.unclear = frame if keep else s.unclear
                 return
-        s.met, s.unclear = frame, None
+        if keep and rules.bars(frame, self._arena(s, frame)):   # without a bar it shows no enemy at all
+            s.met, s.unclear = frame, None
 
     @staticmethod
     def _unruled(s):

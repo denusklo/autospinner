@@ -15,6 +15,19 @@ class OverlayServiceTest {
         assertTrue("`running` is not @Volatile", Modifier.isVolatile(flag.modifiers))
     }
 
+    /** Issue #109. A tripwire on the source text: NO TOUCH reaches the finger only when these lines are as they are. What the app does with them is proven in `ClientTest`, `MovesTest` and `StoreTest`. */
+    @Test
+    fun `the overlay plays with the stored settings, and one Fingers sees the windows and stops the moves`() {
+        val main = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "android/app/src/main/kotlin/dev/autospinner/client") }.first { it.isDirectory }
+        val service = File(main, "OverlayService.kt").readText().substringAfter("override fun onCreate()").substringBefore("override fun").lines().map { it.substringBefore("//").trim() }
+        for (line in listOf("val form = Store(this).read()", "val fingers = Fingers(PhoneClock)", "val o = Overlay(this, fingers, onTap = { c.tap(it) })")) assertEquals(line, 1, service.count { it == line })
+        assertEquals("the settings are made at one place", 1, service.count { "Form(" in it || "form =" in it || "Store(" in it })
+        assertTrue(service.single { "Client(Bridge(" in it }.startsWith("c = Client(Bridge(form.server()), form, o, Helpers {"))
+        val start = File(main, "MainActivity.kt").readText().substringAfter("private fun startOverlay()").substringBefore("private fun").lines().map { it.trim() }
+        assertTrue("the boxes and the fields of the screen are stored before the start", start.indexOf("val form = valid() ?: return") in 0 until start.indexOf("Store(this).write(form)"))
+        assertTrue(start.indexOf("Store(this).write(form)") < start.indexOfFirst { it.startsWith("startForegroundService(") })
+    }
+
     /** Issue #112. A tripwire on the source text too: the worker is counted before it starts, and its end is told also when it ends with an exception. `TrialTest` has the rule of the test screen (`Ways`). */
     @Test
     fun `the test screen hears of the worker of the overlay from before its start until its end`() {

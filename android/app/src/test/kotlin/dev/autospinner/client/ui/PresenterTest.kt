@@ -331,6 +331,20 @@ class PresenterTest {
     }
 
     @Test
+    fun `LIVE is on the keys Go and Auto in each phase while NO TOUCH is off - and on no other key, and never with NO TOUCH`() {
+        // Issue #109: the switch stays off on the next day, and the bar had no word for it
+        for (phase in Phase.entries) for (v in listOf(view(phase), listed(phase), view(phase, read = noRule))) {
+            val bar = bar(v)
+            assertEquals("$phase", bar.keys.map { it.label }.filter { it == "Go" || it == "Auto" }, bar.places.filter { it.live }.map { it.label })
+            assertEquals("$phase: NO TOUCH", emptyList<String>(), presenter.bar(v, Form()).places.filter { it.live }.map { it.label })
+        }
+        assertEquals(listOf("Go", "Auto"), bar(view(Phase.READY)).places.filter { it.live }.map { it.label })
+        assertEquals("the question about the enemy has no key that moves a rune", listOf("Auto"), bar(view(Phase.ASKING)).places.filter { it.live }.map { it.label })
+        val source = PaneRig.source("BarView.kt")
+        assertTrue("the bar draws it below the label", "if (key.live) \"\${key.label}\\n\${Key.LIVE}\" else key.label" in source && "keys[i].maxLines = if (key.live) 2 else 1" in source)
+    }
+
+    @Test
     fun `no ER is at the front of the status line in each phase while Enemy read is OFF - behind NO TOUCH, and never with ON`() {
         val off = Form(noTouch = false, enemyRead = false)
         for (phase in Phase.entries) {

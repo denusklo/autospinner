@@ -15,8 +15,15 @@ import dev.autospinner.client.session.word
 /** LOOK: the user must look at the game before the next tap. MOVING: hands off. */
 enum class Tone { NORMAL, LOOK, MOVING }
 
-/** One key of the bar. [tap] null: the key is grey and does nothing. [restMs]: how long it takes no tap after it came alive (`KeyRest`). */
-class Key(val label: String, val tap: Tap?, val restMs: Long = KeyRest.DEAD_MS)
+/**
+ * One key of the bar. [tap] null: the key is grey and does nothing. [restMs]: how long it takes no tap after it came alive (`KeyRest`).
+ * [live]: this key can move runes in this overlay, because NO TOUCH is off: `BarView` draws the word [LIVE] below its label (issue #109).
+ */
+class Key(val label: String, val tap: Tap?, val restMs: Long = KeyRest.DEAD_MS, val live: Boolean = false) {
+    companion object {
+        const val LIVE = "LIVE"
+    }
+}
 
 /**
  * What the control bar shows: one status line and eight key places in a row (work order 153): the six [keys], then [rules], then [enemy] or [board].
@@ -229,10 +236,11 @@ class Presenter(private val clock: Clock) {
     /**
      * A key is alive only when the state machine takes its tap with this view ([View.takes]). While the finger moves, no key is. At rest (IDLE) Stop is alive only while the user has a "no rule" that
      * counts: one tap takes it away (review 137, M1).
+     * NO TOUCH stays as the user left it, also on the next day. While it is off, the two keys that lead to a touch say so ([Key.live]): before, a live overlay was only one without the words NO TOUCH.
      */
     private fun keys(v: View, form: Form): List<Key> {
         val asking = v.phase == Phase.ASKING
-        fun key(label: String, tap: Tap?, restMs: Long = KeyRest.DEAD_MS) = Key(label, tap?.takeIf { v.phase != Phase.MOVING && v.takes(it.button) }, restMs)
+        fun key(label: String, tap: Tap?, restMs: Long = KeyRest.DEAD_MS, live: Boolean = false) = Key(label, tap?.takeIf { v.phase != Phase.MOVING && v.takes(it.button) }, restMs, live)
         // The panel of the rules: Use and Clear in the places of Go and Re-plan, Back in the place of Stop, and each other place empty (the place of Auto is for Save, a later order).
         // No key of the panel is in the place of Plan, Auto, Next wave or Strategy: a second tap on the key that opened the panel does nothing. Use is dead while the list itself forbids
         // the marked set (two rules of the service that cannot go together), and Clear while there is no mark. The pane "Board" has its keys in the same places (`Runes.keys`).
@@ -246,10 +254,10 @@ class Presenter(private val clock: Clock) {
             // Yes and No are not in the places of Plan, Auto and Next wave: a second tap there must not answer the question.
             // In the question about the enemy they have other names, so that nobody answers it as one of the usual questions.
             // Go waits longer when the path is the answer to Use of the pane "Board" or to Yes: both have the same place, and a second tap for them ("did it count?") must never be a Go (review 162, L6; R2-L1)
-            if (asking) key(v.read?.word ?: "Yes", Tap.Yes) else key("Go", v.path?.let { Tap.Go(v.plan!!.id) }, if (v.used) AFTER_USE_MS else KeyRest.DEAD_MS),
+            if (asking) key(v.read?.word ?: "Yes", Tap.Yes) else key("Go", v.path?.let { Tap.Go(v.plan!!.id) }, if (v.used) AFTER_USE_MS else KeyRest.DEAD_MS, live = !form.noTouch),
             if (asking) key(if (v.read == null) "No" else "Back", Tap.No) else key("Re-plan", v.path?.let { Tap.Replan(v.plan!!.id) }),
             // The question "Another enemy?" comes after a tap on Auto, and the next tap on Auto is the answer "the same enemy": a second tap for "did it count?" must not be it (review 159 round 2, R2-L3)
-            key("Auto", Tap.Auto, if (v.code == ANOTHER) AFTER_USE_MS else KeyRest.DEAD_MS),
+            key("Auto", Tap.Auto, if (v.code == ANOTHER) AFTER_USE_MS else KeyRest.DEAD_MS, live = !form.noTouch),
             key("Next wave", Tap.Wave(WaveStep(next = true))),
             key("Stop", Tap.Stop),
         )

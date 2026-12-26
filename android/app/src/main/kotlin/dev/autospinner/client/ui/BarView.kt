@@ -57,7 +57,10 @@ class BarView(context: Context, private val fingers: Fingers, private val rest: 
         val all = bar.places.take(PLACES) // the eight places: the six keys, Rules, Enemy read or Board. A place without a key is dead and has no label
         val first = listOfNotNull(bar.fold) // the key Fold has the first place of the list, so that the place of each other key in it never changes
         rest.set(first + all)
-        all.forEachIndexed { i, key -> set(keys[i], key.label, key.tap?.let { tap -> { if (rest.takes(first.size + i)) onTap(tap) } }) }
+        all.forEachIndexed { i, key ->
+            keys[i].maxLines = if (key.live) 2 else 1
+            set(keys[i], if (key.live) "${key.label}\n${Key.LIVE}" else key.label, key.tap?.let { tap -> { if (rest.takes(first.size + i)) onTap(tap) } })
+        }
         // A bar without the key (the test screen) keeps the whole line for its text.
         val wide = bar.fold == null
         fold.visibility = if (wide) View.GONE else View.VISIBLE

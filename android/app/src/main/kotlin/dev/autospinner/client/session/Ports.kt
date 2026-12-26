@@ -217,7 +217,8 @@ enum class Phase(val buttons: Set<Button>) {
  * before, and the bar does not show it. [panel]: the marks of the panel, in [Phase.RULES] only. They are no rules: the bar never shows them as rules.
  *
  * Work order 157. [ahead]: this panel is for the NEXT wave (it was opened in [Phase.OVER] or [Phase.CHANGED]): Use makes the step to it. [news]: one line about the strategy with which a wave
- * begins (what was cleared, and which key sets a new one), one time, at the first rest of that wave. In [Phase.OVER] [rules] is null: no rule of the battle that ended counts.
+ * begins (what was cleared, and which key sets a new one), one time, at the first rest of that wave; in a panel for the next wave: what is cleared. In [Phase.OVER] [rules] is null: no rule of the
+ * battle that ended counts.
  */
 class View(
     val phase: Phase, val text: String, val code: String?, val cells: List<Cell>, val look: Boolean, val wave: Int, val auto: Boolean, val plan: Plan?,

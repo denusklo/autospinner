@@ -134,12 +134,13 @@ class StrategyBarTest {
     @Test
     fun `the panel for the next wave - its head and the bar say so, no line of the old rules is there, and the keys are those of each panel`() {
         val draft = Draft.of(options(), emptyMap()).tap("--shield-rule", "keep_one")!!
-        val ahead = presenter.bar(view(Phase.RULES, "New battle: tap the choices. Then Use", rules = wood, ahead = true, panel = draft), Form(noTouch = false, team = "1-28"))
+        val ahead = presenter.bar(view(Phase.RULES, "New battle: tap the choices. Then Use", rules = wood, ahead = true, panel = draft, news = "Cleared: ${wood.line}."), Form(noTouch = false, team = "1-28"))
         assertEquals("Strategy for the next wave (2): it starts with none | search: Fast, team 1-28", ahead.panel!!.head)
+        assertEquals("what is gone: it can be marked again", "Cleared: never: Wood \u00B7 shield: keep 1.", ahead.panel!!.note)
         assertEquals(listOf("W1 | New battle: tap the choices. Then Use", Tone.NORMAL), listOf(ahead.status, ahead.tone))
         assertEquals(listOf("Use", "Clear", "Back"), ahead.places.filter { it.tap != null }.map { it.label })
         val now = bar(view(Phase.RULES, "Strategy: tap the choices. Then Use", rules = wood, panel = draft))
-        assertEquals("Strategy of wave 1 | counts now: strategy? ${wood.line} | search: Fast", now.panel!!.head)
+        assertEquals(listOf("Strategy of wave 1 | counts now: strategy? ${wood.line} | search: Fast", null), listOf(now.panel!!.head, now.panel!!.note))
         assertEquals(listOf("W1 \u00B7 strategy? ${wood.line} | Strategy: tap the choices. Then Use", Tone.LOOK), listOf(now.status, now.tone))
     }
 
@@ -211,8 +212,14 @@ class StrategyBarTest {
             rig.clock.pass(KeyRest.DEAD_MS)
             when {
                 rig.views > 40 -> rig.close().also { seen["too many views"] = rig.log.toList() }
-                step == 0 && rig.phase == "IDLE" -> step = 1.also { seen["Plan"] = rig.press(bar, "Plan") }
-                step == 1 && rig.phase == "READY" -> step = 2.also { seen["Go"] = rig.press(bar, "Go") }
+                step == 0 && rig.phase == "IDLE" -> {
+                    step = 1
+                    seen["Plan"] = rig.press(bar, "Plan")
+                }
+                step == 1 && rig.phase == "READY" -> {
+                    step = 2
+                    seen["Go"] = rig.press(bar, "Go")
+                }
                 step == 2 && rig.phase == "OVER" -> {
                     step = 3
                     seen["the end of the battle"] = listOf(bar.status, bar.places.filter { it.tap != null }.map { it.label }, rig.touches, rig.log.count { it == "capture" })
@@ -224,7 +231,10 @@ class StrategyBarTest {
                     seen["the panel for the next wave"] = listOf(bar.panel!!.head, bar.panel!!.keys.count { it.on }, Pane.RULES in rig.on)
                     seen["a value"] = rig.mark(bar, "Never in 1st batch", "Fire")
                 }
-                step == 4 && bar.panel != null -> step = 5.also { seen["Use"] = rig.press(bar, "Use") }
+                step == 4 && bar.panel != null -> {
+                    step = 5
+                    seen["Use"] = rig.press(bar, "Use")
+                }
                 step == 5 && rig.phase == "IDLE" -> {
                     step = 6
                     seen["the new battle"] = listOf(bar.status, rig.touches, rig.log.count { it == "capture" })

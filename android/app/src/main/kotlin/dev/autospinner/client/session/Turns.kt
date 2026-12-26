@@ -487,7 +487,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         if (said.wave != wave + (if (step.next) 1 else 0) || said.mode != q.mode || (step.flags != null && said.flags != step.flags)) throw otherSession()
         serviceMode = q.mode
         val battle = over
-        val had = if (battle) cleared else rules?.line?.takeIf { flags.isNotEmpty() } // the rules that end with this step, when it is the one to the next wave
+        val had = had() // the rules that end with this step, when it is the one to the next wave
         wave = said.wave
         icon = step.iconRead // the service has what this step said, and nothing from a step before it
         stale = false
@@ -771,7 +771,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
                 // The text of the app, not `auto.phone`: the bar must name the key Enemy read, and the short text of such a stop ("... then start Auto again") does not know the read of the arena.
                 rest("Read the text of the enemy${if (unsure) "" else ", then tap Enemy read"}. $why", look = true)
             }
-            !said.settled || said.wave != "same" -> rest(said.auto?.let { "Look at the game. ${it.reason}" } ?: "Look at the game", stopOf(said.auto), look = true)
+            !said.settled || said.wave != "same" -> rest(said.auto?.reason?.let { "Look at the game. $it" } ?: "Look at the game", stopOf(said.auto), look = true)
             else -> return false
         }
         return true
@@ -788,6 +788,9 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         rules = null
         enemy = null
     }
+
+    /** The line of the rules that go with the step to the next wave: those of this wave, or of the battle that ended. Null: there are none. */
+    private fun had(): String? = if (over) cleared else rules?.line?.takeIf { flags.isNotEmpty() }
 
     /**
      * The line with which a wave begins that has no rule, for its first view at rest: what was cleared ([had]: the line of the rules of the wave before, or of the [battle] before), and which key
@@ -869,8 +872,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             marks = panel
             val dropped = gone && next != Phase.OFF && next != Phase.OVER && (still || next == Phase.READY) // without a session, and after a battle, there is nothing to read again
             if (dropped || next == Phase.OVER) gone = false // one time
-            val first = news.takeIf { next == Phase.IDLE }
-            if (first != null) news = null // one time
+            val first = if (next == Phase.IDLE) news else if (panel != null && ahead) had()?.let { "Cleared: $it." } else null
+            if (next == Phase.IDLE) news = null // one time
             phase = next
             open = if (next == Phase.READY) plan?.id else null
             asks = read != null
@@ -902,7 +905,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val CHECK = "rules_check" // auto-wave: the rules of the wave are to check, because the enemy may be another one (DESIGN-OPTIONS, section 4.5)
         const val CHANGED_RULES = "rules_changed" // the stop of auto-wave that an accepted set itself makes, when no stop was there before
         const val RULES_SET = "$STRATEGY set. Tap Plan or Auto"
-        const val CHECK_RULES = "$STRATEGY to check: tap $STRATEGY" // short: with the longest line of the rules (40 characters), a first live use and the combos it is still whole on the bar
+        const val CHECK_RULES = "Check it: tap $STRATEGY" // behind `strategy?` in the head. Short: with the longest line of the rules (40 characters), a first live use and the combos it is still whole on the bar
         const val TAP_CHOICES = "tap the choices. Then Use"
         const val NOT_KNOWN = "$STRATEGY: not known. Tap $STRATEGY"
         const val SET_ONE = "Tap $STRATEGY to set your spin strategy"

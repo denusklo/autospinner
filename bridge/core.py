@@ -1244,11 +1244,12 @@ class Bridge:
 
     def _gone(self, frame, state, data):
         """True when FRAME, a picture after a move, shows no battle any more although the text reading DATA has no word for it (a reward screen, a black screen, a banner behind an effect): it has no
-        board (`_bare`), and STATE (seam.screen_state) is neither a battle screen nor a dialog. Not the banner of the next wave, and not a dim screen of the free stage on which the team is alive (there
-        a dim key can also be a window or a banner). A screen with a board whose HP cannot be read is never this case: 3 of 44 recorded ones, all inside a battle."""
+        board (`_bare`) and no enemy HP bar (an enemy skill that darkens the board leaves the bar: 0 of the 50 recorded dark frames has one), and STATE (seam.screen_state) is neither a battle screen
+        nor a dialog. Not the banner of the next wave, and not a dim screen of the free stage on which the team is alive (there a dim key can also be a window or a banner). A screen with a board whose
+        HP cannot be read is never this case: 3 of 44 recorded ones, all inside a battle."""
         hp = data.get('hp')
         waits = data.get('transition') or (data.get('preview') == 'busy' and not (hp and hp[0] == 0))
-        return state in ('other', '?') and not waits and bool(self._bare(frame))
+        return state in ('other', '?') and not waits and bool(self._bare(frame)) and not rules.bars(frame)
 
     def _watch_text(self, s, m, frame, since):
         """While the screen after a move is not settled: the text reading that ends the watch (the end of the battle, a dialog), or None. One reading at a time runs beside the answers. It takes 3 to 5 s

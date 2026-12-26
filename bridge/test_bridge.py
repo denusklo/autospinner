@@ -2223,7 +2223,8 @@ class NotSeen(Http):
     read), the answer of the pictures was thrown away: `unknown`, `unknown`, no `need_step`, and preview gave the next plan and its GO, also when a bar had ended behind that screen. Now every
     frame after a move on which the service did not read `the same wave` holds the next plan in both modes until the wave step of the user, with the code `wave_unsure` and a text that names
     the two keys. `wave` in the answer of `result` is `same` exactly when no step is needed (the app of work order 137 asks `Still wave N?` at every other answer)."""
-    SCREENS = (('the banner of the next battle', dict(transition=True)), ('a dialog', dict(dialog=['ok'])), ('the result screen', dict(result=True)), ('a team HP that cannot be read', dict(hp=None)))
+    # (work order 157: the result screen has its own answer now, `battle_over`, and its own refusal of the next plan: test_battle_over.py)
+    SCREENS = (('the banner of the next battle', dict(transition=True)), ('a dialog', dict(dialog=['ok'])), ('a team HP that cannot be read', dict(hp=None)))
 
     def refused(self, answer):
         refused = answer['refused']
@@ -2255,7 +2256,7 @@ class NotSeen(Http):
         return answer
 
     def test_a_bar_that_ended_behind_a_screen_that_is_no_battle_screen(self):
-        """The fixture of the review: a move from 80 percent, then a full bar and the same picture. On a battle screen that is `hp_bar_ended` (EndedBar); behind each of the four screens the
+        """The fixture of the review: a move from 80 percent, then a full bar and the same picture. On a battle screen that is `hp_bar_ended` (EndedBar); behind each of these screens the
         first version gave the next plan and a GO in preview."""
         after = lambda: raw(filled(99), other_board())   # noqa: E731
         for mode in MODES:

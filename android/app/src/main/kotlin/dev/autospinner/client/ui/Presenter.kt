@@ -101,7 +101,7 @@ class Presenter(private val clock: Clock) {
         val counts = v.rules?.let { (if (it.open) "$CHECK " else "") + it.line } ?: "?"
         val whose = if (v.ahead) "$STRATEGY for the next wave (${v.wave + 1}): it starts with none" else "$STRATEGY of wave ${v.wave} | counts now: $counts"
         val head = "$whose | search: ${if (form.fast) "Fast" else "Full"}" + if (form.team.isEmpty()) "" else ", team ${form.team}"
-        val note = draft.conflict?.let { it.phone ?: APART } ?: draft.unlisted.size.takeIf { it > 0 }?.let { "$it of the rules that count ${if (it == 1) "is" else "are"} not in this list: Use takes ${if (it == 1) "it" else "them"} away." }
+        val note = draft.conflict?.let { it.phone ?: APART } ?: draft.unlisted.size.takeIf { it > 0 }?.let { "$it of the rules that count ${if (it == 1) "is" else "are"} not in this list: Use takes ${if (it == 1) "it" else "them"} away." } ?: v.news.takeIf { v.ahead }
         return Panel(head, note, rows)
     }
 
@@ -160,7 +160,7 @@ class Presenter(private val clock: Clock) {
             Phase.UNSURE -> join(said, WHICH)
             else -> said
         }
-        return v.news?.let { join(said, it) } ?: said
+        return if (v.phase == Phase.IDLE && v.news != null) join(said, v.news) else said
     }
 
     /** Two sentences in one line. */
@@ -269,7 +269,7 @@ class Presenter(private val clock: Clock) {
         const val CHECK = "strategy?"
 
         /** In the status line, in the place of the line of the rules, after a lost answer of `session/rules` ([View.unknown]). */
-        const val UNKNOWN = "strategy not known: tap $STRATEGY"
+        const val UNKNOWN = "not known: tap $STRATEGY"
 
         /** The note of the panel for two marked rules that the list forbids together, when the service sent no words for the pair. */
         const val APART = "Two of the marked rules cannot go together."
@@ -277,7 +277,7 @@ class Presenter(private val clock: Clock) {
         /**
          * The longest status line, in characters. The line has 905 pixels (1080 less the lamp and the key Fold) and two lines of text at 20 pixels or more. With an upper bound for the width
          * of each class of character (a model of the usual font of Android: the font of the phone is not measured), each text of the table of the service and of this order fits in two
-         * lines at this length, with each front and each end that the bar can add (`PresenterTest`, `the status line with the longest texts ...`: 5,632 lines, the widest one has 1,765 of
+         * lines at this length, with each front and each end that the bar can add (`PresenterTest`, `the status line with the longest texts ...`: 7,040 lines, the widest one has 1,770 of
          * the 1,810 pixels of two lines).
          */
         const val STATUS_MOST = 170

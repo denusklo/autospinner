@@ -403,7 +403,7 @@ class PresenterTest {
         assertEquals(listOf("W2 \u00B7 strategy? never: Fire | Look at the game. The enemy may have changed. Tap Strategy, then Use, then Auto.", Tone.LOOK), listOf(check.status, check.tone))
         // an answer of `session/rules` was lost: the bar does not show the rules of before, and it is brown
         val lost = bar(listed(Phase.IDLE, "No connection to the PC (session/rules). Strategy: not known. Tap Strategy", fire, code = "no_connection", look = true, unknown = true))
-        assertEquals(listOf("W2 \u00B7 strategy not known: tap Strategy | Look at the game. No connection to the PC (session/rules). Strategy: not known. Tap Strategy [no_connection]", Tone.LOOK), listOf(lost.status, lost.tone))
+        assertEquals(listOf("W2 \u00B7 not known: tap Strategy | Look at the game. No connection to the PC (session/rules). Strategy: not known. Tap Strategy [no_connection]", Tone.LOOK), listOf(lost.status, lost.tone))
         assertEquals(Tone.LOOK, bar(listed(Phase.IDLE, "Wave 2", fire, unknown = true)).tone)
         assertFalse("never: Fire" in bar(listed(Phase.IDLE, "Wave 2", fire, unknown = true)).status)
         // the panel is open with other marks than the rules: the bar says what COUNTS
@@ -463,7 +463,7 @@ class PresenterTest {
                 val name = "$phase $noTouch $rules $unknown $dropped $look $doubt: $status"
                 assertTrue(name, status.length <= Presenter.STATUS_MOST)
                 assertTrue(name, lines(status) <= 2)
-                val front = (if (noTouch) "NO TOUCH | " else "") + (if (rules == null) "W12 | " else if (unknown) "W12 \u00B7 strategy not known: tap Strategy | " else "W12 \u00B7 strategy? ${longest.line} | ")
+                val front = (if (noTouch) "NO TOUCH | " else "") + (if (rules == null) "W12 | " else if (unknown) "W12 \u00B7 not known: tap Strategy | " else "W12 \u00B7 strategy? ${longest.line} | ")
                 assertTrue("the front: $name", status.startsWith(front))
                 if (dropped) assertTrue("the word about the enemy: $name", Presenter.UNREAD in status)
                 if (look && doubt != null) assertTrue("the word about the touch: $name", status.endsWith(" (touch: touched)"))
@@ -473,8 +473,9 @@ class PresenterTest {
                 count++
             }
         }
-        // 5,632 lines of the bar; the widest one has 1,765 of the 1,810 pixels of two lines in this model, and 755 of them have the longest length: they lost the end of their text
-        assertEquals(listOf(5632, 1765, 755), listOf(count, widest.toInt(), cut))
+        // 7,040 lines of the bar; the widest one has 1,770 of the 1,810 pixels of two lines in this model, and 1,510 of them have the longest length: they lost the end of their text
+        // (work order 157: UNSURE is a row more, and the texts in CHANGED and UNSURE name the keys; before, 755 of 5,632)
+        assertEquals(listOf(7040, 1770, 1510), listOf(count, widest.toInt(), cut))
         // a text that fits is not changed, and a cut text ends with the mark
         assertEquals("W12 | " + "x".repeat(164), bar(view(Phase.IDLE, "x".repeat(164), wave = 12)).status)
         assertEquals("W12 | " + "x".repeat(163) + "\u2026", bar(view(Phase.IDLE, "x".repeat(165), wave = 12)).status)

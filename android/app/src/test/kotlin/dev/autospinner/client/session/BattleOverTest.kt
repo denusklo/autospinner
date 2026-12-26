@@ -234,6 +234,7 @@ class BattleOverTest {
                     assertEquals("$phase: the panel of the next wave: no rule of the old one is marked", listOf(Phase.RULES, true, true, null), listOf(v.phase, v.ahead, v.panel!!.empty, v.path))
                     val bar = bar(v)
                     assertEquals("$phase: ${bar.status}", "Strategy for the next wave (2): it starts with none | search: Fast", bar.panel!!.head)
+                    assertEquals("$phase: the panel says what is gone", "Cleared: never: Fire.", bar.panel!!.note)
                     assertEquals("$phase: no line of the old rules", (if (phase == Phase.OVER) "W1 | New battle: " else "W1 | New wave: ") + "tap the choices. Then Use", bar.status)
                     Tap.Back
                 }, { v ->
@@ -322,7 +323,7 @@ class BattleOverTest {
             assertEquals("no wave step against the judgement", listOf(phase, 1), listOf(rig.last.phase, rig.plays.size))
         }
         val rig = script(*move, "result" to same("plain"), "session/wave" to step(), "session/stop" to "{}") { run(start, plan, go, strategy, yes) }
-        assertEquals(listOf(Phase.RULES, 1), listOf(rig.last.phase, rig.plays.size))
+        assertEquals(listOf(Phase.RULES, 1, null), listOf(rig.last.phase, rig.plays.size, rig.last.news))
     }
 
     @Test

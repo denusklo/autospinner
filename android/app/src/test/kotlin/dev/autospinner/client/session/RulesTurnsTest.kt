@@ -616,7 +616,7 @@ class RulesTurnsTest {
             run(start, plan, { v ->
                 val brief = v.plan!!.brief
                 assertEquals(listOf(Phase.READY, Rules(line, true), true, "unknown"), listOf(v.phase, v.rules, v.takes(Button.GO), v.read?.iconRead))
-                assertTrue("the caution, the combos, then the short word about the rules: ${v.text}", v.text.startsWith("$caution. $brief. Strategy to check: tap Strategy. "))
+                assertTrue("the caution, the combos, then the short word about the rules: ${v.text}", v.text.startsWith("$caution. $brief. Check it: tap Strategy. "))
                 assertFalse("the long sentence of the service is not in the view", "since they were set" in v.text || "the enemy may be another one" in v.text)
                 assertTrue("each other warning stays", "first live use (no_entry_sign): a mark of an enemy skill" in v.text && v.text.endsWith("Auto needs Enemy read first"))
                 // the bar, as the overlay makes it: one presenter for the views of this plan, so the line has its plan time too
@@ -633,11 +633,11 @@ class RulesTurnsTest {
                     assertTrue("$noTouch: the head, the caution and the combos: $bar", bar.startsWith((if (noTouch) "NO TOUCH | " else "") + "W1 \u00B7 strategy? $line | $caution. $brief. "))
                     assertTrue("$noTouch: the plan time: $bar", bar.endsWith(" | 12.3 s"))
                     // with the longest line the word about the rules is whole; with NO TOUCH in front too, its first words are there (and the head says `strategy?` in each case)
-                    assertTrue("$noTouch: the word about the rules: $bar", (if (noTouch) "Strategy to check" else "Strategy to check: tap Strategy") in bar)
+                    assertTrue("$noTouch: the word about the rules: $bar", (if (noTouch) "Check it" else "Check it: tap Strategy") in bar)
                 }
                 Tap.Replan(v.plan!!.id)
             }, { v ->
-                assertEquals("rules that are not to check: no word about them", listOf(Rules(line, false), false), listOf(v.rules, "Strategy to check" in v.text))
+                assertEquals("rules that are not to check: no word about them", listOf(Rules(line, false), false), listOf(v.rules, "Check it" in v.text))
                 assertTrue(v.text.startsWith("$caution. ${v.plan!!.brief}. first live use"))
                 Tap.End
             })

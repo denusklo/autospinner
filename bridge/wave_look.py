@@ -155,7 +155,8 @@ def another_enemy(before, after):
       * the same digits, coins above 0, and each bar at its old place: the same battle, and nobody died. The same enemy, also when its picture is another one (its next bar, a sign that turns in front of it).
         The FIRST enemy of another battle never has this: its count says 0;
       * 0 and 0 (two battles of one wave each), or no counts (a practice stage): the pictures alone. A `yes` of the rule with another enemy PICTURE (a sign in front of the end of a bar makes a `yes` by the
-        place alone, with the same picture), or a share of OTHER_SHARE, also when a bar is not full: the user has hit the new enemy by hand before he tapped Auto.
+        place alone, with the same picture), or with full bars at other places (`_elsewhere`: small enemies change less than a quarter of the scene; review 159 round 2, R2-L1), or a share of OTHER_SHARE, also
+        when a bar is not full: the user has hit the new enemy by hand before he tapped Auto.
     Measured on the recorded planning frames of stages, each with the next one, 525 pairs in 221 waves (REPORT, work order 162 round 2): True on 198 of 206 changes, and on 0 of 319 pairs of one wave. The
     `yes` of the rule alone: on 197, and on 21 of the 319 (15 of them the next bar of a boss)."""
     verdict, digits = judge_frames(before, after, moved=False), counter.same(before, after)
@@ -166,9 +167,18 @@ def another_enemy(before, after):
         return True, f'the chest or the coin count is another one ({verdict.reason})'
     if digits and counter.collected(after) and _stand(before, after):
         return False, 'the same bar places, and the chest and coin counts did not change'
-    if verdict.share >= (enemy.NEW_SHARE if verdict.changed == 'yes' else OTHER_SHARE):
+    if verdict.share >= (enemy.NEW_SHARE if verdict.changed == 'yes' else OTHER_SHARE) or (verdict.changed == 'yes' and verdict.code == 'place' and _elsewhere(before, after)):
         return True, verdict.reason
     return unclear, verdict.reason
+
+
+def _elsewhere(before, after):
+    """True when the full bars of AFTER are another line-up by their places alone: one of them has BOTH ends at another place than each bar of BEFORE, or two of them have a new place. A sign in front of a bar
+    moves ONE end of ONE bar."""
+    old, now = bar_ends.read(before), bar_ends.read(after)
+    far = lambda a, b: abs(a - b) > enemy.EDGE_SHIFT   # noqa: E731
+    new = [n for n in now if all(far(n[0], o[0]) or far(n[1], o[1]) for o in old)]
+    return len(new) > 1 or any(all(far(n[0], o[0]) and far(n[1], o[1]) for o in old) for n in new)
 
 
 def _stand(before, after):

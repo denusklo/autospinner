@@ -391,6 +391,7 @@ class Another(unittest.TestCase):
                 ('another enemy that was hit already, and one died since', shot(80, count=COUNT), shot(70, count=(1, 375), **boss), True),
                 ('the same without counts: his picture is another one, so the bar needs not be full', shot(80), shot(70, **boss), True), ('and in two battles of one wave', shot(80, count=self.ZERO), shot(70, count=self.ZERO, **boss), True),
                 ('a third of the picture moved, and the bar is not full: an effect, or another enemy', shot(80), moved(70, 5), None), ('the same with a full bar', shot(80), moved(100, 5), True), ('a picture between the limits', shot(100), moved(100, 3), None),
+                ('the next stage of the same chapter: small enemies at other places, the same scene, 0 coins', self.pair(count=self.ZERO), shot(100, count=self.ZERO), True), ('the same without counts', shot(100), self.pair(), True),
                 ('one of two enemies died', self.pair(count=COUNT), self.one_left(count=(1, 375)), None), ('and the other one is hit', self.pair(count=COUNT), self.one_left(40, count=(1, 375)), False)):
             with self.subTest(name):
                 said, why = wave_look.another_enemy(before, after)
@@ -400,11 +401,27 @@ class Another(unittest.TestCase):
     def test_a_sign_in_front_of_one_end_of_the_bar(self):
         """2026-12-25, 23:27 (the practice stage, no counts): 228 to 313, then 234 to 313, with the same picture. The place alone is `another line-up` for the rule, four times in one battle."""
         one, two = shot(100), shot(100)
-        with patch.object(bar_ends, 'read', lambda frame, arena=False: [(228 if frame is one else 234, 313, 100, None)]):
+        with patch.object(bar_ends, 'seen', lambda frame, arena=False: [self.full(228 if frame is one else 234, 313)]):
             self.assertEqual(wave_look.judge_frames(one, two, moved=False).changed, 'yes')
             self.assertIsNone(wave_look.another_enemy(one, two)[0])
             two = shot(100, art=200)
             self.assertIs(wave_look.another_enemy(one, two)[0], True)
+
+    @staticmethod
+    def full(x0, x1):
+        """One full bar of bar_ends.seen."""
+        return x0, x1, 100, None, (x1 - x0, x1 - x0)
+
+    def test_full_bars_at_other_places(self):
+        """Review 159 round 2, R2-L1: the next stage of the same chapter has the same scene and 0 coins again, and small enemies. Only their bars say it, and a sign moves one end of one bar."""
+        one, two = shot(100, count=self.ZERO), shot(100, count=self.ZERO)
+        for name, before, after, answer in (
+                ('one enemy at another place', [(228, 313)], [(140, 225)], True), ('a wider bar at his place', [(228, 313)], [(200, 340)], True), ('one enemy between the places of two', [(100, 185), (300, 385)], [(200, 285)], True),
+                ('two enemies, each with one end elsewhere', [(100, 185), (300, 385)], [(100, 200), (300, 400)], True), ('one more enemy beside the old place', [(228, 313)], [(228, 313), (340, 425)], True),
+                ('a sign in front of the left end', [(228, 313)], [(234, 313)], None), ('a sign in front of the right end', [(228, 313)], [(228, 307)], None), ('a sign in front of one of two', [(100, 185), (300, 385)], [(100, 185), (306, 385)], None),
+                ('the same places', [(228, 313)], [(230, 311)], False), ('one of two died', [(100, 185), (300, 385)], [(300, 385)], None)):
+            with self.subTest(name), patch.object(bar_ends, 'seen', lambda frame, arena=False: [self.full(*bar) for bar in (before if frame is one else after)]):   # noqa: B023  (called inside)
+                self.assertIs(wave_look.another_enemy(one, two)[0], answer)
 
     def test_nothing_else_reads_it(self):
         """It is a question to the user. No plan, no GO and no judgement asks it: the one caller is core.Bridge._other_enemy."""

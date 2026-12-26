@@ -550,6 +550,24 @@ class AnotherBattle(Moves):
         self.tap()
         self.assertEqual(self.quick(shot(60, other())), 'no_plan')
 
+    def test_a_picture_that_is_not_clear_is_never_the_enemy_of_the_wave(self):
+        """Review 159 round 2, R2-L2: a plan in preview while an effect covers a part of the new enemy (a picture between the limits). Nothing is asked there, and the clear picture is still compared with the enemy
+        of the battle before, not with this one."""
+        def moved(rows):
+            out = filled(70).copy()
+            out[150:150 + 21 * rows] = 230   # ROWS of the 14 rows of the enemy picture are other ones (4: a share of 0.29, 8: 0.57)
+            return raw(out, other())
+        self.another_stage(True, {})
+        self.assertEqual(self.quick(moved(4)), 'no_plan')
+        self.tap()
+        self.assertEqual(self.quick(moved(8)), 'another_enemy')
+
+    def test_the_next_stage_of_the_same_chapter(self):
+        """R2-L1: the same scene, small enemies at other places."""
+        self.another_stage(True, {})
+        self.tap()
+        self.assertEqual(self.quick(frame(other(), bars='alone_pair')), 'another_enemy')
+
     def test_the_answer_is_about_the_enemy_of_the_question(self):
         """He reads the question, plays that battle by hand too, and taps Auto in a third one."""
         self.another_stage(True, {})

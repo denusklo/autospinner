@@ -4,7 +4,8 @@ cell check and the gate are the real ones. No recordings of the phone, no saved 
   Words       what a refusal says, read from texts that the tools themselves make here
   Recorded    which planning frames of a run folder count, and how often
   Copy        the copy of the saved answers: the real ones are refused, and no writer of the tools can reach them
-  Opened      an answer for the named cell and the plan again: which stops it opens, and which it does not
+  Opened      an answer for the named cell and the plan again: which stops it opens, and which it does not. Since the merge of work orders 145 and 148 (round 2 of this order): the stand-in of the
+              policy is at the place where the readers ask the policy, and the real mark guard decides after it (a clean rune of the user for this look, no flag of the reader)
   Learned     point 5 of the order: what a CONFIRMED answer changes for the cell check (turn.ordinary) of another board
   Saved       the saved answers of the user beside the reader
   Tables      the counts, and the one file that the time table changes
@@ -29,9 +30,11 @@ import cv2  # noqa: E402
 import drag  # noqa: E402
 import editor_table as et  # noqa: E402
 import enhanced  # noqa: E402
+import judge_policy  # noqa: E402
 import judge_store  # noqa: E402
 import known_states  # noqa: E402
 import labelled  # noqa: E402
+import mark_guard  # noqa: E402
 import numpy as np  # noqa: E402
 import replay_session  # noqa: E402
 import review_queue  # noqa: E402
@@ -85,6 +88,27 @@ def told_by_user(review, path, cell, base, state, handling=NORMAL, **ask):
     _, (key,) = ask_user.ask(path.parent, [cell], image=path.name, review=review, reask=True, **ask)
     review_queue.human_label(review, key, dict(base=base, state=[state], handling=handling))
     return key
+
+
+def seen_by_user(review, folder, looks, name='seen'):
+    """The CLEAN runes of the user that the mark guard of work order 148 compares with: the user has answered `normal` for each of LOOKS ({(x, y): (colour, the 90x90 picture)}) on a capture of ANOTHER
+    board (so no rule of the cell check takes the answer for the board of a test). One pixel of each picture differs by one level, as on any second capture: the same pixels would be the same input,
+    and the store takes no provisional record for an input that the user has answered."""
+    board = tb.other_board()
+    for (x, y), (_, look) in looks.items():
+        cell_of(board, x, y)[:] = look
+        cell_of(board, x, y)[45, 45] ^= 1
+    path = picture(folder, name, board)
+    for (x, y), (base, _) in looks.items():
+        told_by_user(review, path, f'{x},{y}', base, 'normal')
+
+
+def no_guard():
+    """The mark guard of work order 148 taken out in memory (both parts: the picture of the question and the live cell): what the same answers did before it."""
+    stack = contextlib.ExitStack()
+    stack.enter_context(patch.object(mark_guard, 'verdict', lambda review, record, clean_of: (True, '')))
+    stack.enter_context(patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None: (True, '')))
+    return stack
 
 
 def content(folder):
@@ -233,7 +257,10 @@ class Copy(unittest.TestCase):
 
 
 class Opened(unittest.TestCase):
-    """One service for the class. The enhanced rune of a recorded board stands for a glow that the tools cannot name: the picture test that names it (enhanced.resolve) says nothing here."""
+    """One service for the class. The enhanced rune of a recorded board stands for a glow that the tools cannot name: the picture test that names it (enhanced.resolve) says nothing here.
+    The store of the class holds two answers of the user: he has seen the spotted Water and the spotted Dark of these boards on another board and called them normal runes (SEEN). Without them the mark
+    guard refuses each record (test_the_mark_guard_decides_after_the_stand_in)."""
+    SEEN = {(2, 2): 'water', (4, 3): 'dark'}
     BOARDS = dict(spot=lambda: spotted((2, 2)), two=lambda: spotted((2, 2), (4, 3)), glow=lambda: holding('run8-c2-board.png', (3, 0), 3, 0), thorn=lambda: holding('kinds-62/w8-board.png', (0, 0), 0, 0))
 
     @classmethod
@@ -245,7 +272,7 @@ class Opened(unittest.TestCase):
         for name, board in cls.BOARDS.items():
             (cls.shots / 'run' / f'{name}.ref.raw').write_bytes(tb.frame(board()))
         (cls.shots / 'run' / 'live.raw').write_bytes(tb.frame(spotted((2, 2))))
-        store(cls.tmp)
+        seen_by_user(store(cls.tmp), cls.tmp / 'seen', {cell: (base, cell_of(spotted(cell), *cell)) for cell, base in cls.SEEN.items()})
         cls.enterClassContext(patch.object(enhanced, 'resolve', lambda *_, **__: {}))
         cls.review = cls.enterClassContext(et.answers_from(cls.tmp))
         cls.desk = cls.enterClassContext(et.Desk(cls.shots, cls.review, runs, states=3000))   # any path is enough here
@@ -264,7 +291,8 @@ class Opened(unittest.TestCase):
         return et.chain(self.desk, answers or self.answers, et.pixels(self.shots / 'run' / f'{name}.ref.raw'), start, colour, state, most=most)
 
     def test_a_rune_that_the_cell_check_does_not_know(self):
-        """The whole row of the table: either answer opens the stop, with the colour of the reader only; the check before the touch passes on another capture; and the copy is as it was."""
+        """The whole row of the table: the answer `normal` opens the stop, with the colour of the reader only; the check before the touch passes on another capture; and the copy is as it was.
+        The answer `enhanced` opened it too before work order 148. Now the mark guard wants a clean ENHANCED rune of the user that looks like the cell, and a plain rune never looks like one."""
         before = content(self.review)
         case = et.first(self.desk, self.case('spot', live='run/live.raw'))
         self.assertEqual((case['code'], case['check'], case['cells'], case['planned'], case['flagged']), ('unknown_rune', 'cell check', [('2,2', 'Water')], True, []), case)
@@ -272,15 +300,64 @@ class Opened(unittest.TestCase):
         row = {one['chain']: one['rounds'] for one in rows}
         self.assertEqual(list(row), ['normal', 'enhanced', 'wrong normal'])
         for state in ('normal', 'enhanced'):
-            self.assertEqual([r['came'] for r in row[state]], ['path'], row[state])
             self.assertEqual([(one['cell'], one['colour'], one['refused']) for one in row[state][0]['answers']], [('2,2', 'water', '')])
-            self.assertEqual(row[state][0]['doors'], [f'it names Water/{state} for cell 2,2'])   # rule b of the cell check, and nothing else
-            self.assertEqual(row[state][0]['then']['by_answer'], dict(solver=[], check=['2,2'], gate=[]))
-            self.assertEqual((row[state][0]['then']['confirm']['code'], row[state][0]['then']['confirm']['live']), ('go', 'the recorded live capture'))
+        self.assertEqual([r['came'] for r in row['normal']], ['path'], row['normal'])
+        self.assertEqual(row['normal'][0]['doors'], ['it names Water/normal for cell 2,2'])   # rule b of the cell check, and nothing else
+        self.assertEqual(row['normal'][0]['then']['by_answer'], dict(solver=[], check=['2,2'], gate=[]))
+        self.assertEqual((row['normal'][0]['then']['confirm']['code'], row['normal'][0]['then']['confirm']['live']), ('go', 'the recorded live capture'))
+        self.assertEqual(([r['came'] for r in row['enhanced']], row['enhanced'][0]['doors']), (['same cell'], []), row['enhanced'])
+        self.assertIn('2,2: a provisional answer was refused: mark guard: the user has confirmed no clean enhanced water rune', row['enhanced'][0]['then']['text'])
         self.assertEqual([(r['came'], r['answers'][0]['colour']) for r in row['wrong normal']], [('same cell', 'fire')])   # rule b compares the colour
         self.assertEqual(row['normal'][0]['answers'][0]['today'], '')   # the policy of today counts it: normal, and the colour that the reader sees
         self.assertIn('enhanced is not in the list of states', row['enhanced'][0]['answers'][0]['today'])
         self.assertEqual(content(self.review), before)
+
+    def test_before_the_mark_guard_either_answer_opened_the_cell(self):
+        """The twin of the test above: with the guard taken out in memory the answer `enhanced` opens the same cell. So the refusal above is the guard's, and the stand-in lets both states count."""
+        start = self.start('spot')
+        with no_guard():
+            for state in ('normal', 'enhanced'):
+                rounds = self.chain('spot', start, state)
+                self.assertEqual(([r['came'] for r in rounds], rounds[0]['doors']), (['path'], [f'it names Water/{state} for cell 2,2']), rounds)
+
+    def test_the_mark_guard_decides_after_the_stand_in(self):
+        """Work order 148: the stand-in of the policy lets the record count, and the cell stays closed when the user has no clean rune that looks like it: no Water at all, or the Water of this very
+        cell without the spot (so the spot alone is the reason). With the spotted Water (the store of the class) the same answer opens the cell: the test above."""
+        for name, look, why in (('nothing', None, 'mark guard: the user has confirmed no clean normal water rune'), ('no spot', cell_of(tb.PLAIN, 2, 2), 'mark guard: the picture is not a clean normal water rune: ')):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                review = store(tmp)
+                if look is not None:
+                    seen_by_user(review, Path(tmp) / 'seen', {(2, 2): ('water', look)})
+                with et.answers_from(tmp) as review:
+                    rounds = self.chain('spot', self.start('spot'), 'normal', et.Answers(review, Path(tmp)))
+                self.assertEqual(([r['came'] for r in rounds], rounds[0]['answers'][0]['refused'], rounds[0]['doors']), (['same cell'], '', []), rounds)
+                self.assertIn(f'unknown_or_special_cell:2,2: a provisional answer was refused: {why}', rounds[0]['then']['text'])
+                if look is not None:
+                    self.assertRegex(rounds[0]['then']['text'], r'a patch of (4[1-9]|[5-9]\d)\b')   # the white spot of 8x8 pixels: over the limit of 40
+
+    def test_the_stand_in_is_where_the_readers_ask_the_policy(self):
+        """Round 2 of the order. The policy of today lets no record `enhanced` count on a phone. The readers of the answers take their list from judge_store.usable: the record is in it only inside
+        `count`. A stand-in at judge_store.decide, where it was before work order 145, changes nothing for them. And the stand-in itself takes only what the app can say."""
+        with tempfile.TemporaryDirectory() as tmp:
+            store(tmp)
+            path = picture(Path(tmp) / 'run', 'asked', tb.PLAIN)
+            with et.answers_from(tmp) as review:
+                answers, policy = et.Answers(review, path.parent), judge_policy.load()
+                read = lambda: [(record['base'], record['states']) for record, _ in judge_store.usable(review, policy, 'phone')]   # noqa: E731
+                self.assertIs(answers.decide, judge_store.base_decide)   # the key `today`: the real policy
+                with answers.count():
+                    self.assertEqual(answers.give(path, '2,2', 'water', 'enhanced')['refused'], '')
+                    self.assertEqual(read(), [('water', ['enhanced'])])
+                    key, = judge_store.load(review)
+                    record = judge_store.load(review)[key]
+                    with patch.object(judge_store, et.POLICY, answers.decide):
+                        self.assertEqual(read(), [])
+                        with patch.object(judge_store, 'decide', et.app_rule):
+                            self.assertEqual(read(), [])
+                    for other in (dict(states=['locked']), dict(states=['enhanced', 'race_mark']), dict(states=[]), dict(handling='must clear'), dict(base='unknown'), dict(base='heal')):
+                        self.assertEqual(et.app_rule(review, dict(record, **other), policy, 'phone'), (False, 'not an answer that the app can give'), other)
+                    self.assertEqual(et.app_rule(review, record, policy, 'phone'), (True, ''))
+                self.assertEqual(judge_store.load(review), {})   # `count` puts the copy back
 
     def test_the_recorded_options_that_the_app_can_set(self):
         left = self.desk.start(dict(options=['--team=1-28', '--use-team-ignores', '--first-combos=5+', '--beam=800', '--dry']))
@@ -299,23 +376,41 @@ class Opened(unittest.TestCase):
         self.assertEqual([(r['came'], [one['cell'] for one in r['answers']]) for r in rounds], [('next cell', ['2,2']), ('path', ['4,3'])])
         self.assertEqual([r['came'] for r in self.chain('two', start, 'normal', most=1)], ['next cell'])   # --most: a board can ask for 30 cells
 
-    def test_a_glow_needs_the_answer_enhanced_and_the_gate_reads_the_record_too(self):
+    def test_a_glow_stays_closed_for_an_answer_since_the_mark_guard(self):
+        """The reader flags the glow (`Water^`). The mark guard of work order 148 refuses the answer two times over: the user has no clean enhanced Water that looks like it, and the reader flags the
+        cell on the frame of the question. So no answer opens this stop of the reader now. The twin below has what the answer did before the guard."""
         start = self.start('glow')
         self.assertEqual((start['check'], start['cells'], start['planned']), ('reader', [('3,0', 'Water^')], False))
-        self.assertEqual([r['came'] for r in self.chain('glow', start, 'normal')], ['same cell'])
-        rounds = self.chain('glow', start, 'enhanced')
-        self.assertEqual([r['came'] for r in rounds], ['path'], rounds)
-        self.assertEqual(rounds[0]['doors'], ['it covers an unknown or special cell', 'it names Water/enhanced for cell 3,0'])   # two rules: rule b, and KnownStates.covered in the gate
-        self.assertEqual(rounds[0]['then']['by_answer'], dict(solver=['3,0'], check=['3,0'], gate=['3,0']))
-        rounds = self.chain('glow', start, 'enhanced', colour=lambda _label: 'heart')   # the reader said Water: rule b takes any colour for a glow, and the solver plays it
-        self.assertEqual([r['came'] for r in rounds], ['path'], rounds)
-        self.assertEqual(rounds[0]['then']['letters'][0][3], 'h')
+        for state in ('normal', 'enhanced'):
+            rounds = self.chain('glow', start, state)
+            self.assertEqual(([r['came'] for r in rounds], rounds[0]['answers'][0]['refused'], rounds[0]['doors']), (['same cell'], '', []), rounds)
+        with self.answers.count():   # the two reasons, from the guard itself, for the record that the chain makes
+            self.assertEqual(self.answers.give(self.answers.picture(et.pixels(self.shots / 'run' / 'glow.ref.raw')), '3,0', 'water', 'enhanced')['refused'], '')
+            record, = judge_store.load(self.review).values()
+            self.assertEqual(mark_guard.verdict(self.review, record, mark_guard.Clean(self.review)), (False, 'mark guard: the user has confirmed no clean enhanced water rune, so there is nothing to compare the picture with'))
+            with patch.object(mark_guard, 'judge', lambda *_, **__: (True, '')):   # the pixels pass: the reader is the second witness
+                self.assertEqual(mark_guard.verdict(self.review, record, lambda state: []),
+                                 (False, 'mark guard: the reader flags the cell on the frame of the question (Water^); a provisional answer never stands in for the reader'))
+
+    def test_before_the_mark_guard_a_glow_needed_the_answer_enhanced_and_the_gate_read_the_record_too(self):
+        """The twin: the guard taken out in memory. This is the row of the table as it was before the merge of work order 148."""
+        start = self.start('glow')
+        with no_guard():
+            self.assertEqual([r['came'] for r in self.chain('glow', start, 'normal')], ['same cell'])
+            rounds = self.chain('glow', start, 'enhanced')
+            self.assertEqual([r['came'] for r in rounds], ['path'], rounds)
+            self.assertEqual(rounds[0]['doors'], ['it covers an unknown or special cell', 'it names Water/enhanced for cell 3,0'])   # two rules: rule b, and KnownStates.covered in the gate
+            self.assertEqual(rounds[0]['then']['by_answer'], dict(solver=['3,0'], check=['3,0'], gate=['3,0']))
+            rounds = self.chain('glow', start, 'enhanced', colour=lambda _label: 'heart')   # the reader said Water: rule b takes any colour for a glow, and the solver plays it
+            self.assertEqual([r['came'] for r in rounds], ['path'], rounds)
+            self.assertEqual(rounds[0]['then']['letters'][0][3], 'h')
 
     def test_one_old_answer_with_another_handling_closes_the_gate_for_every_enhanced_record(self):
-        """The saved answers of the user have such a row (fire, enhanced, handling unknown): KnownStates then drops each provisional record with the state enhanced, whatever its colour."""
+        """The saved answers of the user have such a row (fire, enhanced, handling unknown): KnownStates then drops each provisional record with the state enhanced, whatever its colour.
+        The mark guard is taken out in memory: with it the answer for a glow does not come as far as this rule (the test of the glow above)."""
         with tempfile.TemporaryDirectory() as tmp:
             told_by_user(store(tmp), picture(tmp, 'old', tb.PLAIN), '5,0', 'fire', 'enhanced', 'unknown')
-            with et.answers_from(tmp) as review:
+            with et.answers_from(tmp) as review, no_guard():
                 rounds = self.chain('glow', self.start('glow'), 'enhanced', et.Answers(review, Path(tmp)))
         self.assertEqual([r['came'] for r in rounds], ['same cell, now by the gate'], rounds)
         self.assertEqual((rounds[0]['then']['code'], rounds[0]['then']['planned']), ('answer_missing', True))

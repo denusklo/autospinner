@@ -13,8 +13,13 @@ skips the frames of --out). All processes run below normal priority.
 --without leaves saved answers out of the copy (the start of each ID): what would be open if the user had not given them?
 
 An answer here is what the design of the editor (section 4.2) gives to an answer of the app: a provisional record for one cell of the planning frame, with the colour that the reader gave, normal or
-enhanced, and no special handling. The store has no source `app` yet (order ED-1): the record names a model of judge-policy.json, and `app_rule` stands in the place of the policy. The key `today` of a
-record says if the policy file of today lets it count on a phone. The records go into the copy only, and the copy is put back after each frame.
+enhanced, and no special handling. The record names a model of judge-policy.json (a judge record: it counts store-wide, as when the table was made; a record of the source `app` of work order 145
+counts for its cell and board only, and its policy entry is closed), and `app_rule` stands in the place of the policy. The key `today` of a record says if the policy file of today lets it count on a
+phone. The records go into the copy only, and the copy is put back after each frame.
+
+The stand-in is put where the two readers of the answers take their list (judge_store.current -> usable -> listed -> base_decide; before work order 145 that place was judge_store.decide). Only the
+policy is replaced. Every rule behind it is the real one: the store, rule b, KnownStates, and the mark guard of work order 148 (a provisional `normal` or `enhanced` counts only for a picture that
+looks like a clean rune that the user confirmed), so a row of pass (2) says what the tools of today do with an answer that the policy lets count.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -63,6 +68,7 @@ SHEET = 'the answers of the sheet'
 CHAINS = 'normal', 'enhanced', 'wrong normal', 'wrong enhanced'   # what pass (2) answers. `wrong` is the control: one answer with a colour that the reader did not give
 CLOSED = 'an old answer for this place cannot be compared'
 OPEN = 'answers-of-a-run-are-inside'          # a file beside the copy while it holds answers of a run
+POLICY = 'base_decide'                       # the function of judge_store that says if a provisional record, looked at alone, can count: the readers of the answers take their list from it (judge_store.listed)
 
 
 # ---- the copy of the saved answers ---------------------------------------------------------------------------------------------------
@@ -98,10 +104,15 @@ def answers_from(store):
 
 
 def app_rule(review, record, policy, klass):
-    """In the place of judge_store.decide: the rule of the design for an answer of the app (section 4.2): one of the six colours, normal or enhanced, no special handling. The colour is not
-    compared here (rule b of turn.ordinary compares it with the label of the reader)."""
+    """In the place of judge_store.base_decide (POLICY): the rule of the design for an answer of the app (section 4.2): one of the six colours, normal or enhanced, no special handling. The colour
+    is not compared here (rule b of turn.ordinary compares it with the label of the reader)."""
     ok = record['base'] in COLOURS and record['states'] in (['normal'], ['enhanced']) and record['handling'] == review_queue.ORDINARY
     return ok, '' if ok else 'not an answer that the app can give'
+
+
+def stand_in():
+    """A patch: `app_rule` in the place of the policy, where the readers of the answers ask it. Before work order 145 that place was judge_store.decide; a patch there changes nothing for them now."""
+    return patch.object(judge_store, POLICY, app_rule)
 
 
 # ---- the recorded planning frames ----------------------------------------------------------------------------------------------------
@@ -317,13 +328,13 @@ class Answers:
         self.review, self.pictures, self.make = review, pictures, ask_user.ask
         self.sheets = {path: path.read_bytes() for path in (review / 'labels.csv', review / judge_store.STORE) if path.is_file()}
         self.before = {folder: set(os.listdir(folder)) for folder in (review, review / 'items', review / 'questions')}
-        self.policy, self.decide, self.uses = judge_policy.load(), judge_store.decide, []
+        self.policy, self.decide, self.uses = judge_policy.load(), getattr(judge_store, POLICY), []   # the real policy of today, for the key `today` (taken before `count` puts the stand-in there)
 
     @contextlib.contextmanager
     def count(self):
         """The answers count by the rule of the design; at the end the copy is as it was. The line of each use is kept here and not written: the file of the uses lies in the review folder, and each new
         line makes the service read every saved answer again (what this costs: `--time`)."""
-        with patch.object(judge_store, 'decide', app_rule), patch.object(judge_store, '_append', lambda _review, _name, line: self.uses.append(line)):
+        with stand_in(), patch.object(judge_store, '_append', lambda _review, _name, line: self.uses.append(line)):
             try:
                 yield self
             finally:
@@ -515,7 +526,7 @@ def timed(desk, answers, case, rounds):
         if start['code'] not in ASKED:
             continue
         plan, given = start, set()
-        with patch.object(judge_store, 'decide', app_rule):   # as `Answers.count`, but each use is written as the tools write it
+        with stand_in():   # as `Answers.count`, but each use is written as the tools write it
             while plan['code'] in ASKED and (new := [(cell, label) for cell, label in plan['cells'] if cell not in given]):
                 for cell, label in new:
                     given.add(cell)

@@ -1038,6 +1038,12 @@ class RuneSolver {
  * Rune encoding is this project's (0=Water..5=Heart), NOT the spec's (docs/autodora-algorithm-spec.md swaps Water and Fire).
  */
 class BoardSimulator {
+  /** Work order 168: the colours of TWOMATCH that clear at a run of two in batch number BATCH (1 = the first batch of the drag), or null (see BoardSimulator.twoMatchWhen). */
+  static twosIn(batch, twoMatch) {
+    const when = BoardSimulator.twoMatchWhen;
+    return when === 'all' || (when === 'first') === (batch === 1) ? twoMatch ?? null : null;
+  }
+
   /**
    * Find combo groups on a static board.
    * @param {number[]} sealedColumns columns whose runes can be dragged but
@@ -1245,7 +1251,8 @@ class BoardSimulator {
     // wave 1 — a type drained via later cascades is just as unavailable next
     // round), compared against its own min-run threshold at the end.
     const reserveTypes = options.reserveTypes ?? null;
-    const twoMatchSet = twoMatch ? new Set(twoMatch) : null;
+    const firstTwos = BoardSimulator.twosIn(1, twoMatch), laterTwos = BoardSimulator.twosIn(2, twoMatch);   // work order 168
+    const twoMatchSet = firstTwos ? new Set(firstTwos) : null;   // (the reserve floor below is for the FIRST batch of the next turn)
     const minRunOf = t => twoMatchSet && twoMatchSet.has(t) ? 2 : 3;
     const reserveTotal = Array(6).fill(0);
     if (reserveTypes) {
@@ -1259,7 +1266,7 @@ class BoardSimulator {
     const totalClearedByType = Array(6).fill(0);
 
     while (true) {
-      const groups = BoardSimulator.findComboGroups(work, sealedColumns, flags, twoMatch, noSolvableTypes);
+      const groups = BoardSimulator.findComboGroups(work, sealedColumns, flags, chains === 0 ? firstTwos : laterTwos, noSolvableTypes);
       if (groups.length === 0) break;
       chains++;
       if (chains === 1) {
@@ -1335,6 +1342,13 @@ class BoardSimulator {
  * any solver is built; parallel.js hands it to its workers); BoardSimulator.resolve(board, {shieldRule}) overrides it for one call.
  */
 BoardSimulator.shieldRule = null;
+
+/**
+ * Work order 168 (2消): in which batches the colours of `twoMatch` clear at a run of TWO: 'all' (every batch: as before this order), 'first' (the first
+ * batch only) or 'later' (every batch but the first). A process-wide setting as shieldRule: autospin.js sets it at each solve (--2-match-when), before any
+ * solver is built, and parallel.js hands it to its workers. Whoever counts runs asks BoardSimulator.twosIn(batch, twoMatch), never `twoMatch` itself.
+ */
+BoardSimulator.twoMatchWhen = 'all';
 
 /** `clear_all`, `keep_one`, `keep:N`, `clear_none` -> the rule object, or null for an invalid text. */
 function parseShieldRule(text) {
@@ -2191,6 +2205,17 @@ class TargetPlanner {
     return false;
   }
 
+  /**
+   * Work order 168 (2消): the reason when no target was laid. planTargets and coverageSets lay lines of THREE or more. For a colour that clears in twos in the first batch there are more
+   * targets than those, so an empty list proves nothing: 'no-target-of-threes', and the caller goes on to its wider searches. It is a proof ('no-feasible-target') without such a colour
+   * (COLOURS: the ones that the demand is about; null: every colour), or when the colour counts, by twos, rule the number of combos out.
+   */
+  noTarget(colours = null) {
+    const twos = (BoardSimulator.twosIn(1, this.twoMatch) ?? []).filter(t => (colours === null || colours.includes(t)) && !this.firstWaveNoTypes.includes(t));
+    if (twos.length === 0) return 'no-feasible-target';
+    return colours === null && this.target > computeMaxTotalCombosBound(this.board, {twoMatch: twos, noSolvableTypes: this.noSolvableTypes}).bound ? 'no-feasible-target' : 'no-target-of-threes';
+  }
+
   /** Phase 1. Returns up to maxTargets targets (arrays of {x,y,type}), sorted
    * easiest-to-route first (most cells already correct). */
   planTargets() {
@@ -2493,7 +2518,7 @@ class TargetPlanner {
    *   independent) placements across worker threads. */
   solveClearAll(targetsOverride = null) {
     const targets = targetsOverride ?? this.planClearAllTargets();
-    if (targets.length === 0) return {solution: null, reason: 'no-feasible-target', targetsTried: 0};
+    if (targets.length === 0) return {solution: null, reason: this.noTarget(this.clearTypes), targetsTried: 0};
     let best = null, bestCombos = -1, tried = 0;
     const budget = Math.max(this.maxTargets, 30);
     for (const target of targets) {
@@ -2539,7 +2564,8 @@ class TargetPlanner {
    * least one dissolve", as opposed to coverageSets' full-count
    * partition (clear-all). */
   haveSets(type) {
-    const minRun = this.twoMatch && [...this.twoMatch].includes(type) ? 2 : 3;
+    const twos = BoardSimulator.twosIn(1, this.twoMatch);   // work order 168: a line of the first batch
+    const minRun = twos && [...twos].includes(type) ? 2 : 3;
     return this.linePlacements(type, minRun);
   }
 
@@ -2618,7 +2644,7 @@ class TargetPlanner {
     // — same constructive-coverage escape hatch as clear-all.
     if (this.firstWaveHaveTypes.length > 0) return this.solveHave();
     const targets = this.planTargets();
-    if (targets.length === 0) return {solution: null, reason: 'no-feasible-target', targetsTried: 0};
+    if (targets.length === 0) return {solution: null, reason: this.noTarget(), targetsTried: 0};
     let tried = 0;
     for (const target of targets) {
       tried++;
@@ -3312,7 +3338,7 @@ class RearrangeCoveragePlanner {
 
   flag(x, y) { return this.flags === null ? 0 : this.flags[y][x]; }
   dissolvable(x, y) { return !this.sealedColumns.includes(x) && (this.flag(x, y) & CELL_FLAGS.NO_DISSOLVE) === 0; }
-  minRunOf(t) { return this.twoMatch && [...this.twoMatch].includes(t) ? 2 : 3; }
+  minRunOf(t) { const twos = BoardSimulator.twosIn(1, this.twoMatch); return twos && [...twos].includes(t) ? 2 : 3; }   // work order 168: this planner tiles the FIRST batch
 
   /** Priority order for trying colors at each cell: clearTypes first (need
    * FULL consumption, so use them eagerly), then firstWaveHaveTypes (need
@@ -3652,7 +3678,7 @@ function buildConvertedBoard(originalBoard, path, convertType) {
 function computeMaxFirstRunesBound(board, options = {}) {
   const sealedColumns = options.sealedColumns ?? [];
   const flags = options.flags ?? null;
-  const twoMatch = options.twoMatch ?? null;
+  const twoMatch = BoardSimulator.twosIn(1, options.twoMatch);   // work order 168: the first batch
   const firstWaveNoTypes = options.firstWaveNoTypes ?? [];
   const noSolvableTypes = options.noSolvableTypes ?? [];
   const hazardKeys = options.hazardPositions ? new Set(options.hazardPositions.map(p => p.x * 10 + p.y)) : null;
@@ -3887,8 +3913,10 @@ function computeMaxFirstCombosBound(board, options = {}) {
           && (flag(x, y) & (CELL_FLAGS.NO_DISSOLVE | CELL_FLAGS.NO_SWAP)) === 0) resolvableCells++;
     }
   }
-  const colorBound = counts.reduce((s, c, t) => s + (firstWaveNoTypes.includes(t) ? 0 : Math.floor(c / 3)), 0);
-  return Math.min(colorBound, Math.floor(resolvableCells / 3));
+  // Work order 168: a colour that clears in twos in the first batch gives a combo for two runes (before, the bound was too low with --2-match: it counted threes).
+  const twos = BoardSimulator.twosIn(1, options.twoMatch) ?? [];
+  const colorBound = counts.reduce((s, c, t) => s + (firstWaveNoTypes.includes(t) ? 0 : Math.floor(c / (twos.includes(t) ? 2 : 3))), 0);
+  return Math.min(colorBound, Math.floor(resolvableCells / (twos.length > 0 ? 2 : 3)));
 }
 
 /**
@@ -3897,6 +3925,8 @@ function computeMaxFirstCombosBound(board, options = {}) {
  * colours of `twoMatch`), so a colour with c runes gives at most floor(c / minRun) combos in all batches together. A colour in `noSolvableTypes`
  * and a frozen rune give none. Sealed columns, flags and hazards are NOT used: they can only lower the true maximum, so the bound stays valid.
  * Not valid with a rune conversion (--convert changes colours): the caller does not ask then.
+ * Work order 168: a colour of `twoMatch` counts by two for each value of twoMatchWhen, because a combo of it can take two runes in some batch; so the bound stays an upper bound (for 'later' the
+ * first batch needs one run of three, so the true maximum can be one lower).
  * @returns {{bound:number, counts:number[], perColour:number[]}} bound = sum over the colours; counts = runes per colour (Water, Fire, Wood, Light, Dark, Heart)
  */
 function computeMaxTotalCombosBound(board, options = {}) {
@@ -4009,7 +4039,7 @@ class HaveSearch {
       }
       return L.filter(l => l.every(i => usable[i]));
     };
-    const twoSet = new Set(E.twoMatch ?? []);
+    const twoSet = new Set(BoardSimulator.twosIn(1, E.twoMatch) ?? []);   // work order 168: the lines of this search are lines of the first batch
     const lines = {2: mkLines(2), 3: mkLines(3)};
     const lenOf = t => twoSet.has(t) ? 2 : 3;
     const nb = [];
@@ -4219,11 +4249,12 @@ class ExactRunesSearch {
     // The beam is ranked by the first-batch rune count alone, which needs ONE scan of the static board (no cascades). The full
     // simulation (all waves, every other demand) runs only for a state whose count meets the target.
     const scoreCache = new Map();
+    const firstTwos = BoardSimulator.twosIn(1, E.twoMatch);   // work order 168
     const score = (childBoard, gridKey) => {
       let sc = scoreCache.get(gridKey);
       if (sc === undefined) {
         let n = 0;
-        for (const g of BoardSimulator.findComboGroups(childBoard, E.sealedColumns, E.flags, E.twoMatch, E.noSolvableTypes)) n += g.cells.length;
+        for (const g of BoardSimulator.findComboGroups(childBoard, E.sealedColumns, E.flags, firstTwos, E.noSolvableTypes)) n += g.cells.length;
         sc = {n, dist: this.distance(n), full: null, pairs: -1};
         if (scoreCache.size >= 500000) scoreCache.clear();
         scoreCache.set(gridKey, sc);
@@ -4319,7 +4350,7 @@ class ExactRunesSearch {
     const exact = options.exactFirstRunes ?? false;
     const sealed = options.sealedColumns ?? [];
     const flags = options.flags ?? null;
-    const twoMatch = new Set(options.twoMatch ?? []);
+    const twoMatch = new Set(BoardSimulator.twosIn(1, options.twoMatch) ?? []);   // work order 168: the first batch
     const noSolve = new Set(options.noSolvableTypes ?? []);
     const noFirst = new Set(options.firstWaveNoTypes ?? []);
     const hazard = options.hazardPositions ? new Set(options.hazardPositions.map(p => p.x * 10 + p.y)) : null;   // a plan that dissolves one is refused

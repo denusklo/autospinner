@@ -24,6 +24,10 @@ HELD = {
     'shocked_cell': ('the plan has a named shocked cell, --dissolve-later (work order 90; replay-proven only as the others. It names a cell, so it can come in preview only: the entry marks it)',
                      'a shocked rune'),
     'l_shield': ('the solver got --l-groups: the first batch must make L shapes (work order 75; replay-proven only; the owner sets it with the rule of the panel, work order 158)', 'a rule for L shapes'),
+    # work order 168 (2消, the colours that the team clears in twos: --2-match). The three kinds of batch are three entries: a live wave of one of them proves nothing about the other two
+    'two_match': ('the solver got --2-match: the colours of 2消 clear in twos in every batch (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for runes that clear in twos'),
+    'two_match_first': ('the solver got --2-match with --2-match-when=first: in the first batch only (replay-proven only)', 'a rule for runes that clear in twos in the first batch only'),
+    'two_match_later': ('the solver got --2-match with --2-match-when=later: in every batch but the first (replay-proven only)', 'a rule for runes that clear in twos after the first batch'),
     'grid': ('drag.execute_plan got overlay = grid_board.PLANNED: a board under the green grid 結界地型, planned and judged on the picture with the grid taken out (work order 164, issue #145)',
              'the green grid over it'),
 }
@@ -48,6 +52,9 @@ def kinds(call, options, log):
         'shocked_series': bool(call.get('shocked_series')),
         'shocked_cell': bool(shocked) and not call.get('shocked_series'),
         'l_shield': '--l-groups' in names,
+        'two_match': '--2-match' in names and _value(options, '--2-match-when') in (None, 'all'),
+        'two_match_first': _value(options, '--2-match-when') == 'first',
+        'two_match_later': _value(options, '--2-match-when') == 'later',
         'grid': call.get('overlay') == 'grid',
     }
     return [name for name in HELD if found[name]]

@@ -271,7 +271,11 @@
  *                                             # full combo everywhere (scoring, first-wave
  *                                             # counts, clear-all). Types NOT listed still
  *                                             # need 3. Letters w/f/g/l/d/h or digits 0-5.
- *                                             # Composes with every other flag.
+ *                                             # Composes with every other flag but --no-solvable of the same
+ *                                             # type and the mechanic targets. Work order 168: the frame modes
+ *                                             # take it too (letters or names): 2消 of the team, from the app.
+ *                                             # --2-match-when=all|first|later: in every batch (default), in
+ *                                             # the first batch only, or in every batch but the first.
  *   node phone/autospin.js --sealed 0,5       # force sealed columns; --sealed none disables
  *   node phone/autospin.js --shock-bases l    # set electric-rune base element(s) when the
  *                                             # bright glow defeats auto-detection: one letter
@@ -2561,6 +2565,7 @@ async function mainSolve() {
       /^--shield-rule=(?:clear_all|keep_one|clear_none|keep:[1-9])$/.test(s) ||   // work order 74: what the wave wants done with the glass-shield (加護) runes
       /^--(?:l-groups|squares|colour-runes)=[a-z0-9,]+$/.test(s) ||   // work order 75 (phone/mech-mode.js)
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms|total-combos|combo-policy|min-total-combos)=[a-z0-9+,]+$/.test(s) ||
+      /^--2-match=(?:[wfgldh]|water|fire|wood|light|dark|heart)(?:,(?:[wfgldh]|water|fire|wood|light|dark|heart)){0,5}$/.test(s) || /^--2-match-when=(?:all|first|later)$/.test(s) ||   // work order 168: 2消, the colours that the team clears in twos, and in which batch
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
       /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced|no-end)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || /^--dissolve-later=[0-5],[0-4](?:\+[0-5],[0-4]){0,5}$/.test(s) || s === '--ladder')) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
@@ -3216,12 +3221,21 @@ async function mainSolve() {
     // (scoring, first-wave counts, clear-all). Everything else still needs 3.
     const twoMatchParsed = parseRuneTypeList('--2-match');
     const twoMatch = twoMatchParsed.length ? twoMatchParsed : null;
-    const isTwoMatch = t => twoMatch !== null && twoMatch.includes(t);
-    if (twoMatch) console.log(`[TOS] TWO_MATCH=${twoMatch.map(t => TYPE_NAMES[t]).join(',')} (dissolve at a run of 2)`);
+    // Work order 168: --2-match-when says in which batches two runes are enough. Set at EACH solve (a process can solve several times), read by every simulator and search (BoardSimulator.twosIn).
+    const twoWhen = argValue('--2-match-when') ?? 'all';
+    if (!['all', 'first', 'later'].includes(twoWhen) || (twoMatch === null && process.argv.some(a => a === '--2-match-when' || a.startsWith('--2-match-when=')))) {
+      console.log('[TOS] ABORT=two-match-when use --2-match-when=all, =first or =later, together with --2-match (no touch sent)');
+      return;
+    }
+    BoardSimulator.twoMatchWhen = twoWhen;
+    const firstTwos = BoardSimulator.twosIn(1, twoMatch);
+    const isTwoMatch = t => firstTwos !== null && firstTwos.includes(t);   // in the FIRST batch: every demand below that asks it is a demand of the first batch
+    if (twoMatch) console.log(`[TOS] TWO_MATCH=${twoMatch.map(t => TYPE_NAMES[t]).join(',')} (dissolve at a run of 2${{ all: '', first: ' in the first batch, at 3 after it', later: ' after the first batch, at 3 in it' }[twoWhen]})`);
+    if (twoWhen !== 'all') console.log(`[TOS] TWO_MATCH_WHEN=${twoWhen}`);
     // --no-solvable=f,g : listed rune types never dissolve at all, even if
     // aligned in a run of 3+ (and even if also named in --2-match).
     if (noSolvableTypes.length > 0) {
-      const twoConflict = noSolvableTypes.filter(t => isTwoMatch(t));
+      const twoConflict = noSolvableTypes.filter(t => twoMatch !== null && twoMatch.includes(t));
       if (twoConflict.length > 0) {
         console.log('[TOS] ABORT=no-solvable-conflict ' + twoConflict.map(t => TYPE_NAMES[t]).join(',')
           + ' cannot be both --2-match and --no-solvable (no touch sent)');
@@ -3810,7 +3824,7 @@ async function mainSolve() {
       }
       const stalls = [];
       for (const p of dissolveLaterCells) {
-        const info = stallInfo(board, p, { twoMatch, noSolvableTypes, FROZEN, baseType });
+        const info = stallInfo(board, p, { twoMatch: BoardSimulator.twosIn(2, twoMatch), noSolvableTypes, FROZEN, baseType });   // (the marked rune dissolves in batch 2 or later)
         if (info.why) stalls.push({ p, info });
       }
       if (stalls.length) {
@@ -3982,6 +3996,7 @@ async function mainSolve() {
       } else {
         console.log('[TOS] PLANNER=failed reason=' + planned.reason + (planned.reason === 'routing-failed'
           ? ` (targets exist; escalated routing up to beam=${plannerBeam} maxPath=${plannerMaxPath} (${planned.targetsTried} target-attempts total); ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
+          : planned.reason === 'no-target-of-threes' ? ` (the planner lays lines of three, and a colour clears in twos here: this proves nothing; ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : ' (demand provably impossible on this board)'));
       }
     }

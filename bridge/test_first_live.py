@@ -29,7 +29,7 @@ import turn  # noqa: E402
 FIX = tb.FIX
 DATA = Path(os.environ.get('TOS_CELLS_DATA') or enhanced.DATA)
 model = unittest.skipUnless((DATA / 'models/ACTIVE').is_file() or (DATA / 'model.npz').is_file(), 'no cell model (set TOS_CELLS_DATA)')
-NAMES = ('no_entry_sign', 'lock_glow', 'sticky', 'glass_under_go_end', 'shocked_series', 'shocked_cell', 'l_shield', 'grid')
+NAMES = ('no_entry_sign', 'lock_glow', 'sticky', 'glass_under_go_end', 'shocked_series', 'shocked_cell', 'l_shield', 'two_match', 'two_match_first', 'two_match_later', 'grid')
 LOCKED = [(0, 0), (3, 0), (0, 1), (3, 1), (1, 2), (4, 2), (5, 3), (4, 4)]   # the eight locked Wood runes of fixtures/marks/v2
 # kind -> (the recorded board, the flags of the wave, the special cells of the recorded board). The glass board needs the shield decision of its wave, as in spin.sh; the sticky cells in the
 # gallery board leave no plan of 5 first combos in the 20,000 states of these tests, so its wave has the combo policy off.
@@ -273,6 +273,8 @@ class Kinds(unittest.TestCase):
         self.assertEqual(self.kinds(animated=((4, 4),), shocked=((4, 4),)), ['shocked_cell'])                                   # a shocked cell is no sticky cell
         self.assertEqual(self.kinds(animated=((4, 4),), shocked=((4, 4),), shocked_series=('frame',) * 6), ['shocked_series'])   # the series path: never over HTTP today
         self.assertEqual(self.kinds(['--l-groups=3']), ['l_shield'])   # work order 158: a rule of the panel
+        self.assertEqual(self.kinds(['--2-match=h']), ['two_match'])   # work order 168: 2消, a rule of the panel, in three kinds: a live wave of one proves nothing about the others
+        self.assertEqual([self.kinds(['--2-match=h', f'--2-match-when={when}']) for when in ('all', 'first', 'later')], [['two_match'], ['two_match_first'], ['two_match_later']])
         self.assertEqual(self.kinds(['--no-solvable=w', '--avoid-clear=g'], animated=((0, 0),)), ['no_entry_sign', 'lock_glow', 'sticky'])
         self.assertEqual(first_live.label(['no_entry_sign', 'sticky']), 'no_entry_sign+sticky')
         self.assertEqual(self.kinds(overlay=tb.seam.spin_one.grid_board.PLANNED), ['grid'])   # work order 164: a board under the green grid (bridge/test_grid.py plays it)
@@ -287,8 +289,8 @@ class Kinds(unittest.TestCase):
     def test_every_option_of_spin_sh_has_its_place(self):
         """A new option of spin.sh must be put in one of the four lists: one that opens a kind of board and that the app cannot set belongs in NOT_HERE, so that no text tells the user to run it."""
         text = (tb.seam.SCRIPTS / 'spin.sh').read_text(encoding='utf-8')
-        options = {key for keys in re.findall(r'^\s+(--[a-z|-]+)\)', text, re.M) for key in keys.split('|')}
-        self.assertIn('--sticky', options)
+        options = {key for keys in re.findall(r'^\s+(--[a-z0-9|-]+)\)', text, re.M) for key in keys.split('|')}
+        self.assertLessEqual({'--sticky', '--2-match'}, options)
         self.assertEqual(options - set(rules.FLAGS) - set(rules.SESSION) - set(rules.ALWAYS), set(rules.NOT_HERE))
         self.assertFalse(set(rules.NOT_HERE) & set(rules.FLAGS))
 

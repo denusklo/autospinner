@@ -2535,7 +2535,11 @@ async function runComboPolicy(args) {
     if (!best && !r.stepDown) realLog(`[TOS] POLICY stops: step ${count} failed for a reason that no other target changes`);
     const wishRoom = /\[TOS\] PREFER_ROOM=(\d+) of the wished runes and (\d+) combos /.exec(best ? best.text : '');   // what can clear at all, by count
     if (wishRoom) worthMost = planWorth(Number(wishRoom[2]), 0, Number(wishRoom[1]));
-    if (best && ranked && (keepRoom || best.wished < Number(wishRoom?.[1] ?? 0)) && worthMost - best.worth >= WORTH_LEFT && room()) await attempt(['--worth-rungs=only'], 0.7);
+    if (best && ranked && (keepRoom || best.wished < Number(wishRoom?.[1] ?? 0)) && worthMost - best.worth >= WORTH_LEFT && room()) {
+      // A wish keeps the first floor of this policy (5+), or what the plan so far has of it: without a floor it took its runes from the later batches, and the first batch fell from 5.9 to 4.0 combos (30 boards).
+      const least = wishRoom ? Math.min(reachedFirst, spec.climbFrom ?? spec.start) : 0;
+      await attempt(['--worth-rungs=only', ...(least > 0 ? [`--first-combos=${least}+`] : [])], 0.7);
+    }
     // Climb: the next floor is one above the highest first batch of any plan so far (not of the best plan: the best has the most TOTAL combos); a
     // floor that is not met ends the climb (the plan so far stays). A met floor gives first >= floor, so every step rises and the loop ends.
     while (best && spec.climb && room()) {

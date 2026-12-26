@@ -143,6 +143,10 @@ test('autospin.js: with the wish a wave has a plan when it has one without it, a
   assert.strictEqual(+work[2], planWorth(sum(old.map(b => b.groups)), 0, sum(cleared(old, [LIGHT, DARK]))), 'the plan before the rungs is the one of the search without the wish');
   const wishes = [...texts[3].matchAll(/POLICY step (\d+) .* result=met first=\d+ combos=(\d+) moves=\d+ wished=(\d+) /g)].map(m => [m[1], planWorth(+m[2], 0, +m[3])]), chosen = /POLICY chosen step (\d+) /.exec(texts[3])[1];
   assert.strictEqual(wishes.find(s => s[0] === chosen)[1], Math.max(...wishes.map(s => s[1])), JSON.stringify(wishes));
+  // the combo policy looks for the first batch first (5+): the step of the wish keeps that floor, and never asks for more than the plan so far has
+  assert.match(texts[3], /POLICY step 2 target=worth-rungs=only first-combos=5\+ result=met first=[5-9] /);
+  const start = (await runs(OWNER, [['--prefer=l,d', '--combo-policy=auto', '--search-states=120000', '--start=0,0', '--end=5,4']]))[0], had = +/POLICY step 1 .* first=(\d+) /.exec(start)[1];
+  assert.ok(start.includes(`target=worth-rungs=only first-combos=${Math.min(had, 5)}+ `), start);
 });
 
 test('autospin.js: a wish that cannot help changes no plan', async () => {

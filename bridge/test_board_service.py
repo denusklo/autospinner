@@ -469,7 +469,8 @@ GOLDEN = HERE / 'golden' / 'board-answers.json'   # real answers of this service
 
 class Golden(Pane):
     """One case for each answer that the pane can meet. The frames are made up, so no picture and no word of an account is in the file."""
-    MOVES = 'plan', 'session', 'ms', 'line', 'search', 'folder', 'age_ms', 'touch_within_ms'   # the entries that are other ones each time
+    MOVES = 'plan', 'session', 'ms', 'line', 'search', 'folder', 'age_ms', 'touch_within_ms', 'ticket', 'down_to_up_ms'   # the entries that are other ones each time
+    SOLVED = 'path', 'touch', 'first_batch', 'combos', 'moves', 'results', 'rules'   # what the search finds: the same number of states gives another path on a machine with another number of processors
 
     def cases(self):
         out = []
@@ -522,7 +523,7 @@ class Golden(Pane):
         """ENTRY without what is another one each time."""
         def clean(value):
             if isinstance(value, dict):
-                return {k: clean(v) for k, v in value.items() if k not in self.MOVES and k not in ('ticket',)}
+                return {k: type(v).__name__ if k in self.SOLVED else clean(v) for k, v in value.items() if k not in self.MOVES}
             return [clean(v) for v in value] if isinstance(value, list) else value
         return clean(entry)
 

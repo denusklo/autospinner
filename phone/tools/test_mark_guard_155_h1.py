@@ -223,10 +223,39 @@ class CleanRunes(Board):
         from test_judge import ORDINARY
         _, (key,) = ask_user.ask(run, ['5,2'], review=self.review)
         q.human_label(self.review, key, dict(base='wood', state=['normal'], handling=ORDINARY))
-        place = next(place for base, _, place in ks.user_only(self.review).clean_places('normal') if place and place[1] == str(run / 'ref.png'))
+        place = next(place for base, _, place in ks.user_only(self.review).clean_places('normal') if place and place[1] == str((run / 'ref.png').resolve()))
         self.assertIsNone(mark_guard._cell_of(place))
         small = cv2.resize(self.TILES[17], (90, 90), interpolation=cv2.INTER_AREA)
         self.assertTrue(np.array_equal(mark_guard.question_cell(run / 'ref.png', 5, 2), small))        # the cell of a halved full-size frame is the reduced crop
+
+    def test_an_enhanced_answer_is_held_against_the_clean_enhanced_runes_and_opens_one(self):
+        """Review 155 round 2, L2. A recorded enhanced Fire (run7-b4-board.png 3,1) in the cells 4,0 and 5,0 of a capture. The user calls 5,0 enhanced: a clean enhanced Fire. On the emulator, where the
+        policy lets the state count, the judge's `enhanced` for 4,0 opens it. Held against the clean NORMAL Fire of the user the same rune has over 1,000 strong pixels."""
+        bright = turn.tiles(cv2.imread(str(turn.HERE / 'fixtures/run7-b4-board.png')))[9].copy()
+        both = {(4, 0): bright, (5, 0): bright}
+        run = self.second_capture('enhanced', change=both)
+        import ask_user
+        import review_queue as q
+        from test_judge import ORDINARY
+        _, (key,) = ask_user.ask(run, ['5,0'], review=self.review)
+        q.human_label(self.review, key, dict(base='fire', state=['enhanced'], handling=ORDINARY))
+        self.judged_on(run, 4, 0, 'fire', ['enhanced'])
+        clean = mark_guard.Clean(self.review)
+        self.assertEqual([colour for colour, _ in clean.live('enhanced')], ['fire'])
+        self.assertEqual(mark_guard.judge_cell(bright, 'fire', 'enhanced', clean.live('enhanced'), edge='none'), OPEN)
+        self.assertGreater(mark_guard.numbers(bright, CELL['clean-fire'])[0][0], 1000)
+        self.assertFalse(mark_guard.judge_cell(bright, 'fire', 'enhanced', clean.live('normal'), edge='none')[0])
+        others = [(col, row) for col, row, _ in MARKED + OUTLINED if (col, row) not in both]           # the other cells that the gallery does not have: cells under a known mark here
+        for environment, opens in ((EMULATOR, True), (PHONE, False)):                                 # on a phone the policy lets no enhanced answer count
+            try:
+                notes, _ = self.ordinary(live=both, state='none', exempt=others, **environment)
+            except turn.Stop as stop:
+                self.assertFalse(opens, str(stop))
+                self.assertEqual(str(stop), 'unknown_or_special_cell:4,0')
+                continue
+            self.assertTrue(opens)
+            self.assertIn('cell 4,0 Fire: accepted by rule b (PROVISIONAL judge answer', '\n'.join(notes))
+            self.assertIn('cell 5,0 Fire: accepted by rule b (user answered Fire/enhanced', '\n'.join(notes))
 
     def test_a_frame_that_is_not_the_frame_of_the_answer_gives_no_cell(self):
         places = {(col, row): place for _, _, place in ks.user_only(self.review).clean_places('normal') for col, row in [place[2:]]}

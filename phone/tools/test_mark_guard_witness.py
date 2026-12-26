@@ -88,7 +88,7 @@ class Witness(Board):
         self.judged_on(self.RUN, 2, 0, 'water', when=self.at(0))
         run = self.second_capture()
         self.judged_on(run, 2, 0, 'water', when=self.at(1))
-        frames = {str(self.RUN / 'ref.png'): {(2, 0): 'Water+'}}
+        frames = {str((self.RUN / 'ref.png').resolve()): {(2, 0): 'Water+'}}      # the item of a question names its frame by the resolved path
         with patch.object(mark_guard, 'frame_flags', lambda path: frames.get(str(path), {})):
             for environment in (PHONE, EMULATOR, FAKE):
                 rules, _ = self.rules(**environment)

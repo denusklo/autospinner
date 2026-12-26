@@ -381,6 +381,8 @@ def board_form(path):
         (UNDER), the cells that judge_store.skipped_cells names (picture readers only: marks, sticky, shot, shield, crystal, iced, and the neighbours of GO and END) and
         the cells that the reader of rule a flags (frame_flags). These three are read only when the answer depends on them;
       - else 'strict' (both edge forms), also for a frame with a puzzle outline.
+    One exception (work order 160; review 155 round 2, L3): a cell that the owner SET in the app is an inexact cell of the frame, and rule a counts it on no side of its limits.
+    This function does not know the set cells, so it counts them. Then the ask flow can say "it counts" where the turn asks a stricter form: it ends in a stop, never in a touch.
     Kept per (path, time, size, the outline scope). Raises OSError / ValueError / special_cells.Refused when the frame or its marks cannot be read (the caller then asks
     both forms)."""
     turn, _ = _tools()

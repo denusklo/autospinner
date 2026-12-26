@@ -200,6 +200,19 @@ class LiveForms(unittest.TestCase):
         self.assertEqual(sorted(opened['strict']), sorted(FLOOR))
         self.assertEqual(sorted(set(window) - set(opened['none'])), ['dotted 120', 'dotted 88', 'dotted 96', 'solid 104', 'solid 88'])     # over 80 levels: a strong line
 
+    def test_a_faint_tint_that_the_question_showed_too_is_refused_by_the_clean_rune(self):
+        """Review 155 round 2, L2: the faint limit holds in the comparison with the clean rune too. The question and the live board show the SAME tint (900 pixels darker by 60: no strong pixel, no edge
+        line), so the comparison with the question says yes. Rule a has no faint limit: this one is the guard's own."""
+        tint = WATER.copy()
+        tint[20:50, 20:50] = np.clip(WATER[20:50, 20:50].astype(int) - 60, 0, 255).astype(np.uint8)
+        for state in STATES:
+            ok, why = mark_guard.live(tint, tint, flagged=NO_FLAG, edge=state, rune=self.RUNE)
+            self.assertFalse(ok, state)
+            self.assertTrue(why.startswith('mark guard: the live cell is not a clean normal water rune: against the nearest of 1 clean runes that the user confirmed it has 0 strong pixels, '), why)
+            self.assertTrue(rule_a(tint, 'water', state, clean=[('water', WATER)]))
+        with patch.object(mark_guard, 'MAX_FAINT', 8100):                                                       # the twin: nothing else holds it
+            self.assertEqual(mark_guard.live(tint, tint, flagged=NO_FLAG, edge='none', rune=self.RUNE), OPEN)
+
     def test_the_nearest_clean_rune_decides_and_not_a_far_one_that_hides_the_mark(self):
         """The one case of review 155 that a comparison with ANY clean rune left open (arena-1209/z7 0,2, a line of contrast 88 round a Wood rune): a clean rune from the other tone
         of the board is brighter along its whole edge, so the line is less than 80 levels brighter than that rune. The clean rune of the same look shows the whole line."""

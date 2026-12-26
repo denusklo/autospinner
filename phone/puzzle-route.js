@@ -168,6 +168,29 @@ function distanceCost(occupied, mask, boundary) {
   return cost;
 }
 
+// The number of combo groups on a board of 30 plain runes: the length of BoardSimulator.findComboGroups(toBoard(flat)), counted with bits (bit = cell index). The mixed score of searchType asks
+// for it for each child.
+const columnBits = accept => NEIGHBORS.reduce((bits, _, i) => (accept(i % WIDTH) ? bits | (1 << i) : bits), 0);
+const NOT_FIRST_COLUMN = columnBits(x => x > 0), NOT_LAST_COLUMN = columnBits(x => x + 1 < WIDTH), ROW_STARTS = columnBits(x => x + 2 < WIDTH);
+function comboCount(flat) {
+  const ofType = [0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < SIZE; i++) ofType[flat[i]] |= 1 << i;
+  let count = 0;
+  for (const bits of ofType) {
+    const row = bits & (bits >> 1) & (bits >> 2) & ROW_STARTS, column = bits & (bits >> WIDTH) & (bits >> 2 * WIDTH);   // the first cells of the runs of three
+    let left = row | (row << 1) | (row << 2) | column | (column << WIDTH) | (column << 2 * WIDTH);                       // each cell that dissolves
+    while (left) {   // take away one connected group
+      let grown = left & -left, group = 0;
+      while (grown !== group) { group = grown; grown |= (((group & NOT_LAST_COLUMN) << 1) | ((group & NOT_FIRST_COLUMN) >> 1) | (group << WIDTH) | (group >> WIDTH)) & left; }
+      left &= ~group;
+      count++;
+    }
+  }
+  return count;
+}
+
+// TARGETED: true = the score is the distance of the runes to the shape. false = scoreState. A number N (work order 163, phone/shape-mode.js) = the distance, plus N points for each combo on
+// the board up to MINCOMBOS. The searches of this file pass true or false only.
 function searchType(types, mask, maskSet, boundary, type, minCombos, maxMoves, beam, targeted, deadline, sharedDeadline) {
   const initial = types.reduce((bits,t,i) => t === type ? bits | (1 << i) : bits, 0);
   const bitsOf = cells => cells.reduce((bits,i) => bits | (1 << i), 0);
@@ -199,7 +222,8 @@ function searchType(types, mask, maskSet, boundary, type, minCombos, maxMoves, b
           if (result && performance.now() < sharedDeadline) return { path: points, ...result };
         }
         if (move === maxMoves) continue;
-        const score = targeted ? -distanceCost(occupied, mask, boundary) :
+        const score = typeof targeted === 'number' ? targeted * Math.min(comboCount(flat), minCombos) - distanceCost(occupied, mask, boundary) :
+          targeted ? -distanceCost(occupied, mask, boundary) :
           scoreState(flat, BoardSimulator.findComboGroups(toBoard(flat)), mask, maskSet, boundary, type, minCombos);
         nextStates.push({ flat, occupied, position: next, path, score });
       }
@@ -432,4 +456,5 @@ function planPinned(types, mask, options = {}) {
   return best;
 }
 
-module.exports = { planPuzzle, verifyPuzzle, planCross, runeCounts, planPinned, verifyPinned, pinnedFeasibility };
+module.exports = { planPuzzle, verifyPuzzle, planCross, runeCounts, planPinned, verifyPinned, pinnedFeasibility,
+  searchType, maskBoundary, validMatchShape, comboCount };   // work order 163: phone/shape-mode.js and phone/bench-shape.js

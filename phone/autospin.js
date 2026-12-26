@@ -15,6 +15,13 @@
  *                                             # 起結有序 on a TYPED board (plain runes; all three options together; --puzzle auto --puzzle-image PNG reads the outline from a
  *                                             # capture, the colours stay typed). The route starts on --start, ends on --end and leaves the exact shape, or the tool says why
  *                                             # not: PUZZLE_CANNOT=by-count ... (a proof by counting) or PUZZLE_CANNOT=not-found ... (nothing inside the time budget: no proof).
+ *   node phone/autospin.js --spin-frame --dry --raw-board-log --shape-cells=3,1+4,1+5,1+5,2+5,3:h   # work order 163 (issue #129, phone/shape-mode.js): a shape shield as a target of
+ *                                             # the frame mode (the frame on stdin; also --turn-frame, or --board FILE). The marked cells (3 to 9, each in a line of three marked cells) hold ONE
+ *                                             # type when the finger lifts (w f g l d h; a = any type, Heart is tried last) and dissolve in the first batch as ONE group, exactly these cells.
+ *                                             # Then as many combos as the search finds in its budget. Beside it only: --max-moves=N, --first-combos=N+ (a demand), --search-ms=N (stands for
+ *                                             # N x 100 states; default 8000), --search-states=N, --mark-cells=... No plan: ABORT=shape-with-rule, shape-cells, shape-differs (the border on
+ *                                             # the frame is round other cells), shape-unread, shape-count (a proof by counting) or shape-not-found (no proof). SHAPE_RESULT=... ok: the
+ *                                             # plan was replayed by code that is not the search. Replay-proven only, NOT proven on the phone. docs/game/puzzle-shield.md
  *   node phone/autospin.js --dry              # everything except the touch
  *   node phone/autospin.js --turn-frame --dry # ordinary-turn solver: read one 1080x2340 RGBA frame from stdin, never ADB
  *   node phone/autospin.js --confirm          # print recognized board + path, then
@@ -2522,6 +2529,7 @@ async function runComboPolicy(args) {
 
 async function main() {
   const args = process.argv.slice(2);
+  if (args.some(a => /^--shape/i.test(a))) return require('./shape-mode').run(args, { solve: mainSolve, readBoard: readBoardFromFile, cellLabel, logBoard });   // work order 163 (issue #129): --shape-cells, its own list of accepted options, dry only
   // Work order 88: a touch route or probe (phone/touch-mode.js) runs the ordinary solve (solveDispatch) with its own route limit and adds the padding walk inside it.
   // Work order 131 (issue #5): --convert start:N (the touch conversion of the forced team P2: the first N touched runes take the colour of the START rune) is planned by
   // phone/convert-start.js on a typed board, dry only, with its own list of accepted options. The ordinary --convert TYPE:N (a fixed colour) is not this mode and runs as before.

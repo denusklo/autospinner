@@ -58,14 +58,15 @@ fun interface Screen {
     /**
      * Called on the worker thread for each change. It must return only when the display shows [view]: a capture or the touch can follow at once.
      * Without [View.path] and without [View.panel] nothing of the app may be above the enemy, the team or the board. Without [View.panel] there is no panel of the rules: a view of
-     * another phase than [Phase.RULES] never has one.
+     * another phase than [Phase.RULES] never has one. The pane "Board" is the same: it is there exactly while [View.pane] is set, in [Phase.BOARD] only (work order 162).
      */
     fun show(view: View)
 }
 
-enum class Button { START, PLAN, GO, REPLAN, AUTO, WAVE, ENEMY, YES, NO, STOP, END, FOLD, UNFOLD, RULES, MARK, USE, CLEAR, BACK }
+/** The last six are the pane "Board" (work order 162): the key that opens it, a cell, a rune type, the box "Don't touch", the key Remove, and its key Use. */
+enum class Button { START, PLAN, GO, REPLAN, AUTO, WAVE, ENEMY, YES, NO, STOP, END, FOLD, UNFOLD, RULES, MARK, USE, CLEAR, BACK, BOARD, CELL, TYPE, HOLD, REMOVE, USE_RUNES }
 
-/** What the user taps. A tap that belongs to a plan names it, so a late tap never counts for a newer plan. */
+/** What the user taps. A tap that belongs to a plan names it, so a late tap never counts for a newer plan. The taps of the pane "Board" are in `Board.kt` ([BoardTap]). */
 sealed class Tap(val button: Button) {
     class Start(val settings: dev.autospinner.client.net.Settings) : Tap(Button.START)
     object Plan : Tap(Button.PLAN)
@@ -121,10 +122,10 @@ sealed class Tap(val button: Button) {
      */
     class Use(val flags: Map<String, String>) : Tap(Button.USE)
 
-    /** Takes every mark of the panel away. Nothing is sent: the plain wave counts only after [Use]. */
+    /** Takes every mark of the panel (or of the pane "Board") away. Nothing is sent: the plain wave counts only after [Use]. */
     object Clear : Tap(Button.CLEAR)
 
-    /** Leaves the panel. Nothing was sent, and the rules are those of before; a path that waited for Go is back. */
+    /** Leaves the panel (or the pane "Board"). Nothing was sent, and the rules are those of before; a path that waited for Go is back. */
     object Back : Tap(Button.BACK)
 
     /** Ends the session and [Turns.run]. */
@@ -139,7 +140,7 @@ private val BUSY = setOf(Button.STOP, Button.END)
 /**
  * [buttons]: the taps that count in this phase. [Turns] drops every other tap. One tap more counts by the view and not by the phase alone: Stop in [IDLE] while the user has a "no rule" ([View.takes]).
  * While the bar is folded ([View.folded]) this list does not count: only [Button.UNFOLD] and [Button.END] do. [Button.FOLD] is in the list of the four phases in which the app rests without a path
- * and without a question.
+ * and without a question. [Button.BOARD] is in no list: it counts by the view too, in [IDLE], [READY] and [RULES] while the app has a reading of this wave.
  */
 enum class Phase(val buttons: Set<Button>) {
     /** No session. */
@@ -183,6 +184,13 @@ enum class Phase(val buttons: Set<Button>) {
 
     /** `session/rules` is under way (after Use, or to ask which rules count after a lost answer). The panel is off the screen. A Stop does not cut the call: nobody would know if it was done. */
     SENDING(BUSY),
+
+    /**
+     * The pane "Board" is on the screen, above the team and the board, WITHOUT a veil over the board (work order 162). As in [RULES] the worker waits for a tap and does nothing: this phase has no
+     * way to a picture, to a ticket or to the finger, and no call to the PC. [BoardTap.Use] leaves it for [PLANNING], with a plan on the picture that the PC has; it is never the phase before
+     * [MOVING]. No Stop, no Fold, no Auto, no Plan: Back first.
+     */
+    BOARD(setOf(Button.CELL, Button.TYPE, Button.HOLD, Button.REMOVE, Button.USE_RUNES, Button.CLEAR, Button.BACK, Button.END)),
     CLOSED(emptySet()),
 }
 
@@ -199,27 +207,35 @@ enum class Phase(val buttons: Set<Button>) {
  * The rules of a wave (work order 153). [listed]: the service of this session gave its list of options, so the bar has the key Rules. [rules]: which rules count, in the words of the LAST
  * answer of the service that said it; null without a list. [unknown]: an answer of `session/rules` was lost, so nobody on the phone knows which rules count; [rules] is then what counted
  * before, and the bar does not show it. [panel]: the marks of the panel, in [Phase.RULES] only. They are no rules: the bar never shows them as rules.
+ *
+ * The board (work order 162). [board]: the service of this session takes the runes of the owner, so the bar has the key Board; null: it does not, and there is no key.
  */
 class View(
     val phase: Phase, val text: String, val code: String?, val cells: List<Cell>, val look: Boolean, val wave: Int, val auto: Boolean, val plan: Plan?,
     val read: dev.autospinner.client.net.WaveStep? = null, val dropped: Boolean = false, val said: String? = null, val word: Boolean = false, val folded: Boolean = false,
     val listed: Boolean = false, val rules: dev.autospinner.client.net.Rules? = null, val unknown: Boolean = false, val panel: dev.autospinner.client.net.Draft? = null,
+    val board: BoardNow? = null,
 ) {
     /**
      * True when [Turns] takes a tap on [button] while this view is on the screen (a tap that names a plan, an answer or a value of the panel has its own checks more). The bar asks this
-     * for each key. Folded: only the handle and the end of the overlay. Rules: only with a list of the service.
+     * for each key. Folded: only the handle and the end of the overlay. Rules: only with a list of the service. Board: at rest with a known wave or from the panel of the rules, and only with a
+     * reading of this wave.
      */
     fun takes(button: Button) = when {
         folded -> button == Button.UNFOLD || button == Button.END
         button == Button.RULES -> listed && button in phase.buttons
+        button == Button.BOARD -> board?.reading != null && (phase == Phase.IDLE || phase == Phase.READY || phase == Phase.RULES)
         else -> button in phase.buttons || (button == Button.STOP && phase == Phase.IDLE && word)
     }
 
     /** The path to draw, in [Phase.READY] only. */
     val path: List<Cell>? get() = if (phase == Phase.READY) plan?.path else null
 
+    /** The pane "Board", in [Phase.BOARD] only. Its marks are no word of the owner before Use: the bar and the path never show them. */
+    val pane: BoardDraft? get() = board?.draft
+
     /** This view one more time, after a tap that starts nothing (Fold, Unfold, a Stop at rest): the same phase, code and cells, with what that tap changed. [text] null: the same text. */
-    fun again(dropped: Boolean, word: Boolean, folded: Boolean, text: String? = null) = View(phase, text ?: this.text, code, cells, look, wave, auto, plan, read, dropped, said, word, folded, listed, rules, unknown, panel)
+    fun again(dropped: Boolean, word: Boolean, folded: Boolean, text: String? = null) = View(phase, text ?: this.text, code, cells, look, wave, auto, plan, read, dropped, said, word, folded, listed, rules, unknown, panel, board)
 
     /** True when this view names a reason: a refusal, a stop of auto, a fault, or "look at the game". A Stop at rest keeps such a view on the bar (work order 150, point 6). */
     val reasoned: Boolean get() = code != null || said != null || look

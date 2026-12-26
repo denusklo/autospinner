@@ -18,7 +18,7 @@ import dev.autospinner.client.session.View
  * ([View.folded]): this class keeps no state of the fold.
  *
  * The rules of a wave (work order 153) are taps too: [Tap.Rules] and the keys of the panel. This class keeps no rule and no mark: the state machine has them, and its view says what the
- * bar and the panel show. The log gets no rule and no text of the list.
+ * bar and the panel show. The log gets no rule and no text of the list. The runes that the owner sets (work order 162) are the same: taps of the pane "Board", and nothing of them is kept here.
  */
 class Client(private val bridge: Bridge, private val form: Form, private val windows: Windows, private val helpers: Helpers, clock: Clock, fingers: Fingers = Fingers(clock), private val log: (String) -> Unit = {}) {
     private val presenter = Presenter(clock)

@@ -43,7 +43,7 @@ class PanesTest {
 
         override fun later(ms: Long, then: () -> Unit) = clock.at(ms, then) // the main looper
     }
-    private val panes = Panes(glass, fingers, keys, grip, marks)
+    private val panes = Panes(glass, fingers, keys, grip, marks, KeyRest(clock)) // the last one: the keys of the pane "Board" (work order 162), which `BoardPanesTest` proves
 
     private fun on() = glass.on.toSet().also { assertEquals("the class knows what the screen has", it, panes.on) }
 
@@ -469,10 +469,11 @@ class PanesTest {
         assertEquals(listOf(0, 2145, 1080, 195), Pane.BAR.let { listOf(it.left, it.top, it.width, it.height) })
         assertEquals(listOf(0, 1240, 1080, 900), Pane.PATH.let { listOf(it.left, it.top, it.width, it.height) })
         assertEquals("the first column outside the right edge", listOf(1080, 0, 1, 1), Pane.WATCHER.let { listOf(it.left, it.top, it.width, it.height) })
-        assertEquals(listOf("autospinner watcher", "autospinner bar", "autospinner path", "autospinner handle", "autospinner rules"), Pane.entries.map { it.title })
+        assertEquals(listOf("autospinner watcher", "autospinner bar", "autospinner path", "autospinner handle", "autospinner rules", "autospinner board"), Pane.entries.map { it.title })
         // what takes a touch: the bar, the handle and the panel of the rules, inside their frames. The path and the watcher take none. The path and the panel do not ask for the touches of other windows
-        assertEquals(listOf(false, true, false, true, true), Pane.entries.map { it.touch })
-        assertEquals(listOf(true, true, false, true, false), Pane.entries.map { it.watch })
+        // (the last one is the pane "Board" of work order 162: as the panel of the rules)
+        assertEquals(listOf(false, true, false, true, true, true), Pane.entries.map { it.touch })
+        assertEquals(listOf(true, true, false, true, false, false), Pane.entries.map { it.watch })
         val screen = Box(0, 0, 1080, 2340)
         for (pane in Pane.entries - Pane.WATCHER) box(pane).let { assertTrue("$pane", it.left >= 0 && it.top >= 0 && it.right <= screen.right && it.bottom <= screen.bottom) }
         assertFalse(box(Pane.WATCHER).meets(screen))

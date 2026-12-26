@@ -46,6 +46,7 @@ class PresenterTest {
             Phase.OFF to listOf("Start"), Phase.IDLE to listOf("Plan", "Auto", "Next wave"), Phase.UNSURE to listOf("Plan", "Auto", "Next wave"), Phase.CHANGED to listOf("Next wave"),
             Phase.READY to listOf("Go", "Re-plan", "Auto", "Next wave", "Stop"), Phase.ASKING to listOf("Yes", "No", "Stop"), Phase.CLOSED to emptyList(), Phase.MOVING to emptyList(),
             Phase.RULES to listOf("Back"), // work order 153; without a panel in the view (the machine never shows that) Use and Clear are dead. The tests of the panel have the other keys
+            Phase.BOARD to listOf("Back"), // work order 162: the same for the pane "Board" (`BoardPresenterTest` has its keys)
         )
         for (phase in Phase.entries) assertEquals("$phase", table[phase] ?: listOf("Stop"), alive(view(phase)))
         // Review 137, M1: at rest Stop is alive while the user has a "no rule" that counts, and only then. In each other phase the word changes no key
@@ -84,7 +85,7 @@ class PresenterTest {
         for (phase in Phase.entries) {
             val keys = bar(view(phase)).keys
             assertEquals(6, keys.size)
-            assertEquals("$phase", if (phase == Phase.RULES) "Back" else "Stop", keys[5].label) // work order 153: while the panel of the rules is open, the one key that leaves it is there
+            assertEquals("$phase", if (phase == Phase.RULES || phase == Phase.BOARD) "Back" else "Stop", keys[5].label) // work order 153: while the panel of the rules is open, the one key that leaves it is there
             for (i in keys.indices) if (asking[i].label in setOf("Yes", "No")) assertFalse("$phase", keys[i].label in setOf("Plan", "Auto", "Next wave", "Start"))
         }
         assertEquals(listOf(Phase.ASKING), Phase.entries.filter { p -> bar(view(p)).keys.any { it.tap == Tap.Yes } })

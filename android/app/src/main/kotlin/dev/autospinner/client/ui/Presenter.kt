@@ -2,6 +2,7 @@ package dev.autospinner.client.ui
 
 import dev.autospinner.client.net.Cell
 import dev.autospinner.client.net.Draft
+import dev.autospinner.client.net.SetCell
 import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Phase
@@ -16,24 +17,25 @@ enum class Tone { NORMAL, LOOK, MOVING }
 class Key(val label: String, val tap: Tap?)
 
 /**
- * What the control bar shows: one status line and eight key places in a row (work order 153): the six [keys], then [rules], then [enemy].
+ * What the control bar shows: one status line and eight key places in a row (work order 153): the six [keys], then [rules], then [enemy] or [board].
  * [rules]: the key Rules, in the seventh place; null: the service of this session has no list of options, and the place is empty.
- * [enemy]: the key "Enemy read", in the eighth place, only while the app has an answer to give; at each other time the place is empty.
+ * [enemy]: the key "Enemy read", in the eighth place, only while the app has an answer to give.
+ * [board]: the key Board (work order 162), in the eighth place while "Enemy read" is not there; null: the service of this session takes no runes of the owner, and the place is empty then.
  * [fold]: the key at the end of the status line that folds the bar to its handle (work order 150); null: this bar has no such key (the test screen).
  * [folded]: the bar is NOT on the screen. Only its handle is, and nothing of the app is above the board ([Handle], `Panes`).
- * [panel]: the panel of the rules, above the team and the board; null in each phase but RULES.
+ * [panel]: the panel of the rules, above the team and the board; null in each phase but RULES. [pad]: the pane "Board" at the same place; null in each phase but BOARD.
  * [fast], [speedFree]: without a meaning since work order 153. The key Fast / Full left the bar: the speed is a choice of the settings screen. The two values stay only because the
  * test screen (`test/Trial.kt`, not a file of that order) names them.
  */
 class Bar(
     val status: String, val tone: Tone, val keys: List<Key>, val fast: Boolean = false, val speedFree: Boolean = false, val enemy: Key? = null, val fold: Key? = null, val folded: Boolean = false,
-    val rules: Key? = null, val panel: Panel? = null,
+    val rules: Key? = null, val panel: Panel? = null, val board: Key? = null, val pad: Pad? = null,
 ) {
     /**
-     * The eight places of the row of keys, in their order: the six [keys], Rules, Enemy read. A place without a key is a dead key without a label, so each key keeps its place and its
+     * The eight places of the row of keys, in their order: the six [keys], Rules, Enemy read (or Board). A place without a key is a dead key without a label, so each key keeps its place and its
      * number for the half second (`KeyRest`). Empty for a bar without keys (the test screen).
      */
-    val places: List<Key> get() = if (keys.isEmpty()) emptyList() else keys + listOf(rules ?: NONE, enemy ?: NONE)
+    val places: List<Key> get() = if (keys.isEmpty()) emptyList() else keys + listOf(rules ?: NONE, enemy ?: board ?: NONE)
 
     private companion object {
         val NONE = Key("", null)
@@ -58,8 +60,8 @@ class Panel(val head: String, val note: String?, val rows: List<PanelRow>) {
     val keys: List<PanelKey> get() = rows.flatMap { row -> row.lines.flatMap { it.keys } }
 }
 
-/** What is above the board: the route that waits for Go, and the cells that a refusal names. */
-class Drawing(val route: List<Cell>, val red: List<Cell>)
+/** What is above the board: the route that waits for Go, the cells that a refusal names, and the runes of the owner that the plan of this route counts (never those that he only tapped). */
+class Drawing(val route: List<Cell>, val red: List<Cell>, val runes: List<SetCell> = emptyList())
 
 /** From the [View] of the state machine to the overlay, without an Android class. */
 class Presenter(private val clock: Clock) {
@@ -82,10 +84,10 @@ class Presenter(private val clock: Clock) {
         val fold = Key(FOLD, Tap.Fold.takeIf { view.takes(it.button) })
         // The key Rules exists only with a list of the service, and it is alive only when the state machine takes its tap: at rest with a known wave.
         val rules = if (view.listed) Key(RULES, Tap.Rules.takeIf { view.phase != Phase.MOVING && view.takes(it.button) }) else null
-        return Bar(status(view, doubt, form.noTouch), tone, keys(view, form), enemy = enemy(view), fold = fold, folded = view.folded, rules = rules, panel = panel(view, form))
+        return Bar(status(view, doubt, form.noTouch), tone, keys(view, form), enemy = enemy(view), fold = fold, folded = view.folded, rules = rules, panel = panel(view, form), board = Runes.key(view), pad = Runes.pad(view))
     }
 
-    /** The eighth place is empty but for this key. In the question about the enemy it is empty again: a second tap there answers nothing. */
+    /** The eighth place has this key while the app can answer, else the key Board (`Runes.key`) or nothing. In the question about the enemy it is gone again: a second tap there answers nothing. */
     private fun enemy(v: View): Key? = if (v.read != null && v.takes(Tap.Enemy.button)) Key("Enemy read", Tap.Enemy) else null
 
     /**
@@ -123,7 +125,7 @@ class Presenter(private val clock: Clock) {
             short != null -> short
             v.code != null -> "${v.text} [${v.code}]"
             else -> v.text
-        }
+        } + Runes.hint(v)
         // With the rules in front ("W2 · plain") the text of a rest does not name the wave a second time.
         val head = head(v)
         if (head != null) text = text.removePrefix("Wave ${v.wave}").let { if (it.isEmpty() || it.startsWith(". ")) it.removePrefix(". ") else text }
@@ -140,6 +142,7 @@ class Presenter(private val clock: Clock) {
             else -> ""
         }
         val room = STATUS_MOST - front.length - tail.length
+        text = Runes.first(v, text, room) // the runes of the owner that this plan counts come first of all
         return front + (if (text.length <= room) text else text.take(room - 1).dropLastWhile(Char::isHighSurrogate) + "\u2026") + tail
     }
 
@@ -176,7 +179,8 @@ class Presenter(private val clock: Clock) {
         fun key(label: String, tap: Tap?) = Key(label, tap?.takeIf { v.phase != Phase.MOVING && v.takes(it.button) })
         // The panel of the rules: Use and Clear in the places of Go and Re-plan, Back in the place of Stop, and each other place empty (the place of Auto is for Save, a later order).
         // No key of the panel is in the place of Plan, Auto, Next wave or Rules: a second tap on the key that opened the panel does nothing. Use is dead while the list itself forbids
-        // the marked set (two rules of the service that cannot go together), and Clear while there is no mark.
+        // the marked set (two rules of the service that cannot go together), and Clear while there is no mark. The pane "Board" has its keys in the same places (`Runes.keys`).
+        if (v.phase == Phase.BOARD) return Runes.keys(v)
         if (v.phase == Phase.RULES) {
             val draft = v.panel
             return listOf(Key("", null), key(USE, draft?.takeIf { it.conflict == null }?.let { Tap.Use(it.flags()) }), key(CLEAR, Tap.Clear.takeIf { draft?.empty == false }), Key("", null), Key("", null), key(BACK, Tap.Back))
@@ -241,14 +245,14 @@ class Presenter(private val clock: Clock) {
         const val PLAN_AGAIN = "Tap Plan or Auto again."
 
         /** The phases in which the worker waits for a tap: nothing captures by itself. */
-        private val RESTS = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING, Phase.RULES)
+        private val RESTS = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING, Phase.RULES, Phase.BOARD)
 
         /** Null: nothing of the app may be above the board. The red cells stay only while the app rests. Folded: nothing, in each phase. */
         fun drawing(v: View): Drawing? {
             if (v.folded) return null
             val rests = v.phase in setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY)
             val red = if (rests) v.cells else emptyList()
-            return if (v.path == null && red.isEmpty()) null else Drawing(v.path.orEmpty(), red)
+            return if (v.path == null && red.isEmpty()) null else Drawing(v.path.orEmpty(), red, if (v.path == null) emptyList() else v.plan!!.runes)
         }
     }
 }

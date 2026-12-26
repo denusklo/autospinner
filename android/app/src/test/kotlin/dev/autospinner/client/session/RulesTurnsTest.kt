@@ -110,7 +110,7 @@ class RulesTurnsTest {
             run(start, plan, { v -> Tap.Go(v.plan!!.id) })
             assertEquals(Phase.UNSURE, last.phase)
         }
-        assertEquals("each phase was on the screen", Phase.entries.toSet(), seen)
+        assertEquals("each phase was on the screen (but the pane `Board` of work order 162, which this service does not have)", Phase.entries.toSet() - Phase.BOARD, seen)
     }
 
     @Test

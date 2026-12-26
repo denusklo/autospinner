@@ -34,7 +34,9 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
             if (set == null && tap != Tap.Rules && tap != Tap.Plan && tap != Tap.Auto) wrong += "session/rules that only asks, after ${tap?.button}"
             if (sent) wrong += "a second session/rules for one tap"
             sent = true
-        } else if (r.call != "session/stop" && views.lastOrNull()?.phase in setOf(Phase.RULES, Phase.SENDING)) wrong += "${r.call} in ${views.last().phase}" // End closes the session from each phase
+        } else if (r.call != "session/stop" && views.lastOrNull()?.phase in setOf(Phase.RULES, Phase.SENDING, Phase.BOARD)) wrong += "${r.call} in ${views.last().phase}" // End closes the session from each phase
+        // Work order 162: set cells go only with `plan`, together with the ID of a picture that the service has, never with a new one, and only in preview
+        if ("cells" in r.fields && (r.call != "plan" || "frame" !in r.fields || r.frames.isNotEmpty() || auto)) wrong += "set cells in ${r.call} ${r.fields.keys} with ${r.frames.size} pictures, auto: $auto"
         if (r.call == "session/wave") {
             if (!word) wrong += "a wave step without the word of the user"
             word = false
@@ -81,9 +83,10 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
 
     private val frames = object : FrameSource {
         override fun capture(): Frame = fails {
-            assertTrue("a capture in ${views.last().phase}", views.last().phase in setOf(Phase.PLANNING, Phase.CHECKING, Phase.WATCHING, Phase.STEPPING)) // so: never in RULES or SENDING
+            assertTrue("a capture in ${views.last().phase}", views.last().phase in setOf(Phase.PLANNING, Phase.CHECKING, Phase.WATCHING, Phase.STEPPING)) // so: never in RULES, SENDING or BOARD
             assertNull(views.last().path)
             assertNull("a capture with the panel of the rules on the screen", views.last().panel)
+            assertNull("a capture with the pane `Board` on the screen", views.last().pane)
             picture(++captures)
         }
 
@@ -116,6 +119,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
 
     private fun show(view: View) {
         if (view.panel != null && view.phase != Phase.RULES) throw AssertionError("a panel of the rules in ${view.phase}")
+        if ((view.pane != null) != (view.phase == Phase.BOARD) || (view.phase == Phase.BOARD && view.path != null)) throw AssertionError("the pane `Board` in ${view.phase}, or a path beside it")
         if (view.phase == Phase.RULES && (view.panel == null || view.path != null || !view.listed)) throw AssertionError("RULES without its panel, with a path, or without a list")
         views += view
         onView(view)
@@ -160,7 +164,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     override fun close() = service.close()
 
     companion object {
-        val WAITING = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING, Phase.RULES)
+        val WAITING = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING, Phase.RULES, Phase.BOARD)
 
         /** Answers with the rows in their order. A request that is not the recorded one is an error of the app. */
         fun follow(rows: List<Row>, errors: MutableList<String>, change: (Int, Row) -> Act = { _, row -> Act.Answer(row.status, row.answer) }): (Int, Request) -> Act = { i, r ->

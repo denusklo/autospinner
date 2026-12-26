@@ -56,6 +56,7 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String
     val keys = KeyRest(clock)
     val grip = KeyRest(clock)
     val marks = KeyRest(clock)
+    val signs = KeyRest(clock)
 
     /** The windows that the window manager cannot remove (a test sets it): `remove` throws for them, and they stay on the screen. */
     val stuck = HashSet<Pane>()
@@ -94,7 +95,7 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String
 
         override fun later(ms: Long, then: () -> Unit) = clock.at(ms, then) // the main looper: here it runs when the clock of the test passes that time
     }
-    val panes = Panes(glass, fingers, keys, grip, marks)
+    val panes = Panes(glass, fingers, keys, grip, marks, signs)
 
     /** The calls of `Overlay` to `Panes` (see [overlayCalls]). */
     private inner class Screen : Windows {
@@ -106,10 +107,12 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String
                 panes.bar()
                 keys.set(listOfNotNull(bar.fold) + bar.places) // as `BarView.set`: Fold has the first place of the list, then the eight places of the row
                 panes.rules(bar.panel != null)
+                panes.board(bar.pad != null)
                 bar.panel?.let { panel -> marks.set(panel.keys.map { Key(it.label, it.tap) }) } // as `RulesView.set`
+                bar.pad?.let { pad -> signs.set(pad.keys.map { Key(it.name, it.tap) }) } // as `BoardView.set`
                 panes.path(drawing != null)
             }
-            log += if (bar.folded) "HANDLE" else bar.status + if (bar.panel != null) " +panel" else ""
+            log += if (bar.folded) "HANDLE" else bar.status + (if (bar.panel != null) " +panel" else "") + if (bar.pad != null) " +pane" else ""
             views++
             user(bar)
         }
@@ -190,6 +193,18 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String
         val key = panel.rows.single { it.title == title }.lines.flatMap { it.keys }.single { it.label == label }
         val tap = key.tap ?: return false
         return marks.takes(panel.keys.indexOf(key)) && client.tap(tap)
+    }
+
+    /**
+     * A finger on the middle of the part number [i] of the pane "Board", as `BoardView` passes it on: the part at that place of the window ([PadPlace.at]), only when the half second of that part is over,
+     * and only when it is alive.
+     */
+    fun touch(bar: Bar, i: Int): Boolean {
+        val at = PadPlace.keys[i].let { PadPlace.at((it.left + it.right) / 2f, (it.top + it.bottom) / 2f) }
+        fingers.down(Pane.BOARD)
+        fingers.up(Pane.BOARD)
+        val tap = bar.pad?.keys?.get(at)?.tap ?: return false
+        return signs.takes(at) && client.tap(tap)
     }
 
     /** A click on the handle, as `HandleView` passes it on: only when its half second is over. */

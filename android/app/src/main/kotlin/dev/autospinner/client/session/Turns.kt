@@ -11,10 +11,12 @@ import dev.autospinner.client.net.Fault
 import dev.autospinner.client.net.Frame
 import dev.autospinner.client.net.Go
 import dev.autospinner.client.net.Judged
+import dev.autospinner.client.net.Need
 import dev.autospinner.client.net.Options
 import dev.autospinner.client.net.Plan
 import dev.autospinner.client.net.Ruled
 import dev.autospinner.client.net.Rules
+import dev.autospinner.client.net.SetCell
 import dev.autospinner.client.net.Settings
 import dev.autospinner.client.net.WaveStep
 import java.util.concurrent.locks.ReentrantLock
@@ -53,6 +55,10 @@ import kotlin.concurrent.withLock
  * - The refusal `wave_step` of that call does NOT say that the wave changed (PROTOCOL-NOTES-154, point 4): the service sends it for each state that needs a wave step, also after an
  *   ended HP bar of the same wave, and only its text says which. The app reads no text. So after it nobody on the phone knows the wave ([unsure]): Plan and Auto ask "Still wave N?",
  *   and Next wave is open. CHANGED would leave only Next wave, which is a wrong word after an ended HP bar.
+ * - The pane "Board" (work order 162; PROTOCOL-NOTES-BOARD). The owner says what a rune is, for ONE plan on ONE picture. What the app keeps for it is in [BoardMemory]. [BoardTap.Open] opens the
+ *   pane ([Phase.BOARD]) only at rest with a known wave and a reading of it. In that phase the worker waits for a tap and does nothing else, as in RULES. [BoardTap.Use] is the one sender ([runes]):
+ *   one `plan` on the picture that the PC has, with the WHOLE set, in preview only; Re-plan says the set of the plan on the screen again. A plan whose answer counts another set than the one that was
+ *   sent is no plan ([checked]). A lost answer: nothing is sent again. No plan with set cells is ever a plan of auto.
  * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
  */
 class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val screen: Screen) {
@@ -66,6 +72,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var folded = false // only the handle of the bar is on the screen: no tap counts but Unfold and End. The worker sets it in [next] and takes it back in [again]
     private var lists = false // the session has the list of the service: Rules counts
     private var marks: Draft? = null // the marks of the panel on the screen ([Phase.RULES] only): a Mark counts for a value that they take, a Use for their set
+    private var reads = false // the view on the screen takes the key Board ([View.takes]): the app has a reading of this wave
+    private var pane: BoardDraft? = null // the pane "Board" on the screen ([Phase.BOARD] only): its taps count for what it shows
     private var pending: Tap? = null
     private var stop = false
     private var end = false
@@ -88,6 +96,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var rules: Rules? = null // which rules count, in the words of the last answer of the service that said it
     private var known = true // false: an answer of `session/rules` with rules was lost, so the service has the old rules or the new ones
     private var draft: Draft? = null // the marks of the panel, in RULES only
+    private val board = BoardMemory() // the reading of the board of this wave, and the runes that the owner set on it
     private var enemy: Enemy? = null // the open question of the service about the enemy of this wave
     private var textRead = false // the arena: the service has the read of this enemy, or perhaps has it. It then takes each icon, so [named] looks at it
     private var plan: Plan? = null
@@ -99,11 +108,11 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     /** What the service must still hear about a plan that got a GO, or perhaps got one. */
     private class Report(val plan: String, val touch: String, val downToUpMs: Long? = null)
 
-    /** A wave step that waits for Yes. [turns]: the user tapped Plan or Auto, and the turns follow the step; [step] is then made anew when it is sent. [read]: the question is about the enemy, and this is what the step has said. */
-    private class Question(val step: WaveStep, val mode: String, val turns: Boolean, val read: String? = null)
+    /** A wave step that waits for Yes. [turns]: the user tapped Plan or Auto, and the turns follow the step; [step] is then made anew when it is sent. [read]: the question is about the enemy, and this is what the step has said. [first]: the plan that the turns begin with. */
+    private class Question(val step: WaveStep, val mode: String, val turns: Boolean, val read: String? = null, val first: Next = Next(null))
 
-    /** Go on with a plan: on the frame that the service has, or (null) on a new one. */
-    private class Next(val frame: String?)
+    /** Go on with a plan: on the frame that the service has, or (null) on a new one. [cells]: the runes that the owner set on that frame, after Use only; null: this plan is not the one of a Use. */
+    private class Next(val frame: String?, val cells: List<SetCell>? = null)
 
     /**
      * True when the tap counts. A tap that is not for this phase or not for this plan is dropped, never kept for later.
@@ -111,12 +120,14 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      * and an End win against it ([next], [show]).
      */
     fun tap(tap: Tap): Boolean = lock.withLock {
-        val rests = tap == Tap.Stop && phase == Phase.IDLE && keeps // the one tap that counts by more than the phase ([View.takes]). Without a word Stop stays dead at rest
+        // the two taps that count by more than the phase ([View.takes]): without a word Stop stays dead at rest, and without a reading of this wave so does Board
+        val rests = (tap == Tap.Stop && phase == Phase.IDLE && keeps) || (tap == BoardTap.Open && reads)
         val wrong = if (folded) tap != Tap.Unfold && tap != Tap.End else (tap.button !in phase.buttons && !rests) || (tap is Tap.Go && tap.plan != open) || (tap is Tap.Replan && tap.plan != open) || (tap == Tap.Enemy && !asks) ||
             (tap is Tap.Wave && ((phase == Phase.CHANGED && !tap.step.next) || tap.step.iconRead != null)) || // "no rule" is said with Enemy read only
             (tap == Tap.Rules && !lists) || // no list of the service, no panel
             (tap is Tap.Mark && marks?.takes(tap.id, tap.value) != true) || // a value that the list does not have, or one that cannot go with a marked value
-            (tap is Tap.Use && marks?.let { it.conflict == null && it.flags() == tap.flags } != true) // the set that the bar showed, and none that the list itself forbids
+            (tap is Tap.Use && marks?.let { it.conflict == null && it.flags() == tap.flags } != true) || // the set that the bar showed, and none that the list itself forbids
+            (tap is BoardTap && tap != BoardTap.Open && pane?.takes(tap) != true) // what the pane shows: a type for the selected cell, a Use for its set
         when {
             wrong -> return false
             tap == Tap.Stop -> stop = true
@@ -177,10 +188,17 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         Tap.Auto -> if (!known) learn() else thisWave(AUTO) // the service starts auto only with a wave step
         Tap.Rules -> panel()
         is Tap.Mark -> mark(draft!!.tap(tap.id, tap.value) ?: draft!!) // [tap] took it for these marks
-        Tap.Clear -> mark(draft!!.cleared())
+        Tap.Clear -> if (board.draft != null) sketch(board.draft!!.cleared()) else mark(draft!!.cleared())
         is Tap.Use -> use()
+        BoardTap.Open -> {
+            draft = null // from the panel of the rules: its marks go, as with Back, and nothing was sent
+            sketch(board.open()) // an open plan stays as it is: Back gives it back
+        }
+        is BoardTap.Use -> runes()
+        is BoardTap -> sketch(board.draft!!.after(tap)) // [tap] took it for this pane
         Tap.Back -> {
             draft = null
+            board.close()
             if (plan != null) ready() else rest("Wave $wave") // nothing was sent: the plan that waited for Go is the plan of the rules that count
         }
         is Tap.Go -> move()?.let(::turns) ?: Unit
@@ -228,7 +246,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             keeps = old.phase == Phase.IDLE && icon != null
             pending = null
             stop = false // a second Stop beside the first one: the word is gone already ([doubt] in [handle]); folded, no Stop is taken
-            old.again(dropped, icon != null, folded, text).also { seen = it }
+            old.again(dropped, icon != null, folded, text).also { seen = it; reads = it.takes(Button.BOARD) }
         }
         try {
             screen.show(view)
@@ -254,12 +272,14 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         rules = null
         known = true
         draft = null
+        board.begin(false)
         enemy = null
         textRead = false
         serviceMode = null
         plan = null
         show(Phase.STARTING, "Connecting")
         options = bridge.options(::halted) // before the session: a list that is not as the protocol says ends the start, and no session is open then
+        board.begin(bridge.board)
         val started = bridge.start(settings, ::halted)
         session = true
         rules = started.rules
@@ -269,20 +289,20 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         rest("Wave $wave")
     }
 
-    /** Plan in preview, when the wave and the mode of the service are known. */
-    private fun begin() {
+    /** Plan in preview, when the wave and the mode of the service are known. [first]: the plan of a Use of the pane "Board"; else a plan on a new picture. */
+    private fun begin(first: Next = Next(null)) {
         plan = null
         show(Phase.PLANNING, "Planning")
         if (owed != null) settle() // a `not_sent` that was lost: after a move that was played the wave is not known, and the way is over the question
-        turns(Next(null))
+        turns(first)
     }
 
     /**
      * Plan or Auto with the step `same`. The tap itself is the word of the user while the app knows the wave and the mode of the service. If not, it asks first, and only Yes goes on.
-     * The tap says nothing about the enemy: [step] says again the word that the user gave with "Enemy read", only while it still counts.
+     * The tap says nothing about the enemy: [step] says again the word that the user gave with "Enemy read", only while it still counts. [first]: as in [begin].
      */
-    private fun thisWave(mode: String) {
-        val q = Question(WaveStep(next = false), mode, turns = true)
+    private fun thisWave(mode: String, first: Next = Next(null)) {
+        val q = Question(WaveStep(next = false), mode, turns = true, first = first)
         if (!unsure && serviceMode != null) return step(q)
         question = q
         show(Phase.ASKING, "Still wave $wave? " + if (mode == AUTO) "Yes starts auto" else "Yes makes a plan", look = true)
@@ -343,6 +363,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         if (renew) {
             show(Phase.SENDING, "Rules: asking the PC for its list")
             options = bridge.options { ended() }
+            if (board.on != bridge.board) board.begin(bridge.board)
             renew = false
             if (options == null) { // the service has no list any more: no key Rules, as with a service from before the list
                 rules = null
@@ -385,6 +406,41 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private fun learn() {
         if (ruled(null) != null) rest("These are the rules of the PC. Tap again, or tap Rules")
     }
+
+    // ---- the pane "Board" (work order 162)
+
+    /** The pane, with these marks. Nothing is sent. */
+    private fun sketch(next: BoardDraft) {
+        board.change(next)
+        show(Phase.BOARD, SET_RUNES)
+    }
+
+    /**
+     * Use of the pane: one `plan` on the picture that the owner looked at, with the whole set. It goes the way of the tap on Plan: while nobody knows which rules count the app asks for them and stops;
+     * a service that is in auto-wave (or that must forget a word about the enemy) gets the step `same` to preview first, and [thisWave] asks when the mode is not known. The plan on the screen is
+     * dropped before that. The set stays as a proposal whatever comes back ([BoardMemory.use]).
+     */
+    private fun runes() {
+        val sent = board.use()
+        plan = null
+        refused = emptyList()
+        val first = Next(sent.reading.frame, sent.cells)
+        if (!known) learn() else if (!unsure && !stale && serviceMode == PREVIEW) begin(first) else thisWave(PREVIEW, first)
+    }
+
+    /**
+     * Each call of `plan` goes through here: its answer replaces the reading of the board, also a refusal and the wish for more pictures. No answer (a lost one, a Stop, a fault of the phone) changes
+     * nothing: the last reading is still the one of the last picture that the PC has read.
+     */
+    private fun read(call: () -> Pair<Plan?, Need?>): Pair<Plan?, Need?> = try {
+        call().also { board.answered(it.first?.reading) }
+    } catch (f: Fault) {
+        if (f.kind == Fault.Kind.REFUSED) board.answered(f.reading)
+        throw f
+    }
+
+    /** The PC does not have the picture any more on which the owner set his runes. No new picture is taken for them: he must see the runes of that one first. The bar names the two taps. */
+    private fun kept(f: Fault) = if (f.code != "frame_gone") f else Fault(f.kind, f.code, OLD_PICTURE, f.again, phone = OLD_PICTURE, rules = f.rules)
 
     /**
      * The one call of `session/rules`. [set]: the rules of [Tap.Use]; null: the call only asks which rules count. It takes no picture. Stop does not cut it: nobody would know if the set
@@ -458,13 +514,14 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             known = true
         }
         if (step.next && step.defender == null) textRead = false
+        if (step.next) board.forget() else if (step.defender != null) board.answered(null) // after a read the service has no picture of before (`kept` in bridge/core.py)
         enemy = null // the next plan asks again when something is still open
         changed = false
         unsure = false
         if (!q.turns) return rest("Wave $wave" + (q.read?.let { ". Enemy read: $it" } ?: ""))
         if (q.mode == AUTO && said.auto?.mayContinue != true) hold(said.auto)
         auto = q.mode == AUTO
-        turns(Next(null))
+        turns(q.first)
     }
 
     // ---- the turn
@@ -483,24 +540,34 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private fun ask(next: Next): Plan {
         show(Phase.PLANNING, "Planning")
         val (found, need) = try {
-            if (next.frame != null) bridge.plan(next.frame, device(), emptyList(), ::halted) else bridge.plan(listOf(capture()), ::halted)
+            read { if (next.frame != null) bridge.plan(next.frame, device(), emptyList(), ::halted, next.cells) else bridge.plan(listOf(capture()), ::halted) }
         } catch (f: Fault) {
+            if (next.cells != null) throw kept(f)
             if (f.code != "frame_gone" || next.frame == null || auto) throw f
-            bridge.plan(listOf(capture()), ::halted) // the service did not keep the frame after the move
+            read { bridge.plan(listOf(capture()), ::halted) } // the service did not keep the frame after the move
         }
-        if (need == null) return checked(found!!)
+        if (need == null) return checked(found!!, next)
         need.phone?.let { show(Phase.PLANNING, it, said = it) } // auto: something hides an enemy HP bar, and the service looks at more pictures
         val shots = List(need.frames) { i ->
             if (i > 0) clock.sleep(need.gapMs.toLong())
             if (halted()) throw stopped()
             capture()
         }
-        return checked(bridge.plan(shots, ::halted).first ?: throw broken("it asks for more frames again"))
+        val more = read { bridge.plan(shots, ::halted) }.first
+        // The protocol takes no set cell together with new pictures, so this answer is not the one of the Use, and its path is never shown. The reading of these pictures is there now: the owner
+        // looks at it and taps Use again. No rune of his goes to another picture without that tap.
+        if (next.cells != null) throw Fault(Fault.Kind.REFUSED, "new_pictures", NEW_PICTURES, phone = NEW_PICTURES)
+        return checked(more ?: throw broken("it asks for more frames again"))
     }
 
-    private fun checked(p: Plan): Plan {
+    /** [asked]: what the request named. The runes that the plan counts must be exactly those that were sent, on the picture that was named: also none, when none was sent. */
+    private fun checked(p: Plan, asked: Next = Next(null)): Plan {
         if (p.wave != wave) throw otherSession()
         if (options != null) rules = p.rules
+        if (p.runes.toSet() != asked.cells.orEmpty().toSet() || (asked.cells != null && p.frame != asked.frame)) {
+            board.answered(null) // the reading is not about the runes of the owner either
+            throw Fault(Fault.Kind.LOST, "other_runes", OTHER_RUNES, phone = OTHER_RUNES)
+        }
         if (auto && p.auto?.mayContinue != true) hold(p.auto)
         if (!auto && p.auto != null) throw otherSession()
         // The service of today holds such a turn itself (`may_continue: false`, code `first_live_kind`), and its confirm would be refused. If it ever does not: auto still asks for no ticket.
@@ -527,7 +594,9 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         // which alone would fill the line of the bar. The head of the bar says `rules?` on a brown bar already, so a SHORT text of the app stands for that sentence, BEHIND the caution
         // of a first live use and the combos of the plan: those two are never cut away while Go is alive (review 153, M1).
         val open = options != null && p.rules?.open == true
-        val rest = if (open) p.warnings.drop(1) else p.warnings
+        // The line about the runes of the owner is not taken from the warnings: the bar makes it from what the plan counts (`Plan.runes`), in front of everything else (`ui/Runes.kt`).
+        val said = if (p.runes.isEmpty()) p.warnings else p.warnings.filterNot { it.startsWith(YOUR_RUNES) }
+        val rest = if (open) said.drop(1) else said
         val warnings = if (hint == null) rest else rest.filter { Answers.icon(it) == null } + hint
         show(Phase.READY, (listOfNotNull(note?.text, p.caution, p.brief, CHECK_RULES.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + warnings).joinToString(". "), note)
     }
@@ -541,15 +610,17 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         }
         show(Phase.PLANNING, "Another plan")
         val excluded = refused + old.id
+        val asked = Next(old.frame, old.runes.ifEmpty { null }) // the service keeps no set cell: the set of the plan on the screen goes with each request again
         val (found, _) = try {
-            bridge.plan(old.frame, device(), excluded, ::halted)
+            read { bridge.plan(old.frame, device(), excluded, ::halted, asked.cells) }
         } catch (f: Fault) {
-            if (f.kind != Fault.Kind.REFUSED || f.code != "no_alternative") throw f
+            if (f.kind != Fault.Kind.REFUSED || f.code != "no_alternative") throw if (asked.cells != null) kept(f) else f
+            if (f.reading == null) board.answered(old.reading) // the plan that stays open has its own reading
             plan = old // the service keeps it open
             weigh(f)
             return ready(f)
         }
-        plan = checked(found ?: throw broken("it asks for more frames"))
+        plan = checked(found ?: throw broken("it asks for more frames"), asked)
         refused = excluded
         ready()
     }
@@ -633,6 +704,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             unsure = false
             notSent(Fault(Fault.Kind.PHONE, "not_sent", played.why))
         }
+        board.forget() // the finger moved, or can have moved: the board is another one, and no rune of the owner is proposed for it
         val sure = played is Played.Sent && played.downMs in asked..downBefore && played.upMs >= played.downMs
         if (sure) owed = Report(p.id, "sent", (played as Played.Sent).let { it.upMs - it.downMs })
         val word = icon
@@ -784,6 +856,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         plan = null
         question = null
         draft = null
+        if (unsure || changed) board.forget() // another wave, or nobody knows which one
+        if (why?.kind == Fault.Kind.REFUSED) board.refused(why.cells)
         if (unsure || changed || doubtful) doubt()
         doubtful = false
         show(if (!session) Phase.OFF else if (changed) Phase.CHANGED else if (unsure) Phase.UNSURE else Phase.IDLE, text, why, look || unsure)
@@ -799,8 +873,10 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             if (still && stop) doubt()
             val read = if (next == Phase.IDLE || next == Phase.READY) reading() else if (next == Phase.ASKING) question?.takeIf { it.read != null }?.step else null
             val panel = if (next == Phase.RULES) draft else null // the panel exists in this phase only
+            if (next != Phase.BOARD) board.close() // and so does the pane
             lists = options != null
             marks = panel
+            pane = board.draft
             val dropped = gone && next != Phase.OFF && (still || next == Phase.READY) // without a session there is nothing to read again
             if (dropped) gone = false // one time
             phase = next
@@ -810,7 +886,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             pending = null
             if (still) stop = false
             // [folded] is true here only after a fault in the app while the bar is folded: the handle stays, and the view of the unfold says what happened.
-            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null, folded, options != null, rules, !known, panel).also { seen = it }
+            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null, folded, options != null, rules, !known, panel, board.now).also { seen = it; reads = it.takes(Button.BOARD) }
         }
         try {
             screen.show(view)
@@ -837,6 +913,11 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val CHECK_RULES = "Rules to check: tap Rules" // short: with the longest line of the rules (40 characters), a first live use and the combos it is still whole on the bar
         const val CHOOSE = "Rules: tap the choices. Then Use"
         const val NOT_KNOWN = "Rules: not known. Tap Rules"
+        const val SET_RUNES = "Board: tap a rune, then its type. Then Use"
+        const val OLD_PICTURE = "The picture is old. Tap Plan, then Board: your runes are kept."
+        const val NEW_PICTURES = "The PC needed new pictures. Tap Board, then Use: your runes are kept."
+        const val OTHER_RUNES = "The PC answered for other runes. Tap Plan again."
+        const val YOUR_RUNES = "Your runes:" // the first words of the warning of the service about them (PROTOCOL-NOTES-BOARD, section 5)
         const val MOST_LIVES = 5 // bridge/PROTOCOL.md: "A plan takes at most 5 live frames" (`TRIES` in bridge/core.py). A wish that names more is not followed
 
         /** The reasons of the service for one more live picture in auto (`again.code` of a confirm; bridge/PROTOCOL.md, "Another capture"). A wish with another code is not followed. */

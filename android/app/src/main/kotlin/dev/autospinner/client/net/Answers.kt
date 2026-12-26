@@ -71,19 +71,34 @@ class Need(val frames: Int, val gapMs: Int, val phone: String? = null)
  * A plan. [frame] is the ID of its planning frame. [events] was checked: it plays exactly [path] and does not leave the board.
  * [firstLiveKind]: the plan rests on a kind of board that no live wave has proven (`first_live_kind`: the names of bridge/first_live.py, joined with `+`). The user must see it before Go, and auto
  * never plays such a plan. [rules]: the line of the rules that this plan was made with, as in [Started].
+ * [reading]: how the PC reads the board of this plan, with the runes of the owner that it counts (work order 162); from a service with the feature `board` only.
  */
 class Plan(
     val id: String, val wave: Int, val frame: String, val path: List<Cell>, val events: List<TouchEvent>, val firstCombos: Int, val combos: Int,
     val warnings: List<String>, val enemyHp: String?, val enemyIcon: String?, val auto: Auto?, val firstLiveKind: String? = null, val rules: Rules? = null,
+    val reading: Reading? = null,
 ) {
+    /** The runes of the owner in this plan, as the service counted them. The screen draws these, and never what the owner tapped. */
+    val runes: List<SetCell> get() = reading?.cells.orEmpty()
+
     /** Preview: the service made the path, and it says that the rules of this wave do not cover the icon of the enemy. */
     val enemy: Enemy? = warnings.firstNotNullOfOrNull(Answers::icon)
 
     /** The plan in a few words for the status line. */
     val brief: String get() = "$combos combos, first $firstCombos"
 
-    /** What stands beside the plan before Go when no live wave has proven its kind of board, in the words of the service ("first live use (NAME)"). It goes in front: the end of a long line can be cut. */
-    val caution: String? get() = firstLiveKind?.let { "First live use ($it): look at the path before Go" }
+    /**
+     * What stands beside the plan before Go when no live wave has proven its kind of board, in the words of the service ("first live use (NAME)"). It goes in front: the end of a long line can be cut.
+     * With runes of the owner the bar begins with them ("Your runes: ..."), so their own kind ([OWNER]) is not named a second time.
+     */
+    val caution: String? get() = firstLiveKind?.let { kinds ->
+        val named = if (runes.isEmpty()) kinds else kinds.split('+').filter { it != OWNER }.joinToString("+")
+        if (named.isEmpty()) "Look at the path before Go" else "First live use ($named): look at the path before Go"
+    }
+
+    private companion object {
+        const val OWNER = "owner_cells" // `first_live.HELD` of the service: the board has runes that the owner set
+    }
 }
 
 /** `go: true`. The caller compares it with its own plan. */
@@ -143,6 +158,12 @@ internal object Answers {
         return now
     }
 
+    /** The field `reading` of an answer of `plan` ([Reading]); null: the PC could not read the board of this picture. */
+    fun reading(a: Fields): Reading? = a.fieldsOrNull("reading")?.let(Reading::of)
+
+    /** One line of visible signs, as [phone]. A text that is longer than [most] is cut with a mark. */
+    fun word(text: String, most: Int) = text.replace(BLANKS, " ").trim().let { if (it.length <= most) it else it.take(most - 1).dropLastWhile(Char::isHighSurrogate) + "\u2026" }
+
     private fun must(a: Fields, listed: Boolean): Rules? = if (!listed) null else rules(a) ?: throw Broken("the answer does not say which rules count")
 
     /** The question of the service about the enemy, in the refusal [code] with its whole [text]. */
@@ -181,13 +202,17 @@ internal object Answers {
         need
     }
 
-    fun plan(a: Fields, named: String?, listed: Boolean = false): Plan {
+    /** [boards]: the service has the feature `board`, so the plan must say how the PC reads its board, and for which picture that is. From another service the field is not read at all. */
+    fun plan(a: Fields, named: String?, listed: Boolean = false, boards: Boolean = false): Plan {
         val path = path(a)
         if (a.int("moves") != path.size - 1) throw Broken("`moves` is not the length of the path")
+        val frame = a.textsOrNull("frame_ids")?.firstOrNull() ?: named ?: throw Broken("the planning frame has no ID")
+        val reading = if (!boards) null else reading(a) ?: throw Broken("the plan does not say how the PC reads the board")
+        if (reading != null && reading.frame != frame) throw Broken("the reading is of another picture than the plan")
         return Plan(
-            id(a, "plan"), a.int("wave"), a.textsOrNull("frame_ids")?.firstOrNull() ?: named ?: throw Broken("the planning frame has no ID"), path, events(a, path),
+            id(a, "plan"), a.int("wave"), frame, path, events(a, path),
             a.fields("first_batch").int("combos"), a.int("combos"), a.textsOrNull("warnings").orEmpty(), a.textOrNull("enemy_hp"), a.textOrNull("enemy_icon"), auto(a),
-            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") }, must(a, listed),
+            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") }, must(a, listed), reading,
         )
     }
 

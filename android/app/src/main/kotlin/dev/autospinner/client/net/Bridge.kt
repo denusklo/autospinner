@@ -20,10 +20,11 @@ import kotlin.concurrent.thread
  * service comes from the tools of the PC and can name their commands.
  * [retry]: `again` beside `refused` (bridge/PROTOCOL.md, "Another capture"): the service keeps the plan open and asks for one more live frame of the same screen.
  * [rules]: the line of the rules that count, when the refusal of a service with the list of options had it (work order 153).
+ * [reading]: how the PC reads the board of the refused picture, when a service with the feature `board` said it (work order 162).
  */
 class Fault(
     val kind: Kind, val code: String, val text: String, val again: String = "look", val cells: List<Cell> = emptyList(), val enemy: Enemy? = null, val phone: String? = null, val retry: Again? = null,
-    val rules: Rules? = null,
+    val rules: Rules? = null, val reading: Reading? = null,
 ) : Exception(text) {
     enum class Kind {
         /** The service judged and said no. */
@@ -95,10 +96,17 @@ class WaveStep(val next: Boolean, val flags: Map<String, String>? = null, val ic
  *
  * The list of options (work order 153): [options] asks for it, with two calls that have no body and no picture (`GET`). After it gave a list, each answer of this client that DESIGN-OPTIONS
  * section 4.4 names must say which rules count ([Rules]); from a service without the list that field is never read.
+ *
+ * The board (work order 162): the same call of `health` says if the service has the feature `board` ([board]). Then the answers of `plan` say how the PC reads the board ([Reading]), and a plan on a
+ * picture that the service has can carry the runes that the owner set. Without the feature that field is never read, and no request has one.
  */
 class Bridge(private val server: Server, private val limits: Limits = Limits()) {
     @Volatile private var session = ""
     @Volatile private var listed = false // the service gave its list of options at the last [options]
+
+    /** The service said at the last [options] that it takes the runes of the owner: `features` of `health` has `board`. */
+    @Volatile var board = false
+        private set
     private val packing = Packing()
 
     /**
@@ -113,9 +121,13 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         }
         if (FEATURE !in features) {
             listed = false
+            board = BOARD in features
             return null
         }
-        return get("options", stopped, Options::of).also { listed = true }
+        return get("options", stopped, Options::of).also {
+            listed = true
+            board = BOARD in features
+        }
     }
 
     /**
@@ -154,17 +166,22 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
     /** A plan on new [frames], or the wish of the service for more frames. Exactly one of the two is not null. */
     fun plan(frames: List<Frame>, stopped: () -> Boolean = NEVER): Pair<Plan?, Need?> = plan(mapOf("session" to session, "device" to device(frames.last())), frames, null, stopped)
 
-    /** A plan on the frame [named] that the service has. [exclude]: the plans that the user refused on this board. */
-    fun plan(named: String, device: Device, exclude: List<String>, stopped: () -> Boolean = NEVER): Pair<Plan?, Need?> {
+    /**
+     * A plan on the frame [named] that the service has. [exclude]: the plans that the user refused on this board.
+     * [cells]: the WHOLE set of the runes that the owner set on that picture (empty: none any more). Null: the request says nothing about them, as before work order 162.
+     */
+    fun plan(named: String, device: Device, exclude: List<String>, stopped: () -> Boolean = NEVER, cells: List<SetCell>? = null): Pair<Plan?, Need?> {
+        check(cells == null || board) { "this service takes no runes of the owner" } // a fault of the app: nothing is sent
         val fields = linkedMapOf<String, Any?>("session" to session, "device" to device(device), "frame" to named)
         if (exclude.isNotEmpty()) fields["exclude"] = exclude
+        cells?.let { fields["cells"] = Reading.wire(it) }
         return plan(fields, emptyList(), named, stopped)
     }
 
     private fun plan(fields: Map<String, Any?>, frames: List<Frame>, named: String?, stopped: () -> Boolean): Pair<Plan?, Need?> =
         post("plan", fields, limits.plan, stopped, frames) { a ->
             val need = Answers.need(a)
-            (if (need == null) Answers.plan(a, named, listed) else null) to need
+            (if (need == null) Answers.plan(a, named, listed, board) else null) to need
         }
 
     fun ticket(plan: String, stopped: () -> Boolean = NEVER): String =
@@ -276,7 +293,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
                 val text = r.text("text")
                 throw Fault(
                     Fault.Kind.REFUSED, r.text("code"), short(text), r.text("again"), r.texts("cells").map(Cell::of), Answers.enemy(r.text("code"), text), Answers.phone(r), Answers.again(a),
-                    if (listed) Answers.rules(a) else null,
+                    if (listed) Answers.rules(a) else null, if (board) Answers.reading(a) else null,
                 )
             }
             return read(a)
@@ -359,6 +376,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         const val MAX_TEXT = 300
         const val FOR_APP = "In the app: "
         const val FEATURE = "options" // `features` of `health` (DESIGN-OPTIONS, section 4.2)
+        const val BOARD = "board" // the same list (PROTOCOL-NOTES-BOARD, section 1)
 
         /** A long text starts with its part for the app, when it has one: the service puts it last, behind the commands of the PC. */
         fun short(text: String): String {

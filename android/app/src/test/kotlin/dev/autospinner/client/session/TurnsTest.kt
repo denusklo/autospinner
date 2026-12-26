@@ -546,6 +546,8 @@ class TurnsTest {
             Phase.STARTING to busy, Phase.PLANNING to busy, Phase.CHECKING to busy, Phase.MOVING to busy, Phase.WATCHING to busy, Phase.STEPPING to busy,
             // work order 153: the panel of the rules has its own taps and no other one (no Stop, no Fold, no Auto, no Plan), and the call of `session/rules` is a busy phase
             Phase.RULES to setOf(Button.MARK, Button.USE, Button.CLEAR, Button.BACK, Button.END), Phase.SENDING to busy,
+            // work order 162: the pane "Board" has its own taps too. The key that opens it is in no list: it counts by the view (`BoardTurnsTest`)
+            Phase.BOARD to setOf(Button.CELL, Button.TYPE, Button.HOLD, Button.REMOVE, Button.USE_RUNES, Button.CLEAR, Button.BACK, Button.END),
         )
         assertEquals(Phase.entries.toSet(), table.keys)
         assertEquals(table, Phase.entries.associateWith { it.buttons })

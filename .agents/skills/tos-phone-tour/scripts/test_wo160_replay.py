@@ -1,6 +1,5 @@
 """Work order 160 (issue #144): recorded boards with the runes that the owner would set, through the real spin_one.run and the fake phone (replay160.py), up to the first touch-down packet. Needs the run
 folders of the main folder; skipped without them. The whole table: `python replay160.py --after ROWS`."""
-import re
 import sys
 import unittest
 from pathlib import Path
@@ -10,8 +9,10 @@ sys.path.insert(0, str(HERE))
 import replay160  # noqa: E402
 
 CASES = {c['name']: c for c in replay160.frames()}
-NEEDED = ('arena-run-20261203-193524/b4/fire-plan', 'relic-run/w4plan', 'gods-night/b/m303b', 'gods-night/b/p5', 'gods-night/b/w1h')
-HAVE = all(name in CASES and (replay160.shots() / (CASES[name]['live'] or CASES[name]['file'])).is_file() for name in NEEDED)
+# a board with GO and END that the tools play by themselves (30 plain runes; the burst of GO at 5,1 reaches the rune at 4,0): the capture for the plan and the one before the touch
+CASES['go'] = dict(name='go', file='gods-night/b/m137.ref.png', live='gods-night/b/drag-gate-1797329206351100200.raw', options=[], rules=True)
+WEATHERED, SKULL, CURSE, BADGE = 'probe-stage-20261204-1416/w5-plan', 'relic-run/w4plan', 'gods-night/b/m303b', 'gods-night/b/w1h'   # (no enhanced rune on the first one: the local cell model is not needed)
+HAVE = replay160.shots() is not None and all(name in CASES and all((replay160.shots() / CASES[name][key]).is_file() for key in ('file', 'live')) for name in (WEATHERED, SKULL, CURSE, BADGE, 'go'))
 
 
 class Table(unittest.TestCase):
@@ -39,37 +40,41 @@ class Recorded(unittest.TestCase):
         return replay160.play(root / case['file'], root / (case['live'] or case['file']), case['options'] if case['rules'] else ['--shield-rule=keep_one'], owner)
 
     def test_a_weathered_rune_plays_as_the_owner_says_and_the_move_goes_out(self):
-        name = 'arena-run-20261203-193524/b4/fire-plan'
-        self.assertEqual(self.play(name).text, 'unknown_or_special_cell:5,2')
+        self.assertEqual(self.play(WEATHERED).text, 'unknown_or_special_cell:4,3')
         for touch in (True, False):
-            got = self.play(name, {(5, 2): ('w', touch)})
-            self.assertEqual((got.end, got.early, got.live, got.letters['5,2']), ('path', 'go', 'go', 'w'), got.text)
-            self.assertFalse(not touch and '5,2' in got.path.split())
-        wrong = self.play(name, {(5, 2): ('f', True)})
-        self.assertEqual((wrong.end, wrong.letters['5,2'], wrong.live), ('path', 'f', 'go'))
+            got = self.play(WEATHERED, {(4, 3): ('f', touch)})
+            self.assertEqual((got.end, got.early, got.live, got.letters['4,3']), ('path', 'go', 'go', 'f'), got.text)
+            self.assertFalse(not touch and '4,3' in got.path.split())
+        wrong = self.play(WEATHERED, {(4, 3): ('w', True)})
+        self.assertEqual((wrong.end, wrong.letters['4,3'], wrong.live), ('path', 'w', 'go'))
 
     def test_a_skull_opens_only_without_a_touch(self):
-        name = 'relic-run/w4plan'
+        name = SKULL
         self.assertRegex(self.play(name, {(0, 0): ('w', True)}).text, '^owner_cell_mark:0,0 skull: ')
         got = self.play(name, {(0, 0): ('w', False)})
         self.assertEqual((got.end, got.early, got.live), ('path', 'go', 'go'), got.text)
         self.assertNotIn('0,0', got.path.split())
 
     def test_a_badge_whose_colour_the_reader_cannot_tell(self):
-        name = 'gods-night/b/w1h'
+        name = BADGE
         self.assertRegex(self.play(name).text, r'ABORT=unknown-or-special 2,1:Badge\?Heart/Fire')
         got = self.play(name, {(2, 1): ('h', True)})
         self.assertEqual((got.end, got.early), ('path', 'go'), got.text)
 
     def test_a_curse_stays_closed(self):
         for touch in (True, False):
-            self.assertRegex(self.play('gods-night/b/m303b', {(2, 0): ('d', touch)}).text, '^owner_cell_mark:2,0 curse: ')
+            self.assertRegex(self.play(CURSE, {(2, 0): ('d', touch)}).text, '^owner_cell_mark:2,0 curse: ')
 
     def test_next_to_the_go_mark_the_capture_before_the_touch_is_another_picture(self):
-        """The burst of GO reaches the rune at 1,4 and moves. The comparison of a GO/END board allows that (marked_board.check); the word of the owner is about the pixels that he saw."""
-        got = self.play('gods-night/b/p5', {(1, 4): ('w', True)})
-        self.assertEqual((got.end, got.early), ('path', 'go'), got.text)
-        self.assertRegex(got.live, r'The board changed after planning: a rune that the owner set does not show the pixels of the planning capture \(1,4: \d+ of 8100 changed\)')
+        """The burst of GO reaches the rune at 4,0 and moves. The comparison of a GO/END board allows that (marked_board.check: the twin without a set cell goes out); the word of the owner is about the
+        pixels that he saw. A set rune far from the marks goes out."""
+        twin = self.play('go')
+        self.assertEqual((twin.end, twin.early, twin.live), ('path', 'go', 'go'), twin.text)
+        far = self.play('go', {(0, 4): (twin.letters['0,4'], True)})
+        self.assertEqual((far.end, far.early, far.live, far.path), ('path', 'go', 'go', twin.path), far.text)
+        near = self.play('go', {(4, 0): (twin.letters['4,0'], True)})
+        self.assertEqual((near.end, near.early, near.path), ('path', 'go', twin.path), near.text)
+        self.assertRegex(near.live, r'The board changed after planning: a rune that the owner set does not show the pixels of the planning capture \(4,0: \d+ of 8100 changed\)')
 
 
 if __name__ == '__main__':

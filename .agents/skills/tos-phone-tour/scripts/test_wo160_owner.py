@@ -354,7 +354,7 @@ class Others(unittest.TestCase):
             asked.setdefault(at(cell), []).append(('edge', label, bottom, shimmer, mask is None))
             return True
 
-        def recent(review, now, board, similar, skip):
+        def recent(review, now, board, similar, skip, **_):   # (order 155 adds the edge form of the board)
             looked.append(('saved answers', sorted(skip)))
             return []
         import board_answers
@@ -691,7 +691,8 @@ class NoOtherWay(unittest.TestCase):
     def test_spin_sh_and_turn_py_know_no_such_option(self):
         with tempfile.TemporaryDirectory() as tmp:
             for option in ('--owner-cells=3,1:w', '--owner-cell=3,1:w', '--mark-cells=3,1:w', '--owner_cells=3,1:w'):
-                done = sp.run([shutil.which('bash'), (HERE / 'spin.sh').as_posix(), Path(tmp).as_posix(), 'x', option], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
+                done = sp.run([shutil.which('bash'), (HERE / 'spin.sh').as_posix(), Path(tmp).as_posix(), 'x', option], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60,
+                              env=dict(os.environ, TOS_SERIAL='FAKE0001'))   # (the script reads its options before it asks any device)
                 self.assertNotEqual(done.returncode, 0)
                 self.assertIn('Unsupported spin option', done.stderr + done.stdout)
                 with contextlib.redirect_stderr(io.StringIO()), self.assertRaises((SystemExit, ValueError)):

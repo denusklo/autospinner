@@ -157,6 +157,131 @@ test('planShapes: three Ls from a board that is six swaps away from three Ls', (
   assert.strictEqual(res.hits.length >= 3, true);
 });
 
+// ----------------------------------------------------------------------------------------------------------- more combos beside the L groups (work order 163, points 9 and 9b)
+// Two boards of the first L shield on the phone (L字限盾 ≥3 組 with 結界地型, 2026-12-26): the first one, and the one that stayed at 4 combos for a long time.
+const typed = text => text.replace(/ /g, '').split('').map(c => M.LETTERS.indexOf(c));
+const FIRST_L = typed('dglhhf gglddw wgldlf dwhglf dfhgfd'), HARD_L = typed('hllfgf hlfhdd hhffwh ggldfh fldfdg');
+const FIRST_ROUTE = { shape: 'L', count: 3, colour: null, maxMoves: 120, beam: 100, states: 240000 };   // the first rung of mech-mode.js
+/** The first batch by an own count on the replayed board: runs of three in rows and columns, joined into groups of one colour. Returns [[index, ...], ...]. */
+function ownGroups(flat) {
+  const hit = new Set(), out = [];
+  for (let i = 0; i < 30; i++) for (const [step, room] of [[1, i % 6 <= 3], [6, i < 18]]) if (room && flat[i] === flat[i + step] && flat[i] === flat[i + 2 * step]) [0, 1, 2].forEach(k => hit.add(i + k * step));
+  while (hit.size) {
+    const group = [], todo = [hit.values().next().value];
+    hit.delete(todo[0]);
+    while (todo.length) { const i = todo.pop(); group.push(i); for (const j of [i % 6 > 0 && i - 1, i % 6 < 5 && i + 1, i - 6, i + 6]) if (hit.has(j) && flat[j] === flat[i]) { hit.delete(j); todo.push(j); } }
+    out.push(group.sort((a, b) => a - b));
+  }
+  return out;
+}
+const isL = cells => Object.values(L_CELLS).some(make => { const at = (x, y) => make(x, y).map(([a, b]) => idx(a, b)).sort((p, q) => p - q).join(); for (let y = 0; y < 3; y++) for (let x = 0; x < 4; x++) if (at(x, y) === cells.join()) return true; return false; });
+
+// A plain version of the beam of the second phase: arrays, a string key, and the whole score of each child from the start.
+const near = i => [i % 6 > 0 && i - 1, i % 6 < 5 && i + 1, i >= 6 && i - 6, i < 24 && i + 6].filter(j => j !== false), far = (a, b) => Math.abs(a % 6 - b % 6) + Math.abs(((a / 6) | 0) - ((b / 6) | 0));
+function plainBeam(types, config, o) {
+  const spec = new Map();
+  config.placements.forEach((p, i) => spec.set(config.colours[i], [...(spec.get(config.colours[i]) ?? []), ...p.cells]));
+  const parts = [...spec].map(([c, cells]) => ({ c, cells: cells.slice().sort((a, b) => a - b), around: [...new Set(cells.flatMap(near))].filter(i => !cells.includes(i)) }));
+  const score = f => M.COMBO_POINTS * ownGroups(f).length - parts.reduce((sum, { c, cells, around }) => {
+    const left = new Set(f.flatMap((t, i) => (t === c ? [i] : [])));
+    return sum + 6 * around.filter(i => f[i] === c).length + cells.reduce((n, t) => { const rune = [...left].sort((a, b) => far(t, a) - far(t, b) || a - b)[0]; left.delete(rune); return n + 10 * far(t, rune); }, 0);
+  }, 0);
+  let states = Array.from({ length: 30 }, (_, p) => ({ f: types.slice(), path: [p] })), best = null, first = o.first, length = o.length, n = 0;
+  const seen = new Set();
+  for (let move = 1; move <= o.moves; move++) {
+    const next = [];
+    for (const s of states) for (const q of near(s.path[s.path.length - 1])) {
+      const p = s.path[s.path.length - 1];
+      if (q === s.path[s.path.length - 2]) continue;
+      n++;
+      const f = s.f.slice(), path = s.path.concat(q);
+      [f[p], f[q]] = [f[q], f[p]];
+      if (seen.has(f.join('') + q)) continue;
+      seen.add(f.join('') + q);
+      const combos = ownGroups(f).length;
+      if (parts.every(({ c, cells }) => cells.every(i => f[i] === c)) && (combos > first || (combos === first && move < length)) && o.proven(path)) [best, first, length] = [path, combos, move];
+      next.push({ f, path, score: score(f) });
+    }
+    states = next.sort((a, b) => b.score - a.score).slice(0, o.beam);
+  }
+  return { path: best, first, states: n };
+}
+
+test('the quick beam of the second phase gives what a plain version of it gives: the route, the combos and the number of states', () => {
+  let plans = 0;
+  for (const [types, count, k] of [[FIRST_L, 3, 0], [HARD_L, 3, 0], [FIRST_L, 2, 3], [HARD_L, 1, 7]]) {
+    const config = M.configurations(types, M.SHAPES.L, count, null, 60)[k];
+    const o = { beam: 40, moves: 45, first: 0, length: 0, most: 99, late: () => false, proven: path => ownGroups(replayOn(types, path.map(i => ({ x: i % 6, y: (i / 6) | 0 })))).filter(isL).length >= count };
+    const quick = M.beamBeside(types, config, o), plain = plainBeam(types, config, o);
+    assert.deepStrictEqual([quick.path, quick.first, quick.states], [plain.path, plain.first, plain.states], `${count} groups, configuration ${k}`);
+    if (quick.path) plans++;
+  }
+  assert.ok(plans >= 2, `${plans} of the four searches have a plan`);
+});
+
+const beyond = (types, first, states, more = {}) => { const seen = []; const r = M.moreCombos(types, first, { ...FIRST_ROUTE, states, onPlan: (p, by) => seen.push({ ...p, states: by.states }), ...more }); return { ...r, seen }; };
+
+test('moreCombos: the first route stays the first, and each later plan has the L groups and more first-batch combos, or as many combos and fewer moves', () => {
+  const start = M.planShapes(FIRST_L, FIRST_ROUTE), first = M.planShapes(HARD_L, FIRST_ROUTE);
+  assert.deepStrictEqual([start, first].map(p => [p.path.length - 1, p.states, p.groups.length]), [[44, 9899, 3], [20, 4538, 4]], 'the first phase finds what it found before');
+  const a = beyond(HARD_L, first, 500000), plans = [first, ...a.seen];
+  plans.forEach((p, i) => {
+    const after = replayOn(HARD_L, p.path), own = ownGroups(after);
+    assert.deepStrictEqual(after, p.after);
+    assert.ok(own.filter(isL).length >= 3, `plan ${i}: ${own.filter(isL).length} L groups`);
+    assert.strictEqual(own.length, p.groups.length);
+    if (i) { const o = plans[i - 1]; assert.ok(own.length > o.groups.length || (own.length === o.groups.length && p.path.length < o.path.length), `plan ${i} is better than the one before`); }
+  });
+  assert.strictEqual(a.best.path, a.seen[a.seen.length - 1].path);
+  assert.ok(plans.some((p, i) => i && p.groups.length > plans[i - 1].groups.length) && plans.some((p, i) => i && p.groups.length === plans[i - 1].groups.length), 'both kinds of a better plan came');
+  const one = 100 * 3 * 60;   // the most states of one configuration in the first rung: a configuration that has begun ends
+  assert.ok(a.over === 'states' && a.states >= 500000 && a.states <= 500000 + one, `${a.states} states of 500,000`);
+  const text = r => r.seen.map(p => p.states + ' ' + JSON.stringify(p.path)), b = beyond(HARD_L, first, 250000);   // counted in states: the same plans again, and a small budget is the beginning of a big one
+  assert.deepStrictEqual(text(beyond(HARD_L, first, 500000)), text(a));
+  assert.ok(b.seen.length < a.seen.length && b.states < a.states);
+  assert.deepStrictEqual(text(b), text(a).slice(0, b.seen.length));
+  const none = beyond(HARD_L, first, 0);
+  assert.deepStrictEqual([none.best, none.states, none.over], [first, 0, 'states'], 'no state left: the first route');
+});
+
+test('moreCombos: the board of the battle that stayed at 4 combos for a long time gets 7, inside the budget of the fast speed (6 million states)', () => {
+  const first = M.planShapes(HARD_L, FIRST_ROUTE), r = beyond(HARD_L, first, 6000000), own = ownGroups(replayOn(HARD_L, r.best.path));
+  assert.ok(own.length >= 7 && own.filter(isL).length >= 3 && r.best.path.length - 1 <= 120 && r.states < 6000000, `${own.length} combos, ${r.best.path.length - 1} moves, ${r.states} states`);
+});
+
+test('moreCombos: a short route limit makes two rungs equal, and the same search does not run two times', () => {
+  const first = M.planShapes(HARD_L, FIRST_ROUTE), run = rungs => beyond(HARD_L, first, 1e9, { maxMoves: 24, rungs });
+  const one = run([[60, 60]]), two = run([[60, 60], [60, 999]]);
+  assert.deepStrictEqual([two.states, two.over, two.seen], [one.states, null, one.seen]);
+  assert.ok(one.states > 50000);
+});
+
+test('moreCombos: a board where the first phase finds nothing can still get a plan, and the route limit holds', () => {
+  const r = beyond(HARD_L, null, 500000, { maxMoves: 50 });
+  assert.ok(r.seen.length >= 2 && r.best.groups.length >= 4, `${r.seen.length} plans`);
+  r.seen.forEach(p => assert.ok(p.path.length - 1 <= 50 && ownGroups(replayOn(HARD_L, p.path)).filter(isL).length >= 3));
+  assert.deepStrictEqual([beyond(HARD_L, null, 200000, { maxMoves: 5 }).best], [null]);
+});
+
+test('moreCombos: the time limit can only cut, and the plan before the cut stays', () => {
+  const first = M.planShapes(HARD_L, FIRST_ROUTE), whole = beyond(HARD_L, first, 500000);
+  let looks = 0;
+  const r = beyond(HARD_L, first, 500000, { late: () => ++looks > 1000 });   // one look for each move of a beam: after about 240,000 states
+  assert.strictEqual(r.over, 'time');
+  assert.ok(r.states < whole.states && r.seen.length >= 1);
+  assert.deepStrictEqual(r.seen, whole.seen.slice(0, r.seen.length));
+  assert.strictEqual(beyond(HARD_L, first, 500000, { late: () => true }).best, first);
+});
+
+test('moreCombos: each plan has the L groups that were asked for: one, two, three, and of the asked colour', () => {
+  for (const [count, colour] of [[1, null], [2, null], [3, null], [1, F]]) {
+    const o = { count, colour, maxMoves: 60 }, first = M.planShapes(HARD_L, { ...FIRST_ROUTE, ...o }), r = beyond(HARD_L, first, 250000, o);
+    const right = p => { const after = replayOn(HARD_L, p.path); return ownGroups(after).filter(g => isL(g) && (colour === null || after[g[0]] === colour)).length; };
+    assert.ok(r.seen.length >= 1 && r.best.groups.length > first.groups.length, `${count} asked`);
+    r.seen.forEach(p => assert.ok(right(p) >= count, `${right(p)} of ${count}`));
+  }
+});
+
 test('planShapes: a proof by colour counts is said as a proof, a search that ends is not', () => {
   const types = filler([W, F]).map((c, i) => (i < 12 ? c : [G, L, D, H][i % 4]));
   const counts = M.colourCounts(types);
@@ -275,15 +400,56 @@ test('autospin --l-groups: the log has the lines turn.py reads (PATH, SOLVE, BOA
   assert.doesNotMatch(out, /ABORT|MISS|WARNING/i);
 });
 
+test('autospin --l-groups=3 on a board of the first L shield of the phone: the three groups and more combos beside them; the lines name each step and the work', () => {
+  const { code, out } = cli(HARD_L, '--l-groups=3', '--max-moves=120', '--search-states=300000');
+  assert.strictEqual(code, 0, out);
+  const steps = [...out.matchAll(/^\[TOS\] L_GROUPS_STEP=(\d+) .*: groups=(\d) first=(\d+) combos=(\d+) moves=(\d+) states=(\d+)$/gm)].map(m => m.slice(1).map(Number)), last = steps[steps.length - 1];
+  assert.deepStrictEqual(steps[0], [1, 3, 4, 4, 20, 4538]);
+  assert.ok(steps.length >= 2 && steps.every((s, i) => s[0] === i + 1 && s[1] >= 3) && last[2] >= 5, 'the leader skills of the game start at 5 combos');
+  const route = /^\[TOS\] PATH=(.*)$/m.exec(out)[1].split(' ').map(p => { const [x, y] = p.split(',').map(Number); return { x, y }; }), own = ownGroups(replayOn(HARD_L, route));
+  assert.deepStrictEqual([own.filter(isL).length, own.length, route.length - 1], [last[1], last[2], last[4]]);
+  assert.match(out, /^\[TOS\] L_GROUPS_RESULT=3\/3 ok$/m);
+  assert.match(out, new RegExp(`^\\[TOS\\] SOLVE ms=\\d+ engine=MechSearch\\(l-groups\\) .* first=${own.length} `, 'm'));
+  assert.match(out, /^\[TOS\] L_GROUPS_WORK states=\d+ of 300000 ms=\d+ stopped_by=states \(the same plan on every machine\)$/m);
+  assert.doesNotMatch(out, /ABORT|MISS|WARNING/i);
+});
+
+test('a plan of the second phase that is not what it says is an error and no plan: the groups, the combos and the route limit are replayed', () => {
+  const mode = require('./mech-mode.js'), good = M.planShapes(HARD_L, FIRST_ROUTE), real = M.moreCombos, log = console.log;
+  const go = (change, limit = 120) => {
+    const lines = [], cells = [0, 1, 2, 3, 4].map(y => HARD_L.slice(y * 6, y * 6 + 6).map(type => ({ type })));
+    M.moreCombos = (types, first) => ({ best: change(first), states: 1, over: null });
+    console.log = text => lines.push(text);
+    try { mode.run(['--board', 'x', '--dry', '--l-groups=3', `--max-moves=${limit}`], cells, { cellLabel: c => M.NAMES[c.type], logBoard() {} }); return lines; } finally { M.moreCombos = real; console.log = log; }
+  };
+  assert.ok(go(first => first).some(l => /L_GROUPS_RESULT=3\/3 ok/.test(l)));
+  assert.throws(() => go(first => ({ ...first, path: first.path.slice(0, 9) })), /failed its own replay/, 'a route that does not make the groups');
+  assert.throws(() => go(first => ({ ...first, hits: first.hits.slice(0, 2) })), /failed its own replay/, 'two groups');
+  assert.throws(() => go(first => ({ ...first, hits: first.hits.map(h => ({ ...h, cells: h.cells.map(i => (i + 6) % 30) })) })), /failed its own replay/, 'groups in other cells');
+  assert.throws(() => go(first => ({ ...first, path: [...first.path, ...Array.from({ length: 102 }, (_, k) => first.path[first.path.length - 2 + (k % 2)])] })), /failed its own replay/, 'a route over the limit');
+  assert.strictEqual(good.hits.length, 3);
+});
+
+test('autospin --l-groups takes --search-ms as the time limit of the second phase; the other mechanic targets refuse it as before', () => {
+  const types = randomBoard(2);
+  assert.match(cli(types, '--l-groups=1', '--search-ms=2000', '--search-states=30000').out, /^\[TOS\] L_GROUPS_RESULT=\d\/1 ok$/m);
+  assert.match(cli(types, '--squares=3,a', '--search-ms=2000').out, /ABORT=mech-combined --search-ms=2000/);
+  assert.match(cli(types, '--l-groups=1', '--search-ms=2s').out, /ABORT=mech-combined --search-ms=2s/);
+});
+
 test('autospin --colour-runes and --squares print their result lines; a proof by counts is an ABORT without a route', () => {
   const types = randomBoard(6);
   const a = cli(types, '--colour-runes=w,4', '--max-moves=30');
   assert.match(a.out, /^\[TOS\] COLOUR_RUNES_RESULT=Water:\d+\/4 ok$/m, a.out);
+  assert.doesNotMatch(a.out, /_STEP=|_WORK /, 'the second phase belongs to --l-groups only');
   const few = types.map(t => (t === W ? F : t)); few[0] = W; few[1] = W;
   const b = cli(few, '--colour-runes=w,4');
   assert.match(b.out, /ABORT=mech-not-found count: the board holds 2 Water/);
   assert.doesNotMatch(b.out, /^\[TOS\] PATH=/m);
   const c = cli(types, '--squares=4,a', '--max-moves=10');
+  const twelve = types.map((t, i) => (i % 5 < 2 ? W : t === W ? F : t)), d = cli(twelve, '--squares=3,w', '--max-moves=30', '--search-states=60000');   // twelve Water: a 3x3 square is possible
+  assert.match(d.out, /^\[TOS\] SQUARES_RESULT=1\/1 ok$/m);
+  assert.doesNotMatch(d.out, /_STEP=|_WORK /);
   assert.match(c.out, /ABORT=mech-not-found|SQUARES_RESULT=1\/1 ok/);
 });
 

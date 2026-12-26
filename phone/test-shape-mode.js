@@ -204,6 +204,14 @@ test('the route limit cuts each rung', () => {
   assert.equal(go(L, { maxMoves: 10 }).alone, null);
 });
 
+test('the second pass: when the mixed beam has tried each rung, the targeted and the scored beam use the rest of the budget, and the plans of the first pass stay the first ones', () => {
+  const one = go(L, { maxMoves: 22, budget: 400000, passes: [[shape.MIXED]] }), both = go(L, { maxMoves: 22, budget: 400000 });
+  assert.deepEqual([one.over, one.all], [null, false], 'the first pass ends before the budget');
+  assert(both.states > one.states * 1.5, `${one.states} and ${both.states} states`);
+  assert.deepEqual(both.plans.slice(0, one.plans.length), one.plans);
+  assert.deepEqual(shape.PASSES, [[shape.MIXED], [shape.TARGETED, shape.SCORED]]);
+});
+
 test('no floor above what the runes allow is searched: the search ends before its budget when the count is reached', () => {
   const types = typesOf('wwfhhh ggwlll ddfggf hlwdlh fdwgfd'.replace(/ /g, '')), mask = maskOf('0,0;1,0;2,0');
   const r = shape.search(types, mask, { candidates: [WATER], maxMoves: 60, budget: 400000 });

@@ -53,7 +53,8 @@ class Talk:
     def say(self, call, frames=(), **fields):
         if call != 'session/start':
             fields = dict(session=self.session, **fields)
-        body = dict(fields, frames=[dict(bytes=len(f), format='recorder', stamp=time.perf_counter_ns()) for f in frames]) if frames else fields
+        # The time stamps come from the clock of the test service, which only the fixtures move (work order 157). With the real clock a fast machine was behind it, and a good live frame was `captured before its ticket`
+        body = dict(fields, frames=[dict(bytes=len(f), format='recorder', stamp=fixtures.Http.clock.stamp()) for f in frames]) if frames else fields
         self.http.request('POST', '/v1/' + call, json.dumps(body).encode() + b'\n' + b''.join(frames), {'X-Bridge-Token': self.token})
         reply = self.http.getresponse()
         answer = json.loads(reply.read())

@@ -92,6 +92,12 @@ class Moves(base.Http):
             time.sleep(0.005)
         return answer
 
+    @property
+    def asked(self):
+        """The code of the wave step for which the service holds every plan, or None: it holds none."""
+        step = self.session.need_step
+        return step.code if step else None
+
     def waits(self, answer, phone):
         self.assertNotIn('refused', answer)   # the picture is judged
         self.assertEqual((answer['settled'], answer['again_ms'], answer['again']['code'], answer['again']['phone']), (False, 1050, 'board_moves', phone), answer)
@@ -99,7 +105,7 @@ class Moves(base.Http):
 
     def over(self, answer, mode='preview'):
         """ANSWER says that the battle is over, and no plan comes in either mode before the wave step."""
-        self.assertEqual((answer.get('battle_over'), answer['wave'], answer['sub_wave'], self.session.need_step.code, self.session.kept, self.session.move), (True, 'unknown', 'unknown', 'battle_over', {}, None), answer)
+        self.assertEqual((answer.get('battle_over'), answer['wave'], answer['sub_wave'], self.asked, self.session.kept, self.session.move), (True, 'unknown', 'unknown', 'battle_over', {}, None), answer)
         if mode == 'auto-wave':
             self.assertEqual((answer['auto']['may_continue'], answer['auto']['code'], answer['auto']['phone']), (False, 'battle_over', phone_texts.LATER['battle_over']), answer)
         for picture in (shot(60, other()), frame(other(), bars='one_a100', art=200)):   # the old board, and the board of another battle
@@ -109,7 +115,7 @@ class Moves(base.Http):
 
     def open(self, answer):
         """ANSWER judged the move, and it is NOT the end of the battle: the question `which enemy is it` stays."""
-        self.assertEqual((answer.get('battle_over'), answer['wave'], self.session.need_step.code), (False, 'unknown', 'wave_unsure'), answer)
+        self.assertEqual((answer.get('battle_over'), answer['wave'], self.asked), (False, 'unknown', 'wave_unsure'), answer)
 
 
 class TheEnd(Moves):
@@ -173,7 +179,7 @@ class TheEnd(Moves):
         self.after(plan, blank())
         self.after(plan, dark())
         answer = self.after(plan, frame(other(), bars='one_a100', art=200), 170)
-        self.assertEqual((answer['battle_over'], self.session.need_step.code), (True, 'battle_over'), answer)
+        self.assertEqual((answer['battle_over'], self.asked), (True, 'battle_over'), answer)
         self.assertEqual(self.app.plan(frame(other(), bars='one_a100', art=200))['refused']['code'], 'battle_over')
 
 
@@ -280,7 +286,7 @@ class TheOtherCalls(Moves):
                 self.assertEqual((answer['wave'], answer['sub_wave'], 'battle_over' in answer), ('same', 'same', False), answer)
                 refused = self.app.plan(frame=answer['frame_ids'][-1])
                 self.assertNotIn('plan', refused)
-                self.assertEqual((refused['refused']['code'], refused['refused']['phone'], self.session.need_step.code, self.session.plan), ('battle_over', phone_texts.LATER['battle_over'], 'battle_over', None), refused)
+                self.assertEqual((refused['refused']['code'], refused['refused']['phone'], self.asked, self.session.plan), ('battle_over', phone_texts.LATER['battle_over'], 'battle_over', None), refused)
                 self.assertEqual(self.app.plan(shot(60, other()))['refused']['code'], 'battle_over')
                 type(self).screen = {}
                 self.assertIn('plan', self.app.plan(shot(60, other()), wave_step=dict(step='next', icon_read='unknown')))

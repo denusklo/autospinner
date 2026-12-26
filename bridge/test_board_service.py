@@ -101,7 +101,7 @@ class Pane(tb.Http):
         cls.service.bridge.seam.pool.close()
         cls.service.bridge.seam.pool = Pool()
         cls.stack.enter_context(patch.object(tb.nodepool, 'MEMORY', 40))
-        cls.review = te.store(Path(cls.tmp.name) / 'answers')
+        cls.review = te.store(Path(cls.tmp.name).resolve() / 'answers')
         cls.stack.enter_context(editor_table.answers_from(cls.review.parent))
         cls.stack.enter_context(patch.object(enhanced, 'resolve', lambda *a, **kw: {}))
         cls.service.bridge.records = cls.review
@@ -423,7 +423,8 @@ class Grid(Pane):
         first = self.app.plan(tb.frame(SPOT))
         plan = self.set(first, cell('2,2', 'w'))
         self.assertIn('plan', plan, plan)
-        self.assertEqual((plan['first_live_kind'], plan['warnings'][1:4]), ('owner_cells', [spin_one.FIRST_BATCH_LINE, spin_one.GRID_UNSEEN_LINE, 'Your runes: 2,2 Water.']))
+        self.assertEqual(plan['first_live_kind'], 'owner_cells')
+        self.assertEqual(plan['warnings'][2:5], [spin_one.FIRST_BATCH_LINE, spin_one.GRID_UNSEEN_LINE, 'Your runes: 2,2 Water.'])   # behind the rules that are to check (a refusal came) and the first live kind
         self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.frame(SPOT))['go'])
 
 
@@ -468,8 +469,8 @@ class Square(Pane):
 
 class Records(Pane):
     def play(self, *cells, board=SPOT, go=True):
-        first = self.asked(board)
-        plan = self.set(first, *cells)
+        self.app.start()
+        plan = self.set(self.app.plan(tb.frame(board)), *cells)
         self.assertIn('plan', plan, plan)
         if go:
             self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.frame(board))['go'])

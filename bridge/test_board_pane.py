@@ -231,7 +231,7 @@ class Words(unittest.TestCase):
 class Store(unittest.TestCase):
     """A made-up answer store for each test."""
     def setUp(self):
-        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()   # (macOS: the temp folder is behind a link, and an item names its picture by the resolved path)
         self.review = te.store(self.tmp)
         self.enterContext(editor_table.answers_from(self.tmp))
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))

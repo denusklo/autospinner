@@ -173,7 +173,8 @@ class BoardPresenterTest {
         assertEquals("the key is grey", HandBoard.UNKNOWN, line("unknown_rune", HandBoard.UNKNOWN, board = BoardNow(null, null)))
         assertEquals("a service without the word board: the line of before this order", HandBoard.UNKNOWN, line("unknown_rune", HandBoard.UNKNOWN, board = null))
         // a decision, a shape, a skill, locked runes, no path, another board: no word about a rune opens them
-        for (code in listOf("shield_decision", "shape_outline", "selection_prompt", "selection_prompt_maybe", "locked_runes_cleared", "no_plan", "board_changed", "same_move")) assertEquals(code, "A text.", line(code, "A text."))
+        assertEquals("the text of work order 157 for this code, and nothing behind it", "Shielded runes: tap Strategy and choose the shield rule.", line("shield_decision", "A text."))
+        for (code in listOf("shape_outline", "selection_prompt", "selection_prompt_maybe", "locked_runes_cleared", "no_plan", "board_changed", "same_move")) assertEquals(code, "A text.", line(code, "A text."))
         for (phase in listOf(Phase.UNSURE, Phase.CHANGED, Phase.OFF)) assertFalse("$phase", "Tap Board" in line("unknown_rune", HandBoard.UNKNOWN, phase = phase))
     }
 
@@ -203,14 +204,16 @@ class BoardPresenterTest {
             val status = bar(v, noTouch).status
             val name = "$n $kind $noTouch ${rules.line}: $status"
             assertTrue(name, status.length <= Presenter.STATUS_MOST && status.endsWith(" | 12.3 s"))
-            assertTrue(name, status.startsWith((if (noTouch) "NO TOUCH | " else "") + "W2 \u00B7 ${if (rules.open) "rules? " else ""}${rules.line} | Your runes: "))
+            // the shortest words only where nothing else fits: NO TOUCH, the longest line of the rules, and another kind of first live use
+            val words = if (noTouch && rules.open && kind != "owner_cells") "Runes: $n. " else "Your runes: "
+            assertTrue(name, status.startsWith((if (noTouch) "NO TOUCH | " else "") + "W2 \u00B7 ${if (rules.open) "strategy? " else ""}${rules.line} | $words"))
             assertTrue("the caution and the combos: $name", "${v.plan!!.caution}. 7 combos, first 5" in status)
             assertTrue("two lines of the bar: $name", wide(status) <= 1_810)
         }
-        // the three forms of the line
+        // the four forms of the line
         val many = List(9) { SetCell(Reading.CELLS[it], 'w', it > 1) }
         assertEquals("Your runes: 3,1 Heart; 0,4 Water (not touched)", Runes.line(listOf(heart, water), 46))
-        assertEquals(listOf("Your runes: 2, 1 not touched", "Your runes: 2", "Your runes: 2"), listOf(45, 27, 0).map { Runes.line(listOf(heart, water), it) })
+        assertEquals(listOf("Your runes: 2, 1 not touched", "Your runes: 2", "Your runes: 2", "Runes: 2", "Runes: 2"), listOf(45, 27, 13, 12, 0).map { Runes.line(listOf(heart, water), it) })
         assertEquals("Your runes: 9, 2 not touched", Runes.line(many, 60))
         assertEquals("Your runes: 9", Runes.line(many.map { it.copy(touch = true) }, 60))
     }

@@ -83,13 +83,14 @@ object Runes {
 
     /**
      * The runes of the owner that the PLAN counts, for the first words of the status line: "Your runes: 3,1 Heart; 0,4 Water (not touched)". Longer than [room]: how many they are, and how many of
-     * them are not touched; else only how many. The board has a ring on each of them in every case.
+     * them are not touched; else only how many, in the shortest words ("Runes: 2") when the front of the line, another kind of first live use and the combos leave no more. The board has a ring on each of
+     * them in every case.
      */
     fun line(runes: List<SetCell>, room: Int): String {
         val held = runes.count { !it.touch }
         val all = runes.joinToString("; ") { "${name(it.cell)} ${type(it.base).name}${if (it.touch) "" else " (not touched)"}" }
         val some = "${runes.size}" + if (held > 0) ", $held not touched" else ""
-        return YOURS + (listOf(all, some).firstOrNull { YOURS.length + it.length <= room } ?: "${runes.size}")
+        return listOf(YOURS + all, YOURS + some, "$YOURS${runes.size}").firstOrNull { it.length <= room } ?: "Runes: ${runes.size}"
     }
 
     /**

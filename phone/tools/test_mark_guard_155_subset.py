@@ -6,6 +6,8 @@
   (3) with the state `strict` exactly what opens with no state, and never fewer with a looser state.
 Round 2 (review 155, H1): `allowed` asks rule a about the live cell and the CLEAN RUNES. In round 1 it compared the live cell with the question, as the guard did then, so the
 proof could not see the finding. And the made outlines have every contrast from 8 to 150; the live board shows the outline of the question, a brighter one or a weaker one.
+Round 3 (review 155 round 2, M1): `allowed` also asks the strict edge line of rule a between the live cell and the picture of the question of that record, on every board: a
+saved answer opens only a rune that looks like the one that was answered.
 The proof script of the report reads many such stores, also with the REAL modules of master (the text of test_mark_guard_subset.decisions runs there unchanged): what opens at
 rule b with no board state is a part of what master opens, and the cover, the kinds and the lookups decide as master does.
 
@@ -137,7 +139,8 @@ def by_state(review, board, now):
 def allowed(review, board, state):
     """{(col, row, colour)}: the cells of the live BOARD that the mark tests of RULE A take on a board of STATE, with the clean runes of the user for some provisional record
     about that cell (its colour and state) as the gallery: the real functions of turn.py for the LIVE cell (tolerant_cell_match; edge_line_ok unless STATE is none, in the
-    shimmer form for shimmer; on a strict board BOTH forms, the stricter option of the guard). What the question showed is not read. The reader flags nothing here."""
+    shimmer form for shimmer; on a strict board BOTH forms, the stricter option of the guard). And (round 3) the live cell must look like the picture of the question of that
+    record: the strict edge line of rule a against that one picture, whatever STATE is. The reader flags nothing here."""
     forms = () if state == 'none' else (True,) if state == 'shimmer' else (False, True)
     clean = mark_guard.Clean(review)
     out = set()
@@ -148,18 +151,31 @@ def allowed(review, board, state):
         meta = q.item(Path(review), key)
         col, row, label = meta['col'], meta['row'], str(record['base']).capitalize()
         gallery = [(str(colour).capitalize(), picture) for colour, pictures in clean.live(what) for picture in pictures]
-        live = board[6 * row + col]
+        live, question = board[6 * row + col], [(label, mark_guard.question_cell(meta['files']['pre'], col, row))]
         if any(name == label for name, _ in gallery) and turn.tolerant_cell_match(live, label, gallery, bottom=row == 4) and all(
-                turn.edge_line_ok(live, label, gallery, bottom=row == 4, shimmer=shimmer) for shimmer in forms):
+                turn.edge_line_ok(live, label, gallery, bottom=row == 4, shimmer=shimmer) for shimmer in forms) and turn.edge_line_ok(live, label, question, bottom=row == 4):
             out.add((col, row, label))
     return out
 # --- by state: end
+
+
+def live_before(clean_rune):
+    """mark_guard.live as it was before round 3: the live cell against the picture of the question in the edge form of the BOARD, and with CLEAN_RUNE (round 2) also against the clean runes."""
+    def live(cell, question, bottom=False, flagged=None, edge=None, rune=None, mask=None):
+        ok = mark_guard.numbers(cell, question, bottom, None, edge)[3] and (edge != 'shimmer' or turn.edge_line_ok(cell, 'x', [('x', question)], bottom=bottom, shimmer=True))
+        if ok and clean_rune:
+            colour, state, clean = rune
+            return mark_guard.judge_cell(cell, colour, state, clean, bottom, mask, edge)
+        return ok, '' if ok else 'the live cell is not the picture of the question'
+    return live
 
 
 class Subset155(Board):
     # Each store has records of the app and 2 to 4 outlines; 88 has no other record that the guard has a reason to refuse, and 46 has no clean Fire. Without the comparison of round
     # 2 a mark opens on a board that differs as a whole (46, 49), on a shimmering board (49, 88) and on every board (25: a patch that gets brighter).
     SEEDS = (25, 46, 49, 88)
+    # the guard with one test less, or an older one: each opens cells that `allowed` does not have
+    WEAKER = {'without the clean rune': ('judge_cell', lambda *_: (True, '')), 'round 1': ('live', live_before(clean_rune=False)), 'round 2': ('live', live_before(clean_rune=True))}
 
     def setUp(self):
         super().setUp()
@@ -176,7 +192,7 @@ class Subset155(Board):
 
     def test_what_a_provisional_answer_opens_is_a_part_of_what_rule_a_takes_on_that_board_with_the_clean_runes(self):
         now = datetime.now(timezone.utc)
-        count = dict.fromkeys(STATES + ('more with a looser state', 'app', 'allowed and not opened', 'only the live comparison'), 0)
+        count = dict.fromkeys(STATES + ('more with a looser state', 'app', 'allowed and not opened', *self.WEAKER), 0)
         for seed in self.SEEDS:
             self.fresh(seed)
             made, live = make_store(self, seed, now)
@@ -198,17 +214,21 @@ class Subset155(Board):
                         count['allowed and not opened'] += len(may - cells_[state])
                     count['more with a looser state'] += len(cells_['none'] - cells_['strict'])
                     if name == 'phone':
-                        with patch.object(mark_guard, 'judge_cell', lambda *_: (True, '')):        # the guard before round 2: it opens cells that `allowed` does not have
-                            before = by_state(self.review, live, now)
-                        count['only the live comparison'] += sum((col, row, colour) not in allowed(self.review, live, state) for state in STATES for col, row, colour, _ in before[state])
+                        may = {state: allowed(self.review, live, state) for state in STATES}
+                        for weaker, (function, stand_in) in self.WEAKER.items():
+                            with patch.object(mark_guard, function, stand_in):
+                                before = by_state(self.review, live, now)
+                            count[weaker] += sum((col, row, colour) not in may[state] for state in STATES for col, row, colour, _ in before[state])
         # no empty proof: cells opened on each board, a looser state opened more somewhere, stores with records of the app, the witness rules closed a cell that the pixels allow,
-        # and without the comparison of the live cell with the clean runes the proof fails
+        # and the proof fails with one of the two comparisons of the live cell less (the clean runes: round 2; the strict line against the question: round 3)
         self.assertGreaterEqual(count['strict'], 3, count)
         self.assertGreater(count['none'], count['strict'], count)
         self.assertGreaterEqual(count['more with a looser state'], 2, count)
         self.assertGreaterEqual(count['app'], 4, count)
         self.assertGreaterEqual(count['allowed and not opened'], 1, count)
-        self.assertGreaterEqual(count['only the live comparison'], 6, count)
+        self.assertGreaterEqual(count['round 1'], 6, count)
+        self.assertGreaterEqual(count['without the clean rune'], 1, count)
+        self.assertGreaterEqual(count['round 2'], 1, count)
 
     def test_with_no_provisional_record_every_board_state_decides_the_same(self):
         now = datetime.now(timezone.utc)

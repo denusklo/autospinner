@@ -5,11 +5,13 @@ stops them with no answer. (1) A thin outline: the verdict judges the crop of th
 88 % of its contrast and a dot 77 %. (2) A mark that is brighter at the turn than at the question.
 
   Sentence    the recipe of the review at the gate, on the three kinds of board: the same cell ends with a provisional answer as it ends with no answer. And the ask flow
-              (judge_store.decide) says for the cell of the question what rule b says for a live cell with that picture.
+              (judge_store.decide) says for the cell of the question what rule b says for a live cell with that picture. Round 3 (review 155 round 2, M1): a frame that comes
+              after the answer for a plain rune.
   CleanRunes  the clean runes of the user in the size of the live board (mark_guard.Clean.live).
   Beside      a cell beside a bracket: rule b and the ask flow leave out what rule a leaves out (a recorded board).
 The rule on pictures is in test_mark_guard_155.py (LiveForms), the subset proof in test_mark_guard_155_subset.py. No phone, no model call, no recordings.
 """
+import contextlib
 import shutil
 import unittest
 from unittest.mock import patch
@@ -32,6 +34,11 @@ WATER, PLAIN_WATER = CELL['clean-water'], twin(CELL['plain-water'])      # the p
 def without_the_live_comparison():
     """The guard before round 2, in memory: a cell of a board is not compared with a clean rune (the picture of the question still is)."""
     return patch.object(mark_guard, 'judge_cell', lambda *_: OPEN)
+
+
+def without_the_strict_line():
+    """The guard before round 3, in memory, on a board that differs as a whole: no edge line between the live cell and the question. (On such a board nothing else asks this limit.)"""
+    return patch.object(turn, 'CELL_EDGE_LINE', 90)
 
 
 class Sentence(Board):
@@ -97,11 +104,40 @@ class Sentence(Board):
                     self.assertIn('accepted by rule b (PROVISIONAL judge answer', new_look)
                 if name in self.FOUND:                                                                # the picture of the question passes; the live cell is what stops it
                     self.assertEqual(mark_guard.verdict(self.review, record, mark_guard.Clean(self.review), state), OPEN)
-                    self.assertIn('a provisional answer was refused: mark guard: the live cell is not a clean normal water rune: ', why)
-                    self.assertIn('a provisional answer was refused: mark guard: the live cell is not a clean normal water rune: ', new_look)
-                    with without_the_live_comparison():                                               # the twin: before round 2 the same record opened the cell
+                    grew = not np.array_equal(asked, now)                                             # brighter at the turn: the strict line against the question stops it first (round 3)
+                    words = 'the live cell is not the picture that the provisional answer was given for: ' if grew else 'the live cell is not a clean normal water rune: '
+                    for text in (why, new_look):
+                        self.assertIn('a provisional answer was refused: mark guard: ' + words, text)
+                    if grew:                                                                          # without that line the comparison with the clean rune still stops it
+                        with without_the_strict_line():
+                            opened, why = self.end(state, now)
+                        self.assertFalse(opened)
+                        self.assertIn('a provisional answer was refused: mark guard: the live cell is not a clean normal water rune: ', why)
+                    with without_the_live_comparison(), without_the_strict_line() if grew else contextlib.nullcontext():     # the twin: before round 2 the same record opened the cell
                         opened, note = self.end(state, now)
                     self.assertTrue(opened and 'accepted by rule b (PROVISIONAL judge answer' in note, note)
+
+    def test_a_frame_that_comes_after_the_answer_for_a_plain_rune_is_not_hidden_by_it(self):
+        """Round 3 (review 155 round 2, M1), the case of the review end to end. A plain rune whose look the gallery of rule a does not have: only an answer opens it, and the judge says `normal` for
+        it. Then a thin frame comes, and the live board shows it. On a normal board (it differs from the gallery as a whole) neither rule a nor the comparison with the clean rune asks for an edge
+        line. So the strict line between the live cell and the question is the only test that sees a frame of 9 to 79 levels: it stops on each kind of board."""
+        self.asked_with('plain', PLAIN_WATER)
+        live = lambda state, picture: self.end(state, picture, unknown=[(0, 3)])   # noqa: E731
+        frames = {f'a line of {level} levels round the rune': solid(PLAIN_WATER, level) for level in (9, 12, 40, 79)}
+        frames.update({'a dotted outline of 40 levels': dotted(PLAIN_WATER, 40), 'a darker line of 40 levels': solid(PLAIN_WATER, -40)})
+        for state in self.TWINS:
+            opened, note = live(state, PLAIN_WATER)                                                   # the control: the rune as it was at the question opens on this board
+            self.assertTrue(opened and 'accepted by rule b (PROVISIONAL judge answer' in note, note)
+            for name, now in frames.items():
+                with self.subTest(frame=name, board=state):
+                    opened, why = live(state, now)
+                    self.assertFalse(opened, why)
+                    self.assertIn('a provisional answer was refused: mark guard: the live cell is not the picture that the provisional answer was given for: ', why)
+                    self.assertIn(' weak pixels in one edge line (limits 45, 40, 14, 400, 10); a mark can have come after the question', why)
+        for name, now in frames.items():
+            with self.subTest(frame=name, board='the normal board, without the strict line'), without_the_strict_line():
+                opened, note = live('none', now)                                                      # the twin: before round 3 the answer for the plain rune opened the frame
+                self.assertTrue(opened and 'accepted by rule b (PROVISIONAL judge answer' in note, note)
 
     def test_the_ask_flow_says_for_the_cell_of_the_question_what_rule_b_says_for_a_live_cell(self):
         """judge_store.decide: "it counts" only when the cell of the frame of the question, in the size of the live board, passes. What it cannot know is a mark that gets brighter

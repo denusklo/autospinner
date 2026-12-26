@@ -5,7 +5,8 @@ differs from its gallery as a whole. Round 2 of order 148 asked both forms alway
 form of that state. Where the board is not known (the cover, the 10-minute window, a caller with no state) both forms stay.
 
   Forms      the rule on pictures: each made outline and each recorded marked cell under each board state; the guard against the real tests of rule a for that state.
-  LiveForms  the live part (mark_guard.live) under each board state. Round 2 (review 155, H1): the live cell itself against the NEAREST clean rune of the user.
+  LiveForms  the live part (mark_guard.live) under each board state. Round 2 (review 155, H1): the live cell itself against the NEAREST clean rune of the user. Round 3
+             (review 155 round 2, M1): the live cell against the question with the strict edge line on every board.
 The other files of this order (each one a fast test file): test_mark_guard_155_gate.py, test_mark_guard_155_h1.py (round 2: the finding at the gate and in the ask flow),
 test_mark_guard_155_ask.py, test_mark_guard_155_subset.py.
 No phone, no model call, no recordings: every test runs from the tracked fixtures.
@@ -161,19 +162,26 @@ class LiveForms(unittest.TestCase):
 
     RUNE = rune('water', [('water', WATER)])
 
-    def test_an_outline_that_came_after_the_question_under_each_board_state(self):
-        for name, strict, shimmer, none in (('dotted 32', False, False, True), ('dotted 64', False, False, True), ('solid 64', False, False, True), ('dotted 14', False, True, True),
-                                            ('dotted 8', True, True, True)):
-            for state, expected in zip(STATES, (strict, shimmer, none)):
+    def test_an_outline_that_came_after_the_question_is_refused_on_every_board(self):
+        """Round 3 (review 155 round 2, M1). The question showed the plain rune, the live cell has an outline. The two pictures are of the same rune on the same board, so the strict
+        edge line decides on EVERY board: also on a board that differs as a whole, where rule a and the comparison with the clean rune ask no edge form and take the outline.
+        Until round 3 this step had the form of the board, and the answer hid the outline there."""
+        window = {**OUTLINES, **{f'solid {c}': solid(WATER, c) for c in (9, 12, 40, 78, 79)}, **{f'dotted {c}': dotted(WATER, c) for c in (40, 78)}}
+        hidden = 0
+        for name, cell in window.items():
+            for state in STATES + (None,):
                 with self.subTest(outline=name, state=state):
-                    ok, why = mark_guard.live(OUTLINES[name], WATER, flagged=NO_FLAG, edge=state, rune=self.RUNE)
-                    self.assertEqual(ok, expected, why)
-                    self.assertEqual(ok, rule_a(OUTLINES[name], 'water', state, clean=[('water', WATER)]))      # as rule a decides the live cell against that one picture
+                    ok, why = mark_guard.live(cell, WATER, flagged=NO_FLAG, edge=state, rune=self.RUNE)
+                    self.assertEqual(ok, name in FLOOR, why)                                                    # the floor of the strict line, the same on each board
                     if not ok:
-                        self.assertIn('the live cell is not the picture that the provisional answer was given for', why)
-            self.assertEqual(mark_guard.live(OUTLINES[name], WATER, flagged=NO_FLAG, rune=self.RUNE)[0], strict)
-        self.assertIn('an edge line stands out', mark_guard.live(OUTLINES['dotted 32'], WATER, flagged=NO_FLAG, edge='shimmer', rune=self.RUNE)[1])
-        self.assertIn('18 weak pixels in one edge line', mark_guard.live(OUTLINES['dotted 32'], WATER, flagged=NO_FLAG, edge='strict', rune=self.RUNE)[1])
+                        self.assertTrue(why.startswith('mark guard: the live cell is not the picture that the provisional answer was given for: '), why)
+                        self.assertIn(' weak pixels in one edge line (limits 45, 40, 14, 400, 10); a mark can have come after the question', why)
+                        hidden += rule_a(cell, 'water', state or 'strict') and mark_guard.judge_cell(cell, 'water', 'normal', self.RUNE[2], edge=state)[0]   # nothing else stops it there
+            self.assertEqual(rule_a(cell, 'water', 'none'), True, name)
+        self.assertEqual(hidden, len(window) - len(FLOOR) + 6)                                                  # each one on a board that differs as a whole, 6 of them on a shimmering board too
+        self.assertIn('18 weak pixels in one edge line', mark_guard.live(OUTLINES['dotted 32'], WATER, flagged=NO_FLAG, edge='none', rune=self.RUNE)[1])
+        with patch.object(turn, 'CELL_EDGE_LINE', 90):                                                          # the twin: without the strict line the same frame opens (the rounds 1 and 2)
+            self.assertEqual(mark_guard.live(window['solid 40'], WATER, flagged=NO_FLAG, edge='none', rune=self.RUNE), OPEN)
 
     def test_an_outline_that_the_question_showed_too_is_judged_against_the_clean_rune(self):
         """Round 2. The question and the live board show the SAME outline, so the comparison with the question says yes. Only the clean rune of the user is left: the answer is the
@@ -209,14 +217,21 @@ class LiveForms(unittest.TestCase):
             self.assertEqual(mark_guard.live(plain, plain, flagged=NO_FLAG, edge='none', rune=rune('water', clean)), OPEN)
 
     def test_a_mark_that_is_brighter_at_the_turn_than_at_the_question(self):
-        """Round 2, cause 2 of the finding: a line of contrast 72 at the question (under the floor of rule a) and of contrast 136 at the turn. Each step is inside the limits; the live
-        cell against a clean rune is not."""
+        """Round 2, cause 2 of the finding: a line of contrast 72 at the question (under the floor of rule a) and of contrast 136 at the turn. Two tests stop it, and each one is
+        sufficient: the strict edge line against the question (round 3), and the live cell against a clean rune (round 2)."""
         asked, now = solid(WATER, 72), solid(WATER, 136)
         self.assertEqual(guard(asked, 'water', 'none'), OPEN)                                                    # the question alone counts, as rule a takes that picture
         ok, why = mark_guard.live(now, asked, flagged=NO_FLAG, edge='none', rune=self.RUNE)
         self.assertFalse(ok)
-        self.assertTrue(why.startswith('mark guard: the live cell is not a clean normal water rune: '), why)
-        with patch.object(mark_guard, 'judge_cell', lambda *_: OPEN):                                            # the twin: without this comparison it opens (the state before round 2)
+        self.assertTrue(why.startswith('mark guard: the live cell is not the picture that the provisional answer was given for: '), why)
+        without_the_line, without_the_clean_rune = patch.object(turn, 'CELL_EDGE_LINE', 90), patch.object(mark_guard, 'judge_cell', lambda *_: OPEN)
+        with without_the_line:
+            ok, why = mark_guard.live(now, asked, flagged=NO_FLAG, edge='none', rune=self.RUNE)
+            self.assertFalse(ok)
+            self.assertTrue(why.startswith('mark guard: the live cell is not a clean normal water rune: '), why)
+        with without_the_clean_rune:
+            self.assertFalse(mark_guard.live(now, asked, flagged=NO_FLAG, edge='none', rune=self.RUNE)[0])
+        with without_the_line, without_the_clean_rune:                                                           # the twin: without both it opens (the state of round 1)
             self.assertEqual(mark_guard.live(now, asked, flagged=NO_FLAG, edge='none', rune=self.RUNE), OPEN)
 
     def test_a_caller_that_gives_no_clean_rune_opens_nothing(self):

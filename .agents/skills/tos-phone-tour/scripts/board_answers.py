@@ -254,8 +254,9 @@ def match(answers, cell, col, row, colour, similar, states=OK_STATES, flagged=No
     Work order 148 round 2: a PROVISIONAL answer opens the live cell only when mark_guard.live says yes too: the live cell shows the cell of the frame of the question
     (`question` of the answer, from recent()) inside every pixel limit of the guard, and the reader of rule a does not flag the live cell. FLAGGED: a function without arguments, True when the reader flags this cell on the
     live board (turn.ordinary gives it; the default None = nobody asked the reader: a provisional answer is refused). A refusal is written to `answers.guard`.
-    Work order 155: EDGE is the state of the live board as turn.ordinary found it (see recent); mark_guard.live asks the edge form of that state. The answers must have
-    been judged for this state or a stricter one (`answers.edge`): a list that was judged for a looser board state gives no provisional answer.
+    Work order 155: EDGE is the state of the live board as turn.ordinary found it (see recent); mark_guard.live asks the edge form of that state against a clean rune (against
+    the picture of the question it asks the strict edge line on every board: round 3). The answers must have been judged for this state or a stricter one (`answers.edge`): a
+    list that was judged for a looser board state gives no provisional answer.
     Work order 155 round 2 (review 155, H1): mark_guard.live also asks the LIVE cell itself: it must look like a clean rune of the user (`clean` of the answer: the runes that
     recent() read) for this board state. MASK: the pixels that rule a leaves out for this cell (turn.ordinary gives it)."""
     edge = edge_of(edge)

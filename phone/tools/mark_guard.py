@@ -22,7 +22,8 @@ Rule a asks ONE of the two edge forms, by the number of inexact cells of the boa
 
 The edge form of the board (work order 155, issue #135; review 148 round 2, R2-M1). Round 2 asked BOTH edge forms always. On most boards of a real phone the render differs
 from the gallery of rule a in every cell, rule a asks no edge form there, and the guard refused a plain rune for a test that the cell check itself does not ask on that board.
-Now the guard asks the edge form that rule a asks for THE BOARD OF THE ANSWER, where that board is known (the argument `edge` of judge, verdict and live):
+Now the guard asks the edge form that rule a asks for THE BOARD OF THE ANSWER, where that board is known (the argument `edge` of judge, verdict and live), wherever it
+compares a cell with a CLEAN rune (the comparison of the live cell with the question has the strict line on every board: see "The live part"):
   edge       the board                                              the edge tests of the guard                          who gives it
   'none'     differs as a whole (turn.ordinary: whole_board)        none                                                 rule b: turn.ordinary, from its own count
   'shimmer'  12 inexact cells or more (turn.CELL_SHIMMER_MIN)       the form for a shimmering board                      rule b: turn.ordinary
@@ -58,8 +59,12 @@ without any answer), a skull on a badge cell, a glass shield, ice, a sticky glow
 The live part (live, round 2). The verdict is about the picture of the QUESTION. Rule b ties a saved answer to the live cell with the strong limits alone
 (turn.answer_pixels), so a faint mark or an outline that came after the question would be opened by a verdict about another picture. For a provisional answer
 board_answers.match asks `live`: the live cell must show the cell of the frame of the question (question_cell: in the form of the live board, not the crop) inside the strong
-limits, the bottom band, the faint limit and the edge line (the strict one; work order 155: the form of the state of the live board), with no mask; and the reader of rule a must not flag the cell on the live board (turn.ordinary gives its
+limits, the bottom band, the faint limit and the strict edge line, with no mask; and the reader of rule a must not flag the cell on the live board (turn.ordinary gives its
 flags; a caller that does not ask the reader gets no provisional answer). An answer of the user is not touched by any of this.
+The strict edge line holds here on EVERY board (work order 155 round 3; review 155 round 2, M1). The rounds 1 and 2 of that order asked the form of the board in this step
+too. Then an answer for a plain rune hid a thin frame that came after it: on a board that differs as a whole 50 of 54 such cases opened. The two pictures show the same rune
+on the same board, so the line costs nothing: 526 recorded pairs of one board (15,639 cells) are pixel-identical, and 94 full-size pictures against the raw capture of the
+same board (2,820 cells) hold it in each cell.
 
 The live cell itself (work order 155 round 2; review 155, H1). Until then the guard compared the question with a clean rune, and the live cell with the question. Two kinds of
 marks passed that way although rule a stops them: a thin outline (the crop of an item is softer than the capture: a line of one pixel keeps about 88 % of its contrast, a dot
@@ -271,28 +276,23 @@ def live(cell, question, bottom=False, flagged=None, edge=None, rune=None, mask=
     faint mark or an outline that came after the question would be opened by a verdict about another picture. No mask: a live cell with moving sparks is no proof.
     FLAGGED: a function without arguments that says if the reader flags this cell on the live board (the caller has the reader and its exemptions). None = the caller did
     not ask the reader: refused. Everything that cannot be compared is a refusal.
-    EDGE (work order 155): the state of the live board, as turn.ordinary gives it (edge_form). 'none': the edge line of the live cell is not compared (rule a asks no edge
-    form on a board that differs as a whole). 'shimmer': the edge line in the form for a shimmering board (at most turn.CELL_EDGE_STRONG_LINE pixels over
-    turn.CELL_EDGE_STRONG in one edge line against the picture of the question). Everything else, also None: the strict edge line, as before. (Against ONE picture the
-    strict form holds the other one: a pixel over 16 is a pixel over 8, and the limit 10 is under 15.)
+    The strict edge line against the QUESTION is asked on EVERY board (work order 155 round 3; review 155 round 2, M1). The softer forms of rule a exist because a board can
+    have another render or another tone than the gallery. Here the two pictures show the same rune on the same board, so that reason does not exist. In the rounds 1 and 2
+    this step had the form of the board: on a board that differs as a whole a thin frame of 9 to 79 levels that came after the question was hidden by the answer. (Against
+    ONE picture the strict form holds the form for a shimmering board too: a pixel over 16 is a pixel over 8, and the limit 10 is under 15.)
+    EDGE (work order 155): the state of the live board, as turn.ordinary gives it (edge_form), for the comparison with the CLEAN rune (RUNE) only.
     RUNE (work order 155 round 2; review 155, H1): what the answer says and what the cell must look like: (colour, state, the clean runes of the user for that state in the
     size of the live board: Clean.live). The LIVE cell itself must look like the nearest of them (judge_cell), with the edge form of this board. None = the caller did not give
     the clean runes: refused. MASK: the pixels that rule a leaves out for this cell (GO and END sparks, brackets), for this comparison only. This is asked last."""
     turn, _ = _tools()
-    form = edge_form(edge)
     for picture in (cell, question):
         if picture is None or getattr(picture, 'shape', None) != (90, 90, 3) or picture.dtype != np.uint8:
             return False, f'{NAME}: the live cell cannot be compared with the picture of the question'
-    (count, patch, line), faint, weak, inside = numbers(cell, question, bottom, None, form)
+    (count, patch, line), faint, weak, inside = numbers(cell, question, bottom, None, None)   # no board state: the strict edge line on EVERY board
     if not inside:
-        asked = f'{turn.CELL_EDGE_LINE}' if form == 'both' else f'the strict edge line is not asked on this board: {BOARDS[form]}'
         return False, (f'{NAME}: the live cell is not the picture that the provisional answer was given for: {count} strong pixels, a patch of {patch}, {line} in one line, '
                        f'{faint} faint pixels and {weak} weak pixels in one edge line (limits {turn.CELL_MAX_STRONG}, {turn.CELL_MAX_BLOB}, {turn.CELL_MAX_LINE}, {MAX_FAINT}, '
-                       f'{asked}); a mark can have come after the question')
-    if form == 'shimmer' and not turn.edge_line_ok(cell, NAME, [(NAME, question)], bottom=bottom, shimmer=True):
-        return False, (f'{NAME}: the live cell is not the picture that the provisional answer was given for: an edge line stands out against it (the edge-line test of rule '
-                       f'a for a shimmering board: more than {turn.CELL_EDGE_STRONG_LINE} pixels over {turn.CELL_EDGE_STRONG} in one edge line); an outline can have come '
-                       f'after the question')
+                       f'{turn.CELL_EDGE_LINE}); a mark can have come after the question')
     if flagged is None:
         return False, f'{NAME}: the reader was not asked about the live cell; a provisional answer never stands in for the reader'
     if flagged():

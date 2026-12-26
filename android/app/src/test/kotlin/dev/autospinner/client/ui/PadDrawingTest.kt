@@ -119,6 +119,7 @@ class PadDrawingTest {
     @Test
     fun `the square that the check of a picture looks for is drawn last, whole and in its colour, and no other part of the pane is on it`() {
         val shapes = PadDrawing.pane(full())
+        assertEquals("the last shape is the square: nothing is drawn over it", Lamp.COLOR, color(shapes.last()))
         val square = shapes.last() as Shape.Box
         assertEquals("the place of `Lamp.RULES`, in pixels of the screen", listOf(Lamp.RULES.x, Lamp.RULES.y, Lamp.SIZE, Lamp.SIZE, Lamp.COLOR), listOf(square.left.toInt() + Pane.BOARD.left, square.top.toInt() + Pane.BOARD.top, (square.right - square.left).toInt(), (square.bottom - square.top).toInt(), square.color))
         for ((x, y) in Lamp.points(Lamp.RULES)) assertTrue("the check reads inside it: $x,$y", 2 * x - Pane.BOARD.left in square.left.toInt() + 2 until square.right.toInt() - 2 && 2 * y - Pane.BOARD.top in square.top.toInt() + 2 until square.bottom.toInt() - 2)

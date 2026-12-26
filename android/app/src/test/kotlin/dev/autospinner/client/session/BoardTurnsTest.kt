@@ -381,7 +381,7 @@ class BoardTurnsTest {
         // the same rune, touched: the path can come on it
         script("session/start" to START, "plan" to path(), "plan" to counted(listOf(on.copy(touch = true))), "plan" to counted(listOf(on.copy(touch = true)), id = "p3"), "session/stop" to "{}") {
             run(start, plan, open, pick(on.cell), type('h'), use, replan)
-            assertEquals(listOf(Phase.READY, "p3"), last.let { listOf(it.phase, it.plan!!.id) })
+            assertEquals(listOf(Phase.READY, "p3"), last.let { listOf(it.phase, it.plan?.id) })
         }
     }
 
@@ -390,10 +390,10 @@ class BoardTurnsTest {
         val none = HandBoard.refused("no_alternative", "There is no other path. The last one is still open.", listOf("5,1"), reading = null)
         script("session/start" to START, "plan" to REFUSED, "plan" to counted(listOf(heart)), "plan" to counted(listOf(heart), id = "p3"), "plan" to none, "plan" to HandBoard.refused("frame_gone", "x", reading = null, again = "new_plan"), "session/stop" to "{}") {
             run(start, plan, open, type('h'), use, replan, { v ->
-                assertEquals(listOf(Phase.READY, "p3", listOf(heart)), listOf(v.phase, v.plan!!.id, v.plan.runes))
+                assertEquals(listOf(Phase.READY, "p3", listOf(heart)), listOf(v.phase, v.plan?.id, v.plan?.runes))
                 Tap.Replan("p3")
             }, { v ->
-                assertEquals("no other path: this one stays", listOf(Phase.READY, "p3", listOf(heart), "no_alternative", true), listOf(v.phase, v.plan!!.id, v.plan.runes, v.code, v.takes(Button.BOARD)))
+                assertEquals("no other path: this one stays", listOf(Phase.READY, "p3", listOf(heart), "no_alternative", true), listOf(v.phase, v.plan?.id, v.plan?.runes, v.code, v.takes(Button.BOARD)))
                 BoardTap.Open
             }, { v ->
                 assertEquals("the pane has the reading and the runes of this plan", listOf(at31, listOf(heart), emptyList<SetCell>()), v.shown())

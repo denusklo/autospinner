@@ -271,6 +271,13 @@ class Search(unittest.TestCase):
         most = sum(LETTERS.count(c) // 3 for c in 'wfgldh')
         self.assertEqual(self.climb(99)[0][-1], most)   # every group of the board: no search for one more
         self.assertIn('8+ has no path', self.climb(7)[2])
+        asked = []
+
+        def unknown(options):   # a rune that the reader does not know: a lower floor changes nothing
+            asked.append(options)
+            return tb.subprocess.CompletedProcess([], 0, b'[TOS] ABORT=unknown-or-special 0,0:Fire+\n')
+        self.assertIn(b'unknown-or-special', spin_one.first_batch_search(unknown, 0)[0].stdout)
+        self.assertEqual(asked, [['--first-combos=5+']])
 
         class Late:
             now = 0.0

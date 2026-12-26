@@ -175,6 +175,24 @@ class Refused(unittest.TestCase):
         self.assertIs(pre._without_grid(shown), shown)
 
 
+def stopped(shown, letters, mark, at):
+    """The Stop of the planning side for a grid board SHOWN with the picture of MARK at the cell AT, whatever colour the solver gives that cell; None when one colour is accepted."""
+    i, said = at[1] * 6 + at[0], None
+    try:
+        clean, grid = spin_one.take_grid(shown)
+    except Stop as stop:
+        return str(stop)
+    for colour in MARKS[mark][1] or 'wfgldh':
+        plan = names(letters[:i] + colour + letters[i + 1:])
+        try:
+            spin_one.grid_cells(grid, clean, shown, plan, turn.ordinary(drag.board(clean), plan, GALLERY, dead=spin_one.skulls_of(shown)))
+        except Stop as stop:
+            said = str(stop)
+        else:
+            return None
+    return said
+
+
 class Marks(unittest.TestCase):
     def painted(self, mark, at, above):
         """A plain board with the picture of MARK at the cell AT: under the grid, or (ABOVE) laid on the finished picture."""
@@ -185,9 +203,7 @@ class Marks(unittest.TestCase):
         shown = grid_board.lay(shown, 0.7)
         if above:
             cell(shown, *at)[:] = MARKS[mark][0]
-        letters = list(letters)
-        letters[at[1] * 6 + at[0]] = MARKS[mark][1] or letters[at[1] * 6 + at[0]]
-        return shown, ''.join(letters)
+        return shown, letters
 
     def test_a_real_mark_under_or_above_the_grid_stops_the_planning_side(self):
         for mark in MARKS:
@@ -195,17 +211,7 @@ class Marks(unittest.TestCase):
                 for above in (False, True):
                     shown, letters = self.painted(mark, at, above)
                     with self.subTest(mark=mark, at=at, above=above):
-                        with self.assertRaisesRegex(Stop, f'{at[0]},{at[1]}|grid_unreadable'):
-                            clean, grid = spin_one.take_grid(shown)
-                            for colour in ([letters] if MARKS[mark][1] else [letters[:at[1] * 6 + at[0]] + c + letters[at[1] * 6 + at[0] + 1:] for c in 'wfgldh']):
-                                try:   # whatever colour the solver gives the cell
-                                    lines = turn.ordinary(drag.board(clean), names(colour), GALLERY, dead=spin_one.skulls_of(shown))
-                                    spin_one.grid_cells(grid, clean, shown, names(colour), lines)
-                                except Stop as stop:
-                                    said = stop
-                                    continue
-                                self.fail(f'accepted as {colour}')
-                            raise said
+                        self.assertRegex(stopped(shown, letters, mark, at) or 'ACCEPTED', f'{at[0]},{at[1]}|grid_unreadable')
 
     def test_the_gate_judges_the_picture_without_the_grid(self):
         board, letters = BOARDS['one']

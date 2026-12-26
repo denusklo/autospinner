@@ -207,9 +207,9 @@ The answer:
 | `path` | the cells `column,row` |
 | `touch` | `profile` (`fast-hold`), `ms`, `events` in screen pixels: `[0, "d", x, y]`, then `[ms after DOWN, "m", x, y]` for each move, and last `[ms after DOWN, "u", null, null]`. The UP always has four entries, and its x and y are `null` |
 | `first_batch`, `combos`, `moves`, `results` | what the solver expects |
-| `enemy_icon`, `enemy_hp`, `warnings` | what the user must see. The order of `warnings`: FIRST, when the rules of the wave are to check (`rules_now.open`), the sentence that says so (preview; auto-wave refuses the plan: `rules_check`; a client can read this one by its place: it is `warnings[0]` exactly when `rules_now.open` is true); then a first live kind; what a planning frame said that was judged as the frame after a move; the open question about the enemy icon; the text of the screen after the last move; and LAST, one time, the line about an HP bar that is still full (see "A bar that is full before and after the move") |
+| `enemy_icon`, `enemy_hp`, `warnings` | what the user must see. The order of `warnings`: FIRST, when the rules of the wave are to check (`rules_now.open`), the sentence that says so (preview; auto-wave refuses the plan: `rules_check`; a client can read this one by its place: it is `warnings[0]` exactly when `rules_now.open` is true); then a first live kind; the lines about the green grid (`Grid: only the first batch clears.`, and `The PC sees no green grid on this board.` when the user set `--overlay=grid` and the picture shows none); what a planning frame said that was judged as the frame after a move; the open question about the enemy icon; the text of the screen after the last move; and LAST, one time, the line about an HP bar that is still full (see "A bar that is full before and after the move") |
 | `icon` | how the service reads the skill icon beside the enemy, and what it must still hear about it: see "The enemy icon". `enemy_icon` is its label, as before |
-| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell` (several: joined with `+`). A line of `warnings` says it in words: the first one, or the second one behind the line about rules that are to check. Show it before Go |
+| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell`, `grid` (several: joined with `+`). A line of `warnings` says it in words: the first one, or the second one behind the line about rules that are to check. Show it before Go |
 | `search` | `speed` of the session; `ran`: `full`, `fast` or `full after fast`; `ms`; `limit_ms`; `cut_by_time`. A refusal after a search has it too |
 
 `cut_by_time` is true when the solver log says that a search was ended by its time, or when the search took all of its time. The combo policy does not write this for each of its steps, so `false` is not a proof.
@@ -388,6 +388,7 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 | `--total-combos` | `5+` to `10+`, `max` |
 | `--first-wave-have`, `--first-wave-no`, `--clear-all` | `w f g l d h` (Water, Fire, Wood, Light, Dark, Heart) |
 | `--shield-rule` | `clear_all`, `keep_one`, `keep:2`, `keep:3`, `clear_none` |
+| `--overlay` | `grid`: the enemy text names 結界地型, so only the first batch clears (work order 164). The PC sees the grid on the picture by itself; it goes with every other rule |
 | `--max-moves` | `12`, `16`, `24`, `32`, `48` (the one rule of the group `path`) |
 
 `hp_floor`: 35, 40, 50, 60, 70.

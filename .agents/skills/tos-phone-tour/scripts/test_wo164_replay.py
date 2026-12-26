@@ -16,6 +16,7 @@ import make_wo164_grid as made
 import marks
 import special_cells
 import spin_one
+import test_wo164_grid as core
 import turn
 
 BOARDS = [(board, *made.FRAMES[board]) for board in made.FRAMES] + [(board, *made.UNSEEN[board]) for board in made.UNSEEN]
@@ -66,6 +67,19 @@ class Recorded(unittest.TestCase):
                         for x, y in dead:
                             self.assertIn('Pandora skull', turn.skull_rule(clean, (x, y), names(board)[6 * y + x], turn.tiles(drag.board(clean))[6 * y + x], gallery, badges) or '', (x, y))
                         self.assertIsNone(grid_board.unread(clean, names(board), own=set(special), skulls=dead | {(0, 0)}))
+
+    def test_a_real_mark_painted_on_a_recorded_grid_board_stops_the_plan(self):
+        """The marks of the core tests, under the grid (the rune is replaced, the grid of that picture is laid on again) and above it (pasted on the picture as it came)."""
+        for board, name in (('first', FRAMES['first'][0]), ('second', FRAMES['second'][1])):
+            raw, look = picture(name), grid_board.look(picture(name))
+            for n, (mark, (crop, _)) in enumerate(core.MARKS.items()):
+                for at, above in ((((5, 1), (0, 3), (4, 0))[n % 3], False), (((2, 2), (3, 3), (1, 1))[n % 3], n % 2 == 0)):
+                    shown = raw.copy() if above else look.frame.copy()
+                    core.cell(shown, *at)[:] = crop
+                    shown = shown if above else grid_board.lay(shown, look.phase)
+                    with self.subTest(name, mark=mark, at=at, above=above):
+                        self.assertRegex(core.stopped(shown, TEXT[board], mark, at) or 'ACCEPTED', f'{at[0]},{at[1]}|grid_unreadable')
+                        self.assertRegex(spin_one.grid_changed(raw, shown, names(board), dict(own=set(), skulls=set())) or 'GO', f'{at[0]},{at[1]}|grid explains only')
 
     def test_the_pulse_and_nothing_else_between_two_pictures_of_one_board(self):
         most = 0

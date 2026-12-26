@@ -422,6 +422,7 @@ def grid_changed(raw, live, labels, rule):
 FIRST_BATCH_LINE = 'Grid: only the first batch clears.'
 GRID_UNSEEN_LINE = 'The PC sees no green grid on this board.'
 FIRST_FLOORS = (5, 4, 3, 0)   # the first floor of the climb and the way down when no plan meets it (0: the rules of the wave alone), as the combo policy of the solver starts
+FLOOR_MISSED = r'ABORT=(?:first-|clear-all|no-route|shield-rule|start-end)|NOT_FOUND|INFEASIBLE|MISS'   # the search ran and no path meets the floor (or the rules of the wave): a lower floor can help
 CLIMB_S = 15.0                # no new search after this many seconds: a floor that no path meets costs the whole search budget, one that is met about a second
 
 
@@ -461,7 +462,7 @@ def first_batch_options(options):
 def first_batch_search(solve, floor):
     """The plan with the most first-batch combos that a climb finds. SOLVE(options) runs the solver once with more options and returns the finished process (its output as bytes). FLOOR: the floor of the
     user (never undercut), or 0. It starts at 5+ (4+, 3+, then no floor, when no path meets it) and asks for one more than it got, until no path meets the floor, every rune that can form a group is used, or
-    CLIMB_S is over. (`--first-combos=max` of the solver found 4 combos on two of three grid boards where this climb found 6 and 9.) Returns (the process of the best plan, or of the last try; one line)."""
+    CLIMB_S is over. A refusal that is about the board and not about the floor (an unknown rune) ends it at once. (`--first-combos=max` of the solver found 4 combos on two of three grid boards where this climb found 6 and 9.) Returns (the process of the best plan, or of the last try; one line)."""
     began, best, said = time.monotonic(), None, []
 
     def ask(least):
@@ -479,6 +480,7 @@ def first_batch_search(solve, floor):
         done, got, text = ask(least)
         if got is not None:
             best = done
+        if got is not None or not re.search(FLOOR_MISSED, text):
             break
     while best is not None and time.monotonic() - began < CLIMB_S:
         letters = list(special_cells.plan_letters(text).values())

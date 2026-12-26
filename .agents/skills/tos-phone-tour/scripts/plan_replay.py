@@ -41,6 +41,12 @@ def kept(text):
     return letters(said[1]) if said else ''
 
 
+def stays(text):
+    """(colours, percent, falls) of the line KEEP_RISK= of the plan log TEXT (work order 170, 天降): in how many of the falls that the solver played every kept rune stays. None without that line."""
+    said = re.search(r'^\[TOS\] KEEP_RISK=([a-z,]+) stays in (\d+)% of (\d+) falls', text or '', re.M)
+    return (letters(said[1]), int(said[2]), int(said[3])) if said else None
+
+
 def twos_in(batch, two, when='all'):
     """The colours of TWO that clear in twos in batch number BATCH (1 is the first), for the kind WHEN."""
     if when not in KINDS:

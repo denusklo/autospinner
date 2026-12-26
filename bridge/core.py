@@ -27,6 +27,7 @@ import frames as frame_heads
 import gate_area
 import options
 import phone_texts
+import plan_replay
 import replay_session
 import route_limit
 import rules
@@ -684,7 +685,7 @@ class Bridge:
                 about, answer['icon'] = self._icon(s, icon.result(), merged)
                 if s.plan['first_live'] and s.mode == 'auto-wave':   # work order 138, point 5: every stop of auto-wave takes the word about the icon away, this one too (after the icon was judged with it)
                     self._doubt(s, 'auto-wave stopped for a kind of board without a live proof', sign=False)   # (work order 154: no sign for the rules: the stop is about the board of this frame, whose enemy was just judged)
-                answer['warnings'] = ([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + self._grid_lines(s.plan['call'], merged) + warnings + about + self._join_text(s)
+                answer['warnings'] = ([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + self._grid_lines(s.plan['call'], merged) + warnings + about + self._join_text(s) + self._rune_lines(answer)
                 # Review 138 round 2 (R2-M1), a TEXT only: the last judged move read `the same wave` with an HP bar that was full before and after it. A kill in ONE move with a next enemy
                 # behind it (the same bar place, a small picture) reads so too, and this path is then a path for the NEW enemy. One more line, the LAST one (the first line can belong to
                 # another sentence that a client reads by its place), one time: with the first plan after that move, in preview. It changes nothing that is played or asked.
@@ -711,6 +712,13 @@ class Bridge:
             shielded = re.search(r'shielded runes at ((?:[0-5],[0-4][ .])+)', refusal.text)
             refusal.more.update(choices=rules.shield_choices(len(shielded[1].split()) if shielded else 0))
         return refusal
+
+    @staticmethod
+    def _rune_lines(answer):
+        """Work order 170 (天降): the line of `warnings` about the rune types that the wave keeps: in how many of the falls that the PC played they all stay (`火 stays 93%`). It is a chance and no promise. Behind every
+        other line but the one about a full HP bar: the status line of the app is cut at its end, and the caution and the combos stand in front of `warnings`."""
+        kept = answer.get('kept')
+        return [f'{options.signs(kept["types"])} stay{"s" if len(kept["types"]) == 1 else ""} {kept["stays"]}%'] if kept else []
 
     @staticmethod
     def _grid_lines(call, merged):
@@ -949,6 +957,7 @@ class Bridge:
             touch=s.plan['touch'],
             first_batch=dict(combos=int(solve.get('first', 0)), cells=[f'{x},{y}' for x, y in facts['cleared'] or []]), combos=int(solve.get('combos', 0)), moves=len(call['path']) - 1,
             results={**facts['results'], **({'CLEAR_ALL': facts['clear_all']} if facts['clear_all'] else {})},
+            **({'kept': dict(zip(('types', 'stays', 'falls'), stays, strict=True))} if (stays := plan_replay.stays(text)) else {}),   # work order 170: the kept rune types against what falls in
             enemy_hp=rules.hp_text(rules.bars(frame, s.plan['arena'])), **({'first_live_kind': first_live.label(held)} if held else {}), auto=self._auto(s))
 
     @staticmethod

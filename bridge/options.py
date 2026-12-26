@@ -111,8 +111,9 @@ TABLE = (
          alone="Mark the colours too: '1st only' says only in which batch.",
          does='NO batch of the move clears a rune of a marked colour, so these runes stay on the board. With `1st only` the first batch clears none of them, and a later batch can (enemy text: '
               '\u9023\u64ca\u96f6\u5316).',
-         why='New runes that fall in from above are not known before the move: they can still clear a marked rune. More marked colours leave fewer combos. With all six marked no rune can clear: the PC then says '
-             'that there is no path. Under the green grid only the first batch clears'),
+         why='New runes fall in at random and can still clear a marked rune. The PC takes a path with a small risk, and the status line says the rest: `\u706b stays 93%`. It counts with each type equally often: '
+             'a team with a \u5929\u964d of its own changes that. More marked colours leave fewer combos. With all six marked no rune can clear: the PC then says that there is no path. Under the green grid '
+             'only the first batch clears'),
     dict(id='--clear-all', cls=A, where='wave', title='Clear ALL of a colour', group='enemy', kind='set', join=',', short='every', choices=_colours(),
          does='The first batch clears EVERY rune of a marked colour that is on the board (enemy text: \u9996\u6d88\u5168 X \u76fe).', why='With one or two runes of the colour on the board there is no path'),
     dict(id='--2-match', cls=A, where='wave', title='Clears in twos (2\u6d88)', group='team', kind='set', join=',', short='2\u6d88',
@@ -310,6 +311,11 @@ def in_order(flags):
         order = [c['value'] for c in r.get('choices', ())] if r.get('kind') == 'set' else []
         out[name] = r['join'].join(v for v in order if v in _members(value)) if order and set(_members(value)) <= set(order) else value
     return out
+
+
+def signs(letters):
+    """The signs of the colours LETTERS, in the order of the list, without a space: `fw` is \u6c34\u706b."""
+    return ''.join(label for letter, label in COLOURS if letter in letters)
 
 
 def _set_text(value):

@@ -32,6 +32,7 @@ const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, Rearr
 if (!isMainThread && workerData && workerData.shieldRule !== undefined) BoardSimulator.shieldRule = workerData.shieldRule;
 if (!isMainThread && workerData && workerData.twoMatchWhen !== undefined) BoardSimulator.twoMatchWhen = workerData.twoMatchWhen;   // work order 168 (2消): the same for the batches in which two runes are enough
 if (!isMainThread && workerData && workerData.keepTypes !== undefined) BoardSimulator.keepTypes = workerData.keepTypes;   // work order 170 (--keep): the same for the colours that may clear in no batch
+if (!isMainThread && workerData && workerData.keepPrice !== undefined) { BoardSimulator.keepPrice = workerData.keepPrice; BoardSimulator.fallChances = workerData.fallChances; }   // and for the runes that fall in (part 2)
 
 /**
  * Work order 134 (issue #85): the SPLIT and the THREADS are two numbers.
@@ -75,6 +76,7 @@ function threadsFor(shards) {
 // ties, matching the sequential search's first-found-wins behavior.
 function betterSol(a, b) {
   if (b === null) return true;
+  if (a.worth !== undefined && b.worth !== undefined && a.worth !== b.worth) return a.worth > b.worth;   // work order 170: beside --keep (algorithm.js, planWorth); without it no plan has a worth
   if (a.score !== b.score) return a.score > b.score;
   if (a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
   return a.moves.length < b.moves.length;
@@ -83,6 +85,7 @@ const mergePick = (a, b) => (b !== null && b !== undefined && betterSol(b, a ?? 
 // Work order 59: ranking for the escalation ladder (option rankCombosFirst): more total combos, then a shorter route, then weight.
 function betterCombosFirst(a, b) {
   if (b === null) return true;
+  if (a.worth !== undefined && b.worth !== undefined && a.worth !== b.worth) return a.worth > b.worth;   // work order 170, as above
   if (a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
   if (a.moves.length !== b.moves.length) return a.moves.length < b.moves.length;
   return a.score > b.score;
@@ -207,7 +210,7 @@ function runWorker(payload) {
     // Bigger young generation: the beam allocates hard (children/paths/key
     // strings) and default scavenger sizing cost ~15% (measured with
     // --max-semi-space-size=64; workers only expose the resourceLimits knob).
-    const w = new Worker(__filename, { workerData: { ...payload, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes }, resourceLimits: { maxYoungGenerationSizeMb: 128 } });
+    const w = new Worker(__filename, { workerData: { ...payload, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes, keepPrice: BoardSimulator.keepPrice, fallChances: BoardSimulator.fallChances }, resourceLimits: { maxYoungGenerationSizeMb: 128 } });
     w.once('message', resolve);
     w.once('error', reject);
     w.once('exit', code => { if (code !== 0) reject(new Error(`solver worker exited with code ${code}`)); });
@@ -536,7 +539,7 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
   const K = Math.min(workers, remaining.length);   // the split: only the label of the engine line (work order 134)
   const threads = threadsFor(K);
   const pool = lanePool(threads, () => new Worker(__filename, {
-    workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes },
+    workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes, keepPrice: BoardSimulator.keepPrice, fallChances: BoardSimulator.fallChances },
     resourceLimits: { maxYoungGenerationSizeMb: 128 },
   }));
   const stop = pool.stop;
@@ -758,13 +761,14 @@ async function solveClearAllParallel(board, plannerOptions = {}, workers = defau
     const results = await runShards(shards.map(shard => ({
       mode: 'clear-all', boardGrid: board.grid, options: stepOpts, targets: shard,
     })));
-    let best = null, bestCombos = -1, bestIndex = Infinity;
+    let best = null, bestCombos = -Infinity, bestIndex = Infinity;
     for (const r of results) {
       tried += r.tried;
       work += r.states || 0;
       if (!r.solution) continue;
-      if (r.solution.comboCount > bestCombos || (r.solution.comboCount === bestCombos && r.index < bestIndex)) {
-        best = reviveBoard(r.solution); bestCombos = r.solution.comboCount; bestIndex = r.index;
+      const worth = r.solution.worth ?? r.solution.comboCount;   // (work order 170: a worth only beside --keep)
+      if (worth > bestCombos || (worth === bestCombos && r.index < bestIndex)) {
+        best = reviveBoard(r.solution); bestCombos = worth; bestIndex = r.index;
       }
     }
     if (best) return { solution: best, reason: 'ok', targetsTried: tried, workStates: work };
@@ -848,13 +852,14 @@ async function solveHaveParallel(board, plannerOptions = {}, workers = defaultWo
     const results = await runShards(shards.map(shard => ({
       mode: 'have', boardGrid: board.grid, options: stepOpts, targets: shard,
     })));
-    let best = null, bestCombos = -1, bestIndex = Infinity;
+    let best = null, bestCombos = -Infinity, bestIndex = Infinity;
     for (const r of results) {
       tried += r.tried;
       work += r.states || 0;
       if (!r.solution) continue;
-      if (r.solution.comboCount > bestCombos || (r.solution.comboCount === bestCombos && r.index < bestIndex)) {
-        best = reviveBoard(r.solution); bestCombos = r.solution.comboCount; bestIndex = r.index;
+      const worth = r.solution.worth ?? r.solution.comboCount;   // (work order 170: a worth only beside --keep)
+      if (worth > bestCombos || (worth === bestCombos && r.index < bestIndex)) {
+        best = reviveBoard(r.solution); bestCombos = worth; bestIndex = r.index;
       }
     }
     if (best) return { solution: best, reason: 'ok', targetsTried: tried, workStates: work };
@@ -943,16 +948,17 @@ if (!isMainThread && workerData && (workerData.mode === 'dora' || workerData.mod
     // preference on combo ties. 'clear-all' (full-count coverage) and
     // 'have' (one-line-per-type coverage) share this shard loop —
     // only which TargetPlanner method routes each target differs.
-    let best = null, bestCombos = -1, bestIndex = Infinity, tried = 0;
+    let best = null, bestCombos = -Infinity, bestIndex = Infinity, tried = 0;
     const planner = new TargetPlanner(board, workerData.options);
     for (const { index, target } of workerData.targets) {
       const res = workerData.mode === 'have' ? planner.solveHave([target]) : planner.solveClearAll([target]);
       tried += 1;
       if (!res.solution) continue;
-      if (res.solution.comboCount > bestCombos
-          || (res.solution.comboCount === bestCombos && index < bestIndex)) {
+      const worth = res.solution.worth ?? res.solution.comboCount;
+      if (worth > bestCombos
+          || (worth === bestCombos && index < bestIndex)) {
         best = res.solution;
-        bestCombos = res.solution.comboCount;
+        bestCombos = worth;
         bestIndex = index;
       }
     }

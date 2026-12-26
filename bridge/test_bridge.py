@@ -1566,6 +1566,12 @@ class WaveRules(Http):
                 self.assertEqual(sum(b.combos for b in found), plan['combos'], plan)
                 self.assertFalse(set(keep) & set(''.join(b.colours for b in (found[:1] if 'first' in flags['--keep'] else found))), plan)
                 self.assertEqual((plan.get('first_live_kind'), plan['results'].get('KEEP_RESULT')), ('two_match' if '--2-match' in flags else None, None if 'first' in flags['--keep'] else f'kept {",".join(keep)} ok'), plan)
+                if 'first' in flags['--keep']:
+                    self.assertNotIn('kept', plan)
+                else:   # 天降: the share of the played falls in which they stay, as a field and as a line behind the others (never the word `safe`)
+                    self.assertEqual((plan['kept']['types'], plan['kept']['falls'], 0 <= plan['kept']['stays'] <= 100), (keep, 400, True), plan)
+                    self.assertEqual(plan['warnings'][-1], f'{options.signs(keep)} stay{"s" if len(keep) == 1 else ""} {plan["kept"]["stays"]}%')
+                    self.assertNotIn('safe', ' '.join(plan['warnings']).lower())
                 self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
         for six in ('w,f,g,l,d,h', 'w,f,g,l,d,h,first'):   # nothing blocks the six marks, and the answer comes without a search
             self.app.start()

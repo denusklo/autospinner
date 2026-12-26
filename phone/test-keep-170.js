@@ -11,7 +11,7 @@ const path = require('path');
 // Each worker that parallel.js starts from here on, with the data that it got (as test-two-match-workers.js). The class is changed before parallel.js takes it.
 const threads = require('worker_threads'), started = [];
 threads.Worker = class extends threads.Worker { constructor(file, options) { super(file, options); started.push(options.workerData); } };
-const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, solveMaxFirstCombos, computeMaxFirstCombosBound, CELL_FLAGS, SHIELD_BASE, parseShieldRule, keepOk } = require('../algorithm.js');
+const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, solveMaxFirstCombos, computeMaxFirstCombosBound, CELL_FLAGS, SHIELD_BASE, parseShieldRule, keepOk, playFalls, fallSign, keptLines, planWorth } = require('../algorithm.js');
 const parallel = require('./parallel.js');
 const { DissolveLaterSearch } = require('./dissolve-later.js');
 
@@ -80,11 +80,11 @@ const mark = [{ x: 5, y: 0 }], still = Array.from({ length: 5 }, (_, y) => Array
 const first = (batches, n) => batches.length > 0 && batches[0].groups >= n;
 // SEARCH(rows): one plan. DEMAND(batches): what the search was asked for, besides --keep. LATER: without the option the type clears only after the first batch (a search that looks at the first batch alone is seen here).
 const CASES = [
-  { name: 'DoraSolver', rows: OWNER, keep: LIGHT, search: b => new DoraSolver(b, { beamWidth: 40, maxPath: 14, minFirstCombos: 3 }).solve(), demand: b => first(b, 3) },
+  { name: 'DoraSolver', rows: OWNER, keep: LIGHT, search: b => new DoraSolver(b, { beamWidth: 150, maxPath: 20, minFirstCombos: 3 }).solve(), demand: b => first(b, 3) },
   { name: 'DoraSolver, the type clears in a later batch', rows: ARENA, keep: DARK, later: true, search: b => new DoraSolver(b, { beamWidth: 40, maxPath: 12, minFirstCombos: 3 }).solve(), demand: b => first(b, 3) },
   { name: 'DoraSolver, more combos first', rows: OWNER, keep: LIGHT, search: b => new DoraSolver(b, { beamWidth: 40, maxPath: 14, rankCombosFirst: true }).solve() },
   { name: 'DoraSolver beside a floor that it does not reach', rows: OWNER, keep: LIGHT, search: b => new DoraSolver(b, { beamWidth: 40, maxPath: 14, minFirstCombos: 7 }).solve() },
-  { name: 'DoraSolver, a total', rows: OWNER, keep: LIGHT, search: b => new DoraSolver(b, { beamWidth: 40, maxPath: 14, minTotalCombos: 3 }).solve(), demand: b => b.reduce((n, x) => n + x.groups, 0) >= 3 },
+  { name: 'DoraSolver, a total', rows: OWNER, keep: LIGHT, search: b => new DoraSolver(b, { beamWidth: 150, maxPath: 20, minTotalCombos: 3 }).solve(), demand: b => b.reduce((n, x) => n + x.groups, 0) >= 3 },
   { name: 'HaveSearch', rows: OWNER, keep: LIGHT, search: b => new HaveSearch(b, { firstWaveHaveTypes: [WATER, FIRE], maxPath: 14, haveBeamWidth: 200 }).solve(), demand: b => count(b, WATER)[0] > 0 && count(b, FIRE)[0] > 0 },
   { name: 'ExactRunesSearch', rows: OWNER, keep: LIGHT, search: b => new ExactRunesSearch(b, { minFirstRunes: 9, exactFirstRunes: true, maxPath: 10, exactBeamWidth: 30, maxStates: 30000 }).solve(), demand: b => b[0].letters.length === 9 },
   { name: 'TargetPlanner, must clear', rows: OWNER, keep: LIGHT, search: b => new TargetPlanner(b, { firstWaveHaveTypes: [WATER, HEART], beamWidth: 60, maxPath: 30 }).solve().solution, demand: b => count(b, WATER)[0] > 0 && count(b, HEART)[0] > 0 },
@@ -166,6 +166,98 @@ test('a shield rule and --keep hold together', async () => {
   } finally { BoardSimulator.shieldRule = null; }
 });
 
+// ---- part 2 (天降): the runes that fall in from above ------------------------------------------------------------------------------------------------------------------------------------------------
+// The falls a second time, in other words: rows as strings, another generator. { stay, own }: the shares of the falls in which every rune of KEEP that is there now stays, and in which only new ones of these types clear.
+function fallsAgain(rows, keep, falls, { twos = () => '', chances = [1, 1, 1, 1, 1, 1] } = {}) {
+  let seed = 20261226, stay = 0, own = 0;
+  const bag = [...LETTERS].flatMap((c, t) => Array(chances[t]).fill(c)), draw = () => { seed = (seed * 48271) % 2147483647; return bag[seed % bag.length]; };
+  for (let n = 0; n < falls; n++) {
+    const g = rows.split('/').map(r => [...r]);   // a rune of now is a small letter, one that fell in is a capital one
+    let lost = 0, mine = 0;
+    for (let batch = 1; ; batch++) {
+      const at = (x, y) => (g[y] || [])[x], same = (a, b) => b !== undefined && a.toLowerCase() === b.toLowerCase(), gone = [];
+      for (let y = 0; y < 5; y++) for (let x = 0; x < 6; x++) {
+        const c = at(x, y), run = (dx, dy) => { let k = 0; while (same(c, at(x + dx * (k + 1), y + dy * (k + 1)))) k++; return k; };
+        if (Math.max(run(1, 0) + run(-1, 0), run(0, 1) + run(0, -1)) + 1 >= (twos(batch).includes(c.toLowerCase()) ? 2 : 3)) gone.push([x, y]);
+      }
+      if (!gone.length) break;
+      for (const [x, y] of gone) if (keep.some(t => same(LETTERS[t], g[y][x]))) { if (g[y][x] === g[y][x].toLowerCase()) lost++; else mine++; }
+      for (let x = 0; x < 6; x++) { const stays = g.map((r, y) => [r[x], y]).filter(([, y]) => !gone.some(([u, v]) => u === x && v === y)).map(([c]) => c); while (stays.length < 5) stays.unshift(draw().toUpperCase()); stays.forEach((c, y) => { g[y][x] = c; }); }
+    }
+    if (lost === 0) { stay++; if (mine) own++; }
+  }
+  return { stay: stay / falls, own: own / falls };
+}
+const near = (a, b, falls, what) => assert.ok(Math.abs(a - b) <= 0.01 + 4 * Math.sqrt(Math.max(b * (1 - b), 0.004) * 2 / falls), `${what}: ${a} and ${b}`);
+
+test('playFalls: the shares are those of a second count with other runes, and the same call gives the same answer', () => {
+  // the boards that five plans leave: the first batch clears, then new runes fall in
+  const left = ['lldhlw/lwhlhw/wwlhwg/dlhlwl/dfffwl', 'wfldfl/hlwflw/gflwfl/gdwflw/ghhwfd', 'wwldwd/fwhdgw/hdfhwg/fwfdfl/hffgdw', 'hhfgld/wfgldw/fgldwf/gldwfg/dddwfh', 'fhwfwd/fgwfhd/gghwlh/wwdldl/dfgggf'];
+  let between = 0;
+  for (const [n, rows] of left.entries()) for (const keep of [[HEART], [LIGHT, HEART], [FIRE]]) {
+    if (count(played(rows), keep[0])[0]) continue;   // (such a board is no plan for this type)
+    const mine = playFalls(board(rows), keep, { falls: 2000 }), again = fallsAgain(rows, keep, 2000), what = `${n} ${keep}`;
+    near(mine.stay / 2000, again.stay, 2000, `${what} stays`);
+    near(mine.own / 2000, again.own, 2000, `${what} new ones by themselves`);
+    assert.deepStrictEqual(playFalls(board(rows), keep, { falls: 2000 }), mine, 'one seed');
+    if (mine.stay > 0 && mine.stay < 2000) { between++; assert.notDeepStrictEqual(playFalls(board(rows), keep, { falls: 2000, seed: 3 }), mine); }
+  }
+  assert.ok(between >= 6, `${between} boards on which the falls decide`);
+});
+
+test('playFalls: a pair in twos, the chances of the types, and cells that clear nothing', () => {
+  const rows = 'lldhlw/lwhlhw/wwlhwg/dlhlwl/dfffwl', b = board(rows);
+  const share = (keep, options = {}) => playFalls(b, keep, { falls: 2000, ...options }).stay / 2000;
+  near(share([HEART], { twoMatch: [HEART] }), fallsAgain(rows, [HEART], 2000, { twos: () => 'h' }).stay, 2000, 'Hearts in twos');
+  const many = [1, 1, 1, 9, 1, 1];
+  near(share([LIGHT], { chances: many }), fallsAgain(rows, [LIGHT], 2000, { chances: many }).stay, 2000, 'nine times as many Lights');
+  assert.ok(share([LIGHT], { chances: many }) < share([LIGHT]) - 0.1);
+  assert.ok(share([LIGHT], { chances: [1, 1, 1, 0, 1, 1] }) > share([LIGHT]));
+  assert.strictEqual(share([LIGHT], { sealedColumns: [0, 1, 2, 3, 4, 5] }), 1);   // nothing clears in a sealed column
+  assert.strictEqual(share([LIGHT], { noSolvableTypes: [0, 1, 2, 3, 4, 5] }), 1);
+  assert.strictEqual(share([]), 1);
+});
+
+test('fallSign: the chance that new runes alone complete a line with a kept rune, and it goes with the played falls', () => {
+  const sign = (rows, keep, options = {}) => { const b = board(rows); return fallSign(b, keptLines(b, keep, options)); };
+  const near2 = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ${b}`);
+  near2(sign('....../....../wfgldw/fgldwf/gldwfg', [HEART]), 0);                        // no Heart on the board
+  near2(sign('....../w.wfgl/hfgldw/fgldwf/gldwfg', [HEART]), 0);                        // a Heart under a Water: no line through it is open
+  near2(sign('hhwfgl/wfgldw/fgldwf/gldwfg/ldwfgw', [HEART]), 0);                        // a pair, and no empty cell
+  near2(sign('..hwfg/wfgldw/fgldwf/gldwfg/ldwfgw', [HEART]), 1 / 36);                   // one Heart and two new cells beside it
+  near2(sign('.hhwfg/wfgldw/fgldwf/gldwfg/ldwfgw', [HEART]), 1 / 6);                    // a pair and one new cell
+  near2(sign('.hh.fg/wfgldw/fgldwf/gldwfg/ldwfgw', [HEART]), 1 - (5 / 6) * (5 / 6));    // a new cell on each side
+  near2(sign('.hhwfg/wfgldw/fgldwf/gldwfg/ldwfgw', [HEART], { sealedColumns: [0] }), 0);
+  near2(sign('.hwfgl/wfgldw/fgldwf/gldwfg/ldwfgw', [HEART], { twoMatch: [HEART] }), 1 / 6);
+  near2(sign('.hhwfg/wfgldw/fgldwf/gldwfg/ldwfgw', [WATER]), 0);
+});
+
+test('planWorth: combos less the price of the risk, in steps of 0.02', () => {
+  assert.deepStrictEqual([planWorth(5, 0), planWorth(5, 0.1), planWorth(5, 1), planWorth(5, 0.1001)], [5, 5 - 0.1 * BoardSimulator.keepPrice, 5 - BoardSimulator.keepPrice, 5 - 0.1 * BoardSimulator.keepPrice]);
+});
+
+test('among the plans that meet the demands the search takes one with a small risk', async () => {
+  const price = BoardSimulator.keepPrice, stays = [];
+  for (const [rows, keep] of [[OWNER, [LIGHT]], [ARENA, [DARK]], [ARENA, [WATER]]]) for (const p of [0, price]) {
+    BoardSimulator.keepPrice = p;
+    try {
+      const plan = await keeping(keep, () => new DoraSolver(board(rows), { beamWidth: 200, maxPath: 24, minFirstCombos: 2, rankCombosFirst: true }).solve()), batches = judged(rows, plan);
+      assert.ok(first(batches, 2) && count(batches, keep[0]).every(n => n === 0));
+      stays.push(fallsAgain(moved(rows, plan.path), keep, 1500).stay);
+    } finally { BoardSimulator.keepPrice = price; }
+  }
+  const mean = k => (stays[k] + stays[k + 2] + stays[k + 4]) / 3;
+  assert.ok(mean(1) > mean(0) + 0.1, `without the price ${stays.filter((_, i) => i % 2 === 0)}, with it ${stays.filter((_, i) => i % 2 === 1)}`);
+  // the price goes to the worker threads, and the merged plan says its worth
+  BoardSimulator.fallChances = [1, 2, 1, 1, 1, 1];
+  try {
+    started.length = 0;
+    const plan = await keeping([LIGHT], () => parallel.solveDoraParallel(board(OWNER), { beamWidth: 200, maxPath: 14, minFirstCombos: 2 }, 3));
+    assert.deepStrictEqual(started.map(d => [d.keepPrice, d.fallChances]), started.map(() => [price, [1, 2, 1, 1, 1, 1]]));
+    assert.ok(started.length === 3 && plan.worth <= plan.comboCount && plan.worth > plan.comboCount - price);
+  } finally { BoardSimulator.fallChances = [1, 1, 1, 1, 1, 1]; }
+});
+
 // ---- the program -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'keep-170-'));
 let files = 0;
@@ -197,10 +289,26 @@ test('autospin.js: the lines of a plan, the combo policy, and the numbers of com
     assert.match(text, /^\[TOS\] KEEP_RESULT=kept l ok$/m, what);
     assert.match(text, /^\[TOS\] DRY_RUN=1/m, what);
     assert.deepStrictEqual(lines(text, /ABORT|MISS|INFEASIBLE|WARNING/i), [], `${what}: turn.py refuses a log with these words`);
-    const batches = played(moved(OWNER, pathOf(text)));
+    const risk = /^\[TOS\] KEEP_RISK=l stays in (\d+)% of 400 falls \(combos (\d+)\); in \d+% new runes of the type clear by themselves/m.exec(text), after = moved(OWNER, pathOf(text));
+    assert.strictEqual(risk[2], /^\[TOS\] SOLVE .* combos=(\d+)/m.exec(text)[1], what);
+    near(Number(risk[1]) / 100 + 0.005, fallsAgain(after, [LIGHT], 600).stay, 400, `${what}: the share of the line`);
+    assert.doesNotMatch(text, /\bsafe/i);
+    const batches = played(after);
     assert.deepStrictEqual([count(batches, LIGHT).filter(n => n > 0), batches.length > 0, demand(batches)], [[], true, true], what);
   }
   assert.deepStrictEqual(lines(run(OWNER), /KEEP/), []);   // without the option no line speaks of it
+  // the policy compares its steps by the combos and the share (planWorth), and takes the best one
+  const steps = [...texts[1].matchAll(/POLICY step (\d+) .* result=met first=\d+ combos=(\d+) moves=\d+ stays=(\d+)% /g)].map(m => [m[1], planWorth(+m[2], 1 - +m[3] / 100)]);
+  assert.ok(steps.length > 0);
+  const chosen = /POLICY chosen step (\d+) /.exec(texts[1])[1];
+  assert.strictEqual(steps.find(s => s[0] === chosen)[1], Math.max(...steps.map(s => s[1])), JSON.stringify(steps));
+  // the chances of the types are a parameter: with many Lights the same plan keeps them less often
+  const line = chances => /KEEP_RISK=l stays in (\d+)% .*/.exec(run(OWNER, '--keep=l', '--max-moves=12', ...(chances ? [`--fall-chances=${chances}`] : [])));
+  const [equal, many, none] = [line(''), line('1,1,1,20,1,1'), line('1,1,1,0,1,1')];
+  assert.ok(+many[1] < +equal[1] && +none[1] >= +equal[1], [equal, many, none].map(m => m[1]).join(' '));
+  assert.match(equal[0], /each type falls equally often here, a team can change that$/);
+  assert.match(many[0], /the chances of the types: 1,1,1,20,1,1$/);
+  for (const wrong of ['1,1,1', '0,0,0,0,0,0', '1,1,1,1,1,x', '1,1,1,1,1,1,1']) assert.deepStrictEqual(lines(run(OWNER, '--keep=l', `--fall-chances=${wrong}`), /SOLVE|DRY_RUN/), [], wrong);
 });
 
 test('autospin.js: all six types are answered at once, and a set that leaves too few runes is a proof by count', () => {

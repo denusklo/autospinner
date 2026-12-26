@@ -100,7 +100,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var cleared: String? = null // the line of the rules that ended with that battle, until the next wave begins
     private var news: String? = null // the line about the strategy with which the wave of now begins: for the next view in IDLE, one time
     private var icon: String? = null // "no rule": the label of the enemy icon for which the user said it, while it counts. It is what the service has (`s.icon`) after each wave step of the app
-    private var stale = false // the app dropped the word, and the service can still have it: the service forgets it at the next wave step, and no plan is asked before that step
+    private var stale = false // the app dropped the word, and the service can still have it: the service forgets it at the next wave step, and no plan on a new picture is asked before that step
     private var gone = false // the word was dropped, and no view at rest has said it yet
     private var doubtful = false // auto: a live picture of this plan was refused with a code that doubts the enemy, and the service asked for one more. Only a GO for a later picture takes this doubt away
     private var flags = emptyMap<String, String>() // the rules of this wave, as the service has them
@@ -789,12 +789,13 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         board.forget() // the finger moved, or can have moved: the board is another one, and no rune of the owner is proposed for it
         val sure = played is Played.Sent && played.downMs in asked..downBefore && played.upMs >= played.downMs
         if (sure) owed = Report(p.id, "sent", (played as Played.Sent).let { it.upMs - it.downMs })
-        val word = icon
         val said = watch()
         if (closed(said)) return null
         if (!sure) rest("Look at the game: the touch is not sure", stopOf(said.auto), look = true)
         else if (auto && !(said.auto?.mayContinue == true && said.same)) rest("Auto stopped: ${said.auto?.reason ?: said.why.joinToString(". ")}", stopOf(said.auto), look = true)
-        else if (word != icon) rest("Look at the game. ${said.why.joinToString(". ")}", look = true) // preview: this move took the word away. The next plan needs the step of a tap on Plan
+        // Preview: the word went with this move, or before it with this plan on the screen (the PC named another icon; issue #108). The service still has it, and a plan by itself would not ask about the
+        // enemy. The next plan needs the step of a tap on Plan
+        else if (stale) if (said.same) rest(NEXT_PATH) else rest("Look at the game. ${said.why.joinToString(". ")}", look = true)
         else return Next(if (said.same) said.frame else null)
         return null
     }
@@ -1025,6 +1026,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val YOUR_RUNES = "Your runes:" // the first words of the warning of the service about them (PROTOCOL-NOTES-BOARD, section 5)
         const val TO_CHECK = "to check (" // in the warning about rules that are open, in front of their line: "the rules of this wave are to check (never: ...): ...", or shorter (`_rules_warning` in bridge/core.py)
         const val RULES_SET = "$STRATEGY set. Tap Plan or Auto"
+        const val NEXT_PATH = "The move was played. Tap Plan for the next path"
         const val CHECK_RULES = "Check it: tap $STRATEGY" // behind `strategy?` in the head. Short: with the longest line of the rules (40 characters), a first live use and the combos it is still whole on the bar
         const val TAP_CHOICES = "tap the choices. Then Use"
         const val NOT_KNOWN = "$STRATEGY: not known. Tap $STRATEGY"

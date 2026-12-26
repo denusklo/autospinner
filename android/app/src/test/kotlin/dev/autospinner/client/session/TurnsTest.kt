@@ -1126,6 +1126,22 @@ class TurnsTest {
             }, yes, autoKey)
         }
         assertEquals(listOf("unknown", null, null), rig.said())
+        // Issue #108: the user plays the path that stayed. The move is clean, and the service still has the older "no rule": a plan by itself would come without a question if the PC cannot name the icon
+        // again. So the app rests, and Plan makes the step at which the service forgets the word
+        val played = script(*word, "plan" to asks, "ticket" to TICKET, "confirm" to GO_ON, "result" to SAME, "session/wave" to WAVE, "plan" to PLAN, "session/stop" to "{}") {
+            run(start(emptyMap()), plan, enemy, yes, plan, { v ->
+                assertEquals(listOf(Phase.READY, true), listOf(v.phase, v.dropped))
+                Tap.Go(v.plan!!.id)
+            }, { v ->
+                assertEquals(listOf(Phase.IDLE, false, false, "The move was played. Tap Plan for the next path"), listOf(v.phase, v.look, v.auto, v.text))
+                Tap.Plan
+            }, { v ->
+                assertEquals("the PC cannot name the icon, and the question is back", listOf(Phase.READY, "unknown"), listOf(v.phase, v.read?.iconRead))
+                Tap.End
+            })
+        }
+        assertEquals(listOf("unknown", null), played.said())
+        assertEquals(1, played.plays.size)
         // the same in auto. The service of today refuses there (`enemy_rule`); if it ever only warns, auto still does not play a plan for which the service asks
         val inAuto = script(*word, "session/wave" to STEPPED, "plan" to asks.replace("\"auto\": null", GOES), "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") {
             run(start(emptyMap()), plan, *auto, { v ->
@@ -1973,7 +1989,33 @@ class TurnsTest {
     }
 
     @Test
-    fun `a lost not_sent is said before the next plan`() {
+    fun `a Stop cuts the wave step of Auto and of Plan - no plan follows, and nobody knows the mode of the service then`() {
+        // Issue #108: a version in which these two steps were not cut passed all tests. The step has no answer here, so without the cut the call ends at its limit (`timeout`)
+        fun Rig.stopped(what: String) = { v: View ->
+            assertEquals("$what: ${v.text}", listOf(Phase.IDLE, "stopped", false), listOf(v.phase, v.code, v.auto))
+            assertEquals(what, "session/wave", service.calls.last())
+            Tap.Plan
+        }
+        fun asks(v: View): Tap = Tap.End.also { assertEquals(listOf(Phase.ASKING, "Still wave 1? Yes makes a plan"), listOf(v.phase, v.text)) }
+        lateinit var rig: Rig
+        fun silent() = Act.Silence.also { assertTrue(rig.turns.tap(Tap.Stop)) }
+        // Auto from rest
+        rig = Rig { i, _ -> if (i == 0) Act.Answer(200, START) else if (i == 1) silent() else Act.Answer(200, "{}") }
+        rig.use {
+            rig.run(start(), autoKey, rig.stopped("Auto"), ::asks)
+            assertEquals(listOf("session/start", "session/wave", "session/stop"), rig.service.calls)
+        }
+        // Plan, while the service is still in auto
+        rig = Rig { i, _ -> listOf(START, STEPPED, GONE).getOrNull(i)?.let { Act.Answer(200, it) } ?: if (i == 3) silent() else Act.Answer(200, "{}") }
+        rig.use {
+            rig.run(start(), autoKey, plan, rig.stopped("Plan"), ::asks)
+            assertEquals(listOf("auto-wave", "preview"), rig.service.seen.filter { it.call == "session/wave" }.map { it.fields["mode"] })
+            assertEquals("no plan after the Stop", listOf("session/start", "session/wave", "plan", "session/wave", "session/stop"), rig.service.calls)
+        }
+    }
+
+    @Test
+    fun `a lost not_sent is said before the next plan - in auto before the wave step that goes back to preview`() {
         val rig = script(*opening, "result" to "!", "result" to NOT_SENT, "plan" to PLAN, "session/stop" to "{}") {
             played = { Played.NotSent("x") }
             run(start(), plan, go, plan)
@@ -1985,6 +2027,13 @@ class TurnsTest {
             onView = { if (it.phase == Phase.MOVING) throw IllegalStateException() }
             run(start(), plan, go, plan)
         }.noTouch()
+        // the service is in auto: the wave step comes before the plan, and the service hears it before that step
+        val auto = script("session/start" to START, "session/wave" to STEPPED, "plan" to PLANNED, "ticket" to TICKET, "confirm" to GO_ON, "result" to "!", "result" to NOT_SENT, "session/wave" to WAVE, "plan" to PLAN, "session/stop" to "{}") {
+            played = { Played.NotSent("x") }
+            run(start(), autoKey, plan)
+        }
+        assertEquals(listOf("not_sent", "not_sent"), auto.touches())
+        assertEquals(Phase.READY, auto.last.phase)
     }
 
     @Test

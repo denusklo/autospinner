@@ -299,26 +299,26 @@ def enemy_text(t):
 
 
 def enemy_text_icon(t):
-    """Order 132, the arena: the user said `no rule`, and the PC reads the icon as a rule. The service goes on in auto-wave without this rule (core._icon: a named defender). The app must stop there."""
+    """Order 132, the arena: the user said `no rule`, and the PC reads the icon as a rule. Since order 138 the service itself asks then: the preview plan has the warning with the rule, and auto-wave refuses
+    (`enemy_rule`). Before, it went on without this rule, and only the app stopped there."""
     shot = lambda: raw(with_icon(filled(80, arena=True), 'combo5'))   # noqa: E731
     t.start(flags={})
     assert t.plan(shot())['refused']['code'] == 'read_defender'
     assert t.step('same', frames=[shot()], defender='unlisted', device=DEVICE)['read']['icon'] == 'combo_floor:5'
     plan = t.plan(shot())
-    assert (plan['enemy_icon'], plan['warnings']) == ('combo_floor:5', []), plan
+    assert plan['enemy_icon'] == 'combo_floor:5' and [w.startswith('the enemy icon reads `combo_floor:5` (its rule: --total-combos=5+) ') for w in plan['warnings']] == [True], plan
     t.step('same', 'auto-wave')
-    plan = t.plan(shot())
-    assert plan['auto']['may_continue'] and plan['enemy_icon'] == 'combo_floor:5', plan
+    assert t.plan(shot())['refused']['code'] == 'enemy_rule'
     t.say('session/stop')
 
 
-def enemy_bar(before, after, sub):
+def enemy_bar(before, after, sub, wave='same'):
     """Order 132 round 2: `no rule` is the word about ONE HP bar of the enemy. A move after which the bar is SUB (`ended`: the next bar; `unknown`: full before and after) ends auto. The next step into
-    auto-wave does not say the word again, and the service asks again."""
+    auto-wave does not say the word again, and the service asks again. WAVE: since order 138 a bar that ended can also be a new enemy (`unknown`)."""
     def scene(t):
         t.auto()
         said = t.move(t.plan(raw(filled(before))), raw(filled(before)), raw(filled(after), other()))
-        assert (said['wave'], said['sub_wave'], said['auto']['may_continue']) == ('same', sub, False), said
+        assert (said['wave'], said['sub_wave'], said['auto']['may_continue']) == (wave, sub, False), said
         t.step('same', 'auto-wave')
         assert t.plan(raw(filled(after), other()))['refused']['code'] == 'enemy_rule'
         t.say('session/stop')
@@ -547,7 +547,7 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               auto_board_same=auto_end(lambda: raw(filled(60))), auto_text=auto_text, auto_refused=auto_refused, board_changed=board_changed, too_old=too_old, not_sent=not_sent, uncertain=uncertain,
               full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
-              enemy_bar_ended=enemy_bar(80, 99, 'ended'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
+              enemy_bar_ended=enemy_bar(80, 99, 'ended', 'unknown'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
               auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, enemy_off=enemy_off,
               enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, rules=rules)
 

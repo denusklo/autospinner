@@ -136,16 +136,16 @@ class EnemyReadOffTest {
     }
 
     @Test
-    fun `a new start takes the switch of its own settings - after OFF the arena stops auto again on an icon with a rule, and the first line is the one of before`() {
+    fun `a new start takes the switch of its own settings - after OFF the arena asks again for the rule of an icon, auto stops there, and the first line is the one of before`() {
         val on = recorded("enemy_text_icon")
         val rig = play(listOf(OFF) + on, start, { _ -> Tap.Start(Settings()) }, { v ->
             assertEquals("Wave 1", v.text)
             Tap.Plan
         }, enemy, yes, plan, { v ->
-            assertTrue(v.text, v.text.endsWith("The enemy icon reads `combo_floor:5`: does the path obey its rule?"))
+            assertTrue(v.text, "The enemy icon reads `combo_floor:5`: does the path obey its rule?" in v.text)
             Tap.Auto
         })
-        assertEquals(listOf(Phase.IDLE, "icon_rule"), listOf(rig.last.phase, rig.last.code))
+        assertEquals(listOf(Phase.IDLE, "enemy_rule"), listOf(rig.last.phase, rig.last.code))
         assertEquals(0, rig.plays.size)
         assertFalse("ON is never said: a service from before the switch would refuse the field", "enemy_read" in rig.service.seen[1].fields)
     }

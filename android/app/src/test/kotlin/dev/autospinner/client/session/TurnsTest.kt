@@ -129,10 +129,10 @@ class TurnsTest {
 
     @Test
     fun `auto stops - an HP bar that ended, a bar that cannot be read, a board that did not change`() {
-        for ((scene, why) in listOf("auto_bar_ended" to "Auto stopped: the enemy HP bar is ended", "auto_bar_unreadable" to "Look at the game. ", "auto_board_same" to "Auto stopped: the board did not change")) {
+        for ((scene, why) in listOf("auto_bar_ended" to "Look at the game. the wave is unknown: an enemy HP bar ended", "auto_bar_unreadable" to "Look at the game. ", "auto_board_same" to "Auto stopped: the board did not change")) {
             val rig = play(scene, start(emptyMap()), plan, *auto)
             assertEquals(1, rig.plays.size)
-            assertEquals(if (scene == "auto_bar_unreadable") Phase.UNSURE else Phase.IDLE, rig.last.phase)
+            assertEquals(if (scene == "auto_board_same") Phase.IDLE else Phase.UNSURE, rig.last.phase) // since order 138 a bar that ended can also be a new enemy
             assertTrue(rig.last.text, rig.last.text.startsWith(why))
             assertTrue(rig.last.look)
             assertTrue("$scene: the word about the enemy does not count any more", rig.last.dropped)
@@ -744,16 +744,15 @@ class TurnsTest {
     }
 
     @Test
-    fun `the arena - the user said no rule, and the PC reads a rule from the icon - preview says it, and auto stops before the ticket`() {
-        val said = "The enemy icon reads `combo_floor:5`: "
+    fun `the arena - the user said no rule, and the PC reads a rule from the icon - the service asks for this rule, in preview beside the path, and in auto before a plan`() {
+        // Since order 138 the service itself asks (recorded). An older one went on without the rule: then the app stops by itself, `a read whose answer is lost ...` below
         val rig = play("enemy_text_icon", start(emptyMap()), plan, enemy, yes, plan, { v ->
-            assertEquals(Phase.READY, v.phase)
-            assertTrue(v.text, v.text.endsWith(". ${said}does the path obey its rule?"))
+            assertEquals(listOf(Phase.READY, mapOf("--total-combos" to "5+")), listOf(v.phase, v.read?.flags))
+            assertTrue(v.text, v.text.endsWith(". The enemy icon reads `combo_floor:5`: does the path obey its rule?. The enemy icon reads `combo_floor:5`. Auto needs Enemy read first"))
             Tap.Auto
         })
         rig.noTouch()
-        assertEquals(listOf(Phase.IDLE, "icon_rule", true, false, null), listOf(rig.last.phase, rig.last.code, rig.last.look, rig.last.auto, rig.last.read))
-        assertEquals("${said}auto does not play it after `no rule`. Plan, and look at each path", rig.last.text)
+        assertEquals(listOf(Phase.IDLE, "enemy_rule", true, false, mapOf("--total-combos" to "5+")), listOf(rig.last.phase, rig.last.code, rig.last.look, rig.last.auto, rig.last.read?.flags))
     }
 
     @Test
@@ -784,7 +783,8 @@ class TurnsTest {
                     assertTrue(v.text, "The enemy icon reads `clear_all:f`: does the path obey its rule?" in v.text)
                     Tap.Auto
                 })
-                assertEquals(how, listOf(Phase.IDLE, "icon_rule"), listOf(rig.last.phase, rig.last.code))
+                assertEquals(how, listOf(Phase.IDLE, "icon_rule", true, false), listOf(rig.last.phase, rig.last.code, rig.last.look, rig.last.auto))
+                assertEquals("The enemy icon reads `clear_all:f`: auto does not play it after `no rule`. Plan, and look at each path", rig.last.text)
                 assertEquals(how, listOf("session/start", "plan", "session/wave", "session/wave", "plan", "session/wave", "plan", "session/stop"), rig.service.calls)
                 rig.noTouch()
             }
@@ -914,13 +914,14 @@ class TurnsTest {
 
     @Test
     fun `the next HP bar of the same enemy - no rule does not count any more, Auto says nothing about the enemy, and the service asks again`() {
-        // review 132, case (a), with the real service: `wave: same` with `sub_wave: ended` (the next bar) and `unknown` (a bar that was full before and after)
-        for ((scene, why) in listOf("enemy_bar_ended" to "the enemy HP bar is ended", "enemy_bar_unknown" to "the enemy HP bar is unknown")) {
+        // review 132, case (a), with the real service: a bar that ended (since order 138 it can also be a new enemy: `wave: unknown`), and `wave: same` with a bar that was full before and after
+        for ((scene, phase, why) in listOf(Triple("enemy_bar_ended", Phase.UNSURE, "Look at the game. the wave is unknown: an enemy HP bar ended"), Triple("enemy_bar_unknown", Phase.IDLE, "Auto stopped: the enemy HP bar is unknown"))) {
+            val again = if (phase == Phase.UNSURE) arrayOf(autoKey, yes) else arrayOf(autoKey) // in UNSURE the tap on Auto asks "Still wave 1?" first
             val rig = play(scene, start(emptyMap()), plan, *auto, { v ->
-                assertEquals(scene, listOf(Phase.IDLE, true, true, null), listOf(v.phase, v.dropped, v.look, v.read))
-                assertTrue(v.text, v.text.startsWith("Auto stopped: $why"))
-                Tap.Auto
-            }) {
+                assertEquals(scene, listOf(phase, true, true, null), listOf(v.phase, v.dropped, v.look, v.read))
+                assertTrue(v.text, v.text.startsWith(why))
+                again[0](v)
+            }, *again.drop(1).toTypedArray()) {
                 onView = { if (it.dropped) assertFalse("nothing to answer before the service asks", turns.tap(Tap.Enemy)) }
             }
             assertEquals(scene, listOf("unknown", "unknown", null), rig.said())

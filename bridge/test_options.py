@@ -437,7 +437,9 @@ class Choices(unittest.TestCase):
             self.assertEqual(rules.typed(flags), typed)
         self.assertEqual(rules.check_flags({'--prefer': 'dark'}), {'--prefer': 'dark'})   # a call with the option of spin.sh: as it was sent
         self.assertEqual(rules.typed({'--prefer': 'w', '--clear-all': 'f,most'}), {'--prefer': 'w,f'})
-        self.assertEqual(rules.offer({'--prefer': 'w,f', '--clear-all': 'd'})['--clear-all'], 'd')
+        for both in ({'--prefer': 'w,f', '--clear-all': 'd'}, {'--clear-all': 'd', '--prefer': 'w,f'}, {'--keep': 'l', '--first-wave-no': 'd'}, {'--first-wave-no': 'd', '--keep': 'l'}):
+            self.assertEqual(rules.offer(both), both)   # a row has one value: no demand is lost
+        self.assertEqual(rules.offer({'--prefer': 'w,f', '--first-wave-no': 'd', '--first-combos': '5+'}), {'--clear-all': 'w,f,most', '--keep': 'd,first', '--first-combos': '5+'})
         self.assertFalse(rules.covers({'--clear-all': 'f,most'}, ['--clear-all=f']))   # a wish does not hold the demand of an enemy
         self.assertTrue(rules.covers({'--clear-all': 'f'}, ['--clear-all=f']))
         for wrong, phone in (({'--clear-all': 'most'}, "Mark the colours too: 'most' says only how many runes of them."), ({'--clear-all': 'w,f,most', '--keep': 'f'}, "One colour cannot be in 'Clear a colour' and in 'Never clear'."),

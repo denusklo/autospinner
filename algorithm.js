@@ -170,6 +170,7 @@ function keepOk(sim, types) {
 // recorded boards of phone/convert-start.js settled too). A pair of kept Fires beside a cell that gets a new rune clears with ONE new Fire, a single one needs two.
 const FALL_SEED = 170;                    // one seed: the same board gives the same answer on every machine, and two plans are compared with the same runes
 const FALL_STEER = 0.25;                  // the share of the risk that steers the beam. The whole of it decides between plans only: in the beam it would cost the numbers of combos that the wave asks for
+const WISH_PAIRS = 1;                     // --prefer: what two wished runes side by side are worth to the beam (a group that clears needs them first). They rank no plan
 const SEARCH_FALLS = 200, POOL = 32;      // the last choice of a search: its best plans, each with so many played falls (2.5 microseconds for one)
 function fallRandom(seed) {
   let a = seed >>> 0;
@@ -1492,7 +1493,7 @@ BoardSimulator.keepPrice = 5;
  * search and ranks its plans while it is set: autospin.js plans without it first, so no wave loses its path to the wish. preferPrice: what one such rune is worth, in combos (measured: the report).
  */
 BoardSimulator.prefer = null;
-BoardSimulator.preferPrice = 0.2;
+BoardSimulator.preferPrice = 1;
 BoardSimulator.fallChances = [1, 1, 1, 1, 1, 1];
 
 /** `clear_all`, `keep_one`, `keep:N`, `clear_none` -> the rule object, or null for an invalid text. */
@@ -2015,6 +2016,8 @@ class DoraSolver {
     // Work order 170 (--keep): the same for the whole move. Each kept rune that clears, in whichever batch, costs more than the combo that it is part of brings.
     const keepOkLocal = keepOk(sim, this.keepTypes);
     if (!keepOkLocal) steer -= this.keepTypes.reduce((n, t) => n + sim.totalClearedByType[t], 0) * this.tunable.firstComboSteer * 2;
+    // Work order 170 (--prefer): the runes that clear are in the weight; here the way to them.
+    if (this.prefer !== null) steer += this.pairPotential(board, this.prefer.types) * WISH_PAIRS;
     // Steer toward the --first-wave-have demand: reward each listed
     // type's FIRST rune cleared in wave 1 (only the first — once a
     // type is satisfied, more of it is no better for THIS demand),

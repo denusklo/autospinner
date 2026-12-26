@@ -47,7 +47,7 @@ const sum = list => list.reduce((n, v) => n + v, 0);
 
 test('the worth of a plan: its combos, and the price of each wished rune that clears', () => {
   const price = BoardSimulator.preferPrice;
-  assert.ok(price > 0 && price < 1);
+  assert.ok(price > 0);
   assert.deepStrictEqual([planWorth(6, 0), planWorth(6, 0, 5), planWorth(6, 0.1, 5)], [6, Math.round((6 + 5 * price) * 50) / 50, Math.round((6 + 5 * price - 0.1 * BoardSimulator.keepPrice) * 50) / 50]);
   // three Woods clear, then three Hearts: the whole move, or the first batch only
   const b = new Board(6, 5);

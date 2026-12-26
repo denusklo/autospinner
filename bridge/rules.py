@@ -121,9 +121,10 @@ def demands(flags):
 
 def offer(flags):
     """FLAGS ({name: text}) as the service offers them to a client: the form of the rows of the panel (`--first-wave-no=d` is `--keep=d,first` there, `--prefer=w` is `--clear-all=w,most`), so that the panel
-    can show a rule that the client took over."""
+    can show a rule that the client took over. A row has ONE value: when FLAGS have the option of the row too, the other one keeps its own name, and no demand is lost."""
     rows = {'--first-wave-no': ('--keep', 'first'), '--prefer': ('--clear-all', 'most')}
-    return {rows[name][0] if name in rows else name: f'{value},{rows[name][1]}' if name in rows else value for name, value in flags.items()}
+    moved = {name: rows[name] for name in flags if name in rows and rows[name][0] not in flags}
+    return {moved[name][0] if name in moved else name: f'{value},{moved[name][1]}' if name in moved else value for name, value in flags.items()}
 
 
 def check_flags(flags):

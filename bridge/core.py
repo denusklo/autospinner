@@ -1256,7 +1256,7 @@ class Bridge:
         out = []
         for option in self.solved or []:
             key, _, value = option.partition('=')
-            if key in ('--spin-frame', '--dry', '--raw-board-log'):
+            if key in ('--spin-frame', '--dry', '--raw-board-log', '--worth-rungs'):   # (work order 170: the last one says which part of a search a step of the climb is)
                 continue
             floor = key == '--first-combos' and value != own.get(key, merged.get(key))   # work order 166: a floor that nobody typed (the user said another one, `max`, or none)
             source = (self._floor_source(value, merged) if floor else

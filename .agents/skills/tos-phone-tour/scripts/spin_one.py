@@ -502,17 +502,17 @@ def first_batch_options(options):
     return rest, least, lines
 
 
-def first_batch_search(solve, floor, until):
+def first_batch_search(solve, floor, until, wish=False):
     """The plan with the most first-batch combos that a climb finds before the time UNTIL (time.monotonic). SOLVE(options, seconds) runs the solver once with more options, for SECONDS at most, and returns
     the finished process (its output as bytes); subprocess.TimeoutExpired when the time ended it. FLOOR: the floor of the user (never undercut), or 0.
 
     The rules of the wave ALONE come first (work order 166; with FLOOR: that floor), then upward: one more than the last plan has, until no path meets it, every rune that can form a group is used, or
     the time is over. So a wave whose rules cost the whole search gets its path at once, and a wave without a path costs ONE search (before: the floors 5, 4 and 3 came first and cost the whole budget
     each, 44.5 s with the second pass of the service). A higher floor that the time ends takes nothing away: the best plan so far is played. A first search that the time ends raises TimeoutExpired.
-    Work order 170: with a wish (--prefer) a plan with fewer combos and more of the wished runes can be the better one (plan_replay.wish_worth). Then the plan that is worth the most is played, and of two
-    that are worth the same the later one. Without a wish that is the last plan of the climb.
+    WISH (work order 170): the wave has a wish (--prefer). The climb knows nothing of it, so it takes no longer. After it ONE more search looks for a plan with more of the wished runes (its worth rungs alone,
+    with the floor of the user), and that plan is taken when it is worth more: fewer combos and more of these runes can be the better plan (plan_replay.wish_worth).
     Returns (the process of the best plan, or of the only try; one line)."""
-    best, got, worth, taken, said, everywhere = None, floor - 1, 0, 0, [], [(x, y) for y in range(5) for x in range(6)]
+    best, got, said, everywhere, more = None, floor - 1, [], [(x, y) for y in range(5) for x in range(6)], ['--worth-rungs=off'] if wish else []
     while True:
         left = until - time.monotonic()
         if best is not None and left < SEARCH_LEAST_S:
@@ -520,7 +520,7 @@ def first_batch_search(solve, floor, until):
             break
         least = got + 1
         try:
-            done = solve([f'--first-combos={least}+'] if least else [], max(left, SEARCH_LEAST_S))
+            done = solve([f'--first-combos={least}+', *more] if least else more, max(left, SEARCH_LEAST_S))
         except subprocess.TimeoutExpired:
             if best is None:
                 raise
@@ -538,15 +538,22 @@ def first_batch_search(solve, floor, until):
                 said.append(f'{least}+ is not possible' if 'NOT_FOUND by count' in text else f'{least}+ not found' + (' in the time' if 'stopped_by=time' in text else ''))
             break
         said.append(f'{least}+ gave {got}' if least else f'the rules alone gave {got}')
-        now, letters = got + plan_replay.wish_worth(text), list(special_cells.plan_letters(text).values())
-        if best is None or now >= worth:
-            best, worth, taken = done, now, got
+        best, worth, letters = done, got + plan_replay.wish_worth(text), list(special_cells.plan_letters(text).values())
         two = plan_replay.twos_in(1, plan_replay.twos(text), plan_replay.kind(text))   # work order 168: a colour that clears in twos in the first batch makes a combo of two runes
         if letters and got >= sum(letters.count(c) // plan_replay.need(c, two) for c in set(letters)):
             said.append('every group of the board')
             break
-    if best is not None and taken < got:
-        said.append(f'the path with {taken} clears more of the wished runes')
+    if wish and got >= max(floor, 0) and until - time.monotonic() >= SEARCH_LEAST_S:   # (without a plan of the climb there is nothing to improve)
+        try:
+            done = solve([*([f'--first-combos={floor}+'] if floor else []), '--worth-rungs=only'], until - time.monotonic())
+            text = (done.stdout or b'').decode('utf-8', 'replace')
+            turn.parse_plan(done.returncode, text, frozen=everywhere, shielded=everywhere)
+            first = int(re.search(r'^\[TOS\] SOLVE .*\bfirst=(\d+)', text, re.M)[1])
+            if first + plan_replay.wish_worth(text) > worth:
+                best = done
+                said.append(f'the path with {first} clears more of the wished runes')
+        except (subprocess.TimeoutExpired, turn.Stop, RuntimeError, TypeError):
+            pass   # a wish: the plan of the climb stays
     return best, 'Grid: the most first-batch combos: ' + ', '.join(said)
 
 
@@ -715,7 +722,7 @@ def _run(folder, name, flags):
         else:   # work order 164: the most first-batch combos; the log of the move is the one of the plan that is played
             picture = turn.frame_input(frame)
             until = min(expires, time.monotonic() + SEARCH_S if SEARCH_UNTIL is None else SEARCH_UNTIL)
-            result, line = first_batch_search(lambda more, seconds: subprocess.run([*cmd, *more], input=picture, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=seconds), floor, until)
+            result, line = first_batch_search(lambda more, seconds: subprocess.run([*cmd, *more], input=picture, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=seconds), floor, until, wish=any(o.startswith('--prefer=') for o in options))
             out.write(result.stdout or b'')
             print(line, flush=True)
             with (folder/'actions.log').open('a', encoding='utf-8') as note:

@@ -281,26 +281,36 @@ class Prefer(unittest.TestCase):
     def test_the_green_grid(self):
         self.assertEqual(spin_one.prefer_first_batch(['--prefer=w', '--keep=f']), ['--prefer=w', '--keep=f', '--prefer-when=first'])
         self.assertEqual(spin_one.prefer_first_batch(['--keep=f']), ['--keep=f'])
+        self.assertIn("floor, until, wish=any(o.startswith('--prefer=') for o in options))", (HERE / 'spin_one.py').read_text(encoding='utf-8'))
         self.assertIn('first_batch_options(prefer_first_batch(keep_first_batch(options)))', (HERE / 'spin_one.py').read_text(encoding='utf-8'))
 
-        def climb(plans, late=()):   # {floor: (combos of the first batch, wished runes)}; LATE: the floors whose search the time ends
-            board = '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(NAME[c] for c in row) for y, row in enumerate(OWNER.split('/')))
+        def climb(plans, wished=None, late=(), left=60):   # PLANS: {floor: combos of the first batch}, WISHED: {the same: runes of the wish, 'rungs': (combos, runes) of the last search}; LATE: what the time ends
+            board, asked = '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(NAME[c] for c in row) for y, row in enumerate(OWNER.split('/'))), []
 
             def solve(options, seconds):
-                least = int(re.search(r'\d+', options[0])[0]) if options else 0
+                asked.append(' '.join(options))
+                least = 'rungs' if '--worth-rungs=only' in options else next((int(o[15:-1]) for o in options if o.startswith('--first-combos=')), 0)
                 if least in late:
                     raise subprocess.TimeoutExpired('node', seconds)
-                got = plans.get(least)
-                if got is None:
+                first, runes = (wished or {}).get('rungs', (None, 0)) if least == 'rungs' else (plans.get(least), (wished or {}).get(least, 0))
+                if first is None:
                     return subprocess.CompletedProcess([], 0, b'[TOS] ABORT=first-combos first=1\n')
-                wish = f'\n[TOS] PREFER=Light (a wish; one of them is worth 0.5 of a combo, and no plan is refused for it)\n[TOS] PREFER_RESULT=l {got[1]} of 10 (first batch {got[1]}) ok' if got[1] is not None else ''
-                return subprocess.CompletedProcess([], 0, f'{board}{wish}\n[TOS] SOLVE ms=1 first={got[0]} combos=9\n[TOS] PATH=0,0 1,0\n[TOS] DRY_RUN=1 (no touch sent)\n'.encode())
-            done, line = spin_one.first_batch_search(solve, 0, spin_one.time.monotonic() + 60)
-            return int(re.search(rb'first=(\d)', done.stdout)[1]), line.partition(': ')[2].partition(': ')[2]
-        self.assertEqual(climb({0: (5, None), 6: (6, None)}), (6, 'the rules alone gave 5, 6+ gave 6, 7+ not found'))          # without a wish: the most combos, as before
-        self.assertEqual(climb({0: (5, 9), 6: (6, 3)}), (5, 'the rules alone gave 5, 6+ gave 6, 7+ not found, the path with 5 clears more of the wished runes'))   # six more Lights are worth more than one combo
-        self.assertEqual(climb({0: (5, 4), 6: (6, 3)}), (6, 'the rules alone gave 5, 6+ gave 6, 7+ not found'))
-        self.assertEqual(climb({0: (5, 9), 6: (6, 3), 7: (7, 2)}, late=(7,)), (5, 'the rules alone gave 5, 6+ gave 6, 7+ not found in the time, the path with 5 clears more of the wished runes'))   # work order 166: the time ends the climb and takes nothing away
+                wish = f'\n[TOS] PREFER=Light (a wish; one of them is worth 0.5 combos, and no plan is refused for it)\n[TOS] PREFER_RESULT=l {runes} of 10 (first batch {runes}) ok' if wished is not None else ''
+                return subprocess.CompletedProcess([], 0, f'{board}{wish}\n[TOS] SOLVE ms=1 first={first} combos=9\n[TOS] PATH=0,0 1,0\n[TOS] DRY_RUN=1 (no touch sent)\n'.encode())
+            floor = next(iter(plans))
+            done, line = spin_one.first_batch_search(solve, floor, spin_one.time.monotonic() + left, wish=wished is not None)
+            found = re.search(rb'first=(\d) combos', done.stdout)
+            return found and int(found[1]), line.partition(': ')[2].partition(': ')[2], asked
+        self.assertEqual(climb({0: 5, 6: 6}), (6, 'the rules alone gave 5, 6+ gave 6, 7+ not found', ['', '--first-combos=6+', '--first-combos=7+']))   # without a wish: as before
+        steps = ['--worth-rungs=off', '--first-combos=6+ --worth-rungs=off', '--first-combos=7+ --worth-rungs=off', '--worth-rungs=only']
+        more = 'the rules alone gave 5, 6+ gave 6, 7+ not found'
+        self.assertEqual(climb({0: 5, 6: 6}, {0: 4, 6: 3, 'rungs': (5, 9)}), (5, f'{more}, the path with 5 clears more of the wished runes', steps))   # 5 + 9 / 2 against 6 + 3 / 2
+        self.assertEqual(climb({0: 5, 6: 6}, {0: 4, 6: 3, 'rungs': (5, 5)}), (6, more, steps))    # as much: the plan of the climb
+        self.assertEqual(climb({0: 5, 6: 6}, {0: 4, 6: 3}), (6, more, steps))                     # the last search has no plan
+        self.assertEqual(climb({0: 5, 6: 6}, {0: 4, 6: 3, 'rungs': (5, 9)}, late=('rungs',)), (6, more, steps))   # or no time: a wish takes nothing away
+        self.assertEqual(climb({4: 5, 6: 6}, {4: 4, 6: 3, 'rungs': (4, 10)})[2][-1], '--first-combos=4+ --worth-rungs=only')   # the floor of the user holds
+        self.assertEqual(climb({0: None}, {'rungs': (5, 9)}), (None, 'no plan', steps[:1]))       # a wave without a path stays one: the wish brings no other answer
+        self.assertEqual(climb({0: 5, 6: 6}, {0: 4, 6: 3, 'rungs': (5, 9)}, left=1)[2], steps[:1])   # no time for another search
 
 
 class Places(unittest.TestCase):
@@ -329,10 +339,10 @@ class Places(unittest.TestCase):
     def test_the_climb_under_the_grid_ends_at_once_when_every_type_is_kept(self):
         asked = []
 
-        def solve(options):
+        def solve(options, seconds):
             asked.append(options)
             return subprocess.CompletedProcess([], 0, b'[TOS] ABORT=keep-all all six types are kept (--keep), so no rune can clear in this move (no touch sent)\n')
-        self.assertIn('no path', spin_one.first_batch_search(solve, 0)[1])
+        self.assertIn('no plan', spin_one.first_batch_search(solve, 0, spin_one.time.monotonic() + 60)[1])
         self.assertEqual(len(asked), 1)
 
     def test_an_overlay_with_a_cell_that_nobody_read_refuses(self):

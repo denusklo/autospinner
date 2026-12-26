@@ -128,7 +128,7 @@ test('autospin.js: with the wish a wave has a plan when it has one without it, a
   for (const [n, wave] of waves.entries()) {
     const [without, text] = [texts[2 * n], texts[2 * n + 1]], what = wave.join(' ') || 'alone', has = t => /^\[TOS\] DRY_RUN=1/m.test(t);
     assert.strictEqual(has(text), has(without), `${what}: a plan`);
-    assert.match(text, /^\[TOS\] PREFER=Light,Dark \(a wish: many runes of these types should clear in the whole move; one of them is worth [\d.]+ of a combo, and no plan is refused for it\)$/m);
+    assert.match(text, /^\[TOS\] PREFER=Light,Dark \(a wish: many runes of these types should clear in the whole move; one of them is worth 1 combo, and no plan is refused for it\)$/m);
     assert.deepStrictEqual(lines(without, /PREFER|WORTH/), wave.some(o => o.startsWith('--keep')) ? lines(without, /WORTH/) : [], `${what}: without the option no line speaks of it`);
     if (!has(text)) continue;
     const twos = () => (wave.includes('--2-match=d') ? 'd' : ''), batches = played(moved(OWNER, pathOf(text)), twos), found = cleared(batches, [LIGHT, DARK]);

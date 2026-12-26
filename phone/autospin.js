@@ -3492,7 +3492,7 @@ async function mainSolve() {
     const rungsAsked = argValue('--worth-rungs') ?? 'after', ranked = wish !== null || keepTypes.length > 0, rungsOnly = ranked && rungsAsked === 'only';
     if (!['off', 'only', 'after'].includes(rungsAsked)) throw new Error('--worth-rungs must be off or only');
     if (wish !== null) {
-      console.log(`[TOS] PREFER=${preferTypes.map(t => TYPE_NAMES[t]).join(',')} (a wish: many runes of these types should clear ${wish.first ? 'in the first batch' : 'in the whole move'}; one of them is worth ${BoardSimulator.preferPrice} of a combo, and no plan is refused for it)`);
+      console.log(`[TOS] PREFER=${preferTypes.map(t => TYPE_NAMES[t]).join(',')} (a wish: many runes of these types should clear ${wish.first ? 'in the first batch' : 'in the whole move'}; one of them is worth ${BoardSimulator.preferPrice} combo${BoardSimulator.preferPrice === 1 ? '' : 's'}, and no plan is refused for it)`);
       if (rearrangeMode) {
         console.log('[TOS] ABORT=prefer-unsupported --prefer works for ONE drag only (not --rearrange) (no touch sent)');
         return;

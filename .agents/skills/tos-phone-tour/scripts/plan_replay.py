@@ -55,7 +55,7 @@ def wished(text):
 
 def wish_worth(text):
     """What the wished runes of the plan log TEXT are worth beside its combos (`--prefer`: PREFER_RESULT, at the price of the line PREFER=); 0 without a wish."""
-    found, price = wished(text), re.search(r'^\[TOS\] PREFER=.* one of them is worth ([\d.]+) of a combo', text or '', re.M)
+    found, price = wished(text), re.search(r'^\[TOS\] PREFER=.* one of them is worth ([\d.]+) combo', text or '', re.M)
     return found[1] * float(price[1]) if found and price else 0
 
 

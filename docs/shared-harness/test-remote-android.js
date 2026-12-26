@@ -210,8 +210,8 @@ test('what --owner-plays says: exit 0 only for the state that was asked for, a s
   // what the look could see, and what not
   const notes = change => remote.judgeSign('status', { sign: { ...ON, ...change } }).notes;
   assert.deepStrictEqual(notes({}), [
-    'LOOKED AT there: the sign at its one place (~/.autospinner-android/owner-plays), read in two ways (the file, and a shell); the process list: Gradle, test tiers of run-tests.js, calls of remote-android.js and remote-run.js, checkouts of git; the lock of the Android runs; the lock of remote-run.js in its clone',
-    'NOT SEEN: a test run that starts after this look with a program that does not look at the sign (remote-run.js before it has its patch, a test that somebody starts by hand there); a program with another name',
+    'LOOKED AT there: the sign at its one place (~/.autospinner-android/owner-plays), read in two ways (the file, and a shell); the process list: Gradle, test tiers of run-tests.js, calls of remote-android.js and remote-run.js, checkouts of git; the ONE lock of the test runs there; the lock of remote-run.js in its clone',
+    'NOT SEEN: a test run that starts after this look with a program that does not look at the sign (a test that somebody starts by hand there, a remote-run.js from before work order 156); a program with another name',
   ]);
   assert.match(notes({ lock: 'no setting' })[0], /; NOT the lock of remote-run\.js \(the settings of this call name no clone, "repo"\)$/);
   assert.match(notes({ lock: 'no clone' })[0], /; NOT the lock of remote-run\.js \("repo" of the settings is no clone there\)$/);
@@ -781,12 +781,13 @@ test('the sign comes while a run is under way, in ANOTHER folder of the tools (r
   try {
     assert.ok(await until(() => fs.existsSync(PIDS)), run.out);
     const [code, line] = await sign('on');
-    // the look does not know the lock of the other folder: it sees the run in the process list of the machine. On Windows the stand-in for ps has no process: there the stand-in for Gradle ends by itself
+    // work order 156: the lock is ONE file of the machine, so the look sees the lock of a run of the other folder too, and the run in the process list of the machine. On Windows the stand-in for ps has no process: there the stand-in for Gradle ends by itself
     if (WINDOWS) await until(() => !left(THERE2).length);
     assert.deepStrictEqual([code, left(THERE2)], [3, []], line);
     if (!WINDOWS) {
       for (const words of [/^OWNER_PLAYS ON since [\d :-]+, but NOT FREE\. Seen in a look of \d+ s: /, / [12] Gradle process\(es\): process [\d, ]+( \(not seen in the last \d+ s\))?[.;] /, / \d call\(s\) of remote-android\.js or remote-run\.js: process [\d, ]+( \(not seen in the last \d+ s\))?[.;] /]) assert.match(line, words);
-      assert.doesNotMatch(line, /an Android run/, 'the lock of the other folder is not what the look sees');
+      assert.match(line, /: a test run \(process \d+ has the lock of that machine: an Android run, or a tier of remote-run\.js\)( \(not seen in the last \d+ s\))?[.;] /, 'the run of the other folder holds the ONE lock of the machine');
+      assert.doesNotMatch(line, /an older program/);
       assert.ok(!JSON.parse(fs.readFileSync(PIDS, 'utf8')).some(alive), 'also the process that does not end at SIGTERM');
     }
   } catch (error) { run.child.kill(); throw error; } finally { fs.rmSync(SIGN, { force: true }); }   // without its caller the run there ends as after a lost connection
@@ -804,7 +805,7 @@ test('the sign comes while a run of the usual folder is under way: `--owner-play
     assert.ok(await until(() => fs.existsSync(PIDS)), run.out);
     const [code, line] = await sign('on');
     assert.deepStrictEqual([code, left()], [3, []], line);
-    assert.match(line, /^OWNER_PLAYS ON since [\d :-]+, but NOT FREE\. Seen in a look of \d+ s: an Android run \(process \d+\)( \(not seen in the last \d+ s\))?[.;] /, `the run was there, and it is gone for the short time of this test: ${line}`);
+    assert.match(line, /^OWNER_PLAYS ON since [\d :-]+, but NOT FREE\. Seen in a look of \d+ s: a test run \(process \d+ has the lock of that machine: an Android run, or a tier of remote-run\.js\)( \(not seen in the last \d+ s\))?[.;] /, `the run was there, and it is gone for the short time of this test: ${line}`);
   } catch (error) { run.child.kill(); throw error; } finally { fs.rmSync(SIGN, { force: true }); }
   assert.strictEqual((await run.end).code, 3);
 });
@@ -903,7 +904,7 @@ test('after such an end no process of the run is left there, and a loop that giv
   const deaf = await loopRun('deaf');
   assert.match(lastLine(deaf.out), /the bound is 500; the test that ran: p\.ATest :: two\. /);
   assert.deepStrictEqual(deaf.report.ended.marks.map(([, text, number]) => [text, number === null]), [['the run stands still', false], ['the tests were asked', false], ['the tests said what ran, and ended', false], ['all processes of the run ended', false]]);
-}, WINDOWS ? 'the agent finds the processes of the run with `ps`; on Windows the stand-in ends by itself, so the test would show nothing' : '');
+}, WINDOWS ? 'planned skip on Windows: the agent finds the processes of the run with `ps`; on Windows the stand-in ends by itself, so the test would show nothing. It runs in WSL and on the second machine' : '');
 
 test('a loop that is not in the test process (review 151, L5): the build itself stands still at the decision, and all processes of the run end at once, without the 8 s that a build has else', async () => {
   const { out, pids, count, decided, beside, report } = await loopRun('outer');
@@ -926,15 +927,33 @@ test('a loop that is not in the test process (review 151, L5): the build itself 
     assert.deepStrictEqual(reportOf(other.out).ended.marks.map(([, text]) => text), ['the run stands still', 'the tests ended without an answer', 'all processes of the run ended']);
     assert.ok(alive(outside.pid), 'the other program is not touched');
   } finally { outside.kill('SIGKILL'); for (const file of [COUNT, `${COUNT}.new`]) fs.rmSync(file, { force: true }); }   // our own child, by its handle
-}, WINDOWS ? 'the agent finds the processes of the run with `ps`; on Windows it finds none, so it cannot tell where the loop is' : '');
+}, WINDOWS ? 'planned skip on Windows: the agent finds the processes of the run with `ps`; on Windows it finds none, so it cannot tell where the loop is. It runs in WSL and on the second machine' : '');
 
 test('while another call holds the lock there: INCOMPLETE with its process, and nothing starts', async () => {
   makeWorld();
   const lock = path.join(THERE, 'lock');
   fs.writeFileSync(lock, String(process.pid));
-  await incomplete(['--wait', '0'], {}, new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock`));
+  await incomplete(['--wait', '0'], {}, new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock of that machine \\(an Android run or a test tier of remote-run\\.js: ONE test run at a time there\\)`));
   assert.deepStrictEqual(left(), ['lock'], 'no worktree was made, and the lock of the other call stays');
   fs.unlinkSync(lock);
+});
+
+test('work order 156: the lock is ONE file of that machine, whatever folder of the tools a caller names, and a tier of remote-run.js holds it in the same form', async () => {
+  makeWorld();
+  const lock = path.join(HOME, remote.SIGN[0], 'lock');   // the one place: beside the sign
+  const tier = require('./remote-run.js').takeMachineLock(lock);   // the lock function of remote-run.js itself: this process is "the tier"
+  try {
+    assert.strictEqual(fs.readFileSync(lock, 'utf8'), String(process.pid));
+    const other = await start(['--direct', '--wait', '0'], {}, HERE, SETTINGS2).end;   // a caller with another folder of the tools
+    assert.strictEqual(other.code, 3, other.out);
+    assert.match(lastLine(other.out), new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock of that machine`));
+    assert.doesNotMatch(other.out, /STUB ARGS|started there/);
+    assert.deepStrictEqual([left(THERE2), fs.existsSync(path.join(THERE2, 'lock')), fs.readFileSync(lock, 'utf8')], [[], false, String(process.pid)], 'no worktree, no lock of its own in the other folder, and the lock of the tier stays');
+  } finally { tier(); }
+  assert.ok(!fs.existsSync(lock), 'the tier gives its lock back');
+  const free = await start(['--direct'], {}, HERE, SETTINGS2).end;
+  assert.strictEqual(free.code, 0, free.out);
+  assert.deepStrictEqual([left(THERE2), left()], [[], []], 'after the run of the other folder no lock is left at the one place');
 });
 
 test('an unknown commit is refused here: exit 2, and no job starts', async () => {

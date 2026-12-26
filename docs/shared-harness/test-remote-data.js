@@ -134,6 +134,7 @@ test('the limit is checked before the first byte; wrong use and an unknown host 
   for (const args of [[], ['push'], ['check', '5'], ['verify', 'all'], ['send', '--limit-gb', '0']]) assert.strictEqual((await w.call(args)).code, 2, args.join(' '));
 });
 
+const RECEIVER = `const tokenFile = ${data.tokenFile.toString()};\nconst run = ${data.receiver.toString()};\nrun();`;   // the program text as it goes to the second machine
 test('the receiver writes below phone/ only: no path out of it, no tracked file, no way through a link, no damaged file', () => {
   const w = makeWorld();
   const outside = put(SCRATCH, 'outside/keep.txt', 'keep');
@@ -142,7 +143,7 @@ test('the receiver writes below phone/ only: no path out of it, no tracked file,
   const frame = (name, text, over = {}) => Buffer.concat([Buffer.from(`${JSON.stringify({ name, size: Buffer.byteLength(text), mtime: 1e12, sha256: crypto.createHash('sha256').update(text).digest('hex'), ...over })}\n`), Buffer.from(text)]);
   const bad = ['../evil.txt', '/evil.txt', 'screenshots/../../evil.txt', 'screenshots\\..\\evil.txt', '', 'screenshots//a', 'tool.js', 'datasets/labelled/labels.csv', 'screenshots/link/keep.txt'];
   const input = Buffer.concat([...bad.map(name => frame(name, 'evil')), frame('screenshots/damaged.txt', 'text', { sha256: '0'.repeat(64) }), frame('screenshots/good.txt', 'good')]);
-  const done = spawnSync(NODE, ['-e', `const run = ${data.receiver.toString()};\nrun();`], { cwd: w.there, input, encoding: 'utf8' });
+  const done = spawnSync(NODE, ['-e', RECEIVER], { cwd: w.there, input, encoding: 'utf8' });
   assert.strictEqual(done.status, 0, done.stderr);
   assert.deepStrictEqual(JSON.parse(done.stdout), { files: 1, bad: [...bad, 'screenshots/damaged.txt'] });
   assert.strictEqual(fs.readFileSync(outside, 'utf8'), 'keep');
@@ -158,6 +159,55 @@ test('the sample holds the largest files and spreads over the whole list', () =>
   for (let n = 85; n < 100; n++) assert.ok(names.includes(`f${n}`));
   assert.ok(names.includes('f0') && names.some(name => Number(name.slice(1)) > 40 && Number(name.slice(1)) < 85));
   assert.deepStrictEqual(data.sample(list.slice(0, 3), 300).sort(), ['f0', 'f1', 'f2']);
+});
+
+// ---- work order 156 (issue #133): the token of the bridge stays on the PC --------------------------------------------------------------------
+test('work order 156: the token files of the bridge are never listed, never sent and never written there: by name (token.txt, token-digits.txt) and by content (what --token-file names)', async () => {
+  const w = makeWorld();
+  const token = 'Made_up-0123456789abcdefXYZ';   // 27 characters of the token alphabet, made up for this test
+  const tokens = ['screenshots/bridge/token.txt', 'screenshots/bridge/token-digits.txt', 'screenshots/bridge/Token.bak', 'screenshots/elsewhere/the-service.cfg'];
+  put(w.here, `phone/${tokens[0]}`, `${token}\n`);
+  put(w.here, `phone/${tokens[1]}`, `${'1'.repeat(40)}\n`);
+  put(w.here, `phone/${tokens[2]}`, 'by its name, with any content');
+  put(w.here, `phone/${tokens[3]}`, `${token}\r\n`);   // by its content: --token-file with another name
+  const plain = ['screenshots/run2/words.txt', 'screenshots/run2/short.txt', 'screenshots/run2/07-token.png', 'screenshots/run2/long.txt'];
+  put(w.here, `phone/${plain[0]}`, 'two words or more of a text are no token');   // 24 to 130 bytes, but not one word
+  put(w.here, `phone/${plain[1]}`, 'abc123');   // one word, under 24 characters
+  put(w.here, `phone/${plain[2]}`, 'a picture: its name does not START with the word');
+  put(w.here, `phone/${plain[3]}`, 'a'.repeat(131));   // one word, longer than a token with its line end
+  assert.deepStrictEqual([...tokens.map(name => data.tokenFile(name, 0)), ...plain.map(name => data.tokenFile(name, 0))], [true, true, true, false, false, false, false, false], 'by the name alone');
+  const check = await w.call(['check']);
+  assert.match(check.out(), /^REMOTE_DATA LEFT OUT 4 token file\(s\) of the bridge here \(by name or by content\): never listed, never sent$/m);
+  assert.match(check.out(), /^REMOTE_DATA 9 files here, 9 missing there or with another size /m);
+  assert.doesNotMatch(check.out(), /TOKEN FILES THERE|screenshots\/bridge|elsewhere/);
+  const sent = await w.call(['send']);
+  assert.match(sent.out(), /^REMOTE_DATA sent 9 file\(s\); still missing or different: 0$/m);
+  for (const name of tokens) assert.ok(!fs.existsSync(path.join(w.there, 'phone', name)), name);
+  assert.ok(!fs.existsSync(path.join(w.there, 'phone/screenshots/bridge')) && !fs.existsSync(path.join(w.there, 'phone/screenshots/elsewhere')), 'not even their folders');
+  for (const name of plain) assert.ok(fs.existsSync(path.join(w.there, 'phone', name)), name);
+  const all = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? all(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+  assert.deepStrictEqual(all(path.join(w.there, 'phone')).filter(file => fs.readFileSync(file, 'latin1').includes(token)), [], 'no file there holds the token');
+  assert.strictEqual((await w.call(['verify', '50'])).code, 0, 'verify asks for no token file');
+  // a token file that is there already (a send before this rule): named, not deleted, and not counted as "only there"
+  put(w.there, `phone/${tokens[0]}`, `${token}\n`);
+  const again = await w.call(['check']);
+  assert.strictEqual(again.code, 0, again.out());
+  assert.match(again.out(), /^REMOTE_DATA TOKEN FILES THERE: 1 \(from a send before work order 156; this tool deletes nothing: remove them there by hand\): phone\/screenshots\/bridge\/token\.txt$/m);
+  assert.match(again.out(), /, 0 missing there or with another size \(0\.0 MB\), 0 only there$/m);
+  assert.ok(fs.existsSync(path.join(w.there, 'phone', tokens[0])));
+  // a small file that cannot be read counts as a token file (a folder where the file is expected)
+  assert.strictEqual(data.tokenFile('screenshots/run2/unreadable.cfg', 40, path.join(w.here, 'phone/screenshots/run2')), true);
+});
+
+test('work order 156: the receiver there keeps no token file of a sender without this rule: by its name not even a temporary file, by its content no file', () => {
+  const w = makeWorld();
+  const token = 'Made_up-0123456789abcdefXYZ';
+  const frame = (name, text) => Buffer.concat([Buffer.from(`${JSON.stringify({ name, size: Buffer.byteLength(text), mtime: 1e12, sha256: crypto.createHash('sha256').update(text).digest('hex') })}\n`), Buffer.from(text)]);
+  const input = Buffer.concat([frame('screenshots/bridge/token.txt', `${token}\n`), frame('screenshots/bridge/token-digits.txt', 'x'), frame('screenshots/other/service.cfg', `${token}\n`), frame('screenshots/other/good.txt', 'good')]);
+  const done = spawnSync(NODE, ['-e', RECEIVER], { cwd: w.there, input, encoding: 'utf8' });
+  assert.strictEqual(done.status, 0, done.stderr);
+  assert.deepStrictEqual(JSON.parse(done.stdout), { files: 1, bad: ['screenshots/bridge/token.txt', 'screenshots/bridge/token-digits.txt', 'screenshots/other/service.cfg'] });
+  assert.deepStrictEqual([fs.existsSync(path.join(w.there, 'phone/screenshots/bridge')), fs.readdirSync(path.join(w.there, 'phone/screenshots/other'))], [false, ['good.txt']]);
 });
 
 (async () => {

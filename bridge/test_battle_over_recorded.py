@@ -17,6 +17,7 @@ import board_answers  # noqa: E402
 import clock as clocks  # noqa: E402
 import cv2  # noqa: E402
 import drag  # noqa: E402
+import options  # noqa: E402
 import phone_texts  # noqa: E402
 import replay_client  # noqa: E402
 import replay_session  # noqa: E402
@@ -75,6 +76,7 @@ class Session(unittest.TestCase):
 
     def ended(self, answer, line, to_check=True):
         self.assertEqual((answer['battle_over'], answer['wave'], answer['settled'], answer['rules_now']), (True, 'unknown', False, dict(line=line, open=to_check)), answer)
+        self.assertNotEqual(line, options.PLAIN)
         refused = self.app.plan(self.raw(f'{FIRST}.post.raw'))['refused']   # the board of the next battle, as the owner had it in front of him
         self.assertEqual((refused['code'], refused['phone']), ('battle_over', phone_texts.LATER['battle_over']), refused)
         stepped = self.app.post('session/wave', dict(step='next'))
@@ -87,24 +89,26 @@ class Session(unittest.TestCase):
         counts, reason = special_cells.blessed_answered(board_answers.review_dir())   # the call of turn.shield_marks: this board has a shielded rune
         if not counts:   # the second machine of the tests refuses the saved answers whose evidence has the paths of this PC (work order 134, class D)
             self.skipTest(f'the saved answer of the owner for a shielded rune does not count on this machine: {reason}')
-        plan = self.played({'--first-wave-no': 'g', '--shield-rule': 'keep_one'}, 't001.ref.raw', FIRST)
+        flags = {'--first-wave-no': 'g', '--shield-rule': 'keep_one'}
+        plan = self.played(flags, 't001.ref.raw', FIRST)
         banner = cv2.cvtColor(cv2.imread(str(BANNER)), cv2.COLOR_BGR2RGB).tobytes()
         answer = self.after(plan, banner, 5)   # the last picture with a board. Nobody has read it yet
         self.assertEqual((answer['settled'], answer['again']['phone']), (False, 'The board still moves.'), answer)
         black = bytes(drag.RAW_BYTES)
         answer = self.after(plan, black, 1.6)
         self.assertEqual(answer['again']['phone'], phone_texts.NO_BOARD, answer)
-        self.ended(self.after(plan, black, 2), 'never: Wood \u00b7 shield: keep 1')
+        self.ended(self.after(plan, black, 2), options.line(flags))   # (the words of the line belong to options.py: since work order 169 a rune type is a sign there)
 
     def test_the_second_battle_a_reward_screen_without_a_word(self):
         """12:42: the banner was on a picture that nobody read, and the last one was a reward screen. Before: `wave: unknown`, `battle_over: false`, 32 s after the move."""
-        plan = self.played({'--total-combos': 'max'}, 't003.ref.raw', THIRD)
+        flags = {'--total-combos': 'max'}
+        plan = self.played(flags, 't003.ref.raw', THIRD)
         reward = self.raw(f'{THIRD}.post.raw')
         answer = self.after(plan, reward, 20)
         self.assertEqual(answer['again']['phone'], phone_texts.NO_BOARD, answer)
         answer = self.after(plan, another(reward), 12.8)
         self.assertEqual(answer['screen'], 'other', answer)
-        self.ended(answer, 'total most', to_check=False)   # work order 158: as many combos as possible is right for each enemy, so it is never to check. It ends with the battle all the same
+        self.ended(answer, options.line(flags), to_check=False)   # work order 158: as many combos as possible is right for each enemy, so it is never to check. It ends with the battle all the same
 
 
 if __name__ == '__main__':

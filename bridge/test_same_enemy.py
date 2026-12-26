@@ -122,6 +122,8 @@ class Limits(unittest.TestCase):
         ring[447:451, x1:x1 + 4] = ring[447:451, x0:x0 + 4]   # a thin ring, and coloured columns behind the end: the tools say 100 percent and the ends say 50
         ring = base.veil(ring, strength=0.1)
         self.assertEqual((enemy.hp_stack(ring)[0][2], self.one(ring)[:2]), (100, (None, '?')))
+        spark = base.veil(shot(100), x1 - 8, x1, 0.8, rows=slice(447, 451))   # a white spark on the last 8 columns: 97 percent for the tools, and the fill is seen behind it
+        self.assertEqual((enemy.hp_stack(spark)[0][2], bar_ends._limits(spark, x0, x1, 'lower')[0] >= x1 - x0, self.one(spark)[:2]), (97, True, (None, '?')))
         hidden = base.veil(drag.raw_frame(base.frame(bars='two_a81')))
         self.assertIsNotNone(self.one(hidden)[0])
         hidden[424:440, 90:112] = 128   # one end of the upper bar is hidden
@@ -187,6 +189,9 @@ class Rule(unittest.TestCase):
             self.assertEqual(wave_look.judge_frames(shot(before), shot(100), moved=False).sub_wave == 'same', before == 99)   # a live frame with the next enemy behind a plan at 99 percent: it passed
             self.assertFalse(wave_look.is_same(self.judge(shot(before), shot(100), moved=False)))
         self.assertEqual((self.judge(shot(95), shot(98)).sub_wave, self.judge(shot(95), shot(98)).sub_reason), ('ended', 'an enemy HP bar is full again'))   # as before: FRESH_PCT and more
+        made = lambda number, limits: dict(bars=[[100, 440, 0 if number == '?' else number]], stack=[[number, None]], limits=[limits])   # noqa: E731
+        self.assertEqual(wave_change.by_the_bar(made(50, (170, 171)), made('?', (0, 90)), True, 'unknown', 'hidden'), ('unknown', 'hidden', False, ''))   # nothing of it is surely filled: it can be empty
+        self.assertEqual(wave_change.by_the_bar(made(50, (170, 171)), made('?', (3, 90)), True, 'unknown', 'hidden')[0], 'same')
         verdict = self.judge(shot(96), shot(97))   # 3 columns higher: no reading errs by that
         self.assertEqual((verdict.sub_wave, verdict.sub_reason), ('unknown', 'an enemy HP bar rose'))
 
@@ -257,6 +262,12 @@ class Rule(unittest.TestCase):
         self.assertEqual(self.said(two(97, 80), turned(two(97, 60)))[0], ('no', 'same'))
         self.assertEqual(self.said(two(97, 80), turned(two(97, 90)))[0], ('unsure', 'unknown'))   # one lower and one higher proves nothing
         self.assertEqual(self.said(two(80, 60), turned(two(60, 80)))[0], ('unsure', 'unknown'))
+        hidden = two(60, 50)   # one lower, and of the other one nobody can say that it is not higher: a white sign hides 40 to 70 percent of it
+        (x0, x1), = [bar[:2] for bar in bar_ends.read(hidden)[1:]]
+        hidden = base.veil(hidden, x0 + (x1 - x0) * 2 // 5, x0 + (x1 - x0) * 7 // 10, 1.0)
+        self.assertEqual(rules.hp_text(rules.bars(hidden)).split(',')[0], '60%')
+        verdict = self.judge(two(80, 50), turned(hidden))
+        self.assertEqual((verdict.changed, verdict.sub_wave, verdict.proof), ('unsure', 'unknown', ''))
         bars = lambda name: drag.raw_frame(base.frame(bars=name))   # noqa: E731
         self.assertEqual(self.said(bars('two_a81'), turned(bars('two_a40'))), (('no', 'same'), ('unsure', 'same')))
         gone = bars('two_a11').copy()

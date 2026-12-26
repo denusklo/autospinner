@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const { detectOutline, detectBrackets } = require('./puzzle-outline');
 const { planPuzzle, verifyPuzzle, planCross, runeCounts, planPinned, verifyPinned, pinnedFeasibility } = require('./puzzle-route');
+const { withWorkClock } = require('./work-clock');
 
 const DEFAULT_FLOOR = 5;
 const LADDER_TOTAL_MS = 20000;   // whole ladder, shared by its steps (--time-ms replaces it)
@@ -126,8 +127,12 @@ async function runPuzzle(args, io) {
     const feasible = pinnedFeasibility(start.types, start.mask, { type: opt.type, start: opt.pin.start, end: opt.pin.end, maxMoves: Math.max(...rungs.map(([, moves]) => moves)) });
     if (feasible.fatal || feasible.types.length === 0) {
       const reason = feasible.fatal || feasible.reasons.join('; ');
+      // Issue #114: what kind of answer it is. `unsupported`: a route can exist, and this planner does not build it. A reason that rests on the rule of the planner is a proof under that rule only.
+      const [kind, words] = feasible.unsupported ? ['unsupported', 'not a proof: a route that comes back to its start can exist, and it is not built']
+        : ['by-count', feasible.underRule ? 'a proof by counting under the rule of this planner: no rune of the shape colour lies beside the shape. No longer search can change it, but the text of the game does not ask for that rule'
+          : 'a proof by counting: no search can change it'];
       console.log(`[TOS] PUZZLE_MASK=${start.mask.map(k => `${k % 6},${Math.floor(k / 6)}`).join(';')} source=${opt.manual ? 'manual' : 'detected'}`);
-      console.log(`[TOS] PUZZLE_CANNOT=by-count ${reason} (a proof by counting: no search can change it)`);
+      console.log(`[TOS] PUZZLE_CANNOT=${kind} ${reason} (${words})`);
       throw Error(`Cannot plan the shape together with the start and end cells: ${reason} (no touch)`);
     }
     if (feasible.reasons.length) console.log(`[TOS] PUZZLE_PIN_COLOURS=${feasible.types.map(t => names[t]).join(',')} can make the shape; ruled out by counting: ${feasible.reasons.join('; ')}`);
@@ -180,7 +185,8 @@ async function runPuzzle(args, io) {
       ? `[TOS] NOT_FOUND with pinned beam=${reached[0]} maxPath=${reached[1]} (--beam/--max-path pin the search: no ladder ran, so this is not a proof)`
       : `[TOS] NOT_FOUND after ladder to beam=${reached[0]} maxPath=${reached[1]} (work budget used)`);
     if (opt.pin) {
-      console.log(`[TOS] PUZZLE_CANNOT=not-found no route of at most ${reached[1]} moves from the start ${cellText(opt.pin.start)} to the end ${cellText(opt.pin.end)} that makes the shape was found inside the time budget (NOT a proof that none exists; counting does not rule it out)`);
+      const budget = opt.timeLimitMs ?? (opt.floors.length === 1 ? DEFAULT_FLOOR_MS : LADDER_TOTAL_MS);
+      console.log(`[TOS] PUZZLE_CANNOT=not-found no route of at most ${reached[1]} moves from the start ${cellText(opt.pin.start)} to the end ${cellText(opt.pin.end)} that makes the shape was found inside the budget of ${budget} ms = ${100 * budget} states (NOT a proof that none exists; counting does not rule it out)`);
       throw Error('Cannot plan the shape together with the start and end cells: no verified route within budget (no touch)');
     }
     throw Error('No verified exact first-batch puzzle route within budget (no touch)');
@@ -191,4 +197,9 @@ async function runPuzzle(args, io) {
   console.log('[TOS] DRY_RUN=1 (no touch sent)');
   return sol;
 }
-module.exports = {runPuzzle};
+/**
+ * Issue #114: the search with the start and end cells (a typed board, dry only) is bounded by work and not by time: 1 ms of its budget stands for 100 states (work-clock.js). So a busy machine gives the same
+ * plan, only later. Every other puzzle search reads the clock as before.
+ */
+const runMode = (args, io) => (args.includes('--start') && args.includes('--end') ? withWorkClock(() => runPuzzle(args, io)) : runPuzzle(args, io));
+module.exports = {runPuzzle: runMode};

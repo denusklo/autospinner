@@ -41,6 +41,12 @@ test('table: the rule gives the recorded settled board, all 30 cells, on the fou
   assert.deepEqual(recorded.moves.filter(m => !m.after).map(m => m.name), ['preset-run/s2/h1', 'sun-play/c3'], 'two moves ended the wave: no settled board');
 });
 
+test('issue #114: a settled board proves the first ten moves, not the whole route: a corner that is cut after move 10 can give the same board', () => {
+  const cut = name => { const m = move(name), moves = m.path.split(' ').length - 1; return Array.from({ length: moves - 1 }, (_, i) => i + 1).filter(i => C.replayRecorded(m, 'rule', 1, i).reproduced); };
+  assert.deepEqual(['t1', 'c1', 'c2', 'c3'].map(n => cut(`preset-run/s2/${n}`)), [[15, 24, 25, 26, 27, 32, 35, 38], [13], [], []]);
+  assert.deepEqual(cut('sun-play/a1'), [12, 17, 18, 19, 20, 24, 29, 30]);
+});
+
 test('negative: a conversion that the model cannot reproduce (the recorded Wi-Fi move sun-play c1) is reported as NOT reproduced, with the one reading that would fit', () => {
   const m = move('sun-play/c1');
   assert.equal(m.link, 'wifi'); assert.equal(m.drag_exit, 3);
@@ -235,7 +241,7 @@ test('cannot, each with its own reason and no plan: what the recordings do not c
   refuses(plan(rows, '--start', '0,0'), /ABORT=convert-start-type cannot plan a start on Fire \(0,0\)/);
   refuses(plan(rows, '--start', '1,1'), /ABORT=convert-start-type cannot plan a start on Heart \(1,1\)/);
   refuses(plan(['w f h w f h', 'f h w f h w', 'h w f h w f', 'w f h w f h', 'f h w f h w']), /ABORT=convert-start-type cannot plan: the board has no Wood, Light, Dark rune to start on/);
-  for (const [token, label] of [['d#', 'Dark#'], ['d+', 'Dark\\+'], ['d^', 'Dark\\^'], ['d!', 'Dark\\(flag\\)'], ['ds', 'Dark\\(flag\\)'], ['de', 'Dark\\(enhanced mark\\)'], ['d*', 'Dark\\*']]) {
+  for (const [token, label] of [['d#', 'Dark#'], ['d+', 'Dark\\+'], ['d^', 'Dark\\^'], ['d!', 'Dark\\(flag\\)'], ['ds', 'Dark\\(flag\\)'], ['d*', 'Dark\\*']]) {
     const marked = rows.slice(); marked[0] = `f g w l ${token} l`;
     refuses(plan(marked), new RegExp(`ABORT=convert-start-cell cannot plan: 4,0:${label}\\S* is not a plain rune, and no recording shows what a touch converts there`));
   }
@@ -253,6 +259,50 @@ test('cannot, each with its own reason and no plan: what the recordings do not c
   refuses(exact, /ABORT=first-runes cannot plan: no route of at most 30 moves with exactly 30 runes in the first batch was found/);
   const small = plan(rows, '--search-states', '5');
   assert.match(small.stdout, /\[TOS\] CONVERT_WORK states=\d+ of 5 rungs=1 stopped_by=states/, small.stdout);
+});
+
+test('issue #114: a plan in which one of the first ten moves enters a turned rune again is taken only when there is no other', () => {
+  // Three random boards on which the planner of before took such a plan (the reading "counted by move" rests on one recorded move).
+  let again = 0;
+  for (const rows of [['f f h h w h', 'f l g l f d', 'l h l l d w', 'h g d l d l', 'w d g f g f'], ['f g f f g d', 'l f g d d g', 'g f l w f d', 'h l d w h w', 'd f f h f h'], ['f f d w g d', 'f d l h g d', 'l d h f w g', 'f g g w h d', 'g h g d d w']]) {
+    const { stdout } = plan(rows, '--max-moves', '30');
+    assert.match(stdout, /\[TOS\] CONVERT_REENTRY=none /, stdout);
+    again += /\[TOS\] ESCALATE beam=200 maxPath=30 start=\w+ no_reentry=on result=met /.test(stdout);
+    const route = C.parsePath(/\[TOS\] PATH=([0-9, ]+)/.exec(stdout)[1]).slice(0, 11).map(p => `${p.x},${p.y}`);
+    assert.equal(new Set(route).size, 11, 'the first ten moves enter ten other cells');
+    assert(+/firstRunes=(\d+)/.exec(stdout)[1] >= 10);
+  }
+  assert.equal(again, 1, 'on the last one no start colour has another plan, and the rung is searched a second time');
+  // when the second search gives nothing, the plan stays, and the line names its moves
+  const { DoraSolver } = require('../algorithm.js'), real = DoraSolver.prototype.solve, log = console.log, lines = [];
+  const rows = ['f f d w g d', 'f d l h g d', 'l d h f w g', 'f g g w h d', 'g h g d d w'];
+  DoraSolver.prototype.solve = function () { const sol = real.call(this); return this.fireRoute > 0 ? { ...sol, moves: [] } : sol; };
+  console.log = (...a) => lines.push(a.join(' '));
+  let result;
+  try { result = C.run(['--board', 'typed', '--dry', '--convert', 'start:10', '--convert-link', 'usb', '--search-states', '60000'], { readBoard: () => rows.map(r => r.split(' ').map(c => ({ type: 'wfgldh'.indexOf(c), flags: 0 }))), cellLabel: c => C.NAMES[c.type], logBoard: () => {} }); }
+  finally { console.log = log; DoraSolver.prototype.solve = real; }
+  assert(result && result.model.reentries.length > 0, lines.join('\n'));
+  assert(lines.some(l => l.startsWith(`[TOS] CONVERT_REENTRY=moves ${result.model.reentries.join(',')} enter a rune`)));
+});
+
+test('issue #114: the marks of a real board: `b` plays as its colour, the route never enters a rune with `e`', () => {
+  const m = move('preset-run/s2/c3'), rows = m.before.map(r => r.replace(/\*/g, 'b'));   // in a board file `*` is a thorn, so the badge has the letter b
+  assert.match(rows[0], /^f d de /);
+  const { stdout } = plan(rows, '--max-moves', '30');
+  assert.match(stdout, /\[TOS\] CONVERT_UNTOUCHED=2,0 /, stdout);
+  assert.match(stdout, /\[TOS\] DRY_RUN=1/);
+  const cells = /\[TOS\] PATH=([0-9, ]+)/.exec(stdout)[1].trim().split(' ');
+  assert(!cells.includes('2,0'), 'no recording shows a touch on such a rune');
+  // the badges after the drag, by a replay of its own: the runes that had one, and every rune that the finger entered
+  const badge = rows.flatMap(r => r.split(' ').map(t => t.endsWith('b'))), at = c => +c[2] * W + +c[0];
+  for (let i = 1; i < cells.length; i++) { const a = at(cells[i - 1]), b = at(cells[i]); badge[b] = true; [badge[a], badge[b]] = [badge[b], badge[a]]; }
+  assert.equal(/\[TOS\] CONVERT_BADGES=([0-9, ]+) \(/.exec(stdout)[1], badge.map((yes, i) => (yes ? `${i % W},${Math.floor(i / W)}` : '')).filter(Boolean).join(' '));
+  const same = plan(rows.map(r => r.replace('de', 'd')), '--start', '2,0'), refused = plan(rows, '--start', '2,0');
+  assert.match(same.stdout, /DRY_RUN=1/);
+  assert.match(refused.stdout, /ABORT=convert-start-cell cannot plan: --start is an enhanced rune without the race badge/);
+  assert.doesNotMatch(plan(plain(m.before)).stdout, /CONVERT_BADGES|CONVERT_UNTOUCHED/, 'a board without marks has no such line');
+  // another mode takes the letter b as the plain colour
+  assert.match(autospin('--board', boardFile(rows.map(r => r.replace('de', 'd'))), '--dry', '--raw-board-log', '--workers', '1', '--search-ms=0').stdout, /BOARD_ROW1=Wood,Wood,Fire,Fire,Light,Fire\n[\s\S]*DRY_RUN=1/);
 });
 
 test('the replay gate: a solver answer that is not the replay of its own route is refused (ABORT=convert-replay) and never printed as a plan', () => {

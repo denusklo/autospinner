@@ -14,7 +14,7 @@
  *   node phone/autospin.js --puzzle "3,0;3,1;3,2;3,3;3,4" --board B --start 2,0 --end 0,4 --dry   # work order 131 (issue #4): a shape together with the GO and END cells of
  *                                             # 起結有序 on a TYPED board (plain runes; all three options together; --puzzle auto --puzzle-image PNG reads the outline from a
  *                                             # capture, the colours stay typed). The route starts on --start, ends on --end and leaves the exact shape, or the tool says why
- *                                             # not: PUZZLE_CANNOT=by-count ... (a proof by counting) or PUZZLE_CANNOT=not-found ... (nothing inside the time budget: no proof).
+ *                                             # not: PUZZLE_CANNOT=by-count ... (a proof by counting), =not-found ... (nothing inside the budget of states) or =unsupported ... (not built): no proofs.
  *   node phone/autospin.js --spin-frame --dry --raw-board-log --shape-cells=3,1+4,1+5,1+5,2+5,3:h   # work order 163 (issue #129, phone/shape-mode.js): a shape shield as a target of
  *                                             # the frame mode (the frame on stdin; also --turn-frame, or --board FILE). The marked cells (3 to 9, each in a line of three marked cells) hold ONE
  *                                             # type when the finger lifts (w f g l d h; a = any type, Heart is tried last) and dissolve in the first batch as ONE group, exactly these cells.
@@ -408,7 +408,8 @@
  * no frozen rune dissolved in any batch. --mark-cells=x,y:w# (or w#2) passes a frozen cell of turn.py.
  * Work order 61: `s` a touch on this cell ENDS the move (an enemy shot row, a sticky rune): the route may END on it (the last
  * step enters it and the swap counts) and may never pass through it or start on it (CELL_FLAGS TOUCH_ENDS); `e` the rune is an
- * enhanced rune (white sparkle), used by --first-wave-have-enhanced (the mark travels with the rune).
+ * enhanced rune (white sparkle), used by --first-wave-have-enhanced (the mark travels with the rune). Issue #114: `b` the rune is an
+ * enhanced race rune (the eye badge of a team): it plays as its colour, and only --convert start:N (phone/convert-start.js) reads the mark.
  * Example line:  f* l w! g^ h f#   or   ws ws gs fs ls ds   (a shot row)
  *
  * Sealed columns (special-card mode): thorn-overlaid runes mark columns that
@@ -1883,14 +1884,15 @@ function readBoardFromFile(file) {
     const tokens = line.split(/[\s,]+/).filter(Boolean);
     if (tokens.length !== 6) throw new Error(`row ${gy} needs 6 cells, got ${tokens.length}`);
     return tokens.map((tok, gx) => {
-      let core = tok.toLowerCase(), thorn = false, electric = false, iced = false, frozen = false, enhanced = false, shield = false, flags = 0, frozenLevel = null;
+      let core = tok.toLowerCase(), thorn = false, electric = false, iced = false, frozen = false, enhanced = false, eyeBadge = false, shield = false, flags = 0, frozenLevel = null;
       // Work order 73: `#1`, `#2`, `#3` = frozen with that level (turns until it thaws). The level has no effect on one drag; it is logged.
       const levelMatch = /#([123])$/.exec(core);
       if (levelMatch) { frozenLevel = Number(levelMatch[1]); core = core.slice(0, -1); }
-      while (/[*!x^~#se+]$/.test(core)) {
+      while (/[*!x^~#seb+]$/.test(core)) {
         const s = core.slice(-1);
         if (s === 's') flags |= CELL_FLAGS.TOUCH_ENDS;   // work order 61: a touch ends the move here (shot row, sticky rune)
         if (s === 'e') enhanced = true;                   // work order 61: enhanced rune (white sparkle)
+        if (s === 'b') eyeBadge = true;                   // issue #114: enhanced race rune (the eye badge): plays as its colour; only --convert start:N reads the mark
         if (s === '+') shield = true;                     // work order 74: glass shield (加護); the same suffix as the label `Dark+`
         if (s === '*') thorn = true;
         if (s === '!') flags |= CELL_FLAGS.NO_PICKUP | CELL_FLAGS.NO_SWAP;
@@ -1902,7 +1904,7 @@ function readBoardFromFile(file) {
       }
       const type = /^[0-5]$/.test(core) ? Number(core) : TYPE_LETTERS.indexOf(core);
       if (type === -1) throw new Error(`bad token "${tok}" at (${gx},${gy})`);
-      return { type, thorn, electric, iced, frozen, frozenLevel, enhanced, shield, flags, dist: 0, rgb: null, darkPct: null };
+      return { type, thorn, electric, iced, frozen, frozenLevel, enhanced, eyeBadge, shield, flags, dist: 0, rgb: null, darkPct: null };
     });
   });
 }
@@ -2717,7 +2719,7 @@ async function mainSolve() {
       // Work order 131 (issue #4): the typed board of a shape with start and end cells (--board FILE --start c,r --end c,r). Plain runes only: a token with a suffix is refused.
       board(file) {
         return readBoardFromFile(file).flat().map((c, k) => {
-          if (cellLabel(c) !== TYPE_NAMES[c.type] || (c.flags ?? 0) !== 0 || c.thorn || c.enhanced) throw Error(`Uncertain or modified puzzle cell ${k % 6},${Math.floor(k / 6)} in the typed board (plain runes only; no touch)`);
+          if (cellLabel(c) !== TYPE_NAMES[c.type] || (c.flags ?? 0) !== 0 || c.thorn || c.enhanced || c.eyeBadge) throw Error(`Uncertain or modified puzzle cell ${k % 6},${Math.floor(k / 6)} in the typed board (plain runes only; no touch)`);
           return c.type;
         });
       },

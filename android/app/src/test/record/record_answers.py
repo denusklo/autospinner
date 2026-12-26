@@ -53,7 +53,8 @@ class Talk:
     def say(self, call, frames=(), **fields):
         if call != 'session/start':
             fields = dict(session=self.session, **fields)
-        body = dict(fields, frames=[dict(bytes=len(f), format='recorder', stamp=time.perf_counter_ns()) for f in frames]) if frames else fields
+        # The time stamps come from the clock of the test service, which only the fixtures move (work order 157). With the real clock a fast machine was behind it, and a good live frame was `captured before its ticket`
+        body = dict(fields, frames=[dict(bytes=len(f), format='recorder', stamp=fixtures.Http.clock.stamp()) for f in frames]) if frames else fields
         self.http.request('POST', '/v1/' + call, json.dumps(body).encode() + b'\n' + b''.join(frames), {'X-Bridge-Token': self.token})
         reply = self.http.getresponse()
         answer = json.loads(reply.read())
@@ -394,6 +395,26 @@ def auto_again_slow(t):
     t.say('session/stop')
 
 
+def battle_over(t):
+    """Work order 157: the last move of a battle, as both battles of 2026-12-26 ended: the VICTORY banner is the last picture with a board, then the screen is black. The service judges that screen
+    (before, it refused it with `bad_frame`), and the step to the next wave begins a new battle without a rule."""
+    t.start()
+    plan = t.plan(raw(filled(80)))
+    assert t.confirm(plan, raw(filled(80)))['go']
+    judge = lambda picture: t.say('result', [picture], plan=plan['plan'], touch='sent', down_to_up_ms=plan['touch']['ms'])   # noqa: E731
+    fixtures.Http.screen = dict(victory=True)   # what the text reader says about the banner
+    assert judge(frame(other(), bars=None)).get('again_ms')
+    dark = np.zeros((1170, 540, 3), np.uint8)
+    assert judge(raw(dark))['again']['phone'] == fixtures.phone_texts.NO_BOARD   # the reading of the banner begins
+    while not t.bridge.session.text.done():
+        time.sleep(0.01)
+    assert judge(raw(dark))['battle_over']
+    fixtures.Http.screen = {}
+    assert t.step('next')['rules_now'] == dict(line='plain', open=False)
+    assert 'plan' in t.plan(frame(other(2), **NEW_WAVE))
+    t.say('session/stop')
+
+
 def first_live(t):
     """Order 137 (order 127 round 2): a board of a kind that no live wave has proven (every rune of one colour has the no-entry sign; the board of bridge/test_first_live.py). In auto-wave the plan
     comes with `first_live_kind` and without the word to go on (`auto.code`: `first_live_kind`): the app asks for no ticket. The user goes back to preview (Plan: a wave step that says nothing about
@@ -460,7 +481,7 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
               enemy_bar_ended=enemy_bar(80, 99, 'ended'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
-              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, rules=rules)
+              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, rules=rules)
 
 
 def live(folder):

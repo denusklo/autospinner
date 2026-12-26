@@ -6,6 +6,7 @@ import dev.autospinner.client.net.SetCell
 import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Phase
+import dev.autospinner.client.session.STRATEGY
 import dev.autospinner.client.session.Tap
 import dev.autospinner.client.session.View
 import dev.autospinner.client.session.word
@@ -18,7 +19,7 @@ class Key(val label: String, val tap: Tap?)
 
 /**
  * What the control bar shows: one status line and eight key places in a row (work order 153): the six [keys], then [rules], then [enemy] or [board].
- * [rules]: the key Rules, in the seventh place; null: the service of this session has no list of options, and the place is empty.
+ * [rules]: the key Strategy (work order 157; "Rules" before it), in the seventh place; null: the service of this session has no list of options, and the place is empty.
  * [enemy]: the key "Enemy read", in the eighth place, only while the app has an answer to give.
  * [board]: the key Board (work order 162), in the eighth place while "Enemy read" is not there; null: the service of this session takes no runes of the owner, and the place is empty then.
  * [fold]: the key at the end of the status line that folds the bar to its handle (work order 150); null: this bar has no such key (the test screen).
@@ -32,7 +33,7 @@ class Bar(
     val rules: Key? = null, val panel: Panel? = null, val board: Key? = null, val pad: Pad? = null,
 ) {
     /**
-     * The eight places of the row of keys, in their order: the six [keys], Rules, Enemy read (or Board). A place without a key is a dead key without a label, so each key keeps its place and its
+     * The eight places of the row of keys, in their order: the six [keys], Strategy, Enemy read (or Board). A place without a key is a dead key without a label, so each key keeps its place and its
      * number for the half second (`KeyRest`). Empty for a bar without keys (the test screen).
      */
     val places: List<Key> get() = if (keys.isEmpty()) emptyList() else keys + listOf(rules ?: NONE, enemy ?: board ?: NONE)
@@ -78,12 +79,12 @@ class Presenter(private val clock: Clock) {
             Phase.READY, Phase.CHECKING -> began?.let { planMs = clock.now() - it }.also { began = null }
             else -> began = null
         }
-        // Brown also while the rules of the wave are to check or not known: the user looks at them before the next tap (DESIGN-OPTIONS, section 3.4).
-        val tone = if (view.phase == Phase.MOVING) Tone.MOVING else if (view.look || (view.listed && (view.unknown || view.rules?.open == true))) Tone.LOOK else Tone.NORMAL
+        // Brown also while the rules of the wave are to check or not known: the user looks at them before the next tap (DESIGN-OPTIONS, section 3.4). Not in the panel for the next wave: it has none yet.
+        val tone = if (view.phase == Phase.MOVING) Tone.MOVING else if (view.look || (view.listed && !view.ahead && (view.unknown || view.rules?.open == true))) Tone.LOOK else Tone.NORMAL
         // The key Fold is alive only when the state machine takes its tap: while the app rests without a path and without a question. Folded, no key of the bar is alive ([View.takes]).
         val fold = Key(FOLD, Tap.Fold.takeIf { view.takes(it.button) })
-        // The key Rules exists only with a list of the service, and it is alive only when the state machine takes its tap: at rest with a known wave.
-        val rules = if (view.listed) Key(RULES, Tap.Rules.takeIf { view.phase != Phase.MOVING && view.takes(it.button) }) else null
+        // The key Strategy exists only with a list of the service, and it is alive only when the state machine takes its tap: in each phase of a session at rest (work order 157).
+        val rules = if (view.listed) Key(STRATEGY, Tap.Rules.takeIf { view.phase != Phase.MOVING && view.takes(it.button) }) else null
         return Bar(status(view, doubt, form.noTouch), tone, keys(view, form), enemy = enemy(view), fold = fold, folded = view.folded, rules = rules, panel = panel(view, form), board = Runes.key(view), pad = Runes.pad(view))
     }
 
@@ -92,7 +93,7 @@ class Presenter(private val clock: Clock) {
 
     /**
      * The panel, in RULES only: each entry of the list in its order, each choice with the label of the service. No name of an option is in this code. A value that cannot go with a
-     * marked one has no tap. The head names the rules that COUNT (the line of the service); the marks are only marks until Use.
+     * marked one has no tap. The head names the rules that COUNT (the line of the service); the marks are only marks until Use. A panel for the next wave says so: that wave starts with none.
      */
     private fun panel(v: View, form: Form): Panel? {
         val draft = v.panel?.takeIf { v.phase == Phase.RULES && !v.folded } ?: return null
@@ -100,8 +101,9 @@ class Presenter(private val clock: Clock) {
             PanelRow(entry.title, entry.lines.map { line -> PanelLine(line.first().part, line.map { c -> PanelKey(c.label, Tap.Mark(entry.id, c.value).takeIf { draft.takes(entry.id, c.value) }, draft.marked(entry.id, c.value)) }) })
         }
         val counts = v.rules?.let { (if (it.open) "$CHECK " else "") + it.line } ?: "?"
-        val head = "Rules of wave ${v.wave} | counts now: $counts | search: ${if (form.fast) "Fast" else "Full"}" + if (form.team.isEmpty()) "" else ", team ${form.team}"
-        val note = draft.conflict?.let { it.phone ?: APART } ?: draft.unlisted.size.takeIf { it > 0 }?.let { "$it of the rules that count ${if (it == 1) "is" else "are"} not in this list: Use takes ${if (it == 1) "it" else "them"} away." }
+        val whose = if (v.ahead) "$STRATEGY for the next wave (${v.wave + 1}): it starts with none" else "$STRATEGY of wave ${v.wave} | counts now: $counts"
+        val head = "$whose | search: ${if (form.fast) "Fast" else "Full"}" + if (form.team.isEmpty()) "" else ", team ${form.team}"
+        val note = draft.conflict?.let { it.phone ?: APART } ?: draft.unlisted.size.takeIf { it > 0 }?.let { "$it of the rules that count ${if (it == 1) "is" else "are"} not in this list: Use takes ${if (it == 1) "it" else "them"} away." } ?: v.news.takeIf { v.ahead }
         return Panel(head, note, rows)
     }
 
@@ -114,7 +116,7 @@ class Presenter(private val clock: Clock) {
         val no = if (noTouch) "NO TOUCH | " else ""
         if (v.phase == Phase.MOVING) return no + "MOVING: hands off"
         // The short text that the answer of the service had (`refused.phone`, `auto.phone`, `again.phone`). The table of the app is only for a code that came without one (an older service).
-        val short = (v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }
+        val short = (NAMED[v.code]?.takeIf { v.listed } ?: v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }?.let { if (v.listed) it.replace(OLD_NAME, "ap $STRATEGY") else it }
         var text = when {
             v.phase == Phase.STARTING -> "Starting. Allow root when the phone asks"
             short != null && v.phase == Phase.READY -> listOfNotNull(v.plan!!.caution?.plus("."), short, v.plan.brief).joinToString(" ")
@@ -129,9 +131,7 @@ class Presenter(private val clock: Clock) {
         // With the rules in front ("W2 · plain") the text of a rest does not name the wave a second time.
         val head = head(v)
         if (head != null) text = text.removePrefix("Wave ${v.wave}").let { if (it.isEmpty() || it.startsWith(". ")) it.removePrefix(". ") else text }
-        // Review 137, L5: in CHANGED only Next wave is alive, and the bar must say why in each of its views. The service names the FIRST reason of its stop only (a touch that is not sure stands
-        // before the wave), and a later text in this phase (the PC is busy, Stopped) says nothing about the wave. The text of the app for the change itself begins with these words already.
-        if (v.phase == Phase.CHANGED && v.code !in WAVE && !text.startsWith(CHANGED)) text = "$CHANGED $text"
+        text = way(v, text)
         if (v.dropped) text = "$UNREAD $text" // in front: the end of a long text can be cut
         if (v.look && !text.contains("look at the game", ignoreCase = true)) text = "Look at the game. $text"
         text = text.trim()
@@ -146,9 +146,35 @@ class Presenter(private val clock: Clock) {
         return front + (if (text.length <= room) text else text.take(room - 1).dropLastWhile(Char::isHighSurrogate) + "\u2026") + tail
     }
 
-    /** The rules of the wave for the status line, in the words of the last answer of the service; null: the service has no list, there is no session, or no wave. */
+    /**
+     * Work order 157: in the phases in which a key that the user looks for is dead, the bar says why and names the keys that lead on; and a wave begins with one line about its strategy ([View.news]).
+     * - OVER: the battle is over, in each view of that phase. A later reason (the PC is busy) stands behind it.
+     * - CHANGED (review 137, L5): the bar must say why in each view. The service names the FIRST reason of its stop only (a touch that is not sure stands before the wave), and a later text in this
+     *   phase (the PC is busy, Stopped) says nothing about the wave. The text of the app for the change itself begins with these words already.
+     * - The names of the keys only in a session with the list: there the key Strategy is alive in these phases. In UNSURE it is for the same enemy, as Plan. A text that names a tap already is not made longer.
+     */
+    private fun way(v: View, text: String): String {
+        if (v.phase == Phase.OVER) return if (v.code == null || v.code == ENDED) "$OVER ${if (v.listed) NEW_BATTLE else ONLY_NEXT}" else join(OVER, text)
+        var said = if (v.phase == Phase.CHANGED && v.code !in WAVE && !text.startsWith(CHANGED)) "$CHANGED $text".trim() else text
+        if (!v.listed) return said
+        if (v.phase == Phase.CHANGED) said = said.replace("tap Next wave", "tap $STRATEGY or Next wave")
+        if (!said.contains("tap ", ignoreCase = true)) said = when (v.phase) {
+            Phase.CHANGED -> join(said, NEW_WAVE)
+            Phase.UNSURE -> join(said, WHICH)
+            else -> said
+        }
+        return if (v.phase == Phase.IDLE && v.news != null) join(said, v.news) else said
+    }
+
+    /** Two sentences in one line. */
+    private fun join(a: String, b: String) = if (a.isEmpty()) b else if (b.isEmpty()) a else a + (if (a.last() in ".?!") " " else ". ") + b
+
+    /**
+     * The rules of the wave for the status line, in the words of the last answer of the service; null: the service has no list, there is no session, or no wave, the battle is over (none counts), or the
+     * panel is for the next wave (the rules of this one are not its rules).
+     */
     private fun head(v: View): String? = when {
-        !v.listed || v.wave <= 0 || v.phase == Phase.OFF -> null
+        !v.listed || v.wave <= 0 || v.phase == Phase.OFF || v.phase == Phase.OVER || v.ahead -> null
         v.unknown -> UNKNOWN
         v.rules == null -> null
         v.rules.open -> "$CHECK ${v.rules.line}"
@@ -178,7 +204,7 @@ class Presenter(private val clock: Clock) {
         val asking = v.phase == Phase.ASKING
         fun key(label: String, tap: Tap?) = Key(label, tap?.takeIf { v.phase != Phase.MOVING && v.takes(it.button) })
         // The panel of the rules: Use and Clear in the places of Go and Re-plan, Back in the place of Stop, and each other place empty (the place of Auto is for Save, a later order).
-        // No key of the panel is in the place of Plan, Auto, Next wave or Rules: a second tap on the key that opened the panel does nothing. Use is dead while the list itself forbids
+        // No key of the panel is in the place of Plan, Auto, Next wave or Strategy: a second tap on the key that opened the panel does nothing. Use is dead while the list itself forbids
         // the marked set (two rules of the service that cannot go together), and Clear while there is no mark. The pane "Board" has its keys in the same places (`Runes.keys`).
         if (v.phase == Phase.BOARD) return Runes.keys(v)
         if (v.phase == Phase.RULES) {
@@ -210,23 +236,49 @@ class Presenter(private val clock: Clock) {
         /** In front of each text in CHANGED whose code does not say it. The text of the app for the change itself begins with the same words (`Turns.closed`). */
         const val CHANGED = "The wave has changed."
 
+        /** Work order 157: in front of each text in OVER, and what leads on there: with the key Strategy, and without it (a service without the list). */
+        const val OVER = "The battle is over."
+        const val NEW_BATTLE = "New battle: tap $STRATEGY or Next wave."
+        const val ONLY_NEXT = "New battle: tap Next wave."
+
+        /** What leads on in CHANGED and in UNSURE, behind a text that names no key. In UNSURE Plan, Auto and Strategy ask "Still wave N?" first. */
+        const val NEW_WAVE = "New wave: tap $STRATEGY or Next wave."
+        const val WHICH = "Same enemy: tap Plan or $STRATEGY. New enemy: tap Next wave."
+
+        /** The code of the end of a battle (bridge/PROTOCOL.md): the stop of auto after a move, and the refusal of a plan. */
+        private const val ENDED = "battle_over"
+
+        /**
+         * The refusals whose short text sends the user to the panel and does not name its key. In a session with the list the bar has these texts of the app: the owner tapped Auto three times on
+         * "Check the rules of this wave, then tap Auto" (2026-12-26).
+         */
+        private val NAMED = mapOf(
+            "rules_check" to "The enemy may have changed. Tap $STRATEGY, then Use, then Auto.",
+            "shield_decision" to "Shielded runes: tap $STRATEGY and choose the shield rule.",
+        )
+
+        /**
+         * How a text of the service names the key of the panel ("Tap Rules.", `TAP_RULES` in bridge/phone_texts.py): the name of before work order 157. Only the app knows the name of its key, so the
+         * bar has the name of today in the place of this one.
+         */
+        private const val OLD_NAME = "ap Rules"
+
         /** The codes whose short text says that the wave changed (`wave_step` in the table `PHONE` of bridge/core.py; `wave_changed`, `wave_banner` in `phone_texts.STOPS`). */
         private val WAVE = setOf("wave_changed", "wave_step", "wave_banner")
 
         /** The label of the key that folds the bar. */
         const val FOLD = "Fold"
 
-        /** The key of the panel of the rules, and the keys of the bar while the panel is open (work order 153). */
-        const val RULES = "Rules"
+        /** The keys of the bar while the panel of the rules is open (work order 153). The key that opens it: [STRATEGY]. */
         const val USE = "Use"
         const val CLEAR = "Clear"
         const val BACK = "Back"
 
         /** In the status line, in front of the line of the rules: they are to check ([dev.autospinner.client.net.Rules.open]). */
-        const val CHECK = "rules?"
+        const val CHECK = "strategy?"
 
         /** In the status line, in the place of the line of the rules, after a lost answer of `session/rules` ([View.unknown]). */
-        const val UNKNOWN = "rules not known: tap Rules"
+        const val UNKNOWN = "not known: tap $STRATEGY"
 
         /** The note of the panel for two marked rules that the list forbids together, when the service sent no words for the pair. */
         const val APART = "Two of the marked rules cannot go together."
@@ -234,7 +286,7 @@ class Presenter(private val clock: Clock) {
         /**
          * The longest status line, in characters. The line has 905 pixels (1080 less the lamp and the key Fold) and two lines of text at 20 pixels or more. With an upper bound for the width
          * of each class of character (a model of the usual font of Android: the font of the phone is not measured), each text of the table of the service and of this order fits in two
-         * lines at this length, with each front and each end that the bar can add (`PresenterTest`, `the status line with the longest texts ...`: 5,632 lines, the widest one has 1,765 of
+         * lines at this length, with each front and each end that the bar can add (`PresenterTest`, `the status line with the longest texts ...`: 7,040 lines, the widest one has 1,770 of
          * the 1,810 pixels of two lines).
          */
         const val STATUS_MOST = 170
@@ -245,12 +297,12 @@ class Presenter(private val clock: Clock) {
         const val PLAN_AGAIN = "Tap Plan or Auto again."
 
         /** The phases in which the worker waits for a tap: nothing captures by itself. */
-        private val RESTS = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING, Phase.RULES, Phase.BOARD)
+        private val RESTS = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.OVER, Phase.READY, Phase.ASKING, Phase.RULES, Phase.BOARD)
 
         /** Null: nothing of the app may be above the board. The red cells stay only while the app rests. Folded: nothing, in each phase. */
         fun drawing(v: View): Drawing? {
             if (v.folded) return null
-            val rests = v.phase in setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY)
+            val rests = v.phase in setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.OVER, Phase.READY)
             val red = if (rests) v.cells else emptyList()
             return if (v.path == null && red.isEmpty()) null else Drawing(v.path.orEmpty(), red, if (v.path == null) emptyList() else v.plan!!.runes)
         }

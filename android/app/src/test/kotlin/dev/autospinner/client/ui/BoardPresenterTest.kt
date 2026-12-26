@@ -81,7 +81,7 @@ class BoardPresenterTest {
     fun `the bar while the pane is open - Use, Clear and Back in the places of the panel of the rules, and no key in the place of a key that opened the pane`() {
         val d = draft().after(BoardTap.Type('h'))
         val bar = bar(pane(d))
-        assertEquals(listOf("", "Use", "Clear", "", "", "Back", "Rules", "Board"), bar.places.map { it.label })
+        assertEquals(listOf("", "Use", "Clear", "", "", "Back", "Strategy", "Board"), bar.places.map { it.label })
         assertEquals("Use names the set that the pane shows", listOf(null, listOf(heart), Tap.Clear, null, null, Tap.Back, null, null), bar.places.map { (it.tap as? BoardTap.Use)?.cells ?: it.tap })
         assertNull("no Fold with the pane open", bar.fold!!.tap)
         assertEquals("W2 \u00B7 plain | Board: tap a rune, then its type. Then Use", bar.status)
@@ -165,8 +165,8 @@ class BoardPresenterTest {
         assertEquals("A rune is not known. Look at the red cells. Tap Board to set it.", line("unknown_rune", HandBoard.UNKNOWN))
         for (code in listOf("answer_missing", "owner_cell_mark", "mark_colour_unreadable", "a_code_of_next_year")) assertEquals(code, "A text. Tap Board to set it.", line(code, "A text."))
         assertEquals("a refusal without a short text", "a text of the tools [a_code] Tap Board to set it.", line("a_code", null))
-        // Enemy read has the eighth place: the key Board is behind Rules
-        assertEquals("${HandBoard.UNKNOWN} Tap Rules, then Board, to set it.", line("unknown_rune", HandBoard.UNKNOWN, read = noRule))
+        // Enemy read has the eighth place: the key Board is behind Strategy
+        assertEquals("${HandBoard.UNKNOWN} Tap Strategy, then Board, to set it.", line("unknown_rune", HandBoard.UNKNOWN, read = noRule))
         assertEquals("no way to the key: no hint", HandBoard.UNKNOWN, line("unknown_rune", HandBoard.UNKNOWN, read = noRule, listed = false))
         // no cell, no reading, no feature: no hint
         assertEquals(HandBoard.UNKNOWN, line("unknown_rune", HandBoard.UNKNOWN, cells = emptyList()))

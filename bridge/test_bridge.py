@@ -1227,7 +1227,8 @@ class WaveRules(Http):
         self.assertLess(len(json.dumps(health)), 1000)   # the limit of `Test connection` in the app
         found = self.app.get('options')
         self.assertEqual((found['service'], found['protocol'], found['options']), ('bridge', 1, options.listing('full')))
-        self.assertEqual([entry['id'] for entry in found['options']['wave']], ['--first-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--shield-rule', '--max-moves'])
+        self.assertEqual([entry['id'] for entry in found['options']['wave']], ['--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--shield-rule',
+                                                                                    '--l-groups', '--overlay', '--max-moves', '--move-time-ms'])
         for path in ('/v1/options', '/v1/health'):   # the token, as every call
             self.app.http.request('GET', path)
             reply = self.app.http.getresponse()
@@ -1292,10 +1293,12 @@ class WaveRules(Http):
         general = phone_texts.LATER['rules_refused']
         titled = lambda name: f'The PC does not take this rule: {options.title(name)}. The rules did not change.'   # noqa: E731
         for name, flags, option, phone in (
-                ('an option of ONE_BOARD', {'--start': '0,0'}, '--start', general), ('an option of MECHANIC', {'--l-groups': '2'}, '--l-groups', general), ('an option of NOT_HERE', {'--sticky': ''}, '--sticky', general),
-                ('a search internal', {'--beam': '800'}, '--beam', general), ('a value outside the choices', {'--first-combos': 'max'}, '--first-combos', titled('--first-combos')),
-                ('a good rule and a bad one', {'--max-moves': '32', '--shield-rule': 'keep:9'}, '--shield-rule', titled('--shield-rule')),
-                ('a set in another order', {'--clear-all': 'f,w'}, '--clear-all', titled('--clear-all')), ('a pair of not_together', {'--first-wave-have': 'w,f', '--first-wave-no': 'f'}, '--first-wave-have', titled('--first-wave-have'))):
+                ('an option of ONE_BOARD', {'--start': '0,0'}, '--start', general), ('an option of MECHANIC', {'--squares': '3,w'}, '--squares', general), ('an option of NOT_HERE', {'--sticky': ''}, '--sticky', general),
+                ('a search internal', {'--beam': '800'}, '--beam', general), ('a value outside the choices', {'--first-combos': '10+'}, '--first-combos', titled('--first-combos')),
+                ('a good rule and a bad one', {'--max-moves': '32', '--shield-rule': 'keep:1'}, '--shield-rule', titled('--shield-rule')),
+                ('two choices that the solver refuses together, and the list cannot say it', {'--first-combos': 'max', '--total-combos': '6+'}, '--first-combos', "'Try most' goes without a rule for 'Combos, whole move'."),
+                ('L shapes beside another rule', {'--l-groups': '3', '--clear-all': 'd'}, '--l-groups', 'L shapes go alone: clear the other rules first.'),
+                ('a set in another order', {'--clear-all': 'f,w'}, '--clear-all', titled('--clear-all')), ('a pair of not_together', {'--first-wave-have': 'w,f', '--first-wave-no': 'f'}, '--first-wave-have', "One colour cannot be 'must clear' and 'never' in the first batch.")):
             with self.subTest(name):
                 answer = self.app.rules(flags)
                 refused = answer['refused']
@@ -1454,7 +1457,7 @@ class WaveRules(Http):
         self.assertTrue(self.app.plan(picture())['auto']['may_continue'])
 
     def test_a_plain_wave_and_a_wave_with_only_path_rules_are_never_open(self):
-        for flags, line in (({}, 'plain'), ({'--max-moves': '32'}, 'path 32')):
+        for flags, line in (({}, 'plain'), ({'--max-moves': '32'}, 'path 32'), ({'--max-moves': '48', '--move-time-ms': '4000'}, 'path 48 \u00b7 time 4 s')):
             with self.subTest(line):
                 self.ruled(flags)
                 plan = self.go(self.shot(), self.shot())
@@ -1463,11 +1466,71 @@ class WaveRules(Http):
                 self.word()
                 plan = self.app.plan(self.shot(60, other_board()))
                 self.assertEqual((plan.get('auto'), plan.get('rules_now')), (dict(may_continue=True, reason=None), dict(line=line, open=False)), plan)
-        self.app.start(mode='auto-wave', flags={'--first-attr-combos': '3+'})   # a flag of another call that the list does not offer counts as a rule about the enemy
+        self.app.start(mode='auto-wave', flags={'--first-runes': '9+'})   # a flag of another call that the list does not offer counts as a rule about the enemy
         self.word()
         self.assertEqual(self.app.plan(*(frame(bars=None) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable')
         self.assertEqual(self.word()['rules'], dict(line='other: 1', open=True))
         self.check(self.app.plan(self.shot()))
+
+    def test_the_non_heart_combos_and_the_move_time_of_the_panel(self):
+        """Work order 158: `session/rules` brings the two most typed options that the list did not have. The solver gets the combos as they are, and the move time as a path of 32 cells at most;
+        the service judges the time of the move itself against the 1.5 s too (less 150 ms)."""
+        chosen = {'--first-attr-combos': '4+', '--move-time-ms': '1500'}
+        for took, code in ((1350, None), (1351, 'time_wrong')):
+            with self.subTest(took=took):
+                self.assertEqual(self.ruled(chosen)['rules'], dict(line='first 4+ non-Heart \u00b7 time 1.5 s', open=False))
+                plan = self.app.plan(self.shot())
+                got = {r['rule']: (r['value'], r['source']) for r in plan['rules']}
+                self.assertEqual((got['--first-attr-combos'], got['--max-moves']), (('4+', 'the user, this wave'), ('32', 'move time and touch profile')), plan)
+                self.assertNotIn('--move-time-ms', got)
+                self.assertEqual((plan['results']['FIRST_ATTR_COMBOS_RESULT'].endswith(' ok'), plan['moves'] <= 32, plan['touch']['ms'] <= 1350), (True, True, True), plan)
+                self.assertTrue(self.app.confirm(plan['plan'], lambda: self.shot(70))['go'])
+                self.app.touch_ms = took
+                judged = self.judged(plan['plan'], self.shot(60, other_board()))
+                self.assertEqual((judged['wave'], judged['sub_wave'], judged['auto']['may_continue'], judged['auto'].get('code')), ('same', 'same', code is None, code), judged)
+
+    def test_l_shapes_of_the_panel(self):
+        """Work order 158, for the owner's enemy of 2026-12-26 (at least 3 L shapes in the first batch): the plan has them (counted again by the check of turn.py on the route that the app would play),
+        preview says that it is a first live use, auto-wave holds, and the search `fast` ends with a plan too (the L search takes no time limit: its first try is refused, the second one plans)."""
+        import mechanics
+        self.enterContext(patch.dict(self.service.bridge.speeds, full=(('--search-states=600000',), None), fast=(('--search-ms=2000',), ('--search-states=600000',))))
+        for speed, flags in (('full', {'--l-groups': '2'}), ('fast', {'--l-groups': '1', '--max-moves': '64'})):
+            with self.subTest(speed):
+                self.app.start(speed=speed)
+                self.assertEqual(self.app.rules(flags)['flags'], flags)
+                plan = self.app.plan(self.shot())
+                self.assertEqual((plan.get('first_live_kind'), plan['results'].get('L_GROUPS_RESULT', '')[-3:]), ('l_shield', ' ok'), plan)
+                self.assertIn('first live use (l_shield)', plan['warnings'][0])
+                runes, route = ['wfgldh'.index(c) for row in plan['board'] for c in row], [int(p[0]) + 6 * int(p[2]) for p in plan['path']]
+                for a, b in zip(route, route[1:]):
+                    runes[a], runes[b] = runes[b], runes[a]
+                self.assertGreaterEqual(len(mechanics.l_groups(runes)), int(flags['--l-groups']), plan)
+                self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])   # preview: the user looked at the path and tapped Go
+        self.ruled({'--l-groups': '1'})
+        plan = self.app.plan(self.shot())
+        self.assertEqual((plan['first_live_kind'], plan['auto']['may_continue'], plan['auto']['code']), ('l_shield', False, 'first_live_kind'), plan)
+        self.assertEqual(self.app.confirm(plan['plan'], self.shot)['refused']['code'], 'auto_stopped')
+
+    def test_as_many_combos_as_possible_is_never_to_check(self):
+        """Work order 158, the owner's battle of 2026-12-26: `total most` alone, a sign (the HP bar ended), and Auto goes on after the wave step, as with a plain wave. With one more rule: `rules_check`."""
+        for flags, line, open_ in (({'--total-combos': 'max'}, 'total most', False), ({'--total-combos': 'max', '--first-wave-no': 'f'}, 'total most \u00b7 never: Fire', True)):
+            with self.subTest(line):
+                self.ruled(flags)
+                plan = self.go(self.shot(), self.shot())
+                judged = self.judged(plan, self.shot(99, other_board()))
+                self.assertEqual((judged['sub_wave'], judged['auto']['may_continue'], judged['rules']), ('ended', False, dict(line=line, open=open_)), judged)
+                self.word()
+                plan = self.app.plan(self.shot(60, other_board()))
+                if open_:
+                    self.check(plan)
+                else:
+                    self.assertEqual((plan.get('auto'), plan.get('rules_now')), (dict(may_continue=True, reason=None), dict(line=line, open=False)), plan)
+
+    def test_a_rule_that_the_board_cannot_meet_is_named(self):
+        """Work order 158, the owner's battle: `Clear ALL Dark` on a board with 1 Dark rune said four times `No path meets the rules of this wave.` The code stays `no_plan`; the text names the rule."""
+        self.app.start()
+        self.app.rules({'--total-combos': '10+', '--shield-rule': 'keep:6'})
+        self.assertEqual({k: v for k, v in self.app.plan(self.shot())['refused'].items() if k in ('code', 'phone', 'again')}, dict(code='no_plan', phone='So many combos are not possible: this board can make 8 at most. Tap Rules.', again='look'))
 
     def test_the_question_about_the_icon_is_no_sign(self):
         """With `enemy_rule` as a sign no wave with a rule and an icon that the PC cannot name could be played by auto-wave: the question would open the rules, and the look at the rules takes
@@ -2223,7 +2286,8 @@ class NotSeen(Http):
     read), the answer of the pictures was thrown away: `unknown`, `unknown`, no `need_step`, and preview gave the next plan and its GO, also when a bar had ended behind that screen. Now every
     frame after a move on which the service did not read `the same wave` holds the next plan in both modes until the wave step of the user, with the code `wave_unsure` and a text that names
     the two keys. `wave` in the answer of `result` is `same` exactly when no step is needed (the app of work order 137 asks `Still wave N?` at every other answer)."""
-    SCREENS = (('the banner of the next battle', dict(transition=True)), ('a dialog', dict(dialog=['ok'])), ('the result screen', dict(result=True)), ('a team HP that cannot be read', dict(hp=None)))
+    # (work order 157: the result screen has its own answer now, `battle_over`, and its own refusal of the next plan: test_battle_over.py)
+    SCREENS = (('the banner of the next battle', dict(transition=True)), ('a dialog', dict(dialog=['ok'])), ('a team HP that cannot be read', dict(hp=None)))
 
     def refused(self, answer):
         refused = answer['refused']
@@ -2255,7 +2319,7 @@ class NotSeen(Http):
         return answer
 
     def test_a_bar_that_ended_behind_a_screen_that_is_no_battle_screen(self):
-        """The fixture of the review: a move from 80 percent, then a full bar and the same picture. On a battle screen that is `hp_bar_ended` (EndedBar); behind each of the four screens the
+        """The fixture of the review: a move from 80 percent, then a full bar and the same picture. On a battle screen that is `hp_bar_ended` (EndedBar); behind each of these screens the
         first version gave the next plan and a GO in preview."""
         after = lambda: raw(filled(99), other_board())   # noqa: E731
         for mode in MODES:

@@ -108,8 +108,11 @@ sealed class Tap(val button: Button) {
     object Unfold : Tap(Button.UNFOLD)
 
     /**
-     * Opens the panel of the rules of this wave (work order 153). It counts only at rest with a known wave ([Phase.IDLE], [Phase.READY]) and only in a session whose service gave its list
-     * of options ([View.listed]). It sends no rule: after a lost answer it first asks the service which rules count.
+     * The key Strategy: opens the panel of the rules (work order 153). It counts at rest and only in a session whose service gave its list of options ([View.listed]). It sends no rule, and
+     * it never starts a plan or a move:
+     * - [Phase.IDLE], [Phase.READY]: the panel with the rules of this wave. After a lost answer it first asks the service which rules count.
+     * - [Phase.OVER], [Phase.CHANGED] (work order 157): the panel for the NEXT wave ([View.ahead]), without a mark: each wave starts with no rule. Nothing is sent before [Use].
+     * - [Phase.UNSURE] (work order 157): nobody knows the wave, so the tap only asks "Still wave N?", as [Plan] and [Auto] do there. [Yes] makes that step and opens the panel.
      */
     object Rules : Tap(Button.RULES)
 
@@ -119,6 +122,7 @@ sealed class Tap(val button: Button) {
     /**
      * Sends the marked set as the rules of this wave: the one way to `session/rules` with rules. [flags] is the set that the bar showed with the key; a tap for another set than the marks
      * of now is dropped. It starts nothing: no plan, no auto, no picture.
+     * In a panel for the next wave ([View.ahead]) it is also the word of the user "the next wave": the step `next` (preview) goes first, and the set follows it.
      */
     class Use(val flags: Map<String, String>) : Tap(Button.USE)
 
@@ -131,6 +135,12 @@ sealed class Tap(val button: Button) {
     /** Ends the session and [Turns.run]. */
     object End : Tap(Button.END)
 }
+
+/**
+ * The label of the key that opens the panel of the rules (work order 157: the owner calls the rules of a wave his "spin strategy"; before, the key said "Rules"). One name for the key and for each
+ * text of the app that names it.
+ */
+const val STRATEGY = "Strategy"
 
 /** The label of the key that says this answer about the enemy ([View.read]). The question has the same words. */
 val dev.autospinner.client.net.WaveStep.word: String get() = if (flags != null) "Use rule" else "No rule"
@@ -151,13 +161,19 @@ enum class Phase(val buttons: Set<Button>) {
     IDLE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.FOLD, Button.RULES, Button.END)),
 
     /**
-     * After a move whose result is not known: nobody can say if the wave has changed. Closed as [CHANGED], but the user can also say that it is still this wave: Plan and Auto only ask
-     * "Still wave N?" here. The user must look at the game.
+     * After a move whose result is not known: nobody can say if the wave has changed. Closed as [CHANGED], but the user can also say that it is still this wave: Plan, Auto and Strategy only
+     * ask "Still wave N?" here. The user must look at the game.
      */
-    UNSURE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.FOLD, Button.END)),
+    UNSURE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.FOLD, Button.RULES, Button.END)),
 
-    /** As [IDLE], but the wave has changed: only the step to the next wave opens the way. */
-    CHANGED(setOf(Button.START, Button.WAVE, Button.FOLD, Button.END)),
+    /** As [IDLE], but the wave has changed: only the step to the next wave opens the way, with the key Next wave or with Use in the panel for that wave (Strategy). */
+    CHANGED(setOf(Button.START, Button.WAVE, Button.FOLD, Button.RULES, Button.END)),
+
+    /**
+     * The battle is over (work order 157): the service saw a screen without a battle after the last move (VICTORY, a black screen, the result and the reward screens). No key that plans or plays
+     * counts: no Plan, no Go, no Re-plan, no Auto, no Enemy read. No rule of that battle counts any more. The way on is the step to the next wave, as in [CHANGED]: the next board is a new battle.
+     */
+    OVER(setOf(Button.START, Button.WAVE, Button.FOLD, Button.RULES, Button.END)),
     PLANNING(BUSY),
 
     /** Preview: the path is on the screen and waits for Go. Rules as in [IDLE]. */
@@ -204,9 +220,13 @@ enum class Phase(val buttons: Set<Button>) {
  * [folded]: the bar is folded to its handle (work order 150). Everything else of the view is what the bar had when it was folded and what it shows again after [Tap.Unfold]; the overlay draws
  * only the handle, and nothing above the board.
  *
- * The rules of a wave (work order 153). [listed]: the service of this session gave its list of options, so the bar has the key Rules. [rules]: which rules count, in the words of the LAST
+ * The rules of a wave (work order 153). [listed]: the service of this session gave its list of options, so the bar has the key Strategy. [rules]: which rules count, in the words of the LAST
  * answer of the service that said it; null without a list. [unknown]: an answer of `session/rules` was lost, so nobody on the phone knows which rules count; [rules] is then what counted
  * before, and the bar does not show it. [panel]: the marks of the panel, in [Phase.RULES] only. They are no rules: the bar never shows them as rules.
+ *
+ * Work order 157. [ahead]: this panel is for the NEXT wave (it was opened in [Phase.OVER] or [Phase.CHANGED]): Use makes the step to it. [news]: one line about the strategy with which a wave
+ * begins (what was cleared, and which key sets a new one), one time, at the first rest of that wave; in a panel for the next wave: what is cleared. In [Phase.OVER] [rules] is null: no rule of the
+ * battle that ended counts.
  *
  * The board (work order 162). [board]: the service of this session takes the runes of the owner, so the bar has the key Board; null: it does not, and there is no key.
  */
@@ -214,6 +234,7 @@ class View(
     val phase: Phase, val text: String, val code: String?, val cells: List<Cell>, val look: Boolean, val wave: Int, val auto: Boolean, val plan: Plan?,
     val read: dev.autospinner.client.net.WaveStep? = null, val dropped: Boolean = false, val said: String? = null, val word: Boolean = false, val folded: Boolean = false,
     val listed: Boolean = false, val rules: dev.autospinner.client.net.Rules? = null, val unknown: Boolean = false, val panel: dev.autospinner.client.net.Draft? = null,
+    val ahead: Boolean = false, val news: String? = null,
     val board: BoardNow? = null,
 ) {
     /**
@@ -235,7 +256,7 @@ class View(
     val pane: BoardDraft? get() = board?.draft
 
     /** This view one more time, after a tap that starts nothing (Fold, Unfold, a Stop at rest): the same phase, code and cells, with what that tap changed. [text] null: the same text. */
-    fun again(dropped: Boolean, word: Boolean, folded: Boolean, text: String? = null) = View(phase, text ?: this.text, code, cells, look, wave, auto, plan, read, dropped, said, word, folded, listed, rules, unknown, panel, board)
+    fun again(dropped: Boolean, word: Boolean, folded: Boolean, text: String? = null) = View(phase, text ?: this.text, code, cells, look, wave, auto, plan, read, dropped, said, word, folded, listed, rules, unknown, panel, ahead, news, board)
 
     /** True when this view names a reason: a refusal, a stop of auto, a fault, or "look at the game". A Stop at rest keeps such a view on the bar (work order 150, point 6). */
     val reasoned: Boolean get() = code != null || said != null || look

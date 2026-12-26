@@ -23,6 +23,8 @@ class BoardPaneTest {
     @get:Rule val hang: Timeout = Timeout(5, TimeUnit.MINUTES) // for a deadlock only
 
     private val rows = recorded("not_sent") // start, plan, ticket, confirm (GO), result (not_sent)
+    /** The bar of the first rest of a wave (work order 157: one line about the strategy, one time). */
+    private val FIRST = "W1 \u00B7 plain | Tap Strategy to set your spin strategy"
     private val heart = 35 // the number of the key of the type Heart among the parts of the pane: 30 cells, then the six types
 
     /** The service: it cannot read the rune on 3,1 of a new picture. A plan with set cells counts them. */
@@ -54,7 +56,7 @@ class BoardPaneTest {
         rig.user = { bar -> // no assertion here: the machine would go on after it
             when {
                 rig.views > 60 -> rig.close().also { seen["too many views"] = rig.log.toList() }
-                step == 0 && bar.status == "W1 \u00B7 plain" -> {
+                step == 0 && bar.status == FIRST -> {
                     step = 1
                     seen["before a plan: the eighth place"] = listOf(bar.places[7].label, bar.places[7].tap)
                     rig.key(bar, "Plan")
@@ -147,7 +149,7 @@ class BoardPaneTest {
         rig.user = { bar ->
             when {
                 rig.views > 40 -> rig.close().also { seen["too many views"] = rig.log.toList() }
-                step == 0 && bar.status == "W1 \u00B7 plain" -> {
+                step == 0 && bar.status == FIRST -> {
                     step = 1
                     rig.key(bar, "Plan")
                 }
@@ -193,7 +195,7 @@ class BoardPaneTest {
         rig.user = { bar ->
             when {
                 rig.views > 40 -> rig.close().also { seen["too many views"] = rig.log.toList() }
-                step == 0 && bar.status == "W1 \u00B7 plain" -> {
+                step == 0 && bar.status == FIRST -> {
                     step = 1
                     rig.key(bar, "Plan")
                 }

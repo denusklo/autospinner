@@ -597,6 +597,36 @@ class BoardTurnsTest {
         )
     }
 
+    @Test
+    fun `the end of a battle, a wave change and a wave that nobody knows - the reading and the runes are gone, and the key Board is grey, also in the panel of the strategy that opens from there`() {
+        // work order 157: in these phases the key Strategy opens a panel (OVER and CHANGED: for the next wave; UNSURE: after "Still wave N?"). No reading of this wave is left for the pane there
+        val before = arrayOf("session/start" to START, "plan" to REFUSED, "plan" to counted(listOf(heart)), "ticket" to TICKET, "confirm" to goOn("set-plan"))
+        val taps = arrayOf(start, plan, open, type('h'), use, go)
+        fun Rig.grey(v: View, phase: Phase, ahead: Boolean = false) {
+            assertEquals(listOf(phase, ahead, null, true, false), listOf(v.phase, v.ahead, v.board!!.reading, v.takes(if (phase == Phase.RULES) Button.BACK else Button.RULES), v.takes(Button.BOARD)))
+            assertFalse("Board in $phase", turns.tap(BoardTap.Open))
+        }
+        // the move ended the battle
+        script(*before, "result" to same().replace("\"battle_over\": false", "\"battle_over\": true").also { check(it != same()) }, "session/stop" to "{}") {
+            run(*taps, { v -> grey(v, Phase.OVER); Tap.Rules }, { v -> grey(v, Phase.RULES, ahead = true); Tap.Back }, { v -> grey(v, Phase.OVER); Tap.End })
+            assertEquals(1, plays.size)
+        }
+        // the PC refuses a plan because the battle is over, or because the wave has changed. A reading that comes with it is not of this wave
+        for ((code, phase) in mapOf("battle_over" to Phase.OVER, "wave_step" to Phase.CHANGED)) script("session/start" to START, "plan" to REFUSED, "plan" to HandBoard.refused(code, "A text."), "session/stop" to "{}") {
+            run(start, plan, plan, { v -> grey(v, phase); Tap.Rules }, { v -> grey(v, Phase.RULES, ahead = true); Tap.End })
+        }
+        // no judgement of the move: Strategy asks, Yes says "the same wave", and the panel opens. The runes of the board before the move do not come back
+        script(*before, "result" to "!", "result" to same(), "session/wave" to step(), "plan" to REFUSED, "session/stop" to "{}") {
+            run(*taps, { v -> grey(v, Phase.UNSURE); Tap.Rules }, yes, { v -> grey(v, Phase.RULES); Tap.Back }, { v ->
+                assertEquals(listOf(Phase.IDLE, false), listOf(v.phase, v.takes(Button.BOARD)))
+                Tap.Plan
+            }, open, { v ->
+                assertEquals("a new reading, and no proposal", listOf(at31, emptyList<SetCell>(), emptyList<SetCell>()), v.shown())
+                Tap.End
+            })
+        }
+    }
+
     // ---- auto, the wave and the lost answer
 
     @Test

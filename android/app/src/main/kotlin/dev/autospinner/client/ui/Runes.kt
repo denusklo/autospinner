@@ -6,6 +6,7 @@ import dev.autospinner.client.net.SetCell
 import dev.autospinner.client.session.BoardTap
 import dev.autospinner.client.session.Button
 import dev.autospinner.client.session.Phase
+import dev.autospinner.client.session.STRATEGY
 import dev.autospinner.client.session.Tap
 import dev.autospinner.client.session.View
 
@@ -45,7 +46,7 @@ object Runes {
     /** The key Board: only in a session whose service takes the runes of the owner, and alive only when the state machine takes its tap ([View.takes]). */
     fun key(v: View): Key? = if (v.board == null) null else Key(BOARD, BoardTap.Open.takeIf { v.phase != Phase.MOVING && v.takes(it.button) })
 
-    /** The keys of the bar while the pane is open, in the places of the panel of the rules: Use, Clear, Back. No key is in the place of Plan, Auto, Next wave, Rules or Board. */
+    /** The keys of the bar while the pane is open, in the places of the panel of the rules: Use, Clear, Back. No key is in the place of Plan, Auto, Next wave, Strategy or Board. */
     fun keys(v: View): List<Key> {
         val draft = v.pane
         fun key(label: String, tap: Tap?) = Key(label, tap?.takeIf { v.takes(it.button) })
@@ -78,7 +79,7 @@ object Runes {
     /** The first words of the line about the runes that a plan counts. */
     const val YOURS = "Your runes: "
     const val TO_SET = "Tap Board to set it."
-    const val TO_SET_BEHIND = "Tap ${Presenter.RULES}, then Board, to set it."
+    const val TO_SET_BEHIND = "Tap $STRATEGY, then Board, to set it."
 
     /**
      * The runes of the owner that the PLAN counts, for the first words of the status line: "Your runes: 3,1 Heart; 0,4 Water (not touched)". Longer than [room]: how many they are, and how many of

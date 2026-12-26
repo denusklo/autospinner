@@ -114,7 +114,8 @@ class Refusal(Exception):
 
     def answer(self):
         # (work order 154: a reason can carry its own words for this one answer, `words`: `rules_refused` names the title of the rule. Not `phone` of a stop: an `auto_stopped` keeps its text)
-        phone = getattr(self.why, 'words', None) or phone_text(self.why.code if self.why else self.code, self.cells)
+        # (work order 158: a `no_plan` that the solver has proven names the rule and the reason, and two rules that cannot go together have the words of their pair)
+        phone = phone_texts.own(self.code, self.text) or getattr(self.why, 'words', None) or phone_text(self.why.code if self.why else self.code, self.cells)
         # work order 127 round 2: the app shows `text`. What tells the user to run an option that the app cannot set is cut there; the whole text of the tools stays in actions.log (_refused).
         return dict(code=self.code, phone=phone, text=rules.app_text(self.text, self.code, phone), cells=[f'{x},{y}' for x, y in self.cells], again=self.again, **self.more)
 
@@ -170,6 +171,7 @@ class Session:
         self.icon_now = None       # the enemy icon on the last planning frame
         self.played = None         # (board, route) of the last move that was sent
         self.rules_sign = None     # work order 154: the first sign since the user last said the rules of this wave that the enemy may be another one (a text), or None: `_rules_open`
+        self.met = None            # work order 157: the newest frame of this wave on which the enemy of its rules stood (a planning frame, a judged frame, the frame of a read): `_met_another`
 
 
 class Bridge:
@@ -292,9 +294,30 @@ class Bridge:
         if data is not None:   # also when it is refused: it counts as seen
             digest = sha256(data).digest()
             before = self._new(s, digest, name)
+            if name == 'result' and sent.stamp is not None and before and self._empty(data) is not None:
+                before = None   # work order 157: two captures of a black screen are the same bytes. The time stamp says that this one is newer (above), and no picture without a board ever says `the same wave` (`_judge`)
             problem = problem or (self._old(before) if before else None)
         self._stage('decode', began)
         return Arrived(sent, data, digest, problem)
+
+    # ---- work order 157: a screen after a move that shows no board --------------------------------------------------------------------
+    @staticmethod
+    def _bare(frame):
+        """What the board area of FRAME says when no board can be there: `flat` (one colour: a black or a white screen, nothing to read), `dark` (status.board_dim: a banner, a loading or a reward
+        screen; not the choice of a skill, whose barred board is dark too: the rule of seam.screen_state), else ''. Of 969 recorded frames after a move 50 are dark: 46 after the last kill, 3 with
+        GAME OVER, 1 with the window of a revival (a dialog)."""
+        board = drag.board(frame)
+        if (board == board[0, 0]).all():
+            return 'flat'
+        return 'dark' if status.board_dim(frame) and not seam.selection_prompt.read(frame).state else ''
+
+    def _empty(self, data):
+        """The picture in the bytes DATA of a frame of the recorder that shows no board (`_bare`), else None. Only for `result`: `seam.decode` refuses a flat board area (`bad_frame`), and in every
+        other call that stays so. After a move such a picture is the way a battle ends (2026-12-26: VICTORY, then a black screen), so it is judged and not refused."""
+        if data is None or len(data) != drag.RAW_BYTES:
+            return None
+        frame = drag.raw_frame(data)
+        return frame if self._bare(frame) else None
 
     @staticmethod
     def _scaled(label):
@@ -454,6 +477,7 @@ class Bridge:
         # Work order 154: the rules of a wave are to check after a sign until the user says them again. A step `next` starts a new wave with its own rules, and a step that names `flags` says
         # them (`Use rule` of the app of work order 132). A step `same` without flags is the word `it is still this wave`: it is no look at the rules, whatever else it dropped above.
         s.rules_sign = None if step == 'next' or 'flags' in body else sign
+        s.met = s.last if read else None if step == 'next' or 'flags' in body else s.met   # work order 157: with new rules the enemy that stands there now is the one that they are for
         self._log(s, f'bridge | wave step {step} | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} defender={s.defender or "-"} icon_read={s.icon if s.icon is not None else "-"}')
         # work order 138, points 2 and 3: the answer of a read says how the service reads the icon of that frame against the rules that count now, and which entries of the defender list fit it
         more = dict(read=read, icon=self._icon_field(s, seen, s.flags), choices=rules.defender_choices(seen)) if read else {}
@@ -557,7 +581,7 @@ class Bridge:
             if named_:
                 why.words = f'The PC does not take this rule: {named_}. The rules did not change.'
             raise Refusal('rules_refused', f'{error.text}. Nothing changed', cells=[], why=why, more=dict(option=error.option)) from error
-        void, s.flags, s.plan, s.rules_sign = s.plan, flags, None, None
+        void, s.flags, s.plan, s.rules_sign, s.met = s.plan, flags, None, None, None
         self._doubt(s, 'the rules of this wave were said again (session/rules)', sign=False)
         if s.mode == 'auto-wave':
             s.stop = s.stop or Why('rules_changed', 'the user said the rules of this wave again: a wave step starts auto-wave again')
@@ -578,17 +602,19 @@ class Bridge:
         if device.get('display') != '1080x2340':
             raise Refusal('phone_state', 'Expected a current 1080x2340 primary display. No touch.')
 
-    def _decode(self, s, arrived):
-        """The Shot of one frame of this request. A frame that the session has seen before (the same bytes or the same pixels, in any call, also in a refused one) is no new capture."""
+    def _decode(self, s, arrived, after=False):
+        """The Shot of one frame of this request. A frame that the session has seen before (the same bytes or the same pixels, in any call, also in a refused one) is no new capture.
+        AFTER (work order 157, `result` only): a frame of the recorder without a board is taken too (`_empty`)."""
         began = time.perf_counter()
         s.frames += 1
         self.ids.append(f'f{s.frames}')
         try:
             if arrived.problem:
                 raise arrived.problem
-            raw, frame, kind = seam.decode(arrived.data)
+            empty = self._empty(arrived.data) if after else None
+            raw, frame, kind = seam.decode(arrived.data) if empty is None else (bytes(arrived.data), empty, 'raw')
             before = self._new(s, b'pixels' + (arrived.digest if kind == 'raw' else sha256(raw).digest()), s.seen[arrived.digest])
-            if before:
+            if before and (empty is None or arrived.sent.stamp is None):   # (`_arrive`: a black screen two times)
                 raise self._old(before)
             said = arrived.sent.format
             if said is not None and said != {'raw': said if said == 'reduced' else 'recorder', 'screencap': 'screencap'}.get(kind, 'png'):
@@ -683,7 +709,7 @@ class Bridge:
                 about, answer['icon'] = self._icon(s, icon.result(), merged)
                 if s.plan['first_live'] and s.mode == 'auto-wave':   # work order 138, point 5: every stop of auto-wave takes the word about the icon away, this one too (after the icon was judged with it)
                     self._doubt(s, 'auto-wave stopped for a kind of board without a live proof', sign=False)   # (work order 154: no sign for the rules: the stop is about the board of this frame, whose enemy was just judged)
-                answer['warnings'] = ([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + warnings + about + self._join_text(s)
+                answer['warnings'] = ([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + self._grid_lines(s.plan['call'], merged) + warnings + about + self._join_text(s)
                 # Review 138 round 2 (R2-M1), a TEXT only: the last judged move read `the same wave` with an HP bar that was full before and after it. A kill in ONE move with a next enemy
                 # behind it (the same bar place, a small picture) reads so too, and this path is then a path for the NEW enemy. One more line, the LAST one (the first line can belong to
                 # another sentence that a client reads by its place), one time: with the first plan after that move, in preview. It changes nothing that is played or asked.
@@ -710,6 +736,12 @@ class Bridge:
             shielded = re.search(r'shielded runes at ((?:[0-5],[0-4][ .])+)', refusal.text)
             refusal.more.update(choices=rules.shield_choices(len(shielded[1].split()) if shielded else 0))
         return refusal
+
+    @staticmethod
+    def _grid_lines(call, merged):
+        """Work order 164: the lines of `warnings` for a wave with the green grid (CALL: drag.execute_plan got the grid of the picture; MERGED: the user said `--overlay=grid`)."""
+        seen, said = call.get('overlay') == 'grid', '--overlay' in merged
+        return [spin_one.FIRST_BATCH_LINE] * (seen or said) + [spin_one.GRID_UNSEEN_LINE] * (said and not seen)
 
     @staticmethod
     def _ends(s, exclude, merged, frame):
@@ -756,10 +788,13 @@ class Bridge:
         # Review 138, M1: the same fence after every frame after a move on which the service did not read `the same wave` (`wave_unsure`: no battle screen, a bar that it cannot read, a picture
         # between the limits). Only a wave step takes `need_step` away: this refusal never does.
         if s.need_step and not (self._arena(s, frame) and wave_change.unread(s.folder)):
+            if s.need_step.code == 'battle_over':
+                raise self._ended(s)
             step = 'Look at the game, then make the wave step: `same` for the same enemy, `next` for a new one'
             if s.need_step.code == 'hp_bar_ended':
                 raise Refusal('hp_bar_ended', f'{s.need_step}. The pictures cannot tell the two apart. {step}', cells=[])
             raise Refusal('wave_unsure', f'{s.need_step}. {step}', cells=[])
+        self._met_another(s, frame)
         if s.mode != 'auto-wave':
             return out, shots
         if s.stop:
@@ -781,6 +816,25 @@ class Bridge:
                     raise
                 first = first or refusal
         raise first
+
+    def _met_another(self, s, frame):
+        """Work order 157: a rule about the enemy never goes into another battle in silence, also when the service did not see the battle end (the last move was played by hand, the overlay was folded:
+        the owner stood in another stage with the rules of the battle before, 2026-12-26). When the planning FRAME surely shows another enemy than the newest frame of this wave (the `yes` of the ONE
+        rule: other bar places or another picture, and every bar full), that is a sign as each other one: the rules are to check. They are not dropped: it can be the next wave of the same battle.
+        An `unsure` says nothing here. Only for a wave with a rule about the enemy: nothing changes for a plain wave. In auto-wave only while there is no judged frame of this wave (after the tap on
+        Auto): else `_still` compares with that one, more strictly, and its refusal (`wave_not_same`: the exact reason) is a sign too."""
+        if not options.enemy(s.flags):
+            return
+        if s.met is not None and s.rules_sign is None and (s.mode != 'auto-wave' or s.last is None):
+            verdict = wave_look.judge_frames(s.met, frame, arena=self._arena(s, frame), moved=False)
+            if verdict.changed == 'yes':
+                self._doubt(s, f'the planning frame shows another enemy than the last frame of this wave: {verdict.reason}')
+        s.met = frame
+
+    @staticmethod
+    def _ended(s):
+        """The refusal of every plan after the end of a battle, in both modes, until the wave step (work order 157)."""
+        return Refusal('battle_over', f'{s.need_step}. Make the wave step `next` when the board of the next battle is there: that wave starts with no rule', cells=[])
 
     def _still(self, s, before, frame, now):
         """auto-wave: the enemy is the one of the frame BEFORE and no bar rose (nothing was played between the two). NOW: the bars of FRAME (rules.bars)."""
@@ -1059,7 +1113,8 @@ class Bridge:
                 self._log(s, f'{gate.name} | too old: {way}')
             raise refusal
         s.plan = None
-        s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=self.clock.monotonic(), seen=None, seen_stamp=None, looks=0, plan=p, arena=p['arena'])
+        s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=self.clock.monotonic(), seen=None, seen_stamp=None, looks=0, plan=p, arena=p['arena'],
+                      unread=None, reading=None, gone=False)   # work order 157: `_watch_text`
         if p['arena']:   # spin_one: until a frame after it is judged, the next arena move is refused
             wave_change.mark_touch(s.folder)
         left = int(drag.MAX_CAPTURE_AGE * 1000 - value * 1000)
@@ -1094,7 +1149,7 @@ class Bridge:
             raise BadRequest('down_to_up_ms: the measured time from DOWN to UP')
         m['took'] = took
         s.played, s.kept, s.offered = (m['rows'], m['path']), {}, {}
-        shot = self._decode(s, frames[0])
+        shot = self._decode(s, frames[0], after=True)
         return self._judge(s, m, touch, shot, received)
 
     def _judge(self, s, m, touch, shot, received):
@@ -1114,15 +1169,11 @@ class Bridge:
         since = self.clock.monotonic() - m['at']
         data = None
         if not settled:
-            if since > ASK_TEXT_S and s.text is None:
-                s.text = self.background.submit(turn.scan, frame, self._reader())
-            if s.text is not None and s.text.done():
-                data, s.text = s.text.result(), None
-                if status.screen_state(data) not in ('dialog', 'result') and not (data.get('victory') or data.get('settling')):
-                    data = None
+            data = self._watch_text(s, m, frame, since)
             if data is None and since <= GIVE_UP_S:
                 self._stage('judge', began)
-                return self._not_yet(s, 'the screen has not settled', self._again('board_moves'))
+                wish = self._again('board_moves')
+                return self._not_yet(s, 'the screen has not settled', dict(wish, phone=phone_texts.NO_BOARD) if self._bare(frame) else wish)
         arena = m['arena'] = m['arena'] or self._arena(s, frame)
         verdict, seen = wave_look.judge_frames(m['frame'], frame, arena=arena), rules.bars(frame, arena)   # work order 126: one signal, one reading of every HP bar
         bars = rules.stack(m['bars']), rules.stack(seen)
@@ -1165,7 +1216,9 @@ class Bridge:
             if facts['screen'] != 'battle':
                 wave = sub = 'unknown'
                 stop = text_stop
-            stop = stop or text_stop
+            elif self._bare(frame):   # work order 157: a flat bright board area below a living enemy. It was refused before (`bad_frame`), and it proves nothing about the wave
+                wave, sub, why_wave, why_sub = 'unknown', 'unknown', 'no board is on the screen', 'no board is on the screen'
+            stop = text_stop if facts['battle_over'] else stop or text_stop   # work order 157: the end of the battle is the reason, whatever else is wrong with that picture
             if arena:
                 facts['read_defender'] = wave_change.unread(s.folder) is not None
         self._stage('judge', began)
@@ -1173,7 +1226,10 @@ class Bridge:
         s.move, s.last = None, frame
         s.kept = {self.ids[-1]: ([shot], received)} if settled and stop is None else {}
         s.still_full = full and wave == 'same'   # (a frame that is no battle screen is `unknown` and has its own question)
-        if wave == 'changed':
+        s.met = frame if wave == 'same' else s.met
+        if facts.get('battle_over'):   # work order 157: no plan in either mode before the wave step, and the next board is a new battle whatever the pictures say about the wave
+            s.need_step = Why('battle_over', 'the battle is over')
+        elif wave == 'changed':
             s.need_step = Why('wave_step', 'the wave changed: ' + verdict.reason)
         elif sub == 'ended':   # work order 138, point 11: no plan in either mode before the user has said `same` or `next`
             s.need_step = Why('hp_bar_ended', f'an enemy HP bar ended ({why_sub}): the same enemy with its next bar, or a new enemy')
@@ -1189,6 +1245,40 @@ class Bridge:
         if stop:   # work order 138, point 5: in preview too. The word about the icon was the word about this enemy in this phase, after a move that was judged whole
             self._doubt(s, f'after the move: {stop}')
         return dict(wave=wave, sub_wave=sub, settled=settled, board_changed=changed, why=[f'wave {wave}: {why_wave}', f'HP bar {sub}: {why_sub}'], enemy_hp=rules.hp_text(seen), **facts, auto=self._auto(s))
+
+    # ---- work order 157: the end of a battle ------------------------------------------------------------------------------------------
+    @staticmethod
+    def _over(data):
+        """The words of the text reading DATA that say it: the result page, the VICTORY banner, the loading screen after the last kill (turn.scan)."""
+        return bool(data.get('result') or data.get('victory') or data.get('settling'))
+
+    def _gone(self, frame, state, data):
+        """True when FRAME, a picture after a move, shows no battle any more although the text reading DATA has no word for it (a reward screen, a black screen, a banner behind an effect): it has no
+        board (`_bare`) and no enemy HP bar (an enemy skill that darkens the board leaves the bar: 0 of the 50 recorded dark frames has one), and STATE (seam.screen_state) is neither a battle screen
+        nor a dialog. Not the banner of the next wave, and not a dim screen of the free stage on which the team is alive (there a dim key can also be a window or a banner). A screen with a board whose
+        HP cannot be read is never this case: 3 of 44 recorded ones, all inside a battle."""
+        hp = data.get('hp')
+        waits = data.get('transition') or (data.get('preview') == 'busy' and not (hp and hp[0] == 0))
+        return state in ('other', '?') and not waits and bool(self._bare(frame)) and not rules.bars(frame)
+
+    def _watch_text(self, s, m, frame, since):
+        """While the screen after a move is not settled: the text reading that ends the watch (the end of the battle, a dialog), or None. One reading at a time runs beside the answers. It takes 3 to 5 s
+        and the app sends a picture about every 2 s, so WHICH picture is read decides if the end is seen: on a stage the VICTORY banner is the last picture with a board before the black screen (both
+        battles of 2026-12-26). So the newest picture with a board waits (`unread`), it is read first when the screen goes dark, and then the dark ones. A reading of a picture without a battle and without
+        a word (`_gone`) is kept: at the decision, 30 s after the move, a dialog or a menu that came after it is no battle either (`_text`)."""
+        data, bare = None, self._bare(frame)
+        if s.text is not None and s.text.done():
+            data, s.text = s.text.result(), None
+            m['gone'] = m['gone'] or (m['reading'] is not None and self._gone(m['reading'], seam.screen_state(m['reading'], data), data))
+            if not self._over(data) and status.screen_state(data) not in ('dialog', 'result'):
+                data = None
+        if not bare:
+            m['unread'] = frame
+        picture = m['unread'] if m['unread'] is not None else None if bare == 'flat' else frame
+        if data is None and s.text is None and picture is not None and (bare or since > ASK_TEXT_S):
+            m['reading'], m['unread'] = picture, None
+            s.text = self.background.submit(turn.scan, picture, self._reader())
+        return data
 
     def _not_yet(self, s, why, again):
         """The answer of `result` when the move is not judged yet: `again_ms` and `again` ask for the next frame."""
@@ -1223,7 +1313,7 @@ class Bridge:
         status.wave_signal (a dialog leaves the touch open, a banner asks for a read, the result screen ends the battle), and the STATUS line goes into actions.log."""
         state = seam.screen_state(m['after'], data)
         signal, lines = status.wave_signal(s.folder, m['after'], m['frame'], data, state, arena=m['arena'])
-        over = bool(data.get('result') or data.get('victory') or data.get('settling'))
+        over = self._over(data) or self._gone(m['after'], state, data) or (m['gone'] and state != 'battle')   # work order 157: the last two are screens without a word that the reader knows
         hp, old = data.get('hp') if state == 'battle' else None, s.last_hp
         good = bool(hp) and 0 <= hp[0] <= hp[1] and hp[1] > 0
         stop = next((Why(code, text) for wrong, code, text in (
@@ -1235,6 +1325,8 @@ class Bridge:
         self._log(s, f'{m["name"]} | ' + status.line(data, state=state, changed='yes' if m['changed'] else 'no', enemy_hp=enemy.hp_text(m['after']) if state == 'battle' else None, wave_info=signal))
         for text in lines:
             self._log(s, 'bridge | ' + text)
+        if over:
+            self._log(s, f'{m["name"]} | the battle is over: ' + (', '.join(k for k in ('result', 'victory', 'settling') if data.get(k)) or f'no board on the screen, and it is no battle screen ({state})'))
         cv2.imwrite(str(s.folder / f'{m["name"]}.png'), m['after'], [cv2.IMWRITE_PNG_COMPRESSION, 1])
         return stop, dict(signal=signal, screen=state, battle_over=over, team_hp=list(hp) if good else None)
 
@@ -1248,6 +1340,9 @@ class Bridge:
         self._stage('text', began)
         if stop:
             self._doubt(s, f'after the last move: {stop}')
+        if stop and stop.code == 'battle_over':   # work order 157 (review 138, R2-L4): in preview too. Before, the plan and its GO came with a warning
+            s.need_step = Why('battle_over', 'the battle is over')
+            raise self._ended(s)
         if stop and s.mode == 'auto-wave':
             raise Refusal('auto_stopped', f'after the last move: {stop}', why=stop)
         return ['after the last move: ' + stop] if stop else []

@@ -1,5 +1,6 @@
 """Work order 127: the recorded sticky and shocked arena moves through the fast loop (turn.main) with the fake phone (replay127.py). Needs the recordings of the main folder
 (phone/screenshots, local): without them the 4 tests of `Loop` skip. The series and the glass GO/END references are in test_wo127_replay_glass.py."""
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -27,9 +28,15 @@ def cells(path):
 @recorded
 class Loop(unittest.TestCase):
     def test_a_sticky_arena_wave_is_played_with_the_icon_and_the_option(self):
-        got = run('arena-1214/cmd/b4w5 turn --sticky')
+        boards, real = [], turn.shadow
+        with patch.object(turn, 'shadow', lambda image: (boards.append(image.parent.name), real(image))):
+            got = run('arena-1214/cmd/b4w5 turn --sticky')
         self.assertEqual((got.kind, got.wrong), ('planned', []), got.text)
         self.assertFalse({(0, 2), (3, 3)} & set(cells(got.path)))
+        # issue #106: the shadow reader saw the board of this replay, and the real file has no row of it (the name of the run folder: another program can write to the file at this moment)
+        rows = Path(os.environ['TOS_CELLS_DATA']) / 'shadow.jsonl'
+        text = rows.read_text(encoding='utf-8') if rows.is_file() else ''
+        self.assertEqual((len(boards), [name for name in boards if name in text]), (1, []))
 
     def test_the_true_name_of_the_defender_with_the_option_plays_the_move_of_waves_read(self):
         """Round 2 (review 127, Medium 1): `--wave N --defender NAME --sticky` (the name is the read of that wave) plays what `--waves-read --sticky` plays. The name without the option: the

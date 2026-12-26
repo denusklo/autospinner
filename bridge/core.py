@@ -790,7 +790,8 @@ class Bridge:
         raise first
 
     def _still(self, s, before, frame, now):
-        """auto-wave: the enemy is the one of the frame BEFORE and no bar rose (nothing was played between the two). NOW: the bars of FRAME (rules.bars)."""
+        """auto-wave: the enemy is the one of the frame BEFORE and no bar rose (nothing was played between the two). NOW: the bars of FRAME (rules.bars). Work order 167: with a sign that turns in front of
+        the enemy a bar below full that stands where it stood says it (wave_change.by_the_bar); a full bar does not."""
         arena = self._arena(s, frame)
         verdict = wave_look.judge_frames(before, frame, arena=arena, moved=False, near=True)
         if not wave_look.is_same(verdict):

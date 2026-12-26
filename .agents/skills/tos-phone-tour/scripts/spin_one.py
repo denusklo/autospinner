@@ -361,7 +361,7 @@ def owner_planned(frame, outline):
     if not owner:
         return {}, {}
     if outline:   # review 90 round 1: a board with an outline that the team ignores is one opened refusal; no evidence exists for a second one on it
-        raise turn.Stop('outline_with_owner_rune: runes that the owner set (' + owner_rules.text(owner) + ') on a board with an outline: the outline must be the ONLY special thing; play this turn by hand')
+        raise turn.Stop('owner_cell_mark:' + owner_rules.text(owner) + ' outline: runes that the owner set on a board with the outline of a shape that the team ignores: the outline must be the ONLY special thing; play this turn by hand')
     try:
         looks = special_cells.owner_look(frame)
     except special_cells.Refused as error:

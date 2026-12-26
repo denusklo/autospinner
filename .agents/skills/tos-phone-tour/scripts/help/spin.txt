@@ -225,6 +225,6 @@ RUNES THAT THE OWNER SET IN THE APP (work order 160; replay-proven only, NOT pro
 You cannot give a colour here: there is no option, no variable and no file for it. Only the service of the app calls the tool with the runes that the owner set, for one plan of one picture, in preview.
 Three kinds of lines come from such a plan. `OWNER_CELLS=3,1:h 0,4:w!` is the first line of the plan log: Heart at 3,1, and Water at 0,4 that the route never touches (`!`). `OWNER_CELL 3,1 Heart: set by
 the owner in the app, for this plan only; the PC reads Badge?Heart/Fire` stands in actions.log, one line for each set rune with what the PC read there. A stop that starts with `owner_cell_mark:C,R NAME`
-says that a reader sees a mark on such a rune (his word names a colour, not a mark; a skull and position brackets are taken only when the route does not touch the rune). Other stops: `plan_owner_cell:C,R`,
-`owner_cell_board:`, `outline_with_owner_rune:`, and before the touch `The board changed after planning: a rune that the owner set ...` (his word is about the pixels of the planning capture).
+says that a reader sees a mark on such a rune (his word names a colour, not a mark; a skull and position brackets are taken only when the route does not touch the rune). Another stop is
+`owner_cell_board:` (no such cell or type, or a plan that does not obey), and before the touch `The board changed after planning: a rune that the owner set ...` (his word is about the pixels of the planning capture).
 The rules are in `owner_cells.py`.

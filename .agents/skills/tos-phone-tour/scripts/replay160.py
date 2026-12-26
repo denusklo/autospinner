@@ -119,7 +119,7 @@ def chain(case, most=40):
         if marked:
             cells = [tuple(map(int, c.split(','))) for c in re.findall(r'(?:^|; )([0-5],[0-4]) ', marked[1])]
             open_ = [c for c in cells if owner[c][1]]
-            if not open_ or re.search(r'black-white|dragon', marked[1]):
+            if not open_ or re.search(r'black-white|dragon|outline', marked[1]):
                 left = 'the mark'
                 break
             for c in open_:

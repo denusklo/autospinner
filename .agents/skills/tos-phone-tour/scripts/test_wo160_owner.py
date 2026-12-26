@@ -320,7 +320,7 @@ class Closed(unittest.TestCase):
             today = self.stop(shape, {})[0]
             self.assertRegex(today, r'^solver_refused:\[TOS\] ABORT=puzzle_outline')
             self.assertEqual(self.stop(shape)[0], today)
-        with owner(self.EVERY), self.assertRaisesRegex(Stop, '^outline_with_owner_rune: '):   # also when the team ignores the shape: one opened refusal on a board
+        with owner(self.EVERY), self.assertRaisesRegex(Stop, '^owner_cell_mark:0,0 1,0 .*4,4 5,4 outline: '):   # also when the team ignores the shape: one opened refusal on a board
             spin_one.owner_planned(shape, SimpleNamespace(flags=()))
 
 
@@ -602,9 +602,9 @@ class Whole(unittest.TestCase):
         labels = [turn.NAMES[c] for c in PLAIN]
         self.assertIsNone(rules.plan_problem({(0, 0): ('l', False)}, labels, [(1, 0), (1, 1)]))
         for path in ([(0, 0), (1, 0)], [(1, 0), (0, 0)], [(1, 0), (0, 0), (0, 1)], [[1, 0], [0, 0]]):
-            self.assertIn('plan_owner_cell:0,0 the route enters', rules.plan_problem({(0, 0): ('l', False)}, labels, path))
+            self.assertIn('owner_cell_board:0,0 the route enters', rules.plan_problem({(0, 0): ('l', False)}, labels, path))
             self.assertIsNone(rules.plan_problem({(0, 0): ('l', True)}, labels, path))
-        self.assertIn('plan_owner_cell:0,0 the plan plays Light there, the owner set Heart', rules.plan_problem({(0, 0): ('h', True)}, labels, [(1, 0), (1, 1)]))
+        self.assertIn('owner_cell_board:0,0 the plan plays Light there, the owner set Heart', rules.plan_problem({(0, 0): ('h', True)}, labels, [(1, 0), (1, 1)]))
         solved = 'OWNER_CELLS=x\n' + rows_text() + '[TOS] PATH=0,0 1,0 1,1\n[TOS] DRY_RUN=1 (no touch sent)\n'   # a solver that forgot the options
         real = sp.run
 
@@ -615,9 +615,9 @@ class Whole(unittest.TestCase):
             stdout.flush()
             return sp.CompletedProcess(cmd, 0)
         with tempfile.TemporaryDirectory() as tmp, patch.object(sp, 'run', forgot):
-            self.assertRegex(str(spin(tmp, [frame()], ['--dry'], {(0, 0): ('l', False)})[0]), '^plan_owner_cell:0,0 the route enters')
+            self.assertRegex(str(spin(tmp, [frame()], ['--dry'], {(0, 0): ('l', False)})[0]), '^owner_cell_board:0,0 the route enters')
         with tempfile.TemporaryDirectory() as tmp, patch.object(sp, 'run', forgot):
-            self.assertRegex(str(spin(tmp, [frame()], ['--dry'], {(3, 3): ('w', True)})[0]), '^plan_owner_cell:3,3 the plan plays Light')
+            self.assertRegex(str(spin(tmp, [frame()], ['--dry'], {(3, 3): ('w', True)})[0]), '^owner_cell_board:3,3 the plan plays Light')
         with tempfile.TemporaryDirectory() as tmp, patch.object(sp, 'run', forgot), patch.object(special_cells, 'owner_look', lambda f: {}):   # nobody judged the set cells, and yet a plan came
             self.assertRegex(str(spin(tmp, [frame()], ['--dry'], {(0, 0): ('l', True)})[0]), '^owner_cell_board: a plan came for a board on which')
 

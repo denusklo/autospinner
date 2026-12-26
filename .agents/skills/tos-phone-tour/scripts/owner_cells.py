@@ -151,15 +151,15 @@ def without(marked, owner):
 
 
 def plan_problem(owner, labels, path):
-    """`plan_owner_cell:C,R ...` when the finished plan (LABELS: its 30 colour names, PATH: its cells) does not play a set cell as the owner's colour or enters one that it must not touch, else None."""
+    """`owner_cell_board:C,R ...` when the finished plan (LABELS: its 30 colour names, PATH: its cells) does not play a set cell as the owner's colour or enters one that it must not touch, else None."""
     steps = {tuple(p) for p in path}
     for cell in in_order(owner):
         letter, touch = owner[cell]
         x, y = cell
         if labels[y * 6 + x] != NAMES[letter]:
-            return f'plan_owner_cell:{x},{y} the plan plays {labels[y * 6 + x]} there, the owner set {NAMES[letter]}'
+            return f'owner_cell_board:{x},{y} the plan plays {labels[y * 6 + x]} there, the owner set {NAMES[letter]}'
         if not touch and cell in steps:
-            return f'plan_owner_cell:{x},{y} the route enters a rune that the owner set as not to be touched'
+            return f'owner_cell_board:{x},{y} the route enters a rune that the owner set as not to be touched'
     return None
 
 

@@ -32,7 +32,10 @@ import java.util.concurrent.TimeUnit
  * a battle to a new strategy through the whole app. `PresenterTest` has the other texts and keys of the bar, `BattleOverTest` the state machine.
  */
 class StrategyBarTest {
-    @get:Rule val hang: Timeout = Timeout(5, TimeUnit.MINUTES) // for a deadlock only
+    @get:Rule val hang: Timeout = Timeout(1, TimeUnit.MINUTES) // for a deadlock only: all tests of this class together took 4.5 s on a full PC
+
+    /** The phases in which the app works and waits for nobody. */
+    private val BUSY = setOf("STARTING", "PLANNING", "CHECKING", "MOVING", "WATCHING", "STEPPING", "SENDING", "CLOSED")
 
     private val presenter = Presenter(object : Clock {
         override fun now() = 5_000L
@@ -259,8 +262,9 @@ class StrategyBarTest {
                     seen["its path"] = bar.status.substringBefore(" | ")
                     rig.close()
                 }
-                // The app waits for a tap in a state that this user does not know. Without this line nobody taps, and a mistake in the app would hang the run and not fail the test.
-                rig.phase in setOf("IDLE", "UNSURE", "CHANGED", "OVER", "READY", "ASKING", "RULES") -> rig.close().also { seen["not expected at step $step"] = "${rig.phase}: ${bar.status}" }
+                // The app waits for a tap in a state that this user does not know (OFF too, but for the one before the start). Without this line nobody taps, and a mistake in the app would hang the
+                // run and not fail the test.
+                rig.phase !in BUSY && (step > 0 || rig.phase != "OFF") -> rig.close().also { seen["not expected at step $step"] = "${rig.phase}: ${bar.status}" }
             }
         }
         rig.run()

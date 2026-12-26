@@ -202,4 +202,4 @@ async function runPuzzle(args, io) {
  * plan, only later. Every other puzzle search reads the clock as before.
  */
 const runMode = (args, io) => (args.includes('--start') && args.includes('--end') ? withWorkClock(() => runPuzzle(args, io)) : runPuzzle(args, io));
-module.exports = {runPuzzle: runMode};
+module.exports = {runPuzzle: runMode, PUZZLE_LADDER};

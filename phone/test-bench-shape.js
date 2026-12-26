@@ -162,6 +162,19 @@ test('the ladder of today is the real puzzle mode: the same lines and the same p
   assert.equal(r.rungs[0].floor, 5, 'it starts at 5+');
 });
 
+test('issue #131: the ladder of table 2 gets its whole budget and the whole route limit: a weaker ladder would make the comparison unfair', async () => {
+  const run = (limit, us) => bench.stepDown(b1w3.types, b1w3.mask, { type: WATER, seconds: 10, us, limit });
+  const none = await run(19, 50);   // the shape alone needs 20 moves here, so no floor has a plan: 200,000 states, two rungs for each floor, 25,000 states for each one
+  assert.equal(none.plan, null);
+  assert(none.states >= 0.95 * 200000 && none.states <= 200000 + 60, `${none.states} states`);
+  assert.deepEqual(none.rungs.map(r => [r.floor, r.beam, r.moves, r.states > 23000]), [5, 4, 3, 1].flatMap(floor => [[floor, 1200, 19, true], [floor, 2000, 19, true]]));   // (issue #97: also the first one searches)
+  assert.deepEqual((await run(120, 100)).rungs.slice(0, 2).map(r => [r.floor, r.beam, r.moves]), [[5, 1200, 45], [5, 2000, 60]]);
+});
+
+test('issue #131: the two ladders have the same rungs: a change of the one in puzzle-mode.js needs a word about the other', () => {
+  assert.deepEqual(bench.RUNGS, require('./puzzle-mode').PUZZLE_LADDER);
+});
+
 test('a budget that no floor can use gives no plan and the reason of the tool', async () => {
   const r = await bench.stepDown(darkT.types, darkT.mask, { type: DARK, seconds: 0.2, us: 20 });
   assert.equal(r.plan, null);
@@ -332,7 +345,7 @@ test('the bench writes no file and reaches no device: its text has no such call'
 test('the recorded boards: each recorded shape plan, played again, makes its shape (needs the recordings of the main folder)', () => {
   const shots = process.env.TOS_SHOTS || '';
   const missing = bench.BOARDS.flatMap(b => [b.frame, b.picture, b.plan, b.rows].filter(Boolean).map(f => path.join(shots, b.dir, f))).filter(f => !shots || !fs.existsSync(f));
-  if (missing.length) { console.log(`SKIP the recordings are not here (${missing.length} files)`); return; }
+  if (missing.length) return `the recordings are not here (${missing.length} files)`;   // (issue #131: a test that returns a text is skipped, and the last line counts it)
   const seen = {};
   for (const spec of bench.BOARDS.filter(b => b.typed || b.name === 't.board')) {
     const b = bench.loadBoard(spec, shots);
@@ -345,10 +358,10 @@ test('the recorded boards: each recorded shape plan, played again, makes its sha
 });
 
 (async () => {
-  let failed = 0;
+  let failed = 0, skipped = 0;
   for (const { name, fn } of tests) {
-    try { await fn(); console.log(`PASS ${name}`); } catch (error) { failed++; console.log(`FAIL ${name}\n${error && error.stack || error}`); }
+    try { const why = await fn(); if (why) skipped++; console.log(why ? `SKIP ${name}: ${why}` : `PASS ${name}`); } catch (error) { failed++; console.log(`FAIL ${name}\n${error && error.stack || error}`); }
   }
-  console.log(failed ? `${failed} of ${tests.length} FAILED` : `All ${tests.length} tests of the shape bench passed`);
+  console.log(failed ? `${failed} of ${tests.length} FAILED` : `${tests.length - skipped} tests of the shape bench passed, ${skipped} skipped`);
   process.exitCode = failed ? 1 : 0;
 })();

@@ -35,7 +35,7 @@ A run never takes the machine away from the owner, who plays through it (work or
     at the same file. While it is there no run starts, and nothing is sent. A run that is under way ends itself in some seconds. A call with another folder of the tools also makes,
     removes and obeys a copy in that folder, for an older program whose env.sh looks there.
     `--owner-plays on` makes the file, `off` removes it, `status` looks. Only the commander switches the sign. `on`, and `status` with the sign, look at that machine until no test
-    run was there for 20 s in a row (45 s at most): the lock of an Android run, each Gradle process of the machine, each test tier of run-tests.js, each call of this program or of
+    run was there for 20 s in a row (45 s at most): the ONE lock of the test runs (below), each Gradle process of the machine, each test tier of run-tests.js, each call of this program or of
     remote-run.js (also one that waits for its lock or checks its commit out), each checkout of git, and the lock of remote-run.js when the settings name its clone (`repo`). The look
     sends no signal and ends nothing. Two lines before the last one say what it looked at and what it cannot see. Exit 0: the state is as asked, two ways to read the file agree,
     and with the sign nothing was there for 20 s. Exit 3: NOT FREE (with what was seen), or NOT KNOWN.
@@ -49,6 +49,8 @@ A run never takes the machine away from the owner, who plays through it (work or
     Shown on the real machine with a test in a loop (2026-12-26): 2,219 connections at the stop, 10 ms after 1,719; 2,831 at most; 1,442 ports in use at most. The test was NOT
     named there: the question (SIGQUIT) goes to a JVM that stands still, and such a JVM did not answer before 2,800. In a loop on a Mac the last line says "the test that ran is
     not known". (At a lowered bound without a loop, and with a JVM in a loop in WSL, the test is named.)
+  - ONE test run at a time on that machine (work order 156): the lock is `~/.autospinner-android/lock`, ONE file of the machine as the sign, with the process ID as its text.
+    remote-run.js takes the same file, so a test tier (878 connections at most) and an Android run (1,327) never count together against the bound. A call waits for it (--wait).
   - The limit (--limit): the agent holds it too, and names the test that ran.
   In each case the agent ends its own processes by process ID, first the one of the tests, and the call is INCOMPLETE.
 Exit codes: 0 PASS; 1 FAIL: a test failed, or Gradle failed in a task that is no test task (a compile error); 2 refused here (wrong use, no settings, no such commit, a test that cannot
@@ -187,7 +189,8 @@ function gradleMissing(tree, store) {
   return usual && fs.existsSync(path.join(store, 'wrapper', 'dists', zip.replace(/\.zip$/, ''), hash, `${zip}.ok`)) ? '' : zip || 'no address of a version';
 }
 
-/** One Android run at a time there. '' when the lock is ours, else who has it. This saves load only: the result does not depend on it, because each run has its own worktree. */
+/** ONE test run at a time on that machine (work order 156): '' when the lock is ours, else who has it. The file is `lock` beside the sign, with the process ID as its whole text, and
+ *  remote-run.js takes the same file: the bound of TCP connections is one number for the whole machine, so an Android run beside a test tier would end both. */
 function takeLock(file) {
   for (let n = 0; n < 3; n++) {
     try { fs.writeFileSync(file, String(process.pid), { flag: 'wx' }); return ''; } catch (error) { if (error.code !== 'EEXIST') throw error; }
@@ -204,7 +207,7 @@ const LOST = 'nobody listens';
 async function agent(a) {
   const refuse = async why => { await say(a, 'refused', { why }); return 1; };
   const git = (folder, ...args) => spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
-  const [repo, run, lock] = [path.resolve('repo.git'), path.resolve('runs', a.nonce), path.resolve('lock')];
+  const [repo, run, lock] = [path.resolve('repo.git'), path.resolve('runs', a.nonce), path.join(os.homedir(), SIGN[0], 'lock')];   // the lock: ONE file of the machine, as the sign
   const short = text => text.split(`${run}/`).join('').split(os.homedir()).join('~');   // the paths of the repository, and no user name
   const load = () => {
     const table = processTable();
@@ -256,11 +259,12 @@ async function agent(a) {
   const watch = setInterval(() => { try { look(); } catch (error) { end(`the watch there failed (${error.message})`); } }, a.lookMs);
   try {
     look();
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
     for (let told = 0, until = Date.now() + a.waitMin * 60000; !over;) {
       const other = takeLock(lock);
       locked = !other;
       if (locked) break;
-      if (Date.now() >= until) return await refuse(`busy: ${other} (the file "lock" in the folder of the tools)`);
+      if (Date.now() >= until) return await refuse(`busy: ${other} of that machine (an Android run or a test tier of remote-run.js: ONE test run at a time there)`);
       if (Date.now() - told > 60000) { told = Date.now(); await say(a, 'waiting', { why: other }); }
       await pause(Math.min(2000, Math.max(100, until - Date.now())));
     }
@@ -333,7 +337,9 @@ function holder(file) {
 function testRuns(lock) {
   const [table, found] = [processTable(), []];
   if (!table) found.push(['list', 'the process list gave no answer, so nobody knows what runs']);
-  for (const file of new Set([path.join(os.homedir(), SIGN[0], 'lock'), path.resolve('lock')])) if (holder(file)) found.push([file, `an Android run (${holder(file)})`]);
+  const [one, copy] = [path.join(os.homedir(), SIGN[0], 'lock'), path.resolve('lock')];   // copy: where a program from before work order 156 has its lock, when the folder of the tools is another one
+  if (holder(one)) found.push([one, `a test run (${holder(one)} has the lock of that machine: an Android run, or a tier of remote-run.js)`]);
+  if (copy !== one && holder(copy)) found.push([copy, `an Android run of an older program (${holder(copy)} has the lock in the folder of the tools of this call)`]);
   if (lock && holder(lock)) found.push(['lock', `a run of remote-run.js (${holder(lock)} has its lock)`]);
   for (const [name, rule] of [
     ['Gradle process(es)', /GradleDaemon|GradleWrapperMain|GradleWorkerMain|gradlew/], ['test tier(s) of run-tests.js', TIER],
@@ -592,9 +598,9 @@ function judgeSign(asked, answer) {
   const blind = seen.some(([words]) => /^the process list gave no answer/.test(words));
   const notes = [
     `LOOKED AT there: the sign at its one place (${place}), read in two ways (the file, and a shell)${copy === null ? '' : `, and its copy in the folder of the tools of this call (${copy ? 'there' : 'none'})`}; `
-      + `${blind ? 'NOT the whole time the process list (no answer)' : 'the process list: Gradle, test tiers of run-tests.js, calls of remote-android.js and remote-run.js, checkouts of git'}; the lock of the Android runs; `
+      + `${blind ? 'NOT the whole time the process list (no answer)' : 'the process list: Gradle, test tiers of run-tests.js, calls of remote-android.js and remote-run.js, checkouts of git'}; the ONE lock of the test runs there; `
       + `${lock === 'seen' ? 'the lock of remote-run.js in its clone' : `NOT the lock of remote-run.js (${lock === 'no clone' ? '"repo" of the settings is no clone there' : 'the settings of this call name no clone, "repo"'})`}`,
-    'NOT SEEN: a test run that starts after this look with a program that does not look at the sign (remote-run.js before it has its patch, a test that somebody starts by hand there); a program with another name',
+    'NOT SEEN: a test run that starts after this look with a program that does not look at the sign (a test that somebody starts by hand there, a remote-run.js from before work order 156); a program with another name',
   ];
   const tcp = `${connections === null ? 'an unknown number of' : connections} TCP connections`;
   const found = seen.map(([words, ago]) => `${words}${ago < 1 ? '' : ` (not seen in the last ${seconds(ago)})`}`).join('; ');

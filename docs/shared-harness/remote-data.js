@@ -7,6 +7,12 @@ Usage: node docs/shared-harness/remote-data.js check  [--config FILE]           
        node docs/shared-harness/remote-data.js verify [N] [--config FILE]                SHA-256 of N files on both machines (default 300: the 15 largest, the rest spread over the list)
 Data: every file below phone/ of the MAIN folder that git does not track, without __pycache__. The names are compared in Unicode form C and by size. The time of the last change goes along
   (a tool of the skill finds the capture that is nearest in time).
+  NOT the token of the bridge (work order 156, issue #133): a token file is never listed, never sent and never written there. A token file is (tokenFile below):
+    by its name   a file whose name starts with `token` (bridge/server.py writes phone/screenshots/bridge/token.txt; token-digits.txt is beside it);
+    by its content   a file of 24 to 130 bytes that holds one word of the token alphabet and nothing else (the rule of read_token in bridge/server.py: 24 to 128 letters, digits,
+                  - or _): what --token-file names, under any name. A small file that cannot be read counts as a token file.
+  `check` and `send` say how many files were left out here, and name the token files that are on the second machine already (from a send before this rule): the tool does not
+  delete them.
 Settings: the same local file as remote-run.js (host, repo, path). No address, host name or user name is in this file.
 It only reads on the PC. There it writes only below <repo>/phone: a new file under a temporary name, renamed when its SHA-256 is right. It never deletes a file (files that exist only there are
 counted in `check`), never touches a file that git tracks there and never follows a link.
@@ -21,9 +27,16 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { readSettings, settingsFile, sshCall, nodeThere, Refused } = require('./remote-run.js');
 
-// ---- programs that run on BOTH machines: self-contained functions, sent as text to the node there --------------------------------
-/** [[path below phone/, size]] of the local data of the repository in the working folder. */
-function listing() {
+// ---- programs that run on BOTH machines: self-contained functions, sent as text to the node there (tokenFile goes with each of them) ----------
+/** true: `name` (a path below phone/) holds the token of the bridge, by its name or by its content (the header says how). `size`: its bytes. `file`: where its content is. */
+function tokenFile(name, size, file) {
+  if (/(^|\/)token[^/]*$/i.test(name)) return true;
+  if (!(size >= 24 && size <= 130)) return false;
+  try { return /^[A-Za-z0-9_-]{24,128}$/.test(require('fs').readFileSync(file || 'phone/' + name, 'latin1').trim()); } catch (_) { return true; }
+}
+
+/** [[path below phone/, size]] of the local data of the repository in the working folder, without the token files. tokens true: only the token files. */
+function listing(tokens) {
   const cp = require('child_process');
   const fs = require('fs');
   const done = cp.spawnSync('git', ['ls-files', '-z', '--others', '--', 'phone'], { encoding: 'utf8', maxBuffer: 1 << 28 });
@@ -33,7 +46,7 @@ function listing() {
     if (!name || name.includes('__pycache__/')) continue;
     let info;
     try { info = fs.lstatSync(name); } catch (_) { continue; }
-    if (info.isFile()) out.push([name.slice(6).normalize('NFC'), info.size]);
+    if (info.isFile() && tokenFile(name.slice(6), info.size) === Boolean(tokens)) out.push([name.slice(6).normalize('NFC'), info.size]);
   }
   return out;
 }
@@ -70,7 +83,8 @@ function receiver() {
   const close = () => {
     if (now.fd !== null) {
       fs.closeSync(now.fd);
-      if (now.hash.digest('hex') === now.head.sha256) { fs.utimesSync(now.temp, now.head.mtime / 1000, now.head.mtime / 1000); fs.renameSync(now.temp, now.file); files++; }
+      if (tokenFile(now.head.name, now.head.size, now.temp)) { fs.unlinkSync(now.temp); bad.push(now.head.name); }   // a sender from before work order 156: the token is not kept
+      else if (now.hash.digest('hex') === now.head.sha256) { fs.utimesSync(now.temp, now.head.mtime / 1000, now.head.mtime / 1000); fs.renameSync(now.temp, now.file); files++; }
       else { fs.unlinkSync(now.temp); bad.push(now.head.name); }
     }
     now = null;
@@ -85,7 +99,7 @@ function receiver() {
         rest = rest.subarray(at + 1);
         now = { head, left: head.size, hash: crypto.createHash('sha256'), fd: null };
         now.file = 'phone/' + head.name;
-        if (!safe(head.name) || link(now.file)) bad.push(String(head.name));
+        if (!safe(head.name) || link(now.file) || tokenFile(head.name, 0)) bad.push(String(head.name));   // a token file by its name: not even a temporary file
         else {
           fs.mkdirSync(path.posix.dirname(now.file), { recursive: true });
           now.temp = now.file + '.remote-data-' + process.pid;
@@ -107,7 +121,7 @@ function receiver() {
 }
 
 // ---- here ------------------------------------------------------------------------------------------------------------------------
-const program = (fn, call) => `const run = ${fn.toString()};\n${call}`;
+const program = (fn, call) => `const tokenFile = ${tokenFile.toString()};\nconst run = ${fn.toString()};\n${call}`;
 
 function ask(settings, text, input = '') {
   const [ssh, args] = sshCall(settings, nodeThere(settings, text));
@@ -190,6 +204,9 @@ async function main(argv, folder) {
       console.log(`REMOTE_DATA ${bad.length ? 'DIFFERENT' : 'EQUAL'}: SHA-256 of ${names.length} of ${here.length} files, ${bad.length} different or missing there`);
       return bad.length ? 1 : 0;
     }
+    const [leftOut, thereAlready] = [listing(true), ask(settings, program(listing, 'console.log(JSON.stringify(run(true)));'))];
+    console.log(`REMOTE_DATA LEFT OUT ${leftOut.length} token file(s) of the bridge here (by name or by content): never listed, never sent`);
+    if (thereAlready.length) console.log(`REMOTE_DATA TOKEN FILES THERE: ${thereAlready.length} (from a send before work order 156; this tool deletes nothing: remove them there by hand): ${thereAlready.slice(0, 10).map(([name]) => `phone/${name}`).join(', ')}`);
     let { todo, only } = difference(here, ask(settings, program(listing, 'console.log(JSON.stringify(run()));')));
     const bytes = todo.reduce((sum, [, size]) => sum + size, 0);
     for (const [name, [n, size]] of byFolder(todo).slice(0, 40)) console.log(`  ${name}: ${n} file(s), ${mb(size)}`);
@@ -212,4 +229,4 @@ if (require.main === module) {
     process.exitCode = 2;
   });
 }
-module.exports = { main, difference, byFolder, sample, listing, hashes, receiver };
+module.exports = { main, difference, byFolder, sample, listing, hashes, receiver, tokenFile };

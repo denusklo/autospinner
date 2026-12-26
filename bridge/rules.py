@@ -25,11 +25,12 @@ FLAGS = {
     '--enhanced-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--no-end-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--dissolve-later': rf'{CELL}(\+{CELL}){{0,5}}',
     '--start': CELL, '--end': CELL, '--beam': r'[0-9]{2,4}', '--move-time-ms': r'[1-9][0-9]{3,4}', '--max-path': r'[0-9]{1,2}',
     '--max-moves': r'([1-9]|[1-9][0-9]|1[0-2][0-9])', '--shock-bases': LETTERS, '--l-groups': r'[1-3](,[wfgldh])?', '--squares': r'[34],[wfgldha]',
-    '--colour-runes': r'[wfgldh],([1-9]|[12][0-9]|30)'}
+    '--colour-runes': r'[wfgldh],([1-9]|[12][0-9]|30)',
+    '--overlay': r'grid'}   # work order 164: the enemy text names 結界地型, so only the first batch clears (spin_one.take_overlay; no option of the solver)
 ONE_BOARD = ('--stop-cell', '--enhanced-cell', '--no-end-cell', '--dissolve-later', '--start', '--end')   # they name cells: true for one board only
 MECHANIC = ('--l-groups', '--squares', '--colour-runes')
 PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--beam', '--max-path', *MECHANIC)
-WITH_MECHANIC = ('--move-time-ms', '--max-moves', '--shield-rule')
+WITH_MECHANIC = ('--move-time-ms', '--max-moves', '--shield-rule', '--overlay')
 SESSION = ('--team', '--arena', '--defender', '--use-team-ignores')   # options of spin.sh that are fields of a session here
 ALWAYS = ('--dry', '--no-final', '--team-incomplete-ok')                  # options of spin.sh that the service decides itself (it is always dry; it takes a complete team profile only)
 # Work order 127 round 2: the options of spin.sh that open a kind of board and that the app cannot set. A stop of the tools tells the operator to run them ("run again with --sticky"); the

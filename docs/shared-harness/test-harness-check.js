@@ -245,6 +245,42 @@ test('work order 121: no other option starts Gradle (the merge check needs no in
   assert.doesNotMatch(JSON.stringify(check.VALIDATORS), /gradle/i);
 });
 
+// ---- work order 156: --preflight in a builder's copy (a linked worktree of the main folder) ------------------------------------------------------
+const MAIN = 'C:\\Projects\\autospinner';
+const COPY = 'C:\\Projects\\autospinner-wt\\wo1';
+const gitSays = (top, common, status = 0) => args => (args[0] === 'rev-parse' ? { status, stdout: `${top}\n${common}\n` } : args[0] === 'branch' ? { status: 0, stdout: 'wo/wo1\n' } : { status: 0, stdout: '' });
+
+test('work order 156: --preflight passes in a linked worktree of the main folder and says what it is; in the main folder nothing changes', async () => {
+  const copy = await capture(() => check.preflight({ root: COPY, git: gitSays('C:/Projects/autospinner-wt/wo1', 'C:/Projects/autospinner/.git') }));
+  assert.strictEqual(copy.code, 0, copy.errors.join(''));
+  assert.match(copy.printed.join('\n'), /^root: C:\\Projects\\autospinner-wt\\wo1 \(a builder's copy: a linked worktree of C:\\Projects\\autospinner\. Only this preflight passes here: the other modes of harness-check\.js, the validators and the merge check run in the main folder\)\nbranch: wo\/wo1\nstatus:\n\(clean\)$/);
+  const main = await capture(() => check.preflight({ root: MAIN, git: gitSays('C:/Projects/autospinner', 'C:/Projects/autospinner/.git') }));
+  assert.deepStrictEqual([main.code, main.printed.join('\n')], [0, 'root: C:\\Projects\\autospinner\nbranch: wo/wo1\nstatus:\n(clean)']);
+  assert.strictEqual(check.builderCopy(COPY.toUpperCase(), gitSays('c:/projects/autospinner-wt/WO1/', 'C:/PROJECTS/autospinner/.git')), MAIN.replace('Projects', 'PROJECTS'), 'the case of a Windows path and a slash at the end do not matter');
+});
+
+test('work order 156: --preflight still refuses every other folder: another clone, a worktree of another repository, a folder inside a worktree or inside the main folder, a declared root, git without an answer', async () => {
+  const declared = folder => (folder === 'C:\\Projects\\autospinner' ? { ok: true, declared: true, why: '' } : { ok: false, declared: false, why: `wrong repository root: ${folder}` });
+  for (const [name, root, git, state] of [
+    ['another clone of the repository', 'C:\\Elsewhere\\autospinner', gitSays('C:/Elsewhere/autospinner', 'C:/Elsewhere/autospinner/.git')],
+    ['a worktree of another repository', COPY, gitSays('C:/Projects/autospinner-wt/wo1', 'C:/Projects/other/.git')],
+    ['a folder inside a worktree (git names another top folder)', `${COPY}\\docs`, gitSays('C:/Projects/autospinner-wt/wo1', 'C:/Projects/autospinner/.git')],
+    ['a worktree inside the main folder', `${MAIN}\\phone\\screenshots\\wt`, gitSays('C:/Projects/autospinner/phone/screenshots/wt', 'C:/Projects/autospinner/.git')],
+    ['a common folder that is no .git (a bare repository)', COPY, gitSays('C:/Projects/autospinner-wt/wo1', 'C:/Projects/autospinner')],
+    ['git gives no answer', COPY, gitSays('C:/Projects/autospinner-wt/wo1', 'C:/Projects/autospinner/.git', 128)],
+    ['git says more than two lines', COPY, gitSays('C:/Projects/autospinner-wt/wo1', 'C:/Projects/autospinner/.git\nmore')],
+    ['a main folder that is only declared (another machine)', COPY, gitSays('C:/Projects/autospinner-wt/wo1', 'C:/Projects/autospinner/.git'), declared],
+  ]) {
+    const { code, printed, errors } = await capture(() => check.preflight({ root, git, state }));
+    assert.deepStrictEqual([code, printed.join('')], [1, ''], name);
+    assert.match(errors.join(''), /^PREFLIGHT FAIL wrong repository root: /, name);
+  }
+  // the checks themselves do not use the new rule: a builder's copy is still refused by every other mode
+  let started = 0;
+  const steps = await capture(() => check.all([['one', 'node', ['x']]], { run: () => { started++; return { status: 0, stdout: '', stderr: '' }; }, state: { ok: false, declared: false, why: `wrong repository root: ${COPY}` } }));
+  assert.deepStrictEqual([steps.code, started], [1, 0]);
+});
+
 (async () => {
   let failed = 0;
   for (const [name, fn] of tests) {

@@ -49,6 +49,7 @@
     ".agents/skills/tos-phone-tour/scripts/test_wo133.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo133_commands.py",
     "bridge/test_first_live.py",
+    "bridge/test_editor_table.py",
     "docs/shared-harness/test-remote-run.js",
     "docs/shared-harness/test-remote-data.js",
     "docs/shared-harness/test-per-test.js",
@@ -58,7 +59,7 @@
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"
   ],
   "shards": {
-    "bridge/test_bridge.py": 5,
+    "bridge/test_bridge.py": 6,
     "bridge/test_bridge_replay.py": 2,
     "bridge/test_bridge_frames.py": 3,
     "bridge/test_gate_area.py": 3,

@@ -5,6 +5,7 @@ Purpose: runs a long command as a WATCHED background job (work order 94, issue #
 Usage:   node docs/shared-harness/watch-job.js NAME -- COMMAND [ARGS...]
          NAME: letters, digits, dot, dash, underscore (at most 64). The command is started without a shell (give `node`, `python`, `git` and their arguments).
 State:   DIR/jobs/NAME.json {name, command, cwd, wrapper_pid, started, beat, status: running|ended, exit, signal, last_line, ended} (epoch seconds), DIR/jobs/NAME.log (all output).
+         A write of the state that fails (another process has the file open: the rename fails on Windows) never ends the wrapper (work order 156): see writeState.
          DIR is $WATCHDOG_DIR (default C:/tmp/watchdog, the watchdog's own folder). The file is rewritten every WATCH_JOB_BEAT_S seconds (default 20) as a heartbeat: the watchdog
          reports a running job whose heartbeat stopped (the wrapper was killed).
 Output:  the command's output goes through unchanged (stdout and stderr); the exit code of this wrapper is the exit code of the command (127: it could not start; 128+n: a signal).
@@ -26,11 +27,30 @@ function jobsDir(env = process.env) {
   return path.join(env.WATCHDOG_DIR || 'C:/tmp/watchdog', 'jobs');
 }
 
-/** Write a state file atomically (a temporary file, then a rename): the watchdog never reads half a file. */
-function writeState(file, state) {
+const nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Write a state file atomically (a temporary file, then a rename): the watchdog never reads half a file.
+ * It NEVER throws (work order 156, issue #133): on Windows the rename fails (EPERM, EBUSY, EACCES) while another process has the file open, and the watchdog and the commander
+ * read it at any moment. The wrapper died of this two times on 2026-12-25, in the middle of its job. Now the rename is tried again for `waitMs`. After that a heartbeat is left out
+ * (the next one writes again), and the LAST state of a job (`last`) is written into the file itself: the end of a job is not lost.
+ * Returns '' when the state is in the file, else why it is not. `rename`: tests only.
+ */
+function writeState(file, state, { waitMs = 300, last = false, rename = fs.renameSync } = {}) {
   const temporary = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, JSON.stringify(state));
-  fs.renameSync(temporary, file);
+  const text = JSON.stringify(state);
+  let why = '';
+  try {
+    fs.writeFileSync(temporary, text);
+    for (const end = Date.now() + waitMs; ;) {
+      try { rename(temporary, file); return ''; } catch (error) { why = `${error.code || 'error'}: ${error.message}`; }
+      if (Date.now() >= end) break;
+      nap(25);
+    }
+  } catch (error) { why = `${error.code || 'error'}: ${error.message}`; }
+  try { fs.unlinkSync(temporary); } catch (_) { /* it was never written */ }
+  if (last) try { fs.writeFileSync(file, text); return ''; } catch (error) { why = `${error.code || 'error'}: ${error.message}`; }
+  return why;
 }
 
 /** Work order 113: a line of text when the watchdog does not run (no heartbeat, ended, or stale), else null. `now` is in epoch seconds. */
@@ -65,7 +85,14 @@ function runJob(name, command, options = {}) {
     name, command: command.join(' ').slice(0, 400), cwd: process.cwd(), wrapper_pid: process.pid, started: Math.round(now()), beat: Math.round(now()),
     status: 'running', exit: null, signal: null, last_line: '', ended: null,
   };
-  writeState(file, state);
+  let told = false;
+  /** The state into its file. A write that fails is told ONE time on stderr (not in the log of the job) and never ends the wrapper: the job goes on, and its exit code stays. */
+  const save = (last = false) => {
+    const why = writeState(file, state, { last, waitMs: (options.waitMs || [300, 3000])[last ? 1 : 0], rename: options.rename });   // waitMs: tests only
+    if (why && (last || !told)) (options.warn || console.error)(`WATCH_JOB WARNING: the state file ${file} could not be written (${why}); ${last ? 'the END of this job is NOT in it: the watchdog cannot report it' : 'this heartbeat is left out, the job goes on'}`);
+    if (why) told = true;
+  };
+  save();
   return new Promise((resolve) => {
     let child;
     let pending = '';
@@ -78,7 +105,7 @@ function runJob(name, command, options = {}) {
       state.signal = signal || null;
       state.ended = Math.round(now());
       state.beat = state.ended;
-      writeState(file, state);
+      save(true);
       log.end(() => resolve(state));
     };
     const take = (chunk, out) => {
@@ -92,7 +119,7 @@ function runJob(name, command, options = {}) {
     const timer = setInterval(() => {
       state.beat = Math.round(now());
       if (pending.trim()) state.last_line = pending.replace(ANSI, '').trim();
-      writeState(file, state);
+      save();
     }, beatMs);
     timer.unref?.();
     try {
@@ -123,4 +150,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => process.exit(code));
 
-module.exports = { runJob, jobsDir, watchdogNotice, NAME };
+module.exports = { runJob, jobsDir, watchdogNotice, writeState, NAME };

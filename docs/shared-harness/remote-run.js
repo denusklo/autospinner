@@ -17,7 +17,7 @@ runs. (A worktree beside it is another layout: the saved answers of phone/datase
 What happens:
   1. `git push` of the commit straight to the clone over ssh, to the private ref refs/remote-run/NAME: no branch, no GitHub, nothing that a later push there could take along.
   2. The agent (the text between <agent> and </agent> below) is sent with the call and runs there: it waits for its turn (a lock file in the git folder, and `ps` for a run-tests.js that
-     somebody started by hand), refuses a clone that is not clean, checks the commit out, starts `run-tests.js ... --json`, passes the output on and sends the report with its length, its
+     somebody started by hand; then the ONE lock of that machine, below), refuses a clone that is not clean, checks the commit out, starts `run-tests.js ... --json`, passes the output on and sends the report with its length, its
      SHA-256 and the one-time number of this call.
   3. Here the report is checked: number, hash, commit, clean tree, tier, one result for each planned file, the same exit code from the program and in the report.
   4. What THIS machine knows by itself is held against the report (review 135, M3): the jobs of the tier are counted here from git (`git ls-tree` of the commit with the name rule of
@@ -32,10 +32,25 @@ What happens:
        PC for the same commit, tier and filter (clean, main folder) in the folder of --out shows the same test as skipped;
      - the recordings of THIS machine cannot be found (no phone/screenshots beside the git folder): then nothing can be said about old recordings there.
      NOT seen (it stays so): a recording that a child process of a test or a library opens by itself (cv2.imread), and the content of a recording with the right name.
+The owner of the second machine can play through it (work orders 151 and 156, issues #128 and #133; SECOND-MACHINE-ANDROID.md, section 9). A run never takes the machine away from him:
+  - The sign: ONE file there, `~/.autospinner-android/owner-plays` (`remote-android.js --owner-plays on` of the commander makes it). While it is there nothing is sent, no run starts,
+    and a run that is under way ends itself (the agent looks 100 times a second): INCOMPLETE with `the owner plays through this machine since ...`.
+  - The ports: the agent reads the number of all TCP connections of that machine 100 times a second (`sysctl net.inet.tcp.pcbcount`, no sudo). Above 2,000 (the bound of
+    remote-android.js: the number is of the whole machine) all test processes of the run stand still at once, by process ID, from a process list that the agent reads beside the run;
+    then they end, and the runner gets SIGTERM as after a lost connection. Without the number no run starts, and a run ends after 2 s without it. So the second machine must be a Mac.
+    A test in a loop opens 15,000 to 25,500 connections a second there, and a quarter of the 16,384 ports is 4,096. NOT covered: a test process that is younger than the last
+    process list (0.06 to 0.15 s) goes on until the next list (computed: about 4,800 connections); a process of the run whose parent ended before the last look (it is no descendant
+    of the runner any more: no signal goes to it).
+    A signal goes ONLY to a descendant of the runner that this agent started, by process ID. The list is of a runner that lives: when the runner has ended, the look makes nothing
+    stand still. A process that got SIGSTOP gets SIGKILL (it is of the run), or SIGCONT (its number is not of the run any more). When `ps` gives no answer at that moment,
+    the last list counts (review 151, N2).
+  - ONE test run at a time on that machine: the agent also takes the lock of remote-android.js (`~/.autospinner-android/lock`, the process ID as text), and that program takes the
+    same file. The bound of 2,000 is one number for the whole machine: a tier (878 at most) beside an Android run (1,327) would end both. A call waits for the lock (--wait) and
+    says who has it.
 A lost connection is INCOMPLETE, never a pass: a sign of life goes to the agent every 10 s. When its input ends or stays silent for 60 s, the agent ends its own run (SIGTERM to the runner
 that it started: the runner ends its own children by process ID and removes their temp folders), so nothing keeps the second machine busy.
 Exit codes: 0 every test that ran passed; 1 a test failed; 2 refused here (wrong use, no settings, unknown commit); 3 INCOMPLETE: no valid result (connection, limit, busy, a damaged or
-  foreign report, slow files, missing local data there, fewer jobs than the commit holds). The last line says which, and it carries the platform skips, counted here from the list of
+  foreign report, slow files, missing local data there, fewer jobs than the commit holds, the owner plays, too many TCP connections there). The last line says which, and it carries the platform skips, counted here from the list of
   the commit: `REMOTE_RUN PASS (full; N platform skips: F files, T tests, S steps) of COMMIT on PLATFORM: ...`.
 Tests: test-remote-run.js (a stand-in for ssh, no network).
 */
@@ -44,10 +59,72 @@ Tests: test-remote-run.js (a stand-in for ssh, no network).
 // <agent> This text runs on BOTH machines: here as a part of this file, there as the program that comes with the call. It uses nothing from outside except processTable (sent along).
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 const { spawn, spawnSync } = require('child_process');
 const MARK = '@@REMOTE-RUN';
+/** The sign "the owner plays through this machine" (remote-android.js --owner-plays): ONE file of the machine, in the home folder there. No setting of a caller moves it. */
+const SIGN = ['.autospinner-android', 'owner-plays'];
+const PS = ['ps', ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'command='], { LC_ALL: 'C' }];   // as processTable of platform.js
+
+/** Since when the owner plays through this machine, '' when he does not. A sign that is there and cannot be read is a sign. */
+function ownerPlays() {
+  try { return fs.readFileSync(path.join(os.homedir(), ...SIGN), 'utf8').trim().split('\n')[0] || 'an unknown time'; } catch (error) { return error.code === 'ENOENT' ? '' : `an unknown time (${error.code})`; }
+}
+
+/** The TCP connections of the whole machine, with the closed ones that still hold a port (TIME_WAIT, half closed: 30 s). null: no answer. No sudo, 0.6 ms on the Mac mini. */
+function connections() {
+  const test = process.env.REMOTE_RUN_TEST_TCP;   // test-remote-run.js: a file with the number
+  let text = '';
+  if (test) try { text = fs.readFileSync(test, 'utf8'); } catch (_) { /* no answer */ }
+  else { const done = spawnSync('sysctl', ['-n', 'net.inet.tcp.pcbcount'], { encoding: 'utf8' }); text = done.status === 0 ? done.stdout : ''; }
+  return /^\d+\s*$/.test(text) ? Number(text) : null;
+}
+
+/** The process list without a wait for it: `then` gets [{pid, ppid, start, command}], or null. The agent cannot wait for `ps` (11 to 95 ms) at the moment when the connections are too many. */
+function tableLater(then) {
+  let [text, told] = ['', false];
+  const tell = rows => { if (!told) { told = true; then(rows); } };
+  const ps = spawn(PS[0], PS[1], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ...PS[2] } });
+  ps.stdout.on('data', chunk => { text += chunk; });
+  ps.on('error', () => tell(null));
+  ps.on('close', code => tell(code !== 0 ? null : text.split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s*(.*)$/.exec(line)).filter(Boolean)
+    .map(m => ({ pid: Number(m[1]), ppid: Number(m[2]), start: m[3], command: m[4] }))));
+}
+
+/** The children of `pid` in the table, their children and so on (without `pid` itself). */
+function below(pid, table) {
+  const family = table.filter(p => p.ppid === pid);
+  for (const p of family) family.push(...table.filter(c => c.ppid === p.pid && !family.includes(c)));   // the loop also visits what it adds
+  return family;
+}
+const send = (list, signal) => { for (const p of list) try { process.kill(p.pid, signal); } catch (_) { /* it has ended */ } };
+
+/** The ONE lock of that machine for a test run (work order 156): the file `lock` beside the sign, with the process ID as its whole text. remote-android.js takes the same file in the same
+ *  form, so a test tier and an Android run never run side by side there (the bound of TCP connections is one number for the whole machine). Returns a function that gives the lock back,
+ *  or {busy: text}. The lock of a process that has ended is taken away as in takeLock below. A file without a number is a process that starts now: busy. */
+function takeMachineLock(file = path.join(os.homedir(), SIGN[0], 'lock')) {
+  const pidOf = name => { try { return Number(fs.readFileSync(name, 'utf8')) || 0; } catch (_) { return 0; } };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  for (let n = 0; n < 5; n++) {
+    try {
+      fs.writeFileSync(file, String(process.pid), { flag: 'wx' });
+      return () => { try { if (pidOf(file) === process.pid) fs.unlinkSync(file); } catch (_) { /* gone */ } };
+    } catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const pid = pidOf(file);
+    let lives = true;
+    if (pid) try { process.kill(pid, 0); } catch (error) { lives = error.code === 'EPERM'; }   // signal 0 only asks
+    if (lives) return { busy: `${pid ? `process ${pid}` : 'a process that starts now'} holds the lock of that machine (an Android run or another test tier: ONE test run at a time there)` };
+    const old = `${file}.${process.pid}.old`;
+    try {
+      fs.renameSync(file, old);
+      if (pidOf(old) !== pid) fs.linkSync(old, file);   // another process was faster and holds the lock now: give it back
+    } catch (_) { /* another process was faster */ }
+    try { fs.unlinkSync(old); } catch (_) { /* nothing was renamed */ }
+  }
+  return { busy: 'the lock of that machine cannot be taken' };
+}
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -94,6 +171,32 @@ async function agent(a, table) {
   for (const event of ['end', 'error', 'close']) process.stdin.on(event, () => lose('the connection ended'));
   process.stdout.on('error', () => lose('the output cannot be sent'));
   const watch = setInterval(() => { if (Date.now() - heard > a.silenceSec * 1000) lose(`no sign of life for ${a.silenceSec} s`); }, 1000);
+  // The owner plays, or too many connections (work order 151): the agent itself ends the run, and somebody listens. The other side gets the reason.
+  let [child, known, read, still] = [null, [], 0, false];   // known: the test processes of the run in the last process list. read: when the last number came. still: `known` got SIGSTOP
+  const tcp = { start: 0, most: 0 };
+  const own = () => /^(the owner plays|\d+ TCP connections|the number of TCP connections|the watch there failed)/.test(lost);
+  const leave = async () => { if (own()) await say(child ? 'ended' : 'refused', { why: lost, tcp }); return 1; };
+  // Review 151, N2 (a): the list is of a runner that LIVES. When the runner has ended, its number and the numbers of its list can belong to other processes: the list is emptied
+  // at the `exit` of the runner (below), and the look asks `runs()` before it makes a process stand still (a list that was read before the end can come after it).
+  const runs = () => Boolean(child) && child.exitCode === null && child.signalCode === null;
+  const list = () => { if (!lost && runs()) tableLater(rows => { if (rows && !lost) known = below(child.pid, rows); setTimeout(list, 50); }); };
+  const watchRun = () => {
+    if (lost) return;
+    const since = ownerPlays();
+    if (since) { lose(`the owner plays through this machine since ${since}`); return; }
+    if (!child) return;
+    const now = connections();
+    if (now === null) { if (Date.now() - read > 2000) lose('the number of TCP connections there cannot be read'); return; }
+    read = Date.now();
+    tcp.most = Math.max(tcp.most, now);
+    if (now <= a.most) return;
+    if (!runs()) known = [];
+    still = true;
+    send(known, 'SIGSTOP');   // at once: a loop in a test stands still. Everything else has time now. `stop` (through `lose`) ends each of them, or lets it go on
+    const files = [...new Set(known.filter(p => p.ppid === child.pid).map(p => (/[^\s\\/]*test[^\s\\/]*\.(js|py)\b/.exec(p.command) || [p.command.slice(0, 40)])[0]))];
+    lose(`${now} TCP connections on that machine (${tcp.start} at the start of the run), the bound is ${a.most}; the test files that ran: ${files.slice(0, 12).join(', ') || 'not known'}`);
+  };
+  const look = setInterval(() => { try { watchRun(); } catch (error) { lose(`the watch there failed (${error.message})`); } }, a.lookMs);
   const release = [];
   try {
     const folder = git(['rev-parse', '--absolute-git-dir']);
@@ -106,42 +209,58 @@ async function agent(a, table) {
         const rows = test ? (test === 'no answer' ? null : []) : table();
         if (rows === null) { lock(); return await refuse('`ps` gave no answer there: a run of run-tests.js that somebody started by hand could not be seen'); }   // review 135, L3
         hand = runByHand(rows);
-        if (hand) lock(); else { release.push(lock); break; }
+        const machine = hand ? null : takeMachineLock();   // work order 156: ONE test run at a time on that machine, for this program and for remote-android.js
+        if (machine && typeof machine !== 'function') hand = machine.busy;
+        if (hand) lock(); else { release.push(lock, machine); break; }
       }
-      if (lost) return 1;
+      if (lost) return await leave();
       if (Date.now() >= until) return await refuse(`busy: ${hand || lock.busy}`);
       if (Date.now() - told > 60000) { told = Date.now(); await say('waiting', { why: hand || lock.busy }); }
       await pause(Math.min(5000, Math.max(200, until - Date.now())));
     }
     const dirt = () => { const done = git(['status', '--porcelain', '--untracked-files=all']); return done.status === 0 ? done.stdout.trim().split('\n').slice(0, 5).join('; ') : 'git gave no answer'; };
+    if (ownerPlays()) return await refuse(`the owner plays through this machine since ${ownerPlays()}`);   // before the checkout: nothing starts
+    tcp.start = connections();
+    if (tcp.start === null) return await refuse('the number of TCP connections there cannot be read (sysctl net.inet.tcp.pcbcount): without it a test in a loop could take all ports of that machine');
+    if (tcp.start > a.most) return await refuse(`${tcp.start} TCP connections on that machine before the start, the bound is ${a.most}: another program holds them. Run again in a minute`);
     if (dirt()) return await refuse(`the clone is not clean (a run left files, or somebody worked in it): ${dirt()}`);
     const out = git(['checkout', '--quiet', '--detach', a.commit]);
     if (out.status !== 0 || git(['rev-parse', 'HEAD']).stdout.trim() !== a.commit || dirt()) return await refuse(`the commit cannot be checked out: ${out.stderr.trim().split('\n').pop() || dirt()}`);
-    if (lost) return 1;
+    if (lost) return await leave();
     const file = path.join(folder.stdout.trim(), `remote-run-${a.nonce}.json`);
     release.push(() => { try { fs.unlinkSync(file); } catch (_) { /* never written */ } });
     await say('start', { platform: process.platform, node: process.version });
-    const child = spawn(process.execPath, ['docs/shared-harness/run-tests.js', ...a.args, '--json', file], { stdio: ['ignore', 'pipe', 'pipe'] });
+    read = Date.now();
+    child = spawn(process.execPath, ['docs/shared-harness/run-tests.js', ...a.args, '--json', file], { stdio: ['ignore', 'pipe', 'pipe'] });
+    list();
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => process.stdout.write(chunk));
     let done;
     const ended = new Promise(resolve => { done = resolve; });
     child.on('error', () => done(null));
     child.on('close', code => done(code));
-    child.on('exit', code => { if (lost) done(code); });   // nobody listens any more: do not wait for the output (a process that holds the pipe would keep the lock)
+    child.on('exit', code => { known = []; if (lost) done(code); });   // nobody listens any more: do not wait for the output (a process that holds the pipe would keep the lock)
     stop = () => {   // our own child, through its handle. SIGTERM: run-tests.js ends its children by process ID and removes their temp folders
       if (child.exitCode !== null || child.signalCode !== null) { done(child.exitCode); return; }
+      if (still) {   // a loop would go on while the runner ends its children one by one: the test processes end at once, by process ID, from the parent IDs
+        const rows = table();   // they stand still (`known`), so the list has time
+        const family = rows ? below(child.pid, rows) : known;   // review 151, N2 (b): no answer of `ps`: the last list, so the loop is ended and not let go
+        send(family, 'SIGSTOP');   // also what the last list did not have
+        send(known.filter(k => !family.some(p => p.pid === k.pid && p.start === k.start)), 'SIGCONT');   // a number that is not of this run any more
+        send(family, 'SIGKILL');
+      }
       child.kill('SIGTERM');
       setTimeout(() => child.kill('SIGKILL'), 30000).unref();
     };
     if (lost) stop();
     const exit = await ended;
-    if (lost) return 1;   // nobody listens any more
+    if (lost) return await leave();   // nobody listens any more, or the agent itself ended the run
     let raw;
     try { raw = fs.readFileSync(file); } catch (_) { return await refuse(`run-tests.js ended with exit ${exit} and wrote no report`); }
     await say('result', { exit, bytes: raw.length, sha256: crypto.createHash('sha256').update(raw).digest('hex'), gz: zlib.gzipSync(raw).toString('base64') });
     return 0;
   } finally {
     clearInterval(watch);
+    clearInterval(look);
     for (const give of release.reverse()) give();
   }
 }
@@ -157,6 +276,8 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,40}$/;
 const FOLDER = /^(?!-)[A-Za-z0-9_./~+-]+$/;   // no space, no quote: the text goes into a command line there
 const HOST = /^[A-Za-z0-9_][A-Za-z0-9_.@-]*$/;
 const SHA = /^[0-9a-f]{40}$/;
+const SSH_COMMAND_MOST = 8000;
+const MOST = 2000;   // TCP connections of the whole second machine: above it a run ends itself. The bound of remote-android.js (work order 151): a test tier alone came to 878 at most
 
 class Refused extends Error {}
 const git = (args, options = {}) => spawnSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', ...options });
@@ -186,13 +307,18 @@ const sshCall = (settings, command) => [settings.ssh[0], [...settings.ssh.slice(
 
 /** The command line that runs a program text with the node of the second machine, in the clone. The text travels compressed: a command line on Windows has at most 32,767 characters. */
 function nodeThere(settings, text) {
-  const code = zlib.gzipSync(text).toString('base64');
-  return `cd ${settings.repo} && ${settings.path.length ? `PATH=${settings.path.join(':')}:$PATH && export PATH && ` : ''}exec node -e 'eval(require("zlib").gunzipSync(Buffer.from("${code}", "base64")).toString())'`;
+  const code = zlib.gzipSync(text, { level: 9 }).toString('base64');
+  const command = `cd ${settings.repo} && ${settings.path.length ? `PATH=${settings.path.join(':')}:$PATH && export PATH && ` : ''}exec node -e 'eval(require("zlib").gunzipSync(Buffer.from("${code}", "base64")).toString())'`;
+  // The ssh of Git for Windows cuts a command at 8,192 characters (remote-android.js has the same check): half a program must never start there
+  if (command.length > SSH_COMMAND_MOST) throw new Refused(`the program for the second machine is too long for one command of ssh (${command.length} characters, ${SSH_COMMAND_MOST} at most)`);
+  return command;
 }
 
 function agentText(asked) {
-  const source = fs.readFileSync(__filename, 'utf8');
-  return `${source.slice(source.indexOf('// <agent>'), source.indexOf('// </agent>'))}\n${processTable.toString()}\nagent(${JSON.stringify(asked)}, processTable).then(code => process.exit(code), error => { console.error(error); process.exit(1); });`;
+  const source = fs.readFileSync(__filename, 'utf8').replace(/\r\n/g, '\n');
+  // without its comments (a block that starts a line, a line of its own, the words behind three spaces): one command of ssh has 8,000 characters
+  const agent = source.slice(source.indexOf('// <agent>'), source.indexOf('// </agent>')).replace(/^ *\/\*\*[\s\S]*?\*\/\n/gm, '').replace(/ {3}\/\/ .*$/gm, '').replace(/^ *\/\/ .*\n/gm, '');
+  return `${agent}\n${processTable.toString()}\nagent(${JSON.stringify(asked)}, processTable).then(code => process.exit(code), error => { console.error(error); process.exit(1); });`;
 }
 
 // ---- the answer ------------------------------------------------------------------------------------------------------------------
@@ -321,7 +447,8 @@ function gaps(report, mine, data) {
 
 /** The verdict: {code, line}. `problem`: why there is no valid report. `found`: the answer of gaps. */
 function judge(report, found, problem) {
-  if (!report) return { code: 3, line: `REMOTE_RUN INCOMPLETE: ${problem}. Not a pass and not a failure: run again` };
+  const next = /the owner plays through this machine/.test(problem) ? 'wait until the commander removes the sign, and do not try again in a loop' : 'run again';
+  if (!report) return { code: 3, line: `REMOTE_RUN INCOMPLETE: ${problem}. Not a pass and not a failure: ${next}` };
   const tests = report.files.flatMap(f => f.tests);
   const count = skipCount({ files: found.skips.files, tests: found.skips.tests, steps: Number.isInteger(found.skips.steps) ? found.skips.steps : 0 });
   const what = `(${report.tier}${report.filter ? `, only ${report.filter}` : ''}; ${count}) of ${report.commit.slice(0, 12)} on ${report.platform}: ${report.planned.length} jobs, ${tests.length} tests${found.excused ? `, ${found.excused} skipped as on the PC` : ''}, ${(report.wallMs / 1000).toFixed(0)} s`;
@@ -343,6 +470,7 @@ function callAgent(settings, asked, options) {
     const seconds = () => Math.round((Date.now() - began) / 1000);
     let result = null;
     let refused = '';
+    let ended = '';
     let late = false;
     let rest = '';
     const take = line => {
@@ -350,6 +478,7 @@ function callAgent(settings, asked, options) {
       if (!mine) { console.log(line); return; }
       if (mine.kind === 'result') result = mine.data;
       else if (mine.kind === 'refused') refused = String(mine.data.why);
+      else if (mine.kind === 'ended') ended = String(mine.data.why);
       else if (mine.kind === 'waiting') console.log(`REMOTE_RUN waits: ${mine.data.why}`);
       else if (mine.kind === 'start') console.log(`REMOTE_RUN started there after ${seconds()} s (${mine.data.platform}, node ${mine.data.node}); connection: process ${child.pid} here`);
     };
@@ -375,6 +504,7 @@ function callAgent(settings, asked, options) {
       const none = problem => resolve({ report: null, problem });
       if (late) return none(`no result within ${options.limitMin} minutes (--limit); the run there was told to stop`);
       if (refused) return none(`the second machine refused: ${refused}`);
+      if (ended) return none(`the second machine ended the run: ${ended}`);
       if (!result) return none(`the connection ended before the result came (ssh: ${code})`);
       try { return resolve({ report: openReport(result, asked), problem: '' }); } catch (error) { return none(error.message); }
     };
@@ -384,7 +514,7 @@ function callAgent(settings, asked, options) {
 }
 
 function parse(argv) {
-  const o = { commit: '', tier: 'full', ref: 'master', only: '', jobs: '', name: '', out: '', config: '', waitMin: 30, limitMin: 45, beatSec: 10, silenceSec: 60, direct: false };
+  const o = { commit: '', tier: 'full', ref: 'master', only: '', jobs: '', name: '', out: '', config: '', waitMin: 30, limitMin: 45, beatSec: 10, silenceSec: 60, lookMs: 10, most: MOST, direct: false };
   const args = [...argv];
   const value = flag => { const v = args.shift(); if (v === undefined || v.startsWith('--')) throw new Refused(`${flag} needs a value`); return v; };
   const number = flag => { const v = value(flag); if (!/^\d+(\.\d+)?$/.test(v)) throw new Refused(`${flag} needs a number`); return Number(v); };
@@ -402,6 +532,8 @@ function parse(argv) {
     else if (arg === '--limit') o.limitMin = number(arg);
     else if (arg === '--beat') o.beatSec = number(arg);         // tests only
     else if (arg === '--silence') o.silenceSec = number(arg);   // tests only
+    else if (arg === '--look') o.lookMs = number(arg);          // tests only
+    else if (arg === '--most') { o.most = number(arg); if (o.most > MOST) throw new Refused(`--most: ${MOST} at most`); }   // tests only: nobody can raise the bound
     else if (arg === '--direct') o.direct = true;
     else if (arg.startsWith('-') || o.commit) throw new Refused(`unknown argument ${arg}`);
     else o.commit = arg;
@@ -447,12 +579,15 @@ async function main(argv) {
   const dirty = perTest.gitState(ROOT).dirty.length;
   console.log(`REMOTE_RUN ${o.tier} tier of ${commit} (${name})${dirty ? `; NOTE: ${dirty} uncommitted file(s) of this folder are not part of it` : ''}`);
   const quoted = [...settings.ssh, ...SSH_OPTIONS].map(word => `"${word.replace(/\\/g, '/')}"`).join(' ');
-  const sent = git(['push', '--quiet', `${settings.host}:${settings.repo}`, `+${commit}:refs/remote-run/${name}`], { env: { ...process.env, GIT_SSH_COMMAND: quoted, GIT_SSH_VARIANT: 'ssh', GIT_TERMINAL_PROMPT: '0' } });
-  let answer = { report: null, problem: `the commit could not be sent (git push, exit ${sent.status}): ${String(sent.stderr).trim().split(/\r?\n/).pop()}` };
-  if (sent.status === 0) {
-    const args = [...tier, ...(o.only ? ['--only', o.only] : []), ...(o.jobs ? ['--jobs', o.jobs] : [])];
-    answer = await callAgent(settings, { nonce: crypto.randomBytes(8).toString('hex'), commit, tier: o.tier, only: o.only, args, waitMin: o.waitMin, silenceSec: o.silenceSec }, o);
-  }
+  const args = [...tier, ...(o.only ? ['--only', o.only] : []), ...(o.jobs ? ['--jobs', o.jobs] : [])];
+  const asked = { nonce: crypto.randomBytes(8).toString('hex'), commit, tier: o.tier, only: o.only, args, waitMin: o.waitMin, silenceSec: o.silenceSec, lookMs: o.lookMs, most: o.most };
+  nodeThere(settings, agentText(asked));   // refused here (exit 2) when the program is too long for one command of ssh: before anything is sent
+  // nothing goes there while the owner plays: this look comes before the first byte of the commit. The agent looks again
+  const receive = `{ [ ! -e "$HOME/${SIGN.join('/')}" ] || { echo "the owner plays through this machine since $(cat "$HOME/${SIGN.join('/')}")" >&2; exit 1; }; } && git-receive-pack`;
+  const sent = git(['push', '--quiet', `--receive-pack=${receive}`, `${settings.host}:${settings.repo}`, `+${commit}:refs/remote-run/${name}`], { env: { ...process.env, GIT_SSH_COMMAND: quoted, GIT_SSH_VARIANT: 'ssh', GIT_TERMINAL_PROMPT: '0' } });
+  const plays = sent.status !== 0 && /^the owner plays through this machine.*/m.exec(String(sent.stderr));
+  let answer = { report: null, problem: plays ? `the second machine refused: ${plays[0].trim()}` : `the commit could not be sent (git push, exit ${sent.status}): ${String(sent.stderr).trim().split(/\r?\n/).pop()}` };
+  if (sent.status === 0) answer = await callAgent(settings, asked, o);
   let gap = null;
   if (answer.report) {
     const report = answer.report;
@@ -494,4 +629,4 @@ if (require.main === module) {
     });
   }
 }
-module.exports = { agentLine, openReport, staleRecordings, thinFolders, plannedHere, witnessSkips, gaps, judge, settingsFile, readSettings, sshCall, nodeThere, takeLock, runByHand, parse, nameOf, Refused, MARK };
+module.exports = { agentLine, openReport, staleRecordings, thinFolders, plannedHere, witnessSkips, gaps, judge, settingsFile, readSettings, sshCall, nodeThere, takeLock, runByHand, parse, nameOf, agentText, takeMachineLock, Refused, MARK, MOST, SIGN };

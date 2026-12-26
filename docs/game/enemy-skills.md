@@ -37,6 +37,17 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - Flags: `--start x,y --end x,y`. Built (marks, orders 42 and 44).
 - Shape plus start/end (GitHub issue #4; work order 131, replay-proven, NOT proven on the phone): `autospin.js --puzzle "c,r;c,r;..." --board B --start GO --end END --dry` plans a TYPED board (plain runes): the route starts on GO, the held rune is released on END, and the first batch has the exact shape; or the tool says why not (`PUZZLE_CANNOT=by-count ...` is a proof by counting, `PUZZLE_CANNOT=not-found ...` is not a proof). `--puzzle auto --puzzle-image PNG` reads the outline from a capture; the colours stay typed. On the one recorded board with both (撒達 bar 2, `sat-1212/relic/360-3.png`: GO 2,0, END 0,4, the outline is column 3) the plan inside 30 moves is Water, 26 moves, shape only; with a route limit of 45 the plan has 3 first-batch combos and 34 moves. Not built: the reader side of `--puzzle` on a live board with the marks (it still refuses the GO cell), the tools (`turn.py`, `spin.sh` stop at `ABORT=puzzle_outline`), and the rune KIND that the shape asks for (龍族強化符石). See [puzzle-shield.md](puzzle-shield.md).
 
+### L字限盾 (L shield)
+- Text, 希望吞蝕 ‧ 潘朵拉, seen on the phone 2026-12-26: 「【L字限盾 (≥3 組)】 以【L】形首批消除 ≥3 組 5 粒符石 ⇒ 才能對敵人造成傷害 ⇒ 否則敵人承受傷害變為 1」.
+- Look, seen on the phone 2026-12-26: three glowing white L in front of the enemy, one for each demanded group; they turn slowly round one white ring. The icon beside the enemy (under the CD, and behind the title in the text): a brown square with five grey balls in the form of an L (down the left side and along the bottom) and a white-gold burst.
+- Move: at least three first-batch groups that are each an L of five runes of one colour. Flag: `--l-groups=3` ([mechanics-plan.md](mechanics-plan.md), section e). No live wave has proven it yet.
+
+### 結界地型 (green grid)
+- Text, 希望吞蝕 ‧ 潘朵拉, seen on the phone 2026-12-26: 「【結界地型】 6x5 個位置出現結界地型 / 地型內只能首批消除符石 / 地型內的符石 ⇒ 不能轉化或引爆」. The same grid lay over the board of 二人一體的暴風之舞 bar 2 on 2026-12-16.
+- Look: a green glow on the edge of the board and thin white lines over the runes; it pulses. The icon: a bright green square with a white grid. A Pandora skull and the eye badge lie above it.
+- Move: only the first batch clears, so a cascade is worth nothing: play for first-batch combos. Conversion skills do nothing to the runes under it.
+- Tools (work order 164, replay-proven, NOT proven on the phone): `spin.sh` and the app take the grid out of the picture and plan for the first batch; the wave rule is `--overlay grid` (`spin.sh --help`, GREEN GRID).
+
 ### 指定形狀 with 龍族強化符石
 - Text, 撒達 bar 2: 「以指定形狀消除龍族強化符石 (不可連同形狀旁的符石) 會對敵人造成攻擊傷害。」 (SAT, OCR of the phone text; the wiki text of 3720 says 「才會」)
 - **Phone-proven (one case)**: with 莫里亞蒂 as leader the team skill ignores 指定形狀盾. The move did not follow the shape (first batch 2 combos) and the boss died. (SAT)

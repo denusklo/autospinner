@@ -92,6 +92,10 @@ Work order 127 (owner decisions of 2026-12-22, issues #16, #6, #3, #79):
   names cells that are judged by PreTouch._sticky: each has the glow haze on this capture, no other cell has it, none looks shocked, the ring colour of each is the plan's colour, the user answered
   sticky, and the route never enters one (no start, no pass, no end).
   淨化印記 under --allow-kind purify_mark: the rune under the mark must be a CLEAN rune (marks.sign_over): a no-entry sign over it refuses by rule (gods-night/b c44-after.png).
+
+Work order 164 (issue #145): a board under the green grid 結界地型 that spin_one.py planned (`overlay` is grid_board.PLANNED). PreTouch takes the grid out of the reference and of every live picture
+(_without_grid) and then judges THAT picture with every rule above, as on a board without the grid: nothing is explained by the grid, so a real mark under it still refuses. A Pandora skull lies ABOVE the
+grid: it is looked for on the picture as it came. A typed plan with `drag.py --overlay grid` keeps the rules of the work orders 93 and 104.
 """
 import re
 import sys
@@ -442,6 +446,7 @@ class PreTouch:
         # Work order 93 (item 5, issue #8): a position-bracket cell on a badge board is judged over ALL captures of this gate. A capture that reads its badge colour with confidence records it
         # here; a capture that cannot (the bracket pulse hides the badge) is refused at once (work order 107: no pending state; every capture reads the cell by itself).
         self.position_colours = {}   # cell -> the set of confident colours (letters; badge or symbol, work order 107) that any capture of this gate read there
+        self._over_grid = set()   # work order 164: the Pandora skulls of this capture as it came (they lie above the green grid; _without_grid)
         self._capture = 'this capture'   # which capture of the gate is judged now (preflight: the reference; veto: the capture before the touch): named in the refusal of a bracket cell
 
     def _rules(self):
@@ -490,6 +495,8 @@ class PreTouch:
         import marks
         self._refuse_blocked({(x, y): BLOCK_LABELS[label] for x, y, label in cells if label in BLOCK_LABELS})   # work order 116: the node reader names it
         found = marks.analyse(frame)
+        if self._over_grid:   # work order 164: a skull lies above the green grid
+            found.skulls = set(found.skulls) | self._over_grid
         seen = self._recognise(frame)
         self._flagged = cells
         flagged = {(x, y) for x, y, _ in cells}
@@ -541,7 +548,7 @@ class PreTouch:
         without a flag); GO, END and the replaced portrait cell have their own rules. A cell that fails refuses the move. The flagged cells REST are then explained (they are the reader's
         guesses under the overlay: `Fire#`, `Wood%$`, `Dark+&`); each is named in the note WITH its flag, so the log shows what was taken for an artefact (review 93 M: a real state that
         state_kinds does not recognise would also pass here: first-live-use check). Returns the explained cells. Empty when no overlay was named or it is not seen on THIS frame."""
-        if not self.overlay or not self.overlay_keep:
+        if not self.overlay or not self.overlay_keep or self._planned_grid():   # work order 164: with the grid taken out nothing is explained by the grid
             return set()
         import marks
         import overlay_read
@@ -1636,9 +1643,29 @@ class PreTouch:
         if not marks.buoy_dimmed(small):
             raise Refused('The board is not the dimmed board of a buoy move (every rune tinted dark until the first touch): another screen or a move that is already running. No touch.')
 
+    def _planned_grid(self):
+        """Work order 164: True for a move that spin_one.py planned on a board with the green grid (grid_board.PLANNED); a typed `--overlay grid` is the plain name and is not this."""
+        import grid_board
+        return isinstance(self.overlay, grid_board.Planned)
+
+    def _without_grid(self, frame):
+        """Work order 164: FRAME as it is, or for a planned grid board the picture with the grid taken out (every rule judges that one). A picture without the grid, or one that the grid does not explain,
+        is Refused: the plan is not for this board."""
+        if not self._planned_grid():
+            return frame
+        import grid_board
+        import marks
+        try:
+            found = grid_board.look(frame)
+        except grid_board.Unexplained as error:
+            raise Refused(f'The plan is for a board under the green grid ({grid_board.TEXT}), but on {self._capture}: {error}. No touch.') from error
+        self._over_grid = set(marks.analyse(frame).skulls)
+        self._note(f'green grid ({grid_board.TEXT}) taken out of {self._capture} (phase {found.phase:.2f}, it explains {found.share:.0%} of the wood between the runes): every cell is judged on the picture without it')
+        return found.frame
+
     def preflight(self):
         self._capture = 'the reference capture (take a NEW reference, then send again)'
-        self.reference = self._read_reference()
+        self.reference = self._without_grid(self._read_reference())   # work order 164: also for drag.py: on a picture without the grid `overlay_ignored` leaves no cell out, so its comparison covers all 30
         self._buoy(self.reference)
         self._board_state(self.reference)
         cells = self.known_marks(self.reference, self.inspector(self.reference) or [])   # always: sticky and shot cells matter on a frame that the reader accepts too
@@ -1648,6 +1675,7 @@ class PreTouch:
     def veto(self, live):
         """Inside the capture-age window: one reader run; a heavy answer lookup only if the live frame differs."""
         self._capture = 'the capture before the touch (send again)'
+        live = self._without_grid(live)
         self._buoy(live)
         self._board_state(live)
         cells = self.known_marks(live, self.inspector(live) or [])

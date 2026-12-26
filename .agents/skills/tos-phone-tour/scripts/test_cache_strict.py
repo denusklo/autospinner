@@ -67,6 +67,34 @@ class StrictMiss(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
 
 
+class KeysAreTheSameOnEveryPlatform(unittest.TestCase):
+    """Work order 134 (issue #85)."""
+
+    def test_the_command_of_a_key_has_no_root_and_no_separator_of_the_machine(self):
+        windows = strict_cache.portable(['node', r'C:\Projects\repo\phone\autospin.js', '--turn-frame', r'--x=a\b'], r'C:\Projects\repo', sep='\\')
+        mac = strict_cache.portable(['node', '/srv/code/repo/phone/autospin.js', '--turn-frame', r'--x=a\b'], '/srv/code/repo', sep='/')
+        self.assertEqual(windows, mac)
+        self.assertEqual(windows, ['node', '<root>/phone/autospin.js', '--turn-frame', r'--x=a\b'])   # a part outside the root keeps its backslash
+        self.assertNotEqual(strict_cache.portable(['node', r'C:\Projects\repo\phone\other.js'], r'C:\Projects\repo', sep='\\'), windows[:2])
+
+    def test_line_ends_of_any_text_file_do_not_count_and_binary_bytes_do(self):
+        import subprocess_cache
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / 'a.board').write_bytes(b'w f g\r\nl d h\r\n')      # a suffix that the old list of text suffixes did not know
+            (tmp / 'b.board').write_bytes(b'w f g\nl d h\n')
+            (tmp / 'c.board').write_bytes(b'w f g\nl d w\n')
+            (tmp / 'a.raw').write_bytes(b'\x00\x01\r\n\x02')
+            (tmp / 'b.raw').write_bytes(b'\x00\x01\n\x02')
+            key = lambda name: subprocess_cache.key(['node', str(tmp / name)], None)
+            self.assertEqual(key('a.board'), key('b.board'))
+            self.assertNotEqual(key('a.board'), key('c.board'))
+            self.assertNotEqual(key('a.raw'), key('b.raw'))               # a file with a NUL byte is binary: every byte counts
+            self.assertEqual(subprocess_cache.content_bytes(tmp / 'a.raw'), b'\x00\x01\r\n\x02')
+
+
 class OcrCacheKnowsItsModel(unittest.TestCase):
     def test_the_recorded_model_is_the_installed_one(self):
         self.assertIsNone(ocr_cache.stale_reason(), 'regenerate: python ocr_cache.py --regenerate')

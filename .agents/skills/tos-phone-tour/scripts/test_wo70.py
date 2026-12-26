@@ -141,7 +141,10 @@ class Round2(unittest.TestCase):
                    ms=5, seconds=7.0, path=[(0, 0)], problems=[], reason='')
         boards = [dict(id='s:a', kind='plain', session='s', turns=['a'], live=dict(first=5, combos=7, moves=24, floor='5+', state='played', valid=True))]
         text = sb.report(boards, [row], [], {}, sb.move_limits())
-        self.assertIn('8 s wall cap and cores - 1 workers', text)
+        self.assertIn('8 s wall cap and 15 workers', text)
+        # Work order 134: the bench runs `autocap` with the split of the live tools, which is the constant of phone/parallel.js.
+        split = re.search(r'^const DEFAULT_SPLIT = (\d+);$', (HERE.parents[3] / 'phone' / 'parallel.js').read_text(encoding='utf-8'), re.M)
+        self.assertEqual(int(split[1]), sb.LIVE_SPLIT)
 
     def test_the_arena_template_does_not_cap_the_route(self):
         data = json.loads((stage_plan.PLANS / 'arena.json').read_text(encoding='utf-8-sig'))

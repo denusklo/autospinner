@@ -343,7 +343,7 @@ def to_native(frame):
     if abs(w / h - W / H) > .002:
         raise Stop(DEVICE, f'Expected an uncropped portrait screenshot (1080:2340), got {w}x{h}.')
     if (w, h) != (W, H):
-        frame = cv2.resize(frame, (W, H), interpolation=cv2.INTER_CUBIC)
+        frame = screen.native_frame.to_native(frame, (W, H))   # work order 134
     return frame
 
 

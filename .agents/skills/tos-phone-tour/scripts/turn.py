@@ -223,7 +223,7 @@ SETTLING_DARK = 45.0   # mean gray of the loading screen (正在結算戰利品.
 
 
 def scan(frame, reader):
-    im = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_CUBIC)
+    im = screen.native_frame.to_native(frame)   # work order 134: the same pixels on every machine for a 540x1170 frame
     full = screen.rows(reader, im)
 
     def crop(x, y, X, Y):

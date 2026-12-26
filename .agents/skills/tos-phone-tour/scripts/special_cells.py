@@ -231,9 +231,9 @@ def cv2_error():
 
 def upscale(frame):
     """The same 1080x2340 pixels that review crops are cut from (rune_data.frame)."""
-    import cv2
+    import native_frame   # phone/tools (on the path since the import of layout); work order 134: the same pixels on every machine
     if frame.shape == (1170, 540, 3):
-        return cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_CUBIC)
+        return native_frame.to_native(frame)
     if frame.shape == (2340, 1080, 3):
         return frame
     raise Refused('Cannot inspect a frame of shape %s.' % (frame.shape,))

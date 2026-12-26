@@ -12,11 +12,12 @@ turn.edge_line_ok, turn.reader_flags), and where the guard has them:
   largest patch of strong pixels: at most 40                            yes       yes   numbers (turn.within_limits)
   longest line of strong pixels: at most 14                             yes       yes   numbers (turn.within_limits)
   bottom row: the band under the board, at most 140, 90 in one row      yes       yes   numbers (turn.within_band)
-  edge line, strict form: at most 10 pixels over 8 in one edge line     no        yes   numbers (turn._edge_top, the same clean rune as the limits above)
-  edge line, form for a shimmering board: at most 15 over 16, against   no        yes   judge (turn.edge_line_ok with shimmer, all clean runes of the colour)
+  edge line, strict form: at most 10 pixels over 8 in one edge line     no        yes*  numbers (turn._edge_top, the same clean rune as the limits above)
+  edge line, form for a shimmering board: at most 15 over 16, against   no        yes*  judge (turn.edge_line_ok with shimmer, all clean runes of the colour)
     the NEAREST exemplar
   the reader (special_cells.inspect) does not flag the cell             no        yes   verdict (frame_flags: the frame of the question) and live (the live board)
   (not of rule a) faint pixels: at most 400 that differ by more than 40 yes       yes   numbers (MAX_FAINT, FAINT)
+(* work order 155: where the board of the answer is known, the edge form that rule a asks on THAT board; see the next paragraph.)
 Rule a asks ONE of the two edge forms, by the number of inexact cells of the board, and none on a board that differs as a whole (21 cells or more).
 
 The edge form of the board (work order 155, issue #135; review 148 round 2, R2-M1). Round 2 asked BOTH edge forms always. On most boards of a real phone the render differs
@@ -41,7 +42,8 @@ The rule (verdict), in this order; every "no" is a refusal:
   2. The picture of the cell saved with the question (the 180x180 crop of the item, reduced to 90x90) looks like a CLEAN rune of the answered colour and state that the USER
      has confirmed (known_states.KnownStates.clean_exemplars: the user's own answers with that colour, exactly that state and the normal handling, without a conflict). "Looks
      like" (judge), after the best shift of up to 2 pixels (turn.cell_difference): ONE clean rune is inside the strong limits, the bottom band, the faint limit and the strict
-     edge line at once; and the edge line of the shimmer form holds against the nearest clean rune.
+     edge line at once; and the edge line of the shimmer form holds against the nearest clean rune. (Work order 155: the two edge tests as the table above says for the
+     state of the board of the answer; with no state both.)
   3. The reader of rule a does not flag the cell on the frame of the question, and that frame shows no puzzle outline (frame_flags: a node run, asked last and only for a
      picture that passed the pixels). The reader is asked as rule a asks it (the board alone, turn.embed_board). The stricter option: the exemptions that rule a has for a
      flag (the `$` of END sparks, the `+` of ice) are not taken over: a flagged cell is refused.
@@ -55,7 +57,7 @@ without any answer), a skull on a badge cell, a glass shield, ice, a sticky glow
 The live part (live, round 2). The verdict is about the picture of the QUESTION. Rule b ties a saved answer to the live cell with the strong limits alone
 (turn.answer_pixels), so a faint mark or an outline that came after the question would be opened by a verdict about another picture. For a provisional answer
 board_answers.match asks `live`: the live cell must show the cell of the frame of the question (question_cell: in the form of the live board, not the crop) inside the strong
-limits, the bottom band, the faint limit and the strict edge line, with no mask; and the reader of rule a must not flag the cell on the live board (turn.ordinary gives its
+limits, the bottom band, the faint limit and the edge line (the strict one; work order 155: the form of the state of the live board), with no mask; and the reader of rule a must not flag the cell on the live board (turn.ordinary gives its
 flags; a caller that does not ask the reader gets no provisional answer). An answer of the user is not touched by any of this.
 
 No answer of the guard is a refusal: no clean rune of that colour and state, a crop or a frame that cannot be read, a reader that gives no usable answer, any exception.
@@ -90,6 +92,11 @@ The cost (the owner is asked more often): the board behind a rune has two tones 
 clean rune of the user from a cell of the same tone and the same look. Of the 5,670 plain cells the guard opens 34 % (round 1: 69 %; 1,951 cells fail the strict edge line
 alone, 24 the shimmer form alone, the reader flags none of the cells whose pixels pass). Of the 9 plain asked cells that round 1 opened, 5 open. Each rune that the user
 answers is the clean example for the next rune of that colour, tone and look.
+
+After work order 155 (replay of 2026-12-26; the tables and the rows are in its report): with the edge form of the board, of 11,310 cells of 377 recorded played boards (374
+differ as a whole, 3 shimmer, none is strict) the guard opens 7,659 (67.7 %; with both forms always: 3,770, 33.3 %), and 7 of the 9 plain asked cells. Of the 199 asked
+cells that are not plain and the 46 outline cells, none passes the strong limits, the band and the faint limit, so none opens on any board state. The numbers of the two
+tables above are the numbers with both edge forms (a board with fewer than 12 inexact cells, and every place where the board is not known).
 """
 from pathlib import Path
 import sys

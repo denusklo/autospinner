@@ -942,7 +942,11 @@ def decide(review, record, policy, klass, everything=None, app_known=True):
     is not a clean rune that the user confirmed (or whose cell the reader flags), and an answer for a rune that has another listed provisional record which
     the guard refuses, does NOT count, and the reason starts with `mark guard:`. So the ask flow keeps the form (mode `first`: it is shown; mode `after:N`:
     it comes back) instead of saying "it counts" for an answer that the gate refuses. This one rule is in decide() and NOT in usable(): the two readers ask
-    the guard themselves, and they need the refused record in their list as a witness (a stop never removes a witness; review 148, M2)."""
+    the guard themselves, and they need the refused record in their list as a witness (a stop never removes a witness; review 148, M2).
+    Work order 155 (issue #135): at rule b the guard asks the edge form that rule a asks for the board of the answer. So that this verdict says what rule b says,
+    mark_guard.counts reads the board state from the frame of the question (mark_guard.board_form: the count of cells that are not pixel-identical with the
+    gallery of rule a; pixels only, never looser than rule a on that frame). The store-wide cover still asks both edge forms; it is asked for a cell that the
+    reader flags, which the guard refuses in any case."""
     ok, why = base_decide(review, record, policy, klass)
     if not ok:
         return ok, why

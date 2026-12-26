@@ -169,7 +169,9 @@ class KnownStates:
         NOTIFY(line) receives the line too. SERIAL: the serial of the device that gets the input (None: TOS_SERIAL), for the device class.
         A provisional answer never changes what the user answers say (work order 76 round 2): it is added only where it does not conflict.
         Work order 148: a provisional answer `normal` or `enhanced` is judged by the mark guard first (mark_guard.verdict: the picture of the cell must look like a clean rune
-        of that colour and state that the USER confirmed). A refused record counts nowhere in this object: no cover, no kind, no lookup. `guard_refused` has the reasons."""
+        of that colour and state that the USER confirmed). A refused record counts nowhere in this object: no cover, no kind, no lookup. `guard_refused` has the reasons.
+        Work order 155: this object is store-wide (equal pixels on every later board, the kinds, the lookups): it knows no board, so the guard asks BOTH edge forms here,
+        as before (mark_guard.verdict with no board state). Only rule b of turn.ordinary gives the state of its board (board_answers.recent)."""
         review = Path(review)
         self.review = review
         self.by_state = defaultdict(set)

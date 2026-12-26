@@ -23,8 +23,8 @@ accepted); the scores below are only text in the refusal line, so that the opera
    run through the cascade (all 6^n when n is at most 5, else every assignment with at most 3 wrong cells: 16,176 boards for the 10 flame cells of m390, typed board included) and the send is refused when one of
    them breaks the rule (clear_none, clear_all, keep_one, keep:N) or when the plan cannot be judged (the replay does not reproduce the plan; more boards than the budget). For a plan with
    any other first-batch rule line (`*_RESULT=`, `*_TARGET=`, EDGE_NO_CLEAR_CELLS, CURSE_CELLS, PUZZLE_PLAN) any row or column window of three that contains an
-   unverified cell and whose verified cells have one colour refuses. A rule that speaks about EVERY batch and is not the shield rule (EVERY_BATCH_LINES, TWO_MATCH) is judged on the first
-   batch only by that window test, and the cascade does not follow it: with such a line (or a shield decision whose total does not equal the SHIELD_CELLS) ANY unverified cell refuses
+   unverified cell and whose verified cells have one colour refuses. A rule that speaks about EVERY batch and is not the shield rule (EVERY_BATCH_LINES; also `--clear-all`: a hidden
+   cell can be one more rune of the colour) cannot be judged by that window test, and the cascade does not follow it: with such a line (or a shield decision whose total does not equal the SHIELD_CELLS) ANY unverified cell refuses
    (round 3, review 104 Low 1). Round 3, Medium: the shield enumeration is paid ONCE (the gate frame); a live frame reuses the verdict only for the same question (`_covered`: the same
    plan, route, typed board, shield cells and rule, a subset of the cells, no larger wrong-cell bound), and the cascade of the enumeration is `cascade_fast` (about 5 times faster than
    `cascade`, the same batches). With no rule line the cost is the combo count (a wrong cell can add a line or join two planned groups: more or
@@ -185,7 +185,12 @@ RULE_LINE = re.compile(r'^\[TOS\] (?!TOUCH_)([A-Z_]*_(?:RESULT|TARGET))=', re.M)
 OTHER_RULE_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'PUZZLE_PLAN')   # plan lines that name a first-batch demand without a RESULT or TARGET suffix (review 104, Low); TOUCH_GROUPS is left out: m390 is a touch plan
 
 
-EVERY_BATCH_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'AVOID_CLEAR_RESULT', 'RESERVE_RESULT', 'TWO_MATCH', 'KEEP_RESULT')   # demands about EVERY batch (review 104 round 2, Low 1): the window test sees the first batch only
+# Demands that the window test cannot judge, because it looks for lines of three in the FIRST batch only (review 104 round 2 and round 3, Low 1; issue #162). Every other *_RESULT and *_TARGET line
+# of the solver speaks about the first batch or is judged in another way: the table with the reasons is in test_wo104_core.py, and its test finds a new line of the solver that is in neither.
+EVERY_BATCH_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'CURSE_RESULT', 'AVOID_CLEAR_RESULT', 'RESERVE_RESULT', 'TWO_MATCH', 'KEEP_RESULT', 'NO_SOLVABLE_RESULT', 'DISSOLVE_LATER_RESULT',
+                     'TOTAL_COMBOS_TARGET', 'TOTAL_COMBOS_RESULT', 'WANT_GROUP_TARGET', 'WANT_GROUP_RESULT',
+                     'CLEAR_ALL_TARGET',                    # every rune of the colour dissolves in the first batch: a hidden cell that IS such a rune breaks it with no line of three
+                     'CONVERT_TARGET', 'CONVERT_RESULT')    # the drag changes the colour of runes: the replay of the route here does not
 
 
 def every_batch_lines(plan_text):
@@ -337,8 +342,8 @@ def _exposure(plan_text, path, unverified):
     planned = special_cells.first_batch(plan_text)
     cells = ' '.join(f'{x},{y}' for x, y in sorted(unverified, key=lambda c: (c[1], c[0])))
     every = every_batch_lines(plan_text)
-    if every:   # review 104 round 2, Low 1: a demand about EVERY batch that the cascade does not follow (only the shield rule is followed): stricter, no judgement
-        return Exposure(False, [], [], rules, True, f'unverified cell(s) {cells} and the plan has line(s) {", ".join(every)} that speak about every batch: the check follows the first batch only for them, so it cannot be judged')
+    if every:   # review 104 round 2, Low 1: a demand that neither the window test nor the cascade can follow (the cascade follows the shield rule only): stricter, no judgement
+        return Exposure(False, [], [], rules, True, f'unverified cell(s) {cells} and the plan has line(s) {", ".join(every)} that speak about every batch, every rune of a colour or converted runes: the check looks for lines of three in the first batch only, so it cannot be judged')
     if shield_found is not None and (special_cells.shield_cells(plan_text) is None or len(special_cells.shield_cells(plan_text)) != shield_found[1]):
         return Exposure(False, [], [], rules, True, f'unverified cell(s) {cells}: the plan has a shield decision for {shield_found[1]} shielded runes but SHIELD_CELLS names '
                         f'{"none" if special_cells.shield_cells(plan_text) is None else len(special_cells.shield_cells(plan_text))}: the shield rule cannot be checked, so it cannot be judged')

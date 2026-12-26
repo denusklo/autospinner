@@ -369,7 +369,7 @@ class BoardTurnsTest {
         val off = SetCell(Reading.CELLS.first { it !in route }, 'd', false)
         val sorry = "The path comes on a rune that you set to Don't touch. Tap Plan again."
         fun hold(rune: SetCell) = arrayOf(pick(rune.cell), type(rune.base), { _: View -> BoardTap.Hold })
-        script("session/start" to START, "plan" to path(), "plan" to counted(listOf(off)), "plan" to counted(listOf(off, on)), "session/stop" to "{}") {
+        script("session/start" to START, "plan" to path(), "plan" to counted(listOf(off), rows = READ), "plan" to counted(listOf(off, on), rows = READ), "session/stop" to "{}") {
             run(start, plan, open, *hold(off), use, { v ->
                 assertEquals("beside the path: a path as each other one", listOf(Phase.READY, listOf(off)), listOf(v.phase, v.plan!!.runes))
                 BoardTap.Open

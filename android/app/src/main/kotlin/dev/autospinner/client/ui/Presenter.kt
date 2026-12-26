@@ -234,7 +234,7 @@ class Presenter(private val clock: Clock) {
         /**
          * The longest status line, in characters. The line has 905 pixels (1080 less the lamp and the key Fold) and two lines of text at 20 pixels or more. With an upper bound for the width
          * of each class of character (a model of the usual font of Android: the font of the phone is not measured), each text of the table of the service and of this order fits in two
-         * lines at this length, with each front and each end that the bar can add (`PresenterTest`, `the status line with the longest texts ...`: 5,632 lines, the widest one has 1,765 of
+         * lines at this length, with each front and each end that the bar can add (`PresenterTest`, `the status line with the longest texts ...`: 11,264 lines, the widest one has 1,770 of
          * the 1,810 pixels of two lines).
          */
         const val STATUS_MOST = 170

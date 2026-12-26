@@ -179,7 +179,7 @@ There is no wish when another capture cannot help: the bar was hidden before the
 
 ### `session/start`
 
-`{mode, team?, stage?, flags?, arena?, defender?, use_team_ignores?, hp_floor?, speed?}` gives `{session, wave, mode, speed, auto, limits, rules, rules_now}`. A new session ends the old one. `rules` and `rules_now`: see "The options".
+`{mode, team?, stage?, flags?, arena?, defender?, use_team_ignores?, hp_floor?, speed?, enemy_read?}` gives `{session, wave, mode, speed, auto, limits, rules, rules_now}`. A new session ends the old one. `rules` and `rules_now`: see "The options".
 
 - `mode`: `preview` or `auto-wave`.
 - `flags`: an object with the options of `spin.sh`, for example `{"--first-combos": "5+"}`. They are the rules of this wave. Options that name files are not accepted. In auto-wave, options that name cells are not accepted.
@@ -187,6 +187,7 @@ There is no wish when another capture cannot help: the bar was hidden before the
 - `speed`: the search of the solver for this session. `full` (the default) is the search of `spin.sh`: 8 s, and more for a combo floor. `fast` is 2 s, and the full search again when it finds no plan. A fast plan can have fewer combos. No check depends on the speed.
 - `arena`: the service sees the arena on the frame. `true` says it also when the mark cannot be seen. `defender` here is only a name, not a read (see "The arena").
 - `hp_floor`: auto-wave stops below this percentage of the team HP (35 or more).
+- `enemy_read` (work order 159): the switch Enemy read, `true` or `false`. `true` is ON, the default: the service asks about the enemy icon. `false` is OFF: see "Enemy read OFF". The answer says `enemy_read: false` back for OFF, and nothing for ON.
 
 ### `plan`
 
@@ -299,6 +300,8 @@ A step without a read answers at once. **A read step takes 4.0 to 5.7 s** (measu
 
 ### The enemy icon (work order 138)
 
+This section tells what the service does while Enemy read is ON (the default). For the other position of the switch see "Enemy read OFF".
+
 The service reads the skill icon beside the enemy on each planning frame and on the frame of a read (`defender.py` of the tools). Each plan answer, the refusals `enemy_rule` and `read_defender`, and the answer of a read have the field `icon`:
 
 ```
@@ -345,9 +348,33 @@ An entry speaks against a demand of the icon only when it is about the icon in t
 | `read_defender`, the answer of a read | `{"defender": KEY, "names": [...], "flags": {...}, "needs": [...], "route": "tool"}`: an entry of the defender list that fits the icon. `flags`: its rule as flags that the app can send (a placeholder of the list has the value that the icon gives). `needs`: the options that the user must still set (a placeholder without a value, cells of one board, an option that the app cannot set). `route`: `stop` and `hand` mean that the tools refuse a plan under this name | the read step with `defender: KEY`, a frame of the settled battle screen, and the flags of the wave with `flags` of the choice. `unlisted` is always possible and is not in the list |
 | `shield_decision` | `{"flags": {"--shield-rule": "keep_one"}, "phone": "Keep at least one shielded rune on the board."}`: a shield rule that the flags permit. `keep:N` is offered only below the number of shielded runes that the refusal marks | a wave step `same` with the flags of the wave and `flags` of the choice |
 
+#### Enemy read OFF (work order 159)
+
+The owner reads the enemy himself and sets the rules of the wave (issue #141). A session that starts with `enemy_read: false` has Enemy read OFF until it ends. No other call has the field, and a wave step does not change it. The next session is ON again if its start does not say `false`.
+
+| Where | With OFF |
+|---|---|
+| auto-wave | the icon is never a reason to refuse a plan: no `enemy_rule`. The service plays the wave with the rules that the wave has. A new wave starts with no rule, as with ON |
+| preview | no line about the icon in `warnings` |
+| `icon` and `enemy_icon`, in each answer that has them | what the PC read, as with ON: `label`, `flags`, `stop`. `code` and `phone` are `null`, because nothing is open |
+| `icon_read` in a wave step | not necessary. The service takes it as before, and it changes nothing |
+
+OFF is for each of the three questions: `icon_unnamed`, `icon_uncovered` (an icon with a rule that the wave does not have) and `icon_stops` (an icon for which the tools always stop: a shape, a time cut, sticky, shock and others). The service puts no rule of the icon into the wave. What the icon asks for is only in `icon.flags`.
+
+**OFF changes nothing else.** These answers are the same with ON and with OFF:
+
+- A plan waits for the wave step after a wave that changed, after an HP bar that ended and after a frame that shows nothing sure (`wave_step`, `hp_bar_ended`, `wave_unsure`).
+- `rules_check` after a sign that the enemy can be another one.
+- `shield_decision`, every other refusal of the tools and of the gate, and every stop of auto-wave after a move.
+- The hold of auto-wave for a first live kind.
+- **The read of the defender in the arena.** It is a rule of the tools, not a question about the icon: `read_defender` and `read_not_recorded` come as with ON, with the same `choices`. After a read with `unlisted` the icon is no question.
+- A read that NAMES an entry of the defender list. The name is the word of the user about a rule, so the flags of the wave must hold the rule of that entry (`enemy_rule`, as with ON). The app names no entry.
+
+**Versions.** A client that does not send the field gets ON. A service from before work order 159 refuses a start with the field (status 400, `unknown field: enemy_read`). So the app sends the field only for OFF.
+
 ### The options (work order 154)
 
-The service owns the list of what an app can offer as a choice. An app has no table of options: it draws what `GET /v1/options` gives, and it sends back values that the list gave. The one table is `options.py`: each option of `spin.sh` and each field of a session start has a class there (A: a choice of the app; B: later; C: never), and a test fails for an option without a class.
+The service owns the list of what an app can offer as a choice. An app has no table of options: it draws what `GET /v1/options` gives, and it sends back values that the list gave. The one table is `options.py`: each option of `spin.sh` and each field of a session start has a class there (A: a choice of the app; B: later; C: never), and a test fails for an option without a class. One field has no row there yet: `enemy_read` (work order 159), a switch of the settings screen of the app and no choice of this list.
 
 `GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
 

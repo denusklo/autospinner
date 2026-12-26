@@ -1,0 +1,293 @@
+"""Work order 164 (issue #145): a board under the green grid 結界地型 through the HTTP interface of the bridge: the real planner, the real gate, the real first live rule. No recordings, no device, no adb.
+The boards are fixtures of the tools with the measured picture of the grid laid over them (grid_board.lay); the recorded boards are in the tour skill, test_wo164_replay.py.
+
+  Preview    a grid board plans, says its two lines, and another picture of the pulse gets the GO; auto-wave holds it (first live kind `grid`)
+  Live       a live picture of another board, without the grid, with a new mark or with two runes that changed places gets none
+  Marked     a real mark under the grid stops the plan
+  Recorded   the owner's two boards of 2026-12-26, the board of 2026-12-16 and one of 2026-12-01 as they were recorded: a path, and a GO for another picture of the same board (they skip without the
+             recordings)
+  FirstBatch only the first batch counts: no combo rule, `most`, a floor of the whole move, a mechanic target; and the wave rule --overlay=grid without a grid on the picture
+"""
+import os
+from pathlib import Path
+import re
+import sys
+import unittest
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import test_bridge as tb  # noqa: E402  (the service, the app and the frames of the bridge tests)
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+import seam  # noqa: E402
+import spin_one  # noqa: E402
+import make_wo164_grid as made  # noqa: E402
+import turn  # noqa: E402
+
+grid = spin_one.grid_board
+RECORDINGS = made.SHOTS is not None and all((made.SHOTS / name).is_file() for _, _, names in made.FRAMES.values() for name in names)
+MODEL = Path(os.environ.get('TOS_CELLS_DATA') or tb.seam.ROOT / 'phone/datasets/cells')
+FIX = tb.FIX
+KINDS = seam.ROOT / 'phone' / 'tools' / 'fixtures' / 'state-kinds'
+FIRST, UNSEEN = 'Grid: only the first batch clears.', 'The PC sees no green grid on this board.'
+LETTERS = turn.PLAIN
+
+
+def picture(phase=0.1, board=None):
+    """The bytes of a capture: BOARD (the plain board of the tools) under the grid at PHASE of its pulse; None: without the grid."""
+    shown = seam.decode(tb.frame(tb.PLAIN if board is None else board))[1]
+    shown = shown if phase is None else grid.lay(shown, phase)
+    return cv2.cvtColor(shown, cv2.COLOR_BGR2RGB).tobytes()
+
+
+def put(board, x, y, crop):
+    out = board.copy()
+    out[90 * y:90 * y + 90, 90 * x:90 * x + 90] = cv2.resize(crop, (90, 90), interpolation=cv2.INTER_AREA)
+    return out
+
+
+def of_board(name, x, y):
+    return cv2.imread(str(FIX / name))[90 * y:90 * y + 90, 90 * x:90 * x + 90]
+
+
+class Grid(tb.Http):
+    def planned(self, phase=0.1, flags=None, board=None, mode='preview'):
+        self.app.start(mode=mode, flags=flags or {})
+        return self.app.plan(picture(phase, board))
+
+    def log(self):
+        return (self.session.folder / 'actions.log').read_text(encoding='utf-8')
+
+
+class Preview(Grid):
+    def test_a_path_the_two_lines_and_a_go_for_another_picture_of_the_pulse(self):
+        plan = self.planned(0.1)
+        self.assertIn('plan', plan, plan)
+        self.assertEqual(''.join(plan['board']), LETTERS)
+        self.assertEqual(plan['first_live_kind'], 'grid')
+        self.assertTrue(plan['warnings'][0].startswith('first live use (grid): '), plan['warnings'])
+        self.assertEqual(plan['warnings'][1], FIRST)
+        self.assertNotIn(UNSEEN, plan['warnings'])
+        log = self.log()
+        self.assertIn('| ' + FIRST, log)
+        self.assertRegex(log, r'\| GRID 結界地型: taken out of the picture \(phase 0\.1\d, it explains (?:99|100)% of the wood between the runes\); all 30 cells read by hue and symbol as the plan has them')
+        answer = self.app.confirm(plan['plan'], lambda: picture(0.95))
+        self.assertTrue(answer.get('go'), answer)
+        self.assertFalse(answer['same_pixels'])
+        self.assertEqual(answer['path'], plan['path'])
+
+    def test_auto_wave_holds_it(self):
+        self.app.start(mode='auto-wave')
+        icon = spin_one.outline_play and tb.defender.read(seam.decode(picture())[1]).label
+        self.app.post('session/wave', dict(step='same', icon_read=icon))
+        plan = self.app.plan(picture(0.2))
+        self.assertIn('plan', plan, plan)
+        self.assertEqual((plan['first_live_kind'], plan['auto']['may_continue']), ('grid', False))
+        answer = self.app.confirm(plan['plan'], lambda: picture(0.3))
+        self.assertEqual((answer['go'], answer['refused']['code']), (False, 'auto_stopped'), answer)
+
+
+class Live(Grid):
+    def test_a_live_picture_that_is_not_the_board_of_the_plan(self):
+        shield, small = cv2.imread(str(KINDS / 'blessed-w4b-12.png')), tb.PLAIN[180:270, 270:360].copy()
+        small[20:50, 20:50] = 255
+        moved = tb.PLAIN.copy()
+        moved[90:180, 90:180], moved[90:180, 180:270] = tb.PLAIN[90:180, 180:270], tb.PLAIN[90:180, 90:180]   # two neighbours changed places
+        self.assertNotEqual(LETTERS[7], LETTERS[8])
+        for name, live, said in (('two runes changed places', picture(0.8, moved), r'refused \[\(1, 1\), \(2, 1\)\]|1,1 2,1'), ('the grid is gone', picture(None), 'Board comparison refused|the green grid is not on this picture'),
+                                 ('another board', picture(0.8, tb.other_board()), 'Board comparison refused'), ('a new mark', picture(0.8, put(tb.PLAIN, 3, 2, shield)), r'3, ?2'),
+                                 ('a small new mark, below the limit of the comparison of drag.py', picture(0.3, put(tb.PLAIN, 3, 2, small)), r'grid board changed after planning: .* in the cells 3,2')):
+            with self.subTest(name):
+                plan = self.planned(0.1)
+                answer = self.app.confirm(plan['plan'], lambda: live)
+                self.assertEqual((answer['go'], answer['refused']['code']), (False, 'board_changed'), answer)
+                self.assertRegex(answer['refused']['text'], said)
+
+    def test_a_plan_without_the_grid_and_a_live_picture_with_it(self):
+        plan = self.planned(None)
+        self.assertNotIn('first_live_kind', plan)
+        self.assertNotIn(FIRST, plan['warnings'])
+        answer = self.app.confirm(plan['plan'], lambda: picture(0.8))
+        self.assertEqual((answer['go'], answer['refused']['code']), (False, 'board_changed'), answer)
+
+
+class Marked(Grid):
+    def test_a_real_mark_under_the_grid_stops_the_plan(self):
+        cases = {'glass shield': (cv2.imread(str(KINDS / 'blessed-w4b-12.png')), (5, 1)), 'full ice crystal': (cv2.imread(str(KINDS / 'frozen-full1.png')), (2, 2)),
+                 'partly iced': (cv2.imread(str(KINDS / 'iced-light.png')), (0, 3)), 'no-entry sign': (of_board('wo127/slash-p2a-board.png', 0, 2), (3, 3)),
+                 'shock': (of_board('wo127/shocked-a15b1w3-gate-board.png', 4, 4), (4, 0)), 'sticky glow': (of_board('wo127/sticky-relic-board.png', 2, 3), (1, 4))}
+        for name, (crop, at) in cases.items():
+            for phase in (0.0, 1.0):
+                with self.subTest(name, phase=phase):
+                    plan = self.planned(phase, board=put(tb.PLAIN, *at, crop))
+                    self.assertIn('refused', plan, plan)
+                    self.assertIn(f'{at[0]},{at[1]}', plan['refused']['text'])
+
+    def test_a_board_of_another_kind_stops_by_name(self):
+        plan = self.planned(0.5, board=cv2.imread(str(FIX / 'wo127' / 'slash-p2a-board.png')))
+        self.assertRegex(plan['refused']['text'], 'grid_with_mark: .*no entry sign at .*No board with both was recorded')
+
+
+def without_the_red_frame(shown):
+    """The owner's second board as the app sends it: our app drew a red frame round 0,0 on the recorded native pictures, and it hides its windows for a capture. There the cell gets a saved Dark rune
+    with a skull: the rune under the grid, the skull above it. Nothing else of the picture changes."""
+    look = grid.look(shown)
+    dead = next(cell for name, cell in turn.atlas()[-6:] if name == 'Dark')
+    look.frame[620:710, 0:90] = dead
+    out = shown.copy()
+    out[620:710, 0:90] = np.where(turn.skull_mask()[..., None], dead, grid.lay(look.frame, look.phase)[620:710, 0:90])
+    return out
+
+
+@unittest.skipUnless(RECORDINGS, 'the recorded grid boards of the main folder are not here')
+class Recorded(Grid):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.service.bridge.speeds['states'] = (('--search-states=200000',), None)
+
+    def shot(self, name):
+        frame = made.frame_of(name)
+        return cv2.cvtColor(without_the_red_frame(frame) if 'look-20261226' in name else frame, cv2.COLOR_BGR2RGB).tobytes()
+
+    def go_on(self, board, first, second, flags):
+        letters, _, names = made.FRAMES.get(board) or made.UNSEEN[board]
+        self.app.start(mode='preview', flags=flags, speed='states' if '--l-groups' in flags else 'full')
+        plan = self.app.plan(self.shot(names[first]))
+        self.assertIn('plan', plan, plan)
+        self.assertEqual((' '.join(plan['board']), plan['first_live_kind']), (letters, 'l_shield+grid' if '--l-groups' in flags else 'grid'))
+        self.assertIn(FIRST, plan['warnings'])
+        live = self.shot(names[second])
+        answer = self.app.confirm(plan['plan'], lambda: live if second != first else tb.again(live))
+        self.assertTrue(answer.get('go'), answer)
+        return plan
+
+    def test_the_first_board_of_the_owner(self):
+        for flags in ({}, {'--l-groups': '3'}, {'--l-groups': '3', '--overlay': 'grid'}):
+            plan = self.go_on('first', 0, 0, flags)   # one picture of it was kept
+        self.assertIn('3/3', str(plan['results']))
+
+    @unittest.skipUnless((MODEL / 'models/ACTIVE').is_file() or (MODEL / 'model.npz').is_file(), 'no cell model (set TOS_CELLS_DATA): the board has three enhanced runes')
+    def test_the_second_board_of_the_owner(self):
+        self.go_on('owner2', 0, 1, {'--l-groups': '3'})
+        self.go_on('owner2', 1, 2, {})
+
+    @unittest.skipUnless((MODEL / 'models/ACTIVE').is_file() or (MODEL / 'model.npz').is_file(), 'no cell model (set TOS_CELLS_DATA): the board has an enhanced Light')
+    def test_a_board_with_two_skulls_of_a_battle_that_the_measured_grid_never_saw(self):
+        self.go_on('third', 0, 0, {'--total-combos': '6+'})   # the move of 2026-12-01 had this floor
+
+    def test_the_board_of_2026_12_16(self):
+        self.go_on('second', 0, 1, {})   # the darkest and the brightest picture of the pulse
+        self.go_on('second', 1, 4, {'--l-groups': '2'})
+
+
+class FirstBatch(Grid):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.service.bridge.speeds['states'] = (('--search-states=200000',), None)   # a mechanic target takes no --search-ms=0
+
+    def test_the_most_first_batch_combos_without_a_combo_rule_and_with_most(self):
+        whole = self.planned(None)   # the same board without the grid: the policy ranks the whole move
+        for flags in ({}, {'--total-combos': 'max'}, {'--first-combos': 'max'}):
+            plan = self.planned(0.4, flags=flags)
+            self.assertIn('plan', plan, plan)
+            self.assertGreaterEqual(plan['first_batch']['combos'], whole['first_batch']['combos'])
+            self.assertRegex(self.log(), r'Grid: the most first-batch combos: 5\+ ')
+            self.assertFalse({r['rule'] for r in plan['rules']} & {'--total-combos', '--combo-policy'}, plan['rules'])
+
+    def test_a_floor_of_the_whole_move_is_judged_by_the_first_batch(self):
+        plan = self.planned(0.4, flags={'--total-combos': '4+'})
+        self.assertGreaterEqual(plan['first_batch']['combos'], 4)
+        self.assertIn('The floor of 4+ combos for the whole move is judged by the first batch', self.log())
+        self.assertEqual([r['value'] for r in plan['rules'] if r['rule'] == '--first-combos'], ['4+'])
+        plan = self.planned(0.4, flags={'--total-combos': '10+'})
+        self.assertEqual(plan['refused']['code'], 'no_plan', plan)
+        plan = self.planned(0.4, flags={'--total-combos': '8+', '--first-combos': '6'})
+        self.assertIn('exactly 6 combos in it cannot meet the floor of 8', plan['refused']['text'])
+
+    def test_the_word_of_the_user_without_a_grid_on_the_picture(self):
+        plan = self.planned(None, flags={'--overlay': 'grid'})
+        self.assertIn('plan', plan, plan)
+        self.assertEqual(plan['warnings'][:2], [FIRST, UNSEEN])
+        self.assertNotIn('first_live_kind', plan)   # an ordinary board, planned by the stricter rule
+        self.assertIn(UNSEEN, self.log())
+        self.assertIn('Grid: the most first-batch combos: ', self.log())
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(None))['go'])
+        self.assertEqual(plan['rules_now'], dict(line='grid', open=False))
+        seen = self.planned(0.4, flags={'--overlay': 'grid'})
+        self.assertIn(FIRST, seen['warnings'])
+        self.assertNotIn(UNSEEN, seen['warnings'])
+
+    def test_a_mechanic_target_stays_as_it_is(self):
+        """--l-groups is solved alone; with the grid, and with the word of the user, the search gets it unchanged."""
+        for phase, flags in ((0.4, {'--l-groups': '1'}), (None, {'--l-groups': '1', '--overlay': 'grid'}), (0.4, {'--l-groups': '1', '--overlay': 'grid'})):
+            self.app.start(flags=flags, speed='states')
+            plan = self.app.plan(picture(phase))
+            self.assertIn('plan', plan, plan)
+            self.assertEqual([(r['rule'], r['value']) for r in plan['rules'] if r['rule'] not in ('--max-moves', '--search-states')], [('--l-groups', '1')])
+            self.assertIn(FIRST, plan['warnings'])
+
+
+class Search(unittest.TestCase):
+    """spin_one.first_batch_options and first_batch_search without a solver."""
+    def test_the_options(self):
+        got = spin_one.first_batch_options
+        self.assertEqual(got(['--combo-policy=auto'])[:2], ([], 0))
+        self.assertEqual(got(['--max-moves=24', '--total-combos=max'])[:2], (['--max-moves=24'], 0))
+        self.assertEqual(got(['--total-combos=8+'])[:2], (['--first-combos=8+'], None))
+        self.assertEqual(got(['--first-combos=6+', '--total-combos=8+'])[:2], (['--first-combos=8+'], None))
+        self.assertEqual(got(['--first-combos=6+', '--total-combos=max'])[:2], ([], 6))
+        self.assertEqual(got(['--first-combos=5'])[:2], (['--first-combos=5'], None))
+        self.assertEqual(got(['--l-groups=3'])[:2], (['--l-groups=3'], None))
+        for wrong in (['--first-combos=5', '--total-combos=8+'], ['--first-runes=20+', '--total-combos=6+']):
+            with self.assertRaisesRegex(turn.Stop, '^grid_first_batch: '):
+                got(wrong)
+        self.assertEqual(spin_one.take_overlay(['--overlay=grid', '--dry']), (['--dry'], True))
+        for wrong in (['--overlay=frost'], ['--overlay=grid', '--overlay=grid'], ['--overlay']):
+            with self.assertRaises(ValueError):
+                spin_one.take_overlay(wrong)
+
+    def climb(self, reach, floor=0, clock=None):
+        """The floors that the climb asks for when the best path of the board has REACH first-batch combos (a met floor gives exactly itself)."""
+        asked = []
+
+        def solve(options):
+            least = int(re.search(r'\d+', options[0])[0]) if options else 0
+            asked.append(least)
+            text = '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(turn.NAMES[c] for c in LETTERS[6 * y:6 * y + 6]) for y in range(5))
+            text += (f'\n[TOS] SOLVE ms=1 first={max(least, 2)} combos=9\n[TOS] PATH=0,0 1,0\n[TOS] DRY_RUN=1 (no touch sent)\n' if least <= reach else f'\n[TOS] ABORT=first-combos first=2 required=>={least}\n')
+            return tb.subprocess.CompletedProcess([], 0, text.encode())
+        with patch.object(spin_one, 'time', clock or spin_one.time):
+            done, line = spin_one.first_batch_search(solve, floor)
+        return asked, re.search(rb'first=(\d+)|ABORT', done.stdout)[0].decode(), line
+
+    def test_the_climb(self):
+        self.assertEqual(self.climb(7)[:2], ([5, 6, 7, 8], 'first=7'))
+        self.assertEqual(self.climb(4)[:2], ([5, 4, 5], 'first=4'))
+        self.assertEqual(self.climb(1)[:2], ([5, 4, 3, 0, 3], 'first=2'))
+        self.assertEqual(self.climb(5, floor=6)[:2], ([6], 'ABORT'))   # the floor of the user is never undercut
+        most = sum(LETTERS.count(c) // 3 for c in 'wfgldh')
+        self.assertEqual(self.climb(99)[0][-1], most)   # every group of the board: no search for one more
+        self.assertIn('8+ has no path', self.climb(7)[2])
+        asked = []
+
+        def unknown(options):   # a rune that the reader does not know: a lower floor changes nothing
+            asked.append(options)
+            return tb.subprocess.CompletedProcess([], 0, b'[TOS] ABORT=unknown-or-special 0,0:Fire+\n')
+        self.assertIn(b'unknown-or-special', spin_one.first_batch_search(unknown, 0)[0].stdout)
+        self.assertEqual(asked, [['--first-combos=5+']])
+
+        class Late:
+            now = 0.0
+
+            @classmethod
+            def monotonic(cls):
+                cls.now += 9
+                return cls.now
+        self.assertEqual(self.climb(9, clock=Late)[:2], ([5, 6], 'first=6'))   # after CLIMB_S no new search starts; the best plan so far is played
+
+
+if __name__ == '__main__':
+    unittest.main()

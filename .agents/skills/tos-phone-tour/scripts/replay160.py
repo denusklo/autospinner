@@ -30,7 +30,7 @@ import time
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parents[3] / 'phone' / 'tools')]
 TRUTH = HERE / 'fixtures' / 'wo160' / 'truth.json'
 STATES = 20000
 LETTERS = 'wfgldh'

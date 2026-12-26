@@ -267,13 +267,13 @@ class Names(unittest.TestCase):
         for field, value, mark in (('go', (1, 1), 'GO'), ('end', (1, 1), 'END'), ('skulls', {(1, 1)}, 'skull'), ('noentry', {(1, 1): 'Water'}, 'no-entry'), ('locked', {(1, 1): 'Wood'}, 'lock'), ('position', {(1, 1): 'Dark'}, 'brackets')):
             self.assertEqual(name(found=SimpleNamespace(**{**vars(none), field: value})), (mark,))
         for state, mark in (('frozen', 'frozen'), ('iced', 'iced'), ('unclear_ice', 'ice'), ('blessed', 'shield'), ('sticky', 'sticky'), ('shot', 'shot')):
-            self.assertEqual((name(seen=kind(state)), name(seen=kind(state, False))), ((mark,), ()))
+            self.assertEqual((name(seen=kind(state)), name(seen=kind(state, False))), ((mark,), ('glow',)))   # not sure: no name of its own, and never `no mark`
         self.assertEqual((name('Heart+', rim=0.32), name('Heart+', rim=0.36), name(rim=0.58), name(rim=0.35)), ((), ('shield',), ('shield',), ()))
         self.assertEqual((name('Water^', enhanced={(1, 1)}), name('Water^', rim=0.9)), ((), ('shield',)))
-        self.assertEqual((name(shocked={(1, 1)}), name('Water^', lightning={(1, 1)}), name(lightning={(1, 1)})), (('shocked',), ('shocked', 'glow'), ()))
+        self.assertEqual((name(shocked={(1, 1)}), name('Water^', lightning={(1, 1)}), name(lightning={(1, 1)}), name(lightning={(2, 1)})), (('shocked',), ('shocked', 'glow'), ('glow',), ()))
         self.assertEqual((name('Badge?Water/Dark', badge='a grey skull look (0.17): Pandora skull'), name('Badge?Water/Light', badge='glow or overlay on the rune: saturation 87'), name('Badge?Heart/Fire', badge='best colour Heart has 0.70')),
                          (('skull',), ('glow',), ()))
-        self.assertEqual(name('Badge?Water/Dark', badge='the white GO glyph (0.7): GO tag'), ('GO',))
+        self.assertEqual((name('Badge?Water/Dark', badge='the white GO glyph (0.7): GO tag'), name('Badge?Water/Dark', badge='7 bright-red spikes around the cell: END mark')), (('GO',), ('END',)))
         self.assertEqual((name(dim={(1, 1)}), name('Light$', dim={(1, 1)}), name(dim={(2, 1)})), (('dimmed',), ('fire',), ()))
         self.assertTrue(all(len(mark) <= 12 for mark in rules.MARKS))
         both = {(1, 1): rules.Look('plain', ('skull', 'brackets'))}

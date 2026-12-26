@@ -103,16 +103,22 @@ def named(cell, label, *, found, seen, rim, badge='', enhanced=(), shocked=(), l
     """The names of MARKS that the readers see on CELL, the most telling first. LABEL: the node reader's word for the cell, or '' for a plain rune. FOUND: marks.analyse; SEEN: state_kinds.recognise;
     RIM: the glass-shield rim score of the cell; BADGE: why the badge reader does not take the cell ('' when it does or sees no badge); ENHANCED: the cells whose glow is a confirmed enhanced rune (the
     enhanced look plays as its colour, a rule of the user: no mark); SHOCKED, LIGHTNING: marks.find_shocked and marks.halo_cells; DIM: the Light runes that `dimmed` names."""
-    kinds = [s for s in seen.cells.get(cell, []) if s.confident]
-    out = {KINDS[s.state] for s in kinds if s.state in KINDS}
+    kinds = seen.cells.get(cell, [])
+    out = {KINDS[s.state] for s in kinds if s.confident and s.state in KINDS}
     out |= {name for name, there in (('GO', cell == found.go), ('END', cell == found.end), ('skull', cell in found.skulls or 'Pandora skull' in badge), ('no-entry', cell in found.noentry),
                                      ('lock', cell in found.locked), ('brackets', cell in found.position)) if there}
     if 'GO tag' in badge:
         out.add('GO')
+    if 'END mark' in badge:   # with real sparks (special_cells._looks leaves the red glow of a Heart out), also when marks.analyse finds no END on this cell
+        out.add('END')
     if rim > RIM_PLAIN:   # also without a label: the node reader calls an enhanced Heart under glass a plain Heart (gods-night/b/m51)
         out.add('shield')
     if cell in shocked or (label and cell in lightning):
         out.add('shocked')
+    elif cell in lightning or any(not s.confident for s in kinds):
+        # a reader sees something and is not sure what: lightning over a rune without a flag, or the haze of a sticky rune whose look is new (the only unsure kind of state_kinds). The rules for the other
+        # cells pass over both; the word of the owner is no evidence for them. 61 recorded boards: no such cell, but 14 frozen ones, which have their own name
+        out.add('glow')
     if label == 'Hurricane':
         out.add('hurricane')
     elif label.startswith('Shock?'):

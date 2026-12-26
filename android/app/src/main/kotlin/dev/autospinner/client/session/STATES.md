@@ -5,7 +5,7 @@
 **The word of the user.** `session/wave` has one call, in `Turns.step`. Only a tap of the user reaches it:
 
 - Yes on a question, or
-- the tap on Auto (and on Plan, when the service is still in auto, or when the service can still have a word about the enemy that the app dropped) while the app knows the wave and the mode of the service. The step `same` then follows at once.
+- the tap on Auto (and on Plan, or on Use of the pane "Board", which goes the way of Plan: when the service is still in auto, or when the service can still have a word about the enemy that the app dropped) while the app knows the wave and the mode of the service. The step `same` then follows at once.
 
 These taps are the word of the user for the WAVE, never for the enemy: `Tap.Auto` and `Tap.Plan` carry nothing.
 
@@ -81,7 +81,7 @@ The codes. The first part is the table `PHONE` of `bridge/core.py` (all 40 codes
 | each other code (the service makes codes from the texts of the tools: `named`) | gone | not known |
 | of the app: `too_late`, `not_sent`, `no_capture`, `old_picture`, `no_format`, `no_alternative` | stays | too slow, no event was injected (also NO TOUCH), no picture: nothing was played, and nothing is said about the game |
 | of the app: `stopped` | gone | the Stop of the user (work order 137, decision 7): after it he can play by hand |
-| of the app, about the runes of the owner (work order 162): `other_runes`, `new_pictures`; of the service: `owner_cell_mark`, `overlay_on_frame` | gone | the app and the service do not agree, or a mark of an enemy skill is on the board: the stricter side |
+| of the app, about the runes of the owner (work order 162): `other_runes`, `touches_rune`, `new_pictures`; of the service: `owner_cell_mark`, `overlay_on_frame` | gone | the app and the service do not agree, or a mark of an enemy skill is on the board: the stricter side |
 | of the app: `phone_state`, `icon_rule`, `auto_stopped`, `first_live_kind`, `broken_answer`, `other_session`, `not_judged`, `timeout`, `no_connection`, `status_NNN`, `token`, `too_long`, a fault in the app | gone | the app did not see the game, or nobody knows what the service did. `first_live_kind`: a mark of an enemy skill is on the board |
 | a plan or a wave step in auto without `may_continue: true`: the code of its stop (`auto.code`), or `auto_stopped` when it has none | gone, whatever the code is (review 137, L2). The list `KEPT` is for a refusal. The service can put each refusal code into `auto.code` (`_refused` in `bridge/core.py`), and a stop of auto is not that refusal. The service of today sends `first_live_kind` there | `auto - a plan or a wave step that stops auto takes the word ...` |
 
@@ -273,6 +273,7 @@ The interface is `PROTOCOL-NOTES-BOARD.md` (frozen; order 161 builds the service
 | the pane opens at the first cell of the refusal, else at the first `?`; a type moves the selection to the next `?` | W `where the pane opens and where the selection goes - ...` |
 | one unknown rune is three taps; Use sends one time, on the picture that the PC has, and drops the plan first; Back gives the same plan | W `one unknown rune - Board, the type, Use - ...`, `Use sends the whole set one time and drops the plan first, ...`; `BoardPaneTest`, `one unknown rune is three taps - ...` |
 | READY only when the plan counts exactly the runes that were sent, on the picture that was named; also when none was sent | W `an answer that counts other runes than the ones that were sent gives no path - ...` |
+| a path that comes on a rune that is set to "Don't touch" is no path: the app looks at it itself | W `a path that comes on a rune that is not touched is not shown - ...` |
 | Re-plan sends the set of the plan on the screen again; without another path that plan stays, with its runes and its reading | W `Re-plan says the whole set of the plan on the screen again - ...` |
 | a proposal is never sent without Use; what ends it | W `a picture that is gone - ...`, `what the PC remembers is a proposal - ...`, `the end of a proposal - ...`; D `two pictures of one board - ...` |
 | auto: Use steps to preview first; auto never starts from the pane and never plays a plan with a rune of the owner | W `in auto at rest Use makes the wave step to preview first - ...`, `an answer that counts other runes ...` (its last case) |
@@ -299,6 +300,7 @@ The interface is `PROTOCOL-NOTES-BOARD.md` (frozen; order 161 builds the service
 | BOARD | Use, the rules are not known | SENDING (the question of the rules), then IDLE. No plan follows; the set is a proposal | the same test |
 | PLANNING (after Use) | a plan that counts exactly this set | READY, with the rings and "Your runes: ..." | `one unknown rune - ...` |
 | PLANNING (each plan) | a plan that counts another set, or (after Use) is on another picture | IDLE `other_runes` with `look`: "The PC answered for other runes. Tap Plan again." No reading; the set is a proposal | `an answer that counts other runes ...` |
+| PLANNING (after Use or Re-plan) | a plan with exactly this set, whose path comes on a cell with `touch: false` | IDLE `touches_rune` with `look`: "The path comes on a rune that you set to Don't touch. Tap Plan again." | `a path that comes on a rune that is not touched is not shown - ...` |
 | PLANNING (after Use or Re-plan with runes) | `frame_gone` | IDLE: "The picture is old. Tap Plan, then Board: your runes are kept." No new picture is taken | `a picture that is gone - ...`, `Re-plan says the whole set ...` |
 | PLANNING (after Use) | the service wants more pictures | the pictures, a `plan` without runes, then IDLE `new_pictures` (or its refusal). Its path is never shown; the next Use names the new picture | `the PC wants new pictures after a Use - ...` |
 | PLANNING (after Use) | any other refusal | IDLE with its text; Board is alive when the refusal has a reading | `another unknown rune, or a mark on a set one - ...` |

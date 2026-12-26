@@ -205,6 +205,7 @@ class BoardPresenterTest {
             assertTrue(name, status.length <= Presenter.STATUS_MOST && status.endsWith(" | 12.3 s"))
             assertTrue(name, status.startsWith((if (noTouch) "NO TOUCH | " else "") + "W2 \u00B7 ${if (rules.open) "rules? " else ""}${rules.line} | Your runes: "))
             assertTrue("the caution and the combos: $name", "${v.plan!!.caution}. 7 combos, first 5" in status)
+            assertTrue("two lines of the bar: $name", wide(status) <= 1_810)
         }
         // the three forms of the line
         val many = List(9) { SetCell(Reading.CELLS[it], 'w', it > 1) }
@@ -213,6 +214,9 @@ class BoardPresenterTest {
         assertEquals("Your runes: 9, 2 not touched", Runes.line(many, 60))
         assertEquals("Your runes: 9", Runes.line(many.map { it.copy(touch = true) }, 60))
     }
+
+    /** The width of a text of the status line at its smallest size, in pixels: the model of `PresenterTest` (an upper bound for each class of character; two lines have 1,810 pixels). */
+    private fun wide(text: String) = 20 * text.sumOf { c -> if (c in "ijlI.,:;'|! ") 0.30 else if (c in "frt()[]-\"`\u00B7") 0.40 else if (c in "mwMW%@\u2026") 0.90 else if (c.isUpperCase()) 0.72 else 0.58 }
 
     @Test
     fun `the rings over the path are the runes that the PLAN counts, and only while the path is on the screen - never what the owner tapped`() {

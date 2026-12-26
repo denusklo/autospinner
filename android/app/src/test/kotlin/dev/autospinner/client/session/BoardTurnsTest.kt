@@ -363,6 +363,29 @@ class BoardTurnsTest {
     }
 
     @Test
+    fun `a path that comes on a rune that is not touched is not shown - the app looks at the path itself, after Use and after Re-plan`() {
+        val route = TURN[1].fields.texts("path").map(Cell::of)
+        val on = SetCell(route[route.size / 2], 'h', false) // a cell in the middle of the recorded path
+        val off = SetCell(Reading.CELLS.first { it !in route }, 'd', false)
+        val sorry = "The path comes on a rune that you set to Don't touch. Tap Plan again."
+        fun hold(rune: SetCell) = arrayOf(pick(rune.cell), type(rune.base), { _: View -> BoardTap.Hold })
+        script("session/start" to START, "plan" to path(), "plan" to counted(listOf(off)), "plan" to counted(listOf(off, on)), "session/stop" to "{}") {
+            run(start, plan, open, *hold(off), use, { v ->
+                assertEquals("beside the path: a path as each other one", listOf(Phase.READY, listOf(off)), listOf(v.phase, v.plan!!.runes))
+                BoardTap.Open
+            }, *hold(on), use, { v ->
+                assertEquals(listOf(Phase.IDLE, "touches_rune", sorry, null, null, true), listOf(v.phase, v.code, v.said, v.plan, v.path, v.look))
+                Tap.End
+            })
+        }
+        // the same rune, touched: the path can come on it
+        script("session/start" to START, "plan" to path(), "plan" to counted(listOf(on.copy(touch = true))), "plan" to counted(listOf(on.copy(touch = true)), id = "p3"), "session/stop" to "{}") {
+            run(start, plan, open, pick(on.cell), type('h'), use, replan)
+            assertEquals(listOf(Phase.READY, "p3"), last.let { listOf(it.phase, it.plan!!.id) })
+        }
+    }
+
+    @Test
     fun `Re-plan says the whole set of the plan on the screen again - and when there is no other path that plan stays with its runes and its reading`() {
         val none = HandBoard.refused("no_alternative", "There is no other path. The last one is still open.", listOf("5,1"), reading = null)
         script("session/start" to START, "plan" to REFUSED, "plan" to counted(listOf(heart)), "plan" to counted(listOf(heart), id = "p3"), "plan" to none, "plan" to HandBoard.refused("frame_gone", "x", reading = null, again = "new_plan"), "session/stop" to "{}") {
@@ -466,33 +489,33 @@ class BoardTurnsTest {
 
     @Test
     fun `another unknown rune, or a mark on a set one - the runes stay set, the pane opens at the cell of the refusal, and one tap more says the rest`() {
-        val rows = listOf("wfgldh", "fhw?ll", "gdfw?l", "wwgfdl", "hldgfw")
-        val dark = SetCell(Cell(4, 2), 'd', true)
-        fun refused(code: String, text: String, cells: List<String>, set: List<SetCell>) = HandBoard.refused(code, text, cells, HandBoard.reading(rows = rows, marks = mapOf("4,2" to "frozen"), cells = wire(set)))
+        val rows = listOf("wfgldh", "fhw?ll", "gdfwh?", "wwgfdl", "hldgfw")
+        val dark = SetCell(Cell(5, 2), 'd', true)
+        fun refused(code: String, text: String, cells: List<String>, set: List<SetCell>) = HandBoard.refused(code, text, cells, HandBoard.reading(rows = rows, marks = mapOf("5,2" to "frozen"), cells = wire(set)))
         script(
-            "session/start" to START, "plan" to refused("unknown_rune", HandBoard.UNKNOWN, listOf("3,1"), emptyList()), "plan" to refused("unknown_rune", HandBoard.UNKNOWN, listOf("4,2"), listOf(heart)),
-            "plan" to refused("owner_cell_mark", HandBoard.MARK, listOf("4,2"), listOf(heart, dark)), "plan" to counted(listOf(heart, dark.copy(touch = false)), rows = rows), "session/stop" to "{}",
+            "session/start" to START, "plan" to refused("unknown_rune", HandBoard.UNKNOWN, listOf("3,1"), emptyList()), "plan" to refused("unknown_rune", HandBoard.UNKNOWN, listOf("5,2"), listOf(heart)),
+            "plan" to refused("owner_cell_mark", HandBoard.MARK, listOf("5,2"), listOf(heart, dark)), "plan" to counted(listOf(heart, dark.copy(touch = false)), rows = rows), "session/stop" to "{}",
         ) {
             run(start, plan, open, type('h'), { v ->
-                assertEquals("the next `?`, and only one of the two is set", listOf(Cell(4, 2), listOf(heart), emptyList<SetCell>()), v.shown())
+                assertEquals("the next `?`, and only one of the two is set", listOf(Cell(5, 2), listOf(heart), emptyList<SetCell>()), v.shown())
                 BoardTap.Use(v.pane!!.cells)
             }, { v ->
-                assertEquals(listOf(Phase.IDLE, "unknown_rune", listOf(Cell(4, 2))), listOf(v.phase, v.code, v.cells))
+                assertEquals(listOf(Phase.IDLE, "unknown_rune", listOf(Cell(5, 2))), listOf(v.phase, v.code, v.cells))
                 BoardTap.Open
             }, { v ->
-                assertEquals("the answer counted the first rune: it is set, not proposed", listOf(Cell(4, 2), listOf(heart), emptyList<SetCell>()), v.shown())
+                assertEquals("the answer counted the first rune: it is set, not proposed", listOf(Cell(5, 2), listOf(heart), emptyList<SetCell>()), v.shown())
                 BoardTap.Type('d')
             }, use, { v ->
-                assertEquals(listOf(Phase.IDLE, "owner_cell_mark", HandBoard.MARK, listOf(Cell(4, 2))), listOf(v.phase, v.code, v.said, v.cells))
+                assertEquals(listOf(Phase.IDLE, "owner_cell_mark", HandBoard.MARK, listOf(Cell(5, 2))), listOf(v.phase, v.code, v.said, v.cells))
                 BoardTap.Open
             }, { v ->
-                assertEquals("open at the cell with the mark: the box is the next tap", listOf(Cell(4, 2), listOf(heart, dark), emptyList<SetCell>()), v.shown())
+                assertEquals("open at the cell with the mark: the box is the next tap", listOf(Cell(5, 2), listOf(heart, dark), emptyList<SetCell>()), v.shown())
                 BoardTap.Hold
             }, use, { v ->
                 assertEquals(listOf(Phase.READY, listOf(heart, dark.copy(touch = false))), listOf(v.phase, v.plan!!.runes))
                 Tap.End
             })
-            assertEquals(listOf("-", "3,1h", "3,1h 4,2d", "3,1h 4,2d!"), sets())
+            assertEquals(listOf("-", "3,1h", "3,1h 5,2d", "3,1h 5,2d!"), sets())
         }
     }
 

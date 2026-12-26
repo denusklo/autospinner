@@ -29,7 +29,7 @@ import kotlin.concurrent.withLock
  * - There is one call of [TouchPlayer.play], in [move]. It needs a `go: true` that names this plan, its path and its events, in the answer to this confirm with this picture.
  * - The time runs on the clock of the phone from the request of the ticket, which is before the capture. Above the limit there is no DOWN.
  * - A plan is taken out before its first use. After a DOWN nothing is sent again.
- * - From the DOWN until the service has said `same` or `changed`, the wave is not known ([unsure]). The step `same` is only ever the word of the user: his tap on Plan or Auto while the wave is known, else his Yes to "Still wave N?". There is one call of [Bridge.wave], in [step].
+ * - From the DOWN until the service has said `same` or `changed`, the wave is not known ([unsure]). The step `same` is only ever the word of the user: his tap on Plan, on Auto or on Use of the pane "Board" while the wave is known, else his Yes to "Still wave N?". There is one call of [Bridge.wave], in [step].
  * - What the service does not know about the enemy ([Enemy]) is only ever the word of the user too: "Enemy read", then the key with the answer. That step starts nothing, and no other tap makes a word:
  *   [Tap.Auto] and [Tap.Plan] carry nothing, and [Tap.Wave] cannot say "no rule".
  * - "No rule" ([icon]) is the word about ONE enemy in ONE phase (each HP bar is a phase). The app drops it at each sign that the enemy may be another one or in another phase ([doubt]): each result that
@@ -58,7 +58,7 @@ import kotlin.concurrent.withLock
  * - The pane "Board" (work order 162; PROTOCOL-NOTES-BOARD). The owner says what a rune is, for ONE plan on ONE picture. What the app keeps for it is in [BoardMemory]. [BoardTap.Open] opens the
  *   pane ([Phase.BOARD]) only at rest with a known wave and a reading of it. In that phase the worker waits for a tap and does nothing else, as in RULES. [BoardTap.Use] is the one sender ([runes]):
  *   one `plan` on the picture that the PC has, with the WHOLE set, in preview only; Re-plan says the set of the plan on the screen again. A plan whose answer counts another set than the one that was
- *   sent is no plan ([checked]). A lost answer: nothing is sent again. No plan with set cells is ever a plan of auto.
+ *   sent is no plan ([checked]), and neither is one whose path comes on a rune that the owner set to "Don't touch". A lost answer: nothing is sent again. No plan with set cells is a plan of auto.
  * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
  */
 class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val screen: Screen) {
@@ -568,6 +568,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             board.answered(null) // the reading is not about the runes of the owner either
             throw Fault(Fault.Kind.LOST, "other_runes", OTHER_RUNES, phone = OTHER_RUNES)
         }
+        // "Don't touch" is a word about the finger: the app looks at the path itself, it does not take the word of the service for it
+        if (p.runes.any { !it.touch && it.cell in p.path }) throw Fault(Fault.Kind.LOST, "touches_rune", TOUCHES, phone = TOUCHES)
         if (auto && p.auto?.mayContinue != true) hold(p.auto)
         if (!auto && p.auto != null) throw otherSession()
         // The service of today holds such a turn itself (`may_continue: false`, code `first_live_kind`), and its confirm would be refused. If it ever does not: auto still asks for no ticket.
@@ -917,6 +919,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val OLD_PICTURE = "The picture is old. Tap Plan, then Board: your runes are kept."
         const val NEW_PICTURES = "The PC needed new pictures. Tap Board, then Use: your runes are kept."
         const val OTHER_RUNES = "The PC answered for other runes. Tap Plan again."
+        const val TOUCHES = "The path comes on a rune that you set to Don't touch. Tap Plan again."
         const val YOUR_RUNES = "Your runes:" // the first words of the warning of the service about them (PROTOCOL-NOTES-BOARD, section 5)
         const val MOST_LIVES = 5 // bridge/PROTOCOL.md: "A plan takes at most 5 live frames" (`TRIES` in bridge/core.py). A wish that names more is not followed
 

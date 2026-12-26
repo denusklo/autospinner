@@ -64,6 +64,14 @@ class Counter(unittest.TestCase):
         three[100:135, 145:189] = (40, 215, 250)
         self.assertIs(self.same(one, three), False)
 
+    def test_a_battle_that_has_given_coins(self):
+        """Work order 162: more than one digit in the coin count. A battle begins with 0."""
+        for coins, some in ((0, False), (9, False), (10, True), (125, True), (38539, True)):
+            for sky in (45, 230):
+                self.assertIs(counter.collected(shot(count=(0, coins), sky=sky)), some, coins)
+        for blind in (shot(), shot(arena=True), np.full_like(shot(), 255)):
+            self.assertIs(counter.collected(blind), False)
+
 
 class Ends(unittest.TestCase):
     """bar_ends.py: a bar is read from its two gold ends when something translucent is in front of its middle."""
@@ -344,6 +352,56 @@ class Again(unittest.TestCase):
         for code, (wait, most, _) in wave_look.AGAIN.items():
             self.assertTrue(200 <= wait <= 5000, code)
             self.assertTrue(most is None if code in ('board_moves', 'too_old') else 1 <= most <= 5, code)   # these two: 30 s after the move, and the live frames of one plan
+
+
+class Another(unittest.TestCase):
+    """Work order 162 round 2: `another_enemy`, for the one question of auto-wave with Enemy read OFF. On the recorded planning frames of stages, each one with the next one: True on 198 of 206 changes and on 0 of
+    319 pairs of one wave; the `yes` of the rule alone on 197 and on 21."""
+    ZERO = (0, 0)
+
+    def pair(self, **look):
+        """Two enemies with a full bar each."""
+        return drag.raw_frame(base.frame(bars='alone_pair', **look)).copy()
+
+    def one_left(self, percent=100, **look):
+        """The same wave after the right one died."""
+        out = self.pair(**look)
+        out[424:458, 270:456] = 45
+        if percent < 100:
+            out[447:451, 166 + round(85 * percent / 100):251] = (12, 13, 12)
+        return out
+
+    def test_the_table(self):
+        boss, moved = dict(art=200), shot(100)
+        moved[150:212] = 230   # a share between the two limits
+        for name, before, after, answer in (
+                ('the same enemy with less HP', shot(80), shot(60), False), ('the same with counts', shot(80, count=COUNT), shot(60, count=COUNT), False),
+                ('another picture with a full bar, and no counts', shot(80), shot(100, **boss), True), ('two battles of one wave', shot(80, count=self.ZERO), shot(100, count=self.ZERO, **boss), True),
+                ('the next bar of a boss: another picture at his place, and nobody died', shot(20, count=COUNT), shot(100, count=COUNT, **boss), False),
+                ('the same number of coins in another battle: other places and another picture', self.pair(count=COUNT), shot(100, count=COUNT, **boss), True),
+                ('an enemy that looks the same, and one died since', shot(80, count=COUNT), shot(100, count=(1, 375)), True), ('the same enemy at the start of another battle', shot(80, count=COUNT), shot(100, count=self.ZERO), True),
+                ('another enemy that was hit already, and one died since', shot(80, count=COUNT), shot(70, count=(1, 375), **boss), True),
+                ('the same without counts: an effect, or another enemy', shot(80), shot(70, **boss), None), ('a picture between the limits', shot(100), moved, None),
+                ('one of two enemies died', self.pair(count=COUNT), self.one_left(count=(1, 375)), None), ('and the other one is hit', self.pair(count=COUNT), self.one_left(40, count=(1, 375)), False)):
+            with self.subTest(name):
+                said, why = wave_look.another_enemy(before, after)
+                self.assertIs(said, answer, why)
+                self.assertTrue(why)
+
+    def test_a_sign_in_front_of_one_end_of_the_bar(self):
+        """2026-12-25, 23:27 (the practice stage, no counts): 228 to 313, then 234 to 313, with the same picture. The place alone is `another line-up` for the rule, four times in one battle."""
+        one, two = shot(100), shot(100)
+        with patch.object(bar_ends, 'read', lambda frame, arena=False: [(228 if frame is one else 234, 313, 100, None)]):
+            self.assertEqual(wave_look.judge_frames(one, two, moved=False).changed, 'yes')
+            self.assertIsNone(wave_look.another_enemy(one, two)[0])
+            two = shot(100, art=200)
+            self.assertIs(wave_look.another_enemy(one, two)[0], True)
+
+    def test_nothing_else_reads_it(self):
+        """It is a question to the user. No plan, no GO and no judgement asks it: the one caller is core.Bridge._other_enemy."""
+        found = [(p.name, line.strip()) for p in sorted(HERE.glob('*.py')) if not p.name.startswith('test_') for line in p.read_text(encoding='utf-8').splitlines() if 'another_enemy(' in line]
+        self.assertEqual([name for name, _ in found], ['core.py', 'wave_look.py'], found)
+        self.assertEqual([p.name for p in sorted(HERE.glob('*.py')) if not p.name.startswith('test_') and 'counter.collected(' in p.read_text(encoding='utf-8')], ['wave_look.py'])
 
 
 class Moves(unittest.TestCase):

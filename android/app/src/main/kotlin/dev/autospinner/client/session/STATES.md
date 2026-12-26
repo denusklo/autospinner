@@ -1,6 +1,6 @@
 # The states of the phone client
 
-`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service), for the rules of a wave `RulesTurnsTest` (R) and `OptionsTest` (O), and for the end of a battle and the key Strategy `BattleOverTest` (E) and `StrategyBarTest` (S). For the pane "Board": `BoardTurnsTest` (W) and `ReadingTest` (D). `Board.kt` has the taps, the draft and the memory of that pane. For the switch Enemy read: `EnemyReadOffTest` (E).
+`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service), for the rules of a wave `RulesTurnsTest` (R) and `OptionsTest` (O), and for the end of a battle and the key Strategy `BattleOverTest` (E) and `StrategyBarTest` (S). For the pane "Board": `BoardTurnsTest` (W) and `ReadingTest` (D). `Board.kt` has the taps, the draft and the memory of that pane. For the switch Enemy read OFF: `EnemyReadOffTest` (F).
 
 **The word of the user.** `session/wave` has one call, in `Turns.step`. Only a tap of the user reaches it:
 
@@ -79,6 +79,7 @@ The codes. The first part is the table `PHONE` of `bridge/core.py` (all 40 codes
 | `auto_stopped` | gone | its reason is a free text (also "after the last move: the banner of a wave is on the screen"). The refusal of the next plan after the text reading has this code whatever the reason is (also "the team HP is below 35 percent"): the service sends the short text of the reason (`refused.phone`), but not its code |
 | `gate_refused` | gone | the code of each text of the tools that has no code of its own |
 | `auto_flags`, `preview_only` | gone | requests that this app does not make: the app and the service do not agree |
+| `another_enemy` (Enemy read OFF only, where the app has no such word) | gone | another enemy can stand there |
 | each other code (the service makes codes from the texts of the tools: `named`) | gone | not known |
 | of the app: `too_late`, `not_sent`, `no_capture`, `old_picture`, `no_format`, `no_alternative` | stays | too slow, no event was injected (also NO TOUCH), no picture: nothing was played, and nothing is said about the game |
 | of the app: `stopped` | gone | the Stop of the user (work order 137, decision 7): after it he can play by hand |
@@ -358,16 +359,24 @@ The box **Enemy read** of the settings screen goes with the session (`Settings.e
 
 With OFF the service asks nothing about the enemy icon (`bridge/PROTOCOL.md`, "Enemy read OFF"), and the app does not judge the icon of a plan either (`Turns.named`). So the word "no rule" has no case: nobody asks for it, no step says it, and `View.word` and `View.dropped` are never set. The one question about the enemy that stays is the read of the arena. No other line of `Turns` looks at the switch.
 
+**"Another enemy?" (work order 162 round 2; review 159, M1).** In auto the service has ONE question that only OFF has: `another_enemy`. The PC does not always see the end of a battle (the last move by hand, another stage). With ON the question about the icon then holds auto at the next enemy; with OFF nothing did in a wave without a rule about the enemy, and one tap on Auto played there. Now the service refuses the first plan of auto that shows another enemy while nobody tapped Next wave, and the app rests in IDLE with its text: "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again."
+
+- **The next tap on Auto is the answer "the same enemy".** Its step `same` names the rules of the wave (`flags`): "they are for this enemy". `Turns.strange` is true from the view with the question until that step, and only then a step of Auto names them.
+- **A question that the bar never had is not answered.** The answer of the service is lost, or a Stop cuts the call: the next step of Auto names nothing, and the service asks again.
+- Plan, a fold and a Stop at rest are no answer. Next wave closes the question (another battle, no rule), and so does Use in the panel of the strategy (a strategy for the enemy that stands there now).
+
 | Rule | Test |
 |---|---|
-| the start says OFF to the service, and only OFF; the service says it back. An answer that names the other mode is no session (`broken_answer`) | E `the service must say OFF back, ...`, `a new start takes the switch of its own settings - ...`; B `every recorded answer is read` |
-| a service from before the switch refuses the start (status 400): no session, and the bar says "This PC service has no switch Enemy read: switch it ON on the settings screen, or start the new service" (`no_enemy_read`). Each other refusal of the start stays as it is | E `a service from before the switch refuses the start with OFF - ...` |
-| the first line of the session: "Wave 1. Enemy read is OFF: you set the rules". It comes one time for each start | E `OFF on a stage - ...`; `ClientTest`, `Enemy read OFF through the whole app - ...` |
+| "Another enemy?": one question for each such enemy, no picture and no touch before the answer, and the next tap on Auto plays; the two ways of review 159 with the real service | F `another enemy - two battles that end where the PC does not see it, ...`; the bar and each way on: E `another enemy - the bar has the question once, ...` |
+| a question that nobody has read is asked again; the answer whose step was lost is said again behind "Still wave N?"; a new session knows none | E `another enemy - a question that nobody has read is no question - ...` |
+| the start says OFF to the service, and only OFF; the service says it back. An answer that names the other mode is no session (`broken_answer`) | F `the service must say OFF back, ...`, `a new start takes the switch of its own settings - ...`; B `every recorded answer is read` |
+| a service from before the switch refuses the start (status 400): no session, and the bar says "This PC service has no switch Enemy read: switch it ON on the settings screen, or start the new service" (`no_enemy_read`). Each other refusal of the start stays as it is | F `a service from before the switch refuses the start with OFF - ...` |
+| the first line of the session: "Wave 1. Enemy read is OFF: you set the rules". It comes one time for each start | F `OFF on a stage - ...`; `ClientTest`, `Enemy read OFF through the whole app - ...` |
 | each line of the bar has `no ER` in front, behind NO TOUCH; with ON no line has it | `PresenterTest`, `no ER is at the front of the status line ...`, `the status line with the longest texts has 2 lines at most - ...` |
-| a plan with an icon that the PC names, or cannot name: no question, no key Enemy read, no word in a step. Auto plays it with the rules of the wave | E `OFF on a stage - ...` |
-| the arena: the refusal `read_defender` is as with ON: the key Enemy read, its question, the step with a new picture, and again after each change of the wave | E `OFF in the arena - ...` |
-| the arena, after that read: an icon that the PC names does not stop auto (with ON: `icon_rule`), and preview does not ask if the path obeys its rule | E `OFF in the arena - ...`, `a new start takes the switch of its own settings - ...` (ON again) |
-| each stop that is not about the icon gives the same views as with ON | E `the stops that are not about the icon ...`, `OFF on a stage - ...` (a wave that changed, an HP bar that ended) |
+| a plan with an icon that the PC names, or cannot name: no question, no key Enemy read, no word in a step. Auto plays it with the rules of the wave | F `OFF on a stage - ...` |
+| the arena: the refusal `read_defender` is as with ON: the key Enemy read, its question, the step with a new picture, and again after each change of the wave | F `OFF in the arena - ...` |
+| the arena, after that read: an icon that the PC names does not stop auto (with ON: `icon_rule`), and preview does not ask if the path obeys its rule | F `OFF in the arena - ...`, `a new start takes the switch of its own settings - ...` (ON again) |
+| each stop that is not about the icon gives the same views as with ON | F `the stops that are not about the icon ...`, `OFF on a stage - ...` (a wave that changed, an HP bar that ended) |
 | the box: stored with the settings, ON for the settings of an older app, grey while the overlay runs, and it says that the arena still asks | `StoreTest`, `each setting comes back, ...`, `the settings of an app from before the switch - ...`; `FormTest`, `Enemy read is on until the user switches it off, ...`; `ScreensTest`, `the settings screen has the box Enemy read, ...` |
 
 ## Transitions
@@ -376,8 +385,8 @@ With OFF the service asks nothing about the enemy icon (`bridge/PROTOCOL.md`, "E
 |---|---|---|---|
 | OFF | Start, a good answer | STARTING, IDLE | `preview - Re-plan, one Go, ...` |
 | STARTING | any fault, Stop | OFF | `whatever breaks at whatever call of ...`, `a time-out at each call` |
-| STARTING | a good answer, with Enemy read OFF | IDLE with "Wave 1. Enemy read is OFF: you set the rules" | E `OFF on a stage - ...` |
-| STARTING | Enemy read OFF, and the service does not know the switch or does not say it back | OFF; no session | E `a service from before the switch refuses the start with OFF - ...`, `the service must say OFF back, ...` |
+| STARTING | a good answer, with Enemy read OFF | IDLE with "Wave 1. Enemy read is OFF: you set the rules" | F `OFF on a stage - ...` |
+| STARTING | Enemy read OFF, and the service does not know the switch or does not say it back | OFF; no session | F `a service from before the switch refuses the start with OFF - ...`, `the service must say OFF back, ...` |
 | IDLE, UNSURE, CHANGED, OVER | Start | STARTING; the old session is forgotten | `a new start forgets everything of the old session` |
 | IDLE | Stop, and the app has a "no rule" that counts (`word`) | IDLE with `dropped`; `word` is not set any more. The view keeps its text, code and colour when it names a reason (`View.reasoned`); else its text is "Stopped". Nothing is sent: no call to the PC, no capture, nothing for the helper. No busy phase between | `Stop at rest - one tap takes a stored word ...`; `ClientTest`, `Stop at rest - alive on the bar only while ...`; `PresenterTest`, `the keys that are alive in each phase`, `Capturing again - ...` |
 | OFF, IDLE, UNSURE, CHANGED, OVER | Fold | the same phase, `folded`: only the handle is on the screen. "No rule" is gone. Nothing is sent | `the fold - from the Fold to the view of the Unfold ...`, `the fold in each phase of rest - ...`, `the fold is a Stop too - ...`; E `the battle is over - one clear state ...` |
@@ -406,7 +415,8 @@ With OFF the service asks nothing about the enemy icon (`bridge/PROTOCOL.md`, "E
 | PLANNING | the refusal `enemy_rule`, and no answer fits | IDLE without `read`: a tap on Enemy read is dropped | `an icon for which the PC always stops - ...`, `a rule of the icon is added ...` |
 | PLANNING | preview: a path, and the warning that the rules do not cover the icon | READY with `read`. Go stays free. An older "no rule" is gone (`dropped`), and the answer with the rule does not say it | `the PC offers the rule of the icon - ...`, `a preview plan with a warning ...`, `the PC names the icon now - ...` |
 | PLANNING | auto, after a read in the arena: the PC names the icon | IDLE `icon_rule`, auto off, no ticket | `the arena - the user said no rule, ...`, `the arena - a read whose answer is lost ...` |
-| PLANNING | Enemy read OFF: a plan with an icon that the PC names (also in the arena after its read), or that it cannot name | as a plan without an icon: READY without `read`; auto: CHECKING | E `OFF on a stage - ...`, `OFF in the arena - ...` |
+| PLANNING | Enemy read OFF: a plan with an icon that the PC names (also in the arena after its read), or that it cannot name | as a plan without an icon: READY without `read`; auto: CHECKING | F `OFF on a stage - ...`, `OFF in the arena - ...` |
+| PLANNING | auto with Enemy read OFF: the refusal `another_enemy` | IDLE with `look` and the question, auto off, no touch. The next tap on Auto is the answer: STEPPING with the rules of the wave, PLANNING | F `another enemy - two battles that end ...`; E `another enemy - the bar has the question once, ...`, `another enemy - a question that nobody has read ...` |
 | PLANNING | auto: a plan with the warning about the icon (the service of today refuses with `enemy_rule` there) | IDLE `icon_rule` with `read`, auto off, no ticket; an older "no rule" is gone | `the PC names the icon now - ...` |
 | PLANNING | any other fault, Stop | IDLE | `whatever breaks ...`, `Stop in each busy phase`, `Stop cuts a plan and a confirm that wait`, `no picture, no plan` |
 | READY | Go for this plan | CHECKING | `two taps on Go are one move, ...` |

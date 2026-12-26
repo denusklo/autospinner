@@ -28,6 +28,13 @@ def _digits(part, white):
     return np.isin(labels, good) if good else None
 
 
+def collected(frame):
+    """True when the coin count of FRAME has more than one digit: this battle has given coins, and a battle begins with 0. (On the recorded stages the first enemy gives 125 or more.) False: one digit, or
+    no count that can be read. For ONE question only (wave_look.another_enemy)."""
+    digits = _digits(enemy.small_frame(frame)[ROWS][:, COINS].astype(int), False)
+    return digits is not None and cv2.connectedComponents(digits.astype(np.uint8), connectivity=8)[0] > 2   # the first part is what is no digit
+
+
 def same(before, after):
     """True: both numbers have the same digits on the two frames. False: a digit is another one. None: a number cannot be read on one of them."""
     one, two = (enemy.small_frame(frame)[ROWS].astype(int) for frame in (before, after))

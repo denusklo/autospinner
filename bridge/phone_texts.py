@@ -81,6 +81,8 @@ LATER = {
     # work order 157: after a move the screen shows no battle any more (VICTORY, a black screen, the result and the reward screens). The code is also the reason of the stop of auto-wave. No plan comes
     # before the wave step `next`, in both modes, and that wave starts with no rule. The app of that work order shows a text of its own, because it knows which of its keys are alive
     'battle_over': 'The battle is over. On the board of the next battle: tap Next wave.',
+    # work order 162 (review 159, M1): the ONE question of auto-wave with Enemy read OFF, when a planning frame shows another enemy and nobody made the wave step `next` (core.Bridge._other_enemy)
+    'another_enemy': 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again.',
 }
 
 ICONS = {

@@ -73,14 +73,14 @@ class Moves(base.Http):
         self.addCleanup(patched.stop)
         self.addCleanup(self.ready.set)
 
-    def moved(self, mode='preview', flags=None):
+    def moved(self, mode='preview', flags=None, **start):
         """A session in MODE whose wave has the rules FLAGS, with a move that was just played. Returns the ID of its plan."""
         type(self).screen = {}
-        self.app.start(mode=mode, flags=flags or {})
+        self.app.start(mode=mode, flags=flags or {}, **start)
         s = self.session
         move = dict(copy.copy(self.move), at=self.clock.monotonic(), gate=s.folder / self.move['gate'].name, seen=None, seen_stamp=None, looks=0, unread=None, reading=None, gone=False)
         self.app.touch_ms = self.touch_ms
-        s.move, s.met = move, move['frame']
+        s.move, s.met = move, move['plan']['frame']
         return move['id']
 
     def after(self, plan, picture, wait=2.0):   # noqa: D401  (not the two frames of `Http.after`: one)
@@ -361,8 +361,169 @@ class Carried(base.Http):
         self.assertEqual(self.app.plan(shot(100))['rules_now']['open'], False)   # each wave begins with its own enemy
 
 
+class AnotherBattle(Moves):
+    """Work order 162 round 2 (review 159, M1): the first enemy of ANOTHER battle, and nobody tapped Next wave, because the service did not see the battle before end. With Enemy read ON the question about the
+    icon holds auto-wave there, and a rule about the enemy has `rules_check`. With OFF nothing held a wave without such a rule: one tap on Auto played. Now auto-wave asks ONE question, and the next tap on
+    Auto is the answer."""
+    LINES = (('plain', {}), ('total most', {'--total-combos': 'max'}), ('a rule about the path', {'--move-time-ms': '4000'}), ('a rule about the enemy', RULE))
+    PHONE = 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again.'
+
+    def new(self, percent=100, **look):
+        """The first enemy of the next battle: his bar has the place of the one before, and his picture is another one."""
+        return shot(percent, other(), **{'art': 200, **look})
+
+    def begin(self, off=True, flags=None, mode='preview'):
+        type(self).screen = {}
+        self.app.start(mode=mode, flags=flags or {}, **self.switch(off))
+
+    @staticmethod
+    def switch(off):
+        return dict(enemy_read=False) if off else {}
+
+    def quick(self, *pictures, **body):
+        """The code of the answer to a planning frame whose search is left out: `no_plan` when nothing held it before the search."""
+        with patch.object(self.bridge.seam, 'plan', side_effect=turn.Stop('no_plan: a stand-in for the search')):
+            answer = self.app.plan(*pictures, **body)
+        return answer['refused']['code'] if 'refused' in answer else answer['need']['code']
+
+    def tap(self, **more):
+        """The tap on Auto (after `Still wave N?` also the Yes): the wave step `same`."""
+        return self.app.post('session/wave', dict(step='same', mode='auto-wave', **more))
+
+    # ---- the six ways of the review: each one ends in front of the first enemy of the next battle, before the last tap on Auto
+
+    def saw_the_end(self, off, flags):
+        plan = self.moved('auto-wave', flags, **self.switch(off))
+        type(self).screen = dict(victory=True)
+        self.after(plan, dark(), 7)
+        self.assertTrue(self.after(plan, dark(2))['battle_over'])
+        type(self).screen = {}
+        return plan
+
+    def lost_the_end(self, off, flags):
+        plan = self.saw_the_end(off, flags)   # and that answer did not arrive: Auto, Yes, and once more
+        self.assertEqual(self.app.result(plan, dark(3))['refused']['code'], 'plan_gone')
+        self.tap()
+
+    def next_wave(self, off, flags):
+        self.saw_the_end(off, flags)
+        self.assertEqual(self.app.post('session/wave', dict(step='next', mode='preview'))['wave'], 2)
+
+    def not_sure(self, off, flags):
+        plan = self.moved('auto-wave', flags, **self.switch(off))
+        self.after(plan, frame(other(), bars=None))
+        self.open(self.after(plan, frame(other(), bars=None), 31))   # `Still wave 1?`
+
+    def own_hand(self, off, flags):
+        plan = self.moved('auto-wave', flags, **self.switch(off))
+        self.after(plan, shot(60, other()))
+        answer = self.after(plan, shot(60, other()))   # the last move of the app is judged whole; the rest of the battle he plays himself
+        self.assertEqual((answer['wave'], answer['sub_wave']), ('same', 'same'), answer)
+
+    def another_stage(self, off, flags):
+        self.begin(off, flags)
+        self.assertEqual(self.quick(shot(100)), 'no_plan')   # a plan in the first stage, no move, and he leaves it
+
+    def test_the_six_ways_into_another_battle(self):
+        held = dict.fromkeys(('saw_the_end', 'lost_the_end'), 'battle_over')
+        for way in ('saw_the_end', 'lost_the_end', 'next_wave', 'not_sure', 'own_hand', 'another_stage'):
+            for off in (False, True):
+                for name, flags in self.LINES:
+                    with self.subTest((way, 'OFF' if off else 'ON', name)):
+                        getattr(self, way)(off, flags)
+                        wave, line = self.session.wave, options.line(self.session.flags)
+                        self.assertEqual((wave, line), (2, 'plain') if way == 'next_wave' else (1, options.line(flags)))
+                        self.tap()
+                        answer = self.app.plan(self.new())
+                        enemy_rule = flags == RULE and way != 'next_wave'
+                        want = held.get(way) or ('rules_check' if enemy_rule else 'enemy_rule' if not off else 'plan' if way == 'next_wave' else 'another_enemy')
+                        self.assertEqual((answer.get('refused') or {}).get('code', 'plan'), want, answer)
+                        if want != 'plan':
+                            self.assertEqual((answer['auto']['may_continue'], self.session.plan, 'search' in answer), (False, None, False), answer)
+                        if want == 'another_enemy':
+                            self.assertEqual((answer['refused']['phone'], answer['refused']['again'], answer['refused']['cells'], answer['auto']['code'], answer['auto']['phone']), (self.PHONE, 'look', [], 'another_enemy', self.PHONE), answer)
+                            self.assertEqual(self.tap(flags=flags)['flags'], flags)   # the next tap on Auto is the answer: `the same enemy`, with the rules of the wave
+                            answer, want = self.app.plan(self.new()), 'plan'
+                        if want == 'plan':
+                            self.assertIn('plan', answer, answer)
+                            self.assertEqual((answer['auto']['may_continue'], answer['wave'], answer['rules_now'], answer['warnings']), (True, wave, dict(line=line, open=False), []), answer)
+                            self.assertTrue(self.app.confirm(answer['plan'], self.new)['go'])
+
+    def test_only_a_step_that_names_the_rules_is_the_answer(self):
+        """The answer of the service with the question can be lost: then nobody has read it, and the app makes the step of an ordinary tap on Auto. The question comes again, as often as it takes."""
+        self.another_stage(True, {})
+        for _ in range(3):
+            self.tap()
+            self.assertEqual(self.quick(self.new()), 'another_enemy')
+        self.assertEqual(self.quick(self.new()), 'auto_stopped')   # and without a step nothing opens, as after every stop
+        self.app.post('session/wave', dict(step='same', mode='preview'))   # Plan in between: a path in preview, and no answer
+        self.assertEqual(self.quick(self.new()), 'no_plan')
+        self.tap()
+        self.assertEqual(self.quick(self.new()), 'another_enemy')
+        self.tap(flags={})
+        self.assertEqual(self.quick(self.new(60)), 'no_plan')
+        self.tap()   # one question: from now on this is the enemy of the wave
+        self.assertEqual(self.quick(self.new()), 'no_plan')
+
+    def test_next_wave_and_a_new_strategy_are_answers_too(self):
+        self.another_stage(True, {'--total-combos': 'max'})
+        self.tap()
+        self.assertEqual(self.quick(self.new()), 'another_enemy')
+        self.assertEqual(self.app.post('session/wave', dict(step='next', mode='preview'))['rules_now']['line'], 'plain')
+        self.tap()
+        self.assertEqual(self.quick(self.new()), 'no_plan')
+        self.another_stage(True, {})
+        self.tap()
+        self.assertEqual(self.quick(self.new()), 'another_enemy')
+        self.assertEqual(self.app.rules({'--total-combos': 'max'})['flags'], {'--total-combos': 'max'})   # Strategy, Use: he said the strategy for the enemy that stands there
+        self.tap()
+        self.assertEqual(self.quick(self.new()), 'no_plan')
+
+    def test_nothing_is_asked_in_preview_and_no_plan_and_no_go_there_takes_the_question_away(self):
+        self.another_stage(True, {})
+        plan = self.go(self.new(), self.new())   # the path is there, he looks at it and taps Go
+        answer = self.judged(plan, shot(70, other(2), art=200))
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer['board_changed']), ('same', 'same', True), answer)
+        self.assertEqual(self.app.plan(frame=answer['frame_ids'][-1])['warnings'], [])   # the next path, and no word about the enemy
+        self.tap()
+        self.assertEqual(self.quick(self.new(100)), 'another_enemy')
+        self.begin()   # the same moves in the first battle: no question
+        plan = self.go(shot(80), shot(80))
+        self.judged(plan, shot(60, other()))
+        self.tap()
+        self.assertEqual(self.quick(shot(60, other())), 'no_plan')
+
+    def test_the_answer_is_about_the_enemy_of_the_question(self):
+        """He reads the question, plays that battle by hand too, and taps Auto in a third one."""
+        self.another_stage(True, {})
+        self.tap()
+        self.assertEqual(self.quick(self.new()), 'another_enemy')
+        self.tap(flags={})
+        self.assertEqual(self.quick(self.new(art=120)), 'another_enemy')
+        self.tap(flags={})
+        self.assertEqual(self.quick(self.new(art=120)), 'no_plan')
+
+    def test_a_bar_that_is_hidden_on_the_first_picture(self):
+        """An effect in front of the bar: the service asks for more pictures, and the one that is planned is the one that counts."""
+        self.another_stage(True, {})
+        self.tap()
+        hidden = lambda: frame(other(), bars=None, art=200)   # noqa: E731
+        self.assertEqual(self.quick(hidden()), 'bar_hidden')
+        self.assertEqual(self.quick(hidden(), self.new(), self.new()), 'another_enemy')
+        self.assertEqual(self.app.post('session/wave', dict(step='next', mode='auto-wave'))['wave'], 2)
+        self.assertEqual(self.quick(hidden()), 'bar_hidden')
+        self.assertEqual(self.quick(hidden(), self.new(), self.new()), 'no_plan')
+
+    def test_the_arena_has_its_own_question(self):
+        for flags in ({}, {'--total-combos': 'max'}):
+            self.another_stage(True, flags)
+            self.tap()
+            self.assertEqual(self.app.plan(self.new(arena=True))['refused']['code'], 'read_defender')
+
+
 class Texts(unittest.TestCase):
     def test_the_short_texts(self):
+        self.assertEqual((core.phone_text('another_enemy'), len(AnotherBattle.PHONE) <= 90), (AnotherBattle.PHONE, True))
         for text in (phone_texts.LATER['battle_over'], phone_texts.NO_BOARD):
             self.assertLessEqual(len(text), 90)
             self.assertRegex(text, r'^[A-Z].*[.?]$')

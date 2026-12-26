@@ -447,6 +447,7 @@ class PresenterTest {
      * table of widths as the builder knows it. The font of the phone is not measured: the phone checklist has a line for it.
      */
     private fun em(c: Char) = when {
+        c > '\u2E80' -> 1.0 // a Chinese sign: the signs of the rune types in the line of the rules (work order 169)
         c in "ijlI.,:;'|! " -> 0.30
         c in "frt()[]-\"`\u00B7" -> 0.40
         c in "mwMW%@\u2026" -> 0.90
@@ -503,6 +504,19 @@ class PresenterTest {
         assertEquals("W12 | " + "x".repeat(164), bar(view(Phase.IDLE, "x".repeat(164), wave = 12)).status)
         assertEquals("W12 | " + "x".repeat(163) + "\u2026", bar(view(Phase.IDLE, "x".repeat(165), wave = 12)).status)
         assertEquals("the end stays", "W12 | Look at the game. " + "x".repeat(131) + "\u2026 (touch: late)", presenter.bar(view(Phase.IDLE, "x".repeat(165), look = true, wave = 12), Form(noTouch = false), "late").status)
+    }
+
+    @Test
+    fun `the question "Another enemy" is whole in two lines - with both switches in front and with each strategy in which it can come`() {
+        // Work order 162 round 2: the service asks it only with Enemy read OFF and only while no rule is about the enemy (bridge/options.py, `enemy`): then nothing is "to check" and no word about the enemy is gone.
+        val question = "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again."
+        val signs = "\u6C34\u706B\u6728\u5149\u5FC3" // five signs: the longest colour set (six are "all 6")
+        for (line in listOf("plain", "total most", "first try most \u00B7 time 4.5 s", "2\u6D88 later: $signs", "2\u6D88 1st: $signs \u00B7 time 4.5 s", "total most \u00B7 2\u6D88 later: $signs \u00B7 +1")) for (noTouch in listOf(true, false)) {
+            val v = view(Phase.IDLE, "a text of the tools", "another_enemy", look = true, wave = 12, said = question, listed = true, rules = Rules(line, false))
+            val status = presenter.bar(v, Form(noTouch = noTouch, enemyRead = false)).status
+            assertEquals((if (noTouch) "NO TOUCH | " else "") + "no ER | W12 \u00B7 $line | Look at the game. $question", status)
+            assertTrue("${lines(status)} lines: $status", lines(status) <= 2)
+        }
     }
 
     @Test

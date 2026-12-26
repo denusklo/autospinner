@@ -24,6 +24,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         if (r.call == "session/start") {
             noRule = null
             held = false
+            another = false
         }
         // Work order 153: `session/rules` carries rules only as the set of the tap on Use that is being done, one time. Without rules it only asks, and only after Rules, Plan or Auto.
         if (r.call == "session/rules") {
@@ -34,6 +35,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
             if (set == null && tap != Tap.Rules && tap != Tap.Plan && tap != Tap.Auto && tap !is BoardTap.Use) wrong += "session/rules that only asks, after ${tap?.button}"
             if (sent) wrong += "a second session/rules for one tap"
             sent = true
+            if (set != null) another = false
         } else if (r.call != "session/stop" && views.lastOrNull()?.phase in setOf(Phase.RULES, Phase.SENDING, Phase.BOARD)) wrong += "${r.call} in ${views.last().phase}" // End closes the session from each phase
         // Work order 162: set cells go only with `plan`, together with the ID of a picture that the service has, never with a new one, and only in preview
         if ("cells" in r.fields && (r.call != "plan" || "frame" !in r.fields || r.frames.isNotEmpty() || auto)) wrong += "set cells in ${r.call} ${r.fields.keys} with ${r.frames.size} pictures, auto: $auto"
@@ -47,7 +49,11 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
             if (r.fields["step"] == "next" || (answer == null && icon == null)) noRule = null
             if (answer != null) noRule = icon as String?
             if (icon != noRule) wrong += "a wave step says `$icon` about the enemy icon, and the word of the user is `$noRule`"
-            if (answer == null && ("defender" in r.fields || "flags" in r.fields) && !asked) wrong += "a wave step with a read or a rule, without the question for it"
+            // Work order 162 round 2: the step of a tap on Auto names the rules of the wave exactly when the bar has shown "Another enemy?" and nobody has answered it: that is the answer "the same enemy".
+            val again = answer == null && r.fields["step"] == "same" && auto && another
+            if (again && "flags" !in r.fields) wrong += "auto goes on, and nobody has answered `another enemy?`"
+            if (answer == null && ("defender" in r.fields || "flags" in r.fields) && !asked && !again) wrong += "a wave step with a read or a rule, without the question for it"
+            if (r.fields["step"] == "next" || again) another = false
             answer = null
             asked = false
             held = icon != null
@@ -60,6 +66,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     @Volatile private var noRule: String? = null // what the user said about the icon of this wave, with the key of the question about the enemy
     @Volatile private var answer: WaveStep? = null // the last tap was that key: this is what its step says
     @Volatile private var asked = false // the last tap was Yes on a question that the test made with a wave step of its own (Tap.Wave)
+    @Volatile private var another = false // the bar has shown the question "Another enemy?" (`another_enemy`), and no step has answered it
     @Volatile private var tapped: Tap? = null // the last tap of the user that the state machine took
     @Volatile private var sent = false // that tap has had its `session/rules`
     val views = ArrayList<View>()
@@ -123,6 +130,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         if (view.phase == Phase.OVER && (view.rules != null || view.auto || view.plan != null || view.read != null)) throw AssertionError("OVER with rules, with auto, with a plan or with a question about the enemy") // work order 157
         if (view.phase == Phase.RULES && (view.panel == null || view.path != null || !view.listed)) throw AssertionError("RULES without its panel, with a path, or without a list")
         views += view
+        if (view.code == "another_enemy") another = true
         onView(view)
         // one tap of the list for each view that waits for the user; End when the list is empty
         if (view.phase in WAITING) {

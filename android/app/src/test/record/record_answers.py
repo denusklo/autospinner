@@ -478,6 +478,31 @@ def enemy_off_arena(t):
     t.say('session/stop')
 
 
+def another_enemy(t):
+    """Order 162 round 2 (review 159, M1), Enemy read OFF: two battles whose end the PC does not see, and nobody taps Next wave. (1) A path in preview, the rest of that battle by hand, then one tap on Auto in
+    front of the first enemy of the next battle: one question and no plan. The next tap on Auto is the answer `the same enemy` (its step names the rules of the wave), and auto plays. (2) An HP bar that ended,
+    so nobody is sure: Auto and Yes in front of the first enemy of a third battle. The question comes again, for that enemy, and the next tap on Auto plays."""
+    rule = {'--total-combos': 'max'}
+    second, third = (lambda percent, n: raw(filled(percent, art=200), other(n))), (lambda percent, n: raw(filled(percent, art=120), other(n)))   # noqa: E731
+    t.start(flags=rule, enemy_read=False)
+    assert 'plan' in t.plan(raw(filled(80)))
+    t.step('same', 'auto-wave')
+    asked = t.plan(second(100, 1))
+    assert (asked['refused']['code'], asked['auto']['may_continue'], asked['rules_now']) == ('another_enemy', False, dict(line='total most', open=False)), asked
+    t.step('same', 'auto-wave', flags=rule)
+    said = t.move(t.plan(second(100, 1)), second(100, 1), second(70, 2))
+    assert said['auto']['may_continue'], said
+    said = t.move(t.plan(frame=said['frame_ids'][-1]), second(70, 2), second(99, 3))
+    assert (said['wave'], said['sub_wave'], said['auto']['code']) == ('unknown', 'ended', 'bar_ended'), said
+    t.step('same', 'auto-wave')
+    assert t.plan(third(100, 4))['refused']['code'] == 'another_enemy'
+    t.step('same', 'auto-wave', flags=rule)
+    said = t.move(t.plan(third(100, 4)), third(100, 4), second(100, 5))
+    assert (said['wave'], said['rules_now']['line']) == ('changed', 'total most'), said
+    t.step('next')
+    t.say('session/stop')
+
+
 def rejected(t):
     """A flag that the service does not know (400), and a session that another start has ended."""
     t.start(flags={'--dry': ''})
@@ -524,7 +549,7 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
               enemy_bar_ended=enemy_bar(80, 99, 'ended'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
               auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, enemy_off=enemy_off,
-              enemy_off_arena=enemy_off_arena, rules=rules)
+              enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, rules=rules)
 
 
 def live(folder):

@@ -66,6 +66,9 @@ import kotlin.concurrent.withLock
  *   sent is no plan ([checked]), and neither is one whose path comes on a rune that the owner set to "Don't touch". A lost answer: nothing is sent again. No plan with set cells is a plan of auto.
  * - The switch Enemy read (work order 159; [asksIcon]) goes with the session start and does not change in a session. OFF: the service asks nothing about the enemy icon, so [enemy] is only ever its
  *   question for the read of the arena, no step says "no rule", and the app does not judge the icon of a plan either ([named]). Nothing else here looks at the switch: each other stop is as with ON.
+ * - "Another enemy?" (work order 162; review 159, M1): with OFF the service refuses the first plan of auto that shows another enemy while nobody tapped Next wave (`another_enemy`). That question
+ *   ([strange]) is answered by the next tap on Auto, and by no other tap: only its step names the rules of the wave again ([step]), which says "they are for this enemy". When the answer of the
+ *   service with the question is lost, the app does not know it: then the step names nothing, and the service asks again.
  * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
  */
 class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val screen: Screen) {
@@ -109,6 +112,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private val board = BoardMemory() // the reading of the board of this wave, and the runes that the owner set on it
     private var enemy: Enemy? = null // the open question of the service about the enemy of this wave
     private var textRead = false // the arena: the service has the read of this enemy, or perhaps has it. It then takes each icon, so [named] looks at it
+    private var strange = false // the service asked "another enemy?", and the bar has said it: the next tap on Auto is the answer "the same enemy"
     private var asksIcon = true // the switch Enemy read of this session. False (OFF): the icon of the enemy is never a reason to stop or to ask, here as at the service
     private var plan: Plan? = null
     private var refused = emptyList<String>() // the plans that the user refused on this board
@@ -171,6 +175,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
                 if (f.code == "wave_step") changed = true
                 if (f.code in STEP_FIRST) unsure = true // review 153, L9: only a wave step opens the way, and the short text says "tap Plan, then Yes"
                 if (f.code == "enemy_rule" || f.code == "read_defender") enemy = f.enemy
+                if (f.code == ANOTHER) strange = true
                 if (options != null && !over) rules = f.rules ?: rules?.takeIf { f.code != CHECK } ?: rules?.copy(open = true) // the line of the refusal; `rules_check` without one says at least that they are to check
                 if (f.kind == Fault.Kind.REJECTED && f.text.startsWith("session:")) session = false // the service has another session, or none
                 rest(f.text, f, look = f.kind == Fault.Kind.LOST || (f.kind == Fault.Kind.REFUSED && f.again == "look"))
@@ -298,6 +303,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         board.begin(false)
         enemy = null
         textRead = false
+        strange = false
         asksIcon = settings.enemyRead
         serviceMode = null
         plan = null
@@ -442,6 +448,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private fun put(set: Map<String, String>) {
         val said = ruled(set) ?: return
         news = null // the wave has the strategy that the user chose for it
+        strange = false // and it is for the enemy that stands there now
         doubt()
         enemy = null
         rest(RULES_SET, stopOf(said.auto?.takeIf { it.code == CHANGED_RULES })) // auto is off in the app in each case: only a tap on Auto starts it again
@@ -531,7 +538,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             }
             show(Phase.STEPPING, "Wave step")
         }
-        val step = if (q.turns) WaveStep(next = false, iconRead = icon) else q.step // after the late judgement: it can have dropped the word
+        // After the late judgement: it can have dropped the word. The rules of the wave only when this tap on Auto is the answer to "another enemy?"
+        val step = if (q.turns) WaveStep(next = false, flags = flags.takeIf { strange && q.mode == AUTO }, iconRead = icon) else q.step
         val picture = step.defender?.let { capture() }
         val before = serviceMode
         serviceMode = null
@@ -561,6 +569,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             known = true
         }
         if (step.next && step.defender == null) textRead = false
+        if (step.next || step.flags != null) strange = false // answered
         if (step.next) board.forget() else if (step.defender != null) board.answered(null) // after a read the service has no picture of before (`kept` in bridge/core.py)
         enemy = null // the next plan asks again when something is still open
         changed = false
@@ -1004,6 +1013,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val NOT_KNOWN = "$STRATEGY: not known. Tap $STRATEGY"
         const val SET_ONE = "Tap $STRATEGY to set your spin strategy"
         const val ENDED = "battle_over" // the refusal of a plan after the end of a battle (bridge/PROTOCOL.md, "The end of a battle")
+        const val ANOTHER = "another_enemy" // the one question of auto with Enemy read OFF (bridge/PROTOCOL.md, "Enemy read OFF")
 
         /** The refusals of a plan after which only a wave step opens the way, although nobody knows which one: the same enemy or a new one (`hp_bar_ended`, `wave_unsure` in bridge/phone_texts.py). */
         val STEP_FIRST = setOf("hp_bar_ended", "wave_unsure")

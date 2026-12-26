@@ -357,6 +357,91 @@ class BattleOverTest {
         assertEquals(listOf("Next wave", "Strategy"), refused.bar(refused.last).places.filter { it.tap != null }.map { it.label })
     }
 
+    // ---- 5. another battle that the PC did not see begin, with Enemy read OFF (work order 162 round 2; review 159, M1). With the real service: `EnemyReadOffTest`
+
+    private val off = { _: View -> Tap.Start(Settings(enemyRead = false)) }
+    private val most = mapOf("--total-combos" to "max")
+
+    /** Enemy read OFF, the strategy `total most`, and the tap on Auto: the service asks "Another enemy?". [plan]: another answer to that first plan of auto. */
+    private fun asked(plan: String = ANOTHER) = arrayOf("session/start" to OFF, "session/rules" to ByHand.ruled(most, "total most"), "session/wave" to GOES_ON, "plan" to plan)
+    private val intoAuto = arrayOf(off, strategy, mark("--total-combos", "max"), use, auto)
+
+    /** One move of auto, which ends the battle. */
+    private val oneMove = arrayOf("plan" to path("total most", auto = GOES), "ticket" to TICKET, "confirm" to GO_ON, "result" to over("total most", auto = OVER_STOP))
+
+    /** What each wave step named, but the mode. */
+    private fun Rig.steps() = sent("session/wave").map { "${it["step"]} ${it["flags"] ?: "-"}" }
+
+    @Test
+    fun `another enemy - the bar has the question once, nothing moves, and each way on does what the question says`() {
+        val question = { v: View ->
+            assertEquals(listOf(Phase.IDLE, "another_enemy", false, null, Rules("total most", false)), listOf(v.phase, v.code, v.auto, v.plan, v.rules))
+            Tap.Auto
+        }
+        // "The same enemy: tap Auto again." That step names the rules of the wave, and auto plays
+        val same = script(*asked(), "session/wave" to GOES_ON, *oneMove, "session/stop" to "{}") {
+            run(*intoAuto, { v ->
+                val bar = Presenter(clock).bar(v, Form(noTouch = false, enemyRead = false))
+                assertEquals("no ER | W1 \u00B7 total most | Look at the game. Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again.", bar.status)
+                assertEquals("the keys that the question names are alive", listOf("Plan", "Auto", "Next wave", "Strategy"), bar.places.filter { it.tap != null }.map { it.label })
+                assertEquals("no move before the answer", 0, plays.size)
+                question(v)
+            })
+        }
+        assertEquals(listOf(listOf("same -", "same $most"), 1, Phase.OVER), listOf(same.steps(), same.plays.size, same.last.phase))
+        assertEquals("one question", 1, same.views.count { it.code == "another_enemy" })
+        // "New battle or wave: tap Next wave." The rules of the old battle go, with a word, and the next tap on Auto is an ordinary one
+        val next = script(*asked(), "session/wave" to step(wave = 2), "session/wave" to step(wave = 2, mode = "auto-wave", auto = GOES), "plan" to "!", "session/stop" to "{}") {
+            run(*intoAuto, next, yes, { v ->
+                assertEquals(listOf(Phase.IDLE, 2, Rules("plain", false), "New wave. Cleared: total most. Tap Strategy to set your spin strategy"), listOf(v.phase, v.wave, v.rules, v.news))
+                Tap.Auto
+            })
+        }
+        assertEquals(listOf("same -", "next -", "same -"), next.steps())
+        // Strategy and Use: a strategy for the enemy that stands there now
+        val other = script(*asked(), ruledFire(), "session/wave" to step(mode = "auto-wave", auto = GOES, flags = FIRE, line = "never: Fire"), "plan" to "!", "session/stop" to "{}") {
+            run(*intoAuto, strategy, mark("--total-combos", "max"), mark("--first-wave-no", "f"), use, auto)
+        }
+        assertEquals(listOf("same -", "same -"), other.steps())
+        // Plan and a fold are no answer: a path in preview, and the question stays open until the tap on Auto
+        val plan = script(*asked(), "session/wave" to step(flags = MOST, line = "total most"), "plan" to path("total most"), "session/wave" to GOES_ON, *oneMove, "session/stop" to "{}") {
+            run(*intoAuto, { _ -> Tap.Fold }, { _ -> Tap.Unfold }, plan, { v ->
+                assertEquals(Phase.READY, v.phase)
+                Tap.Auto
+            })
+        }
+        assertEquals(listOf(listOf("same -", "same -", "same $most"), 1), listOf(plan.steps(), plan.plays.size))
+    }
+
+    @Test
+    fun `another enemy - a question that nobody has read is no question - after a lost answer the tap on Auto answers nothing, and the PC asks again`() {
+        // the answer with the question is lost, or a Stop cuts the call: the bar never had it, so the next tap on Auto is an ordinary one. The question comes, and only then the tap on Auto is the answer
+        for (gone in listOf("!", "...")) {
+            val rig = script(*asked(gone), "session/wave" to GOES_ON, "plan" to ANOTHER, "session/wave" to GOES_ON, *oneMove, "session/stop" to "{}") {
+                run(*intoAuto, { v ->
+                    assertEquals(Phase.IDLE, v.phase)
+                    assertFalse("another_enemy" == v.code)
+                    Tap.Auto
+                }, { v ->
+                    assertEquals(listOf("another_enemy", 0), listOf(v.code, plays.size))
+                    Tap.Auto
+                })
+            }
+            assertEquals(gone, listOf(listOf("same -", "same -", "same $most"), 1), listOf(rig.steps(), rig.plays.size))
+        }
+        // the answer of the step with the user's word is lost: nobody knows if the service has it, so it is said again behind "Still wave 1?"
+        val rig = script(*asked(), "session/wave" to "!", "session/wave" to GOES_ON, *oneMove, "session/stop" to "{}") {
+            run(*intoAuto, auto, auto, { v ->
+                assertEquals("Still wave 1? Yes starts auto", v.text)
+                Tap.Yes
+            })
+        }
+        assertEquals(listOf(listOf("same -", "same $most", "same $most"), 1), listOf(rig.steps(), rig.plays.size))
+        // a new session knows no question of the old one
+        val fresh = script(*asked(), "session/start" to OFF, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to "!", "session/stop" to "{}") { run(*intoAuto, off, auto) }
+        assertEquals(listOf("same -", "same -"), fresh.steps())
+    }
+
     // ---- the real service
 
     @Test
@@ -391,6 +476,13 @@ class BattleOverTest {
 
         /** The refusal of a plan after the end of a battle, as bridge/core.py gives it (`_ended`). */
         val ENDED = ByHand.refused("battle_over", "The battle is over. On the board of the next battle: tap Next wave.", line = "never: Fire", open = true)
+
+        /** The start of a session with Enemy read OFF, the one question of auto there (`_other_enemy` in bridge/core.py), and the step to auto with `total most`. */
+        val OFF = ByHand.with(TURN[0].answer.replaceFirst("{", "{\"enemy_read\": false, "))
+        val ANOTHER = ByHand.refused("another_enemy", "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again.", line = "total most")
+        const val MOST = """{"--total-combos": "max"}"""
+        val GOES_ON = step(mode = "auto-wave", auto = GOES, flags = MOST, line = "total most")
+        const val OVER_STOP = """{"may_continue": false, "reason": "the battle is over", "code": "battle_over", "phone": "The battle is over. On the board of the next battle: tap Next wave."}"""
 
         /** The recorded plan without the question about the enemy. */
         fun path(line: String = "plain", wave: Int = 1, auto: String = "null") = ByHand.with(

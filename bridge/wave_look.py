@@ -22,6 +22,8 @@ Measured (round 2): on the recorded pairs of frames of ONE wave the whole bar ma
 share of 0.00 to 0.04), and on none of the 1,099 recorded captures after a real wave change or an ended bar.
 
 `again` names what another capture of the same screen can clear. It decides only if the service ASKS for one; that capture is judged from zero, by the same rule.
+
+`another_enemy` (work order 162) is for ONE question to the user, and there the digits of the counts are a witness: no plan, no GO, no judgement and no other answer of this module reads it.
 """
 import bar_ends
 import counter
@@ -94,3 +96,35 @@ def _pieces(before, after):
     inside = lambda now, old: old[0] - enemy.EDGE_SHIFT <= now[0] and now[1] <= old[1] + enemy.EDGE_SHIFT   # noqa: E731
     shorter = lambda now: not any(abs(now[0] - old[0]) <= enemy.EDGE_SHIFT and abs(now[1] - old[1]) <= enemy.EDGE_SHIFT for old in before)   # noqa: E731
     return len(after) <= len(before) and all(any(inside(now, old) for old in before) for now in after) and (len(after) < len(before) or any(map(shorter, after)))
+
+
+def another_enemy(before, after):
+    """Work order 162 (review 159, M1): does the planning frame AFTER show another enemy than BEFORE, the newest frame that surely shows the enemy of this wave? (True | False | None, why): another one, the
+    same one, not clear. Only for the question of auto-wave with Enemy read OFF (core.Bridge._other_enemy): a wrong answer is one question too many or one too few, and never `the same wave`. A stage only
+    (in the arena the read of the defender holds), and both frames show an enemy HP bar.
+
+    The rule of the tools says it, as `judge_frames` has it. The chest and coin counts are the second witness, because a battle begins with 0 coins and each enemy that dies gives some:
+      * other digits: an enemy died since, or another battle has begun. Another enemy, but for a frame with one bar less (one of several enemies died: the same wave);
+      * the same digits, coins above 0, and each bar at its old place: the same battle, and nobody died. The same enemy, also when its picture is another one (its next bar, a sign that turns in front of it).
+        The FIRST enemy of another battle never has this: its count says 0;
+      * 0 and 0 (two battles of one wave each), or no counts (a practice stage): the pictures alone: a `yes` of the rule with another enemy PICTURE. (A sign in front of the end of a bar makes a `yes` by
+        the place alone, with the same picture.)
+    Measured on the recorded planning frames of stages, each with the next one, 525 pairs in 221 waves (REPORT, work order 162 round 2): True on 198 of 206 changes, and on 0 of 319 pairs of one wave. The
+    `yes` of the rule alone: on 197, and on 21 of the 319 (15 of them the next bar of a boss)."""
+    verdict, digits = judge_frames(before, after, moved=False), counter.same(before, after)
+    unclear = False if verdict.changed == 'no' else None
+    if verdict.code == 'fewer':
+        return unclear, verdict.reason
+    if digits is False:
+        return True, f'the chest or the coin count is another one ({verdict.reason})'
+    if digits and counter.collected(after) and _stand(before, after):
+        return False, 'the same bar places, and the chest and coin counts did not change'
+    if verdict.changed == 'yes' and verdict.share >= enemy.NEW_SHARE:
+        return True, verdict.reason
+    return unclear, verdict.reason
+
+
+def _stand(before, after):
+    """True when AFTER has as many enemy HP bars as BEFORE, each at its old place, as the service reads them."""
+    old, now = bar_ends.read(before), bar_ends.read(after)
+    return len(old) == len(now) and all(abs(a[0] - b[0]) <= enemy.EDGE_SHIFT and abs(a[1] - b[1]) <= enemy.EDGE_SHIFT for a, b in zip(old, now))

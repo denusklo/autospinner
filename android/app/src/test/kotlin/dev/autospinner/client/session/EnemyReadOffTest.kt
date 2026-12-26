@@ -102,6 +102,40 @@ class EnemyReadOffTest {
     }
 
     @Test
+    fun `another enemy - two battles that end where the PC does not see it, with the real service - one tap on Auto, one question and no move, and the next tap plays`() {
+        // Review 159, M1. Before, the first tap on Auto played in the other battle: with OFF no question about the icon holds it, and `total most` is no rule about the enemy.
+        val moves = ArrayList<Int>()
+        lateinit var rig: Rig
+        val asks = { v: View ->
+            assertEquals(listOf(Phase.IDLE, "another_enemy", "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again.", true, false, null, 1), listOf(v.phase, v.code, v.said, v.look, v.auto, v.read, v.wave))
+            assertTrue("each way on is alive", listOf(Button.PLAN, Button.AUTO, Button.WAVE).all(v::takes))
+            moves += rig.plays.size
+            Tap.Auto
+        }
+        rig = Rig(act = Rig.follow(recorded("another_enemy"), errors))
+        rig.use {
+            it.run({ _ -> Tap.Start(Settings(flags = mapOf("--total-combos" to "max"), enemyRead = false)) }, plan, { v ->
+                assertEquals("way 1: a path in the first battle. He plays the rest of it by hand and stands in the next battle", Phase.READY, v.phase)
+                Tap.Auto
+            }, asks, { v ->
+                assertEquals("way 2: two moves later the HP bar ended, and nobody knows if it is the same enemy", listOf(Phase.UNSURE, "bar_ended", 2), listOf(v.phase, v.code, rig.plays.size))
+                Tap.Auto
+            }, { v ->
+                assertEquals("Still wave 1? Yes starts auto", v.text)
+                Tap.Yes
+            }, asks, { v ->
+                assertEquals(listOf(Phase.CHANGED, 3), listOf(v.phase, rig.plays.size))
+                Tap.Wave(WaveStep(next = true))
+            }, yes)
+        }
+        assertEquals(emptyList<String>(), errors)
+        assertEquals("no move before the answer", listOf(0, 2), moves)
+        assertEquals("one question for each battle", 2, rig.views.count { it.code == "another_enemy" })
+        val rule = mapOf("--total-combos" to "max")
+        assertEquals("only the tap on Auto after the question names the rules of the wave", listOf(null, rule, null, rule, null), rig.steps().map { it.fields["flags"] })
+    }
+
+    @Test
     fun `a new start takes the switch of its own settings - after OFF the arena stops auto again on an icon with a rule, and the first line is the one of before`() {
         val on = recorded("enemy_text_icon")
         val rig = play(listOf(OFF) + on, start, { _ -> Tap.Start(Settings()) }, { v ->

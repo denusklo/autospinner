@@ -20,6 +20,7 @@ const POLICY_RUNG_MS = 3000;
 // (a longer route is not known to fit the move time).
 const PUZZLE_LADDER = [[700, 30], [1200, 45], [2000, 60]];
 const DEFAULT_FLOOR_MS = 10000;
+const NARROW_BELOW_MS = 2500;   // issue #97: a floor with less time than this begins with the narrow rung (measured: better at 500 to 2000 ms for each floor, not at 5000)
 const MIN_RUNG_MS = 500;   // a wider rung with less time than this does not search: it is skipped and not printed
 const names = ['water', 'fire', 'wood', 'light', 'dark', 'heart'];
 function parse(args) {
@@ -134,9 +135,7 @@ async function runPuzzle(args, io) {
   if (opt.policyOn) console.log(`[TOS] POLICY puzzle floors=${allFloors.map(n => n + '+').join(',')} (plan floor ${opt.team}+; the floors above it are tried first, one or two rungs each; a floor that is not met steps down)`);
   const attempt = (f, beam, moves, rungMs) => {
     const tried = {...opt, beam, maxMoves: moves, minCombos: f, timeLimitMs: rungMs};
-    // (the time limit of the search must be a whole number: the first rung of a floor gets a share that is not one, and the old search then does not run at all;
-    // that is left as it is for the old options, see the report of work order 131; the pinned search rounds it down)
-    const pinOptions = opt.pin ? { ...tried, start: opt.pin.start, end: opt.pin.end, timeLimitMs: rungMs === undefined ? undefined : Math.max(1, Math.floor(rungMs)) } : null;
+    const pinOptions = opt.pin ? { ...tried, start: opt.pin.start, end: opt.pin.end } : null;
     const found = opt.pin ? planPinned(start.types, start.mask, pinOptions) : opt.cross ? planCross(start.types, tried) : planPuzzle(start.types, start.mask, tried);
     const m = opt.cross ? found?.mask : start.mask;
     const ok = found && (opt.pin ? verifyPinned(start.types, m, found.path, pinOptions) : verifyPuzzle(start.types, m, found.path, tried));
@@ -149,17 +148,21 @@ async function runPuzzle(args, io) {
   top: for (const f of opt.topFloors) {
     for (const [beam, moves] of rungs.slice(0, 2)) if (attempt(f, beam, moves, POLICY_RUNG_MS)) break top;
   }
+  // Issue #97: the rungs of a floor. The first and narrowest one never ran here: its share was no whole number, and the search takes no other one (searchDeadline). With a share that is right it takes time from
+  // the wide rungs. 100 cases of 28 recorded boards: in the 20 s that the tools give, fewer combos on 2 to 5 cases and more on 0 or 1 (route limits 23 to 120); with --time-ms 8000 or less, more combos in the
+  // mean (3.3 to 3.8, and 1.4 to 2.3 for 2000). So a floor with little time begins with it, and the others begin with the second rung, as they did. The search with the start and end cells has all three.
+  const floorMs = (opt.timeLimitMs ?? (opt.floors.length === 1 ? DEFAULT_FLOOR_MS : LADDER_TOTAL_MS)) / opt.floors.length;
+  const own = opt.pin || rungs.length === 1 || floorMs < NARROW_BELOW_MS ? rungs : rungs.slice(1);
   const ladderEnd = performance.now() + (opt.timeLimitMs ?? LADDER_TOTAL_MS);
   search: for (const [fi, f] of (sol ? [] : opt.floors).entries()) {
     // one time budget for the whole ladder: each floor gets an equal share of the time that is LEFT (time that an early floor
     // does not use goes to the next ones; review 56 L)
     const share = opt.floors.length === 1 ? opt.timeLimitMs : Math.max(1, Math.floor((ladderEnd - performance.now()) / (opt.floors.length - fi)));
-    // The first rung may use the whole share of the floor, as before (a plan that the old search found is still found). A search that
-    // ends early (the beam is exhausted) leaves its time to the wider rungs, which split what is left.
+    // The rungs split the time that is left; a search that ends early (the beam is exhausted) leaves its time to the next one. The narrow rung, where it runs, may take the whole share.
     const floorEnd = performance.now() + (share ?? DEFAULT_FLOOR_MS);
-    for (const [i, [beam, moves]] of rungs.entries()) {
-      const left = Math.max(1, floorEnd - performance.now());
-      const rungMs = rungs.length === 1 ? share : i === 0 ? left : Math.max(1, Math.floor(left / (rungs.length - i)));
+    for (const [i, [beam, moves]] of own.entries()) {
+      const left = Math.max(1, Math.floor(floorEnd - performance.now()));
+      const rungMs = rungs.length === 1 ? share : own === rungs && i === 0 ? left : Math.max(1, Math.floor(left / (own.length - i)));
       if (i > 0 && rungMs < MIN_RUNG_MS) continue;
       if (attempt(f, beam, moves, rungMs)) break search;
     }

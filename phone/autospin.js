@@ -149,6 +149,13 @@
  *   node phone/autospin.js --first-wave-no=f,g   # first wave must NOT dissolve
  *                                                # Fire or Wood; those types may
  *                                                # still dissolve after gravity
+ *   node phone/autospin.js --keep=f,w            # work order 170 (issue #157): no rune of these types clears in ANY batch of the move, so they stay on the board (letters or
+ *                                                # names; also in the frame modes). Strict: each search obeys it and a miss starts the ladder. With --2-match a pair of a kept type
+ *                                                # is a clear too, and a plan that clears nothing is no plan. New runes that fall in from above are not known. Lines: KEEP=,
+ *                                                # KEEP_ROOM=first:N all:N (the most combos that the colour counts allow beside the kept types), KEEP_RESULT=kept f,w ok or
+ *                                                # MISS (ABORT=keep). By count, before any search: ABORT=keep-all (all six types), keep-too-few (no other type has runes for a
+ *                                                # combo), keep-count (a number of combos out of reach). ABORT=keep-conflict: a type that another option wants to clear;
+ *                                                # keep-unsupported: --rearrange. The mechanic targets and --shape-cells refuse it by its name.
  *   node phone/autospin.js --dissolve-later 5,0  # work order 86: the rune of this cell (a SHOCKED rune of an arena defender) must
  *                                                # dissolve in batch 2 or later, never in the first batch (repeatable, or x,y+x,y). Use it with
  *                                                # --first-wave-no X (the colour of the defender): batch 1 then holds no group of X. The route never
@@ -433,7 +440,7 @@ const fs = require('fs');
 const path = require('path');
 const badgeRunes = require('./badge-runes');   // work order 85: enhanced race runes (eye badge), the one reader of the kind race_badge
 const { DissolveLaterSearch, trackMarks, stallInfo } = require('./dissolve-later.js');
-const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, parseShieldRule, computeMaxTotalCombosBound, applyDragSwap } = require('../algorithm.js');
+const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, parseShieldRule, computeMaxTotalCombosBound, keepOk, applyDragSwap } = require('../algorithm.js');
 const { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads } = require('./parallel.js');
 
 const COLS = [90, 270, 450, 630, 810, 990];
@@ -2405,6 +2412,9 @@ const COMBO_POLICY = {
   'colour-shield': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   'clear-all': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   'start-end': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
+  // work order 170 (--keep): the rules of the wave FIRST (a plan at once), then the floor 5+ or the highest one that the counts allow (the line KEEP_ROOM of the first step), and a floor that is not met is
+  // followed by the lower ones that are still above the plan: beside kept runes 5 combos in the first batch are often too many. (With `plain` the floors used up the budget and one of 14 boards had no plan.)
+  'keep': {start: 'base', baseShare: 0.4, climbFrom: 5, lower: [4, 3, 2], climbShare: 0.5, climb: true, total: true},   // 30 boards, 400,000 states: a plan on each one, with 91 to 96 percent of the combos that the counts allow
   // work order 86 (--dissolve-later): ONE step with the whole budget; the search of phone/dissolve-later.js keeps the best plan by total combos itself
   'dissolve-later': {start: 'base', baseShare: 1, climb: false, total: false},
 };
@@ -2420,12 +2430,13 @@ function replayPlan(board, path, simOptions) {
 function policyKind(args) {
   const has = name => args.some(a => a === name || a.startsWith(name + '='));
   if (has('--dissolve-later')) return 'dissolve-later';   // work order 86: its own search ranks the plans (combos, then moves); no floor climb
+  if (has('--keep')) return 'keep';
   if (has('--clear-all')) return 'clear-all';
   if (has('--start') || has('--end')) return 'start-end';
   if (has('--first-wave-have') || has('--first-wave-no') || has('--first-wave-have-enhanced') || has('--shield-rule')) return 'colour-shield';
   return 'plain';
 }
-const POLICY_STEP_DOWN = /ABORT=(first-combos|total-combos|first-attr-combos|first-runes|clear-all|shield-rule|first-wave|start-end|no-route)|NOT_FOUND/;
+const POLICY_STEP_DOWN = /ABORT=(first-combos|total-combos|first-attr-combos|first-runes|clear-all|shield-rule|first-wave|start-end|no-route|keep )|NOT_FOUND/;   // (`keep ` is the search that broke the rule; keep-all and keep-too-few hold for every target)
 const policyBetter = (a, b) => b === null || a.combos > b.combos || (a.combos === b.combos && (a.first > b.first || (a.first === b.first && a.moves < b.moves)));
 async function runComboPolicy(args) {
   const flagList = args.filter(a => a.startsWith('--combo-policy'));
@@ -2452,7 +2463,8 @@ async function runComboPolicy(args) {
   const numArg = (name, def) => { const a = rest.find(x => x.startsWith(name + '=')); return a ? Number(a.slice(name.length + 1)) : def; };
   const totalStates = numArg('--search-states', DEFAULT_SEARCH_STATES), totalMs = numArg('--search-ms', DEFAULT_SEARCH_MS);
   const base = rest.filter(a => !a.startsWith('--search-states=') && !a.startsWith('--search-ms='));
-  const limit = numArg('--max-moves', null), ceiling = policyCeiling(limit);   // the plan floor is a TOTAL floor: it does not raise the first-batch ceiling (review 70 round 1, M3)
+  const limit = numArg('--max-moves', null);
+  let ceiling = policyCeiling(limit);   // the plan floor is a TOTAL floor: it does not raise the first-batch ceiling (review 70 round 1, M3)
   console.log(`[TOS] POLICY auto kind=${kind} start=${spec.start} climb=${spec.climb ? 'yes' : 'no'} total=${spec.total ? 'yes' : 'no'} floor ceiling=${ceiling}+${planFloor ? ` plan floor=${planFloor}` : ''} work budget ${totalStates} states${totalMs > 0 ? ` and ${totalMs} ms` : ', no time cap'}${limit ? `, route limit ${limit} moves` : ''}`);
   // A frame is read from stdin once; every step solves the same frame.
   const fsMod = require('fs'), realRead = fsMod.readFileSync;
@@ -2460,7 +2472,7 @@ async function runComboPolicy(args) {
   fsMod.readFileSync = function (p, ...more) { return p === 0 && frame ? frame : realRead.call(fsMod, p, ...more); };
   const realLog = console.log, realArgv = process.argv, realExit = process.exitCode;
   const started = Date.now();
-  let statesLeft = totalStates, best = null, last = null, count = 0, reachedFirst = 0, missed = Infinity, climbed = false;
+  let statesLeft = totalStates, best = null, last = null, count = 0, reachedFirst = 0, missed = Infinity, climbed = false, mostTotal = Infinity;
   // The total finisher keeps a quarter of the budget: a climb step that is not met costs its whole share, and must not use up what the last step needs.
   const keepStates = spec.total ? Math.floor(totalStates * 0.25) : 0, keepMs = spec.total && totalMs > 0 ? Math.floor(totalMs * 0.25) : 0;
   const attempt = async (flags, share, final = false, keep = false) => {
@@ -2496,6 +2508,8 @@ async function runComboPolicy(args) {
   const room = () => statesLeft > 0 && (totalMs <= 0 || Date.now() - started < totalMs);
   try {
     let r = spec.start === 'base' ? await attempt([], spec.baseShare ?? 0.3) : await attempt(floor(spec.start), 0.3);
+    const keepRoom = /\[TOS\] KEEP_ROOM=first:(\d+) all:(\d+)/.exec(r.text);   // work order 170: the most combos that the counts allow beside the kept types. No step asks for more
+    if (keepRoom) { ceiling = Math.min(ceiling, Number(keepRoom[1])); mostTotal = Number(keepRoom[2]); }
     if (!r.met && r.stepDown && spec.start !== 'base') missed = spec.start;   // (a start floor that was not met)
     for (const n of spec.down ?? []) { if (r.met || !r.stepDown || !room()) break; r = await attempt(floor(n), 0.5); if (!r.met && r.stepDown) missed = Math.min(missed, n); }
     if (!r.met && spec.start !== 'base' && r.stepDown && room()) r = await attempt([], 1, true);
@@ -2503,15 +2517,19 @@ async function runComboPolicy(args) {
     // Climb: the next floor is one above the highest first batch of any plan so far (not of the best plan: the best has the most TOTAL combos); a
     // floor that is not met ends the climb (the plan so far stays). A met floor gives first >= floor, so every step rises and the loop ends.
     while (best && spec.climb && room()) {
-      const n = climbed || !spec.climbFrom ? reachedFirst + 1 : spec.climbFrom;   // the first climb step of a constrained wave is the typed floor 5+, even when its own constraints gave a first batch of 5 (the 5+ plan can have more total combos)
+      let n = climbed || !spec.climbFrom ? reachedFirst + 1 : spec.climbFrom;   // the first climb step of a constrained wave is the typed floor 5+, even when its own constraints gave a first batch of 5 (the 5+ plan can have more total combos)
+      if (spec.lower) {   // work order 170: 5+ or what the counts allow; after a floor that was not met the next lower one that is above the plan
+        if (best.combos >= mostTotal) break;   // no plan has more combos
+        n = climbed && missed < Infinity ? spec.lower.find(f => f < missed && f > reachedFirst) ?? Infinity : climbed ? reachedFirst + 1 : Math.max(reachedFirst + 1, Math.min(n, ceiling));
+      }
       if (n > ceiling || n >= missed) break;   // a floor that was not met is not tried again, and no higher one is
       if (statesLeft - keepStates < 100000 || (totalMs > 0 && totalMs - (Date.now() - started) - keepMs < 300)) break;   // what is left belongs to the finisher
       const c = await attempt(floor(n), spec.climbShare ?? 0.5, false, true);
       climbed = true;
-      if (!c.met) break;
+      if (!c.met) { if (!spec.lower || !c.stepDown) break; missed = Math.min(missed, n); }
     }
     // Finish: the total count. A plan from this step only replaces the best one when it has more total combos (or as many and more first-batch combos).
-    if (best && spec.total && room() && statesLeft >= 250000) await attempt(['--total-combos=max', `--first-combos=${Math.max(1, reachedFirst)}+`], 0.6);   // review 70 round 2: the total step keeps the first batch that the climb reached (a first batch of 2 for 1 more total combo was the live finding on arena u1)
+    if (best && best.combos < mostTotal && spec.total && room() && statesLeft >= 250000) await attempt(['--total-combos=max', `--first-combos=${Math.max(1, reachedFirst)}+`], 0.6);   // review 70 round 2: the total step keeps the first batch that the climb reached (a first batch of 2 for 1 more total combo was the live finding on arena u1)
     // Review 70 round 2, M1: the step above keeps the first batch, so it can have fewer total combos than a plain total step. A plan with a total floor
     // (min_total_combos) that is still below its floor gets one more total step without the first-batch floor; the better plan stays.
     if (best && planFloor && best.combos < planFloor && spec.total && room() && statesLeft >= 100000) await attempt(['--total-combos=max'], 1, true);
@@ -2578,6 +2596,7 @@ async function mainSolve() {
       /^--(?:l-groups|squares|colour-runes)=[a-z0-9,]+$/.test(s) ||   // work order 75 (phone/mech-mode.js)
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms|total-combos|combo-policy|min-total-combos)=[a-z0-9+,]+$/.test(s) ||
       /^--2-match=(?:[wfgldh]|water|fire|wood|light|dark|heart)(?:,(?:[wfgldh]|water|fire|wood|light|dark|heart)){0,5}$/.test(s) || /^--2-match-when=(?:all|first|later)$/.test(s) ||   // work order 168: 2消, the colours that the team clears in twos, and in which batch
+      /^--keep=(?:[wfgldh]|water|fire|wood|light|dark|heart)(?:,(?:[wfgldh]|water|fire|wood|light|dark|heart)){0,5}$/.test(s) ||   // work order 170: the types that clear in no batch of the move
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
       /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced|no-end)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || /^--dissolve-later=[0-5],[0-4](?:\+[0-5],[0-4]){0,5}$/.test(s) || s === '--ladder')) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
@@ -3423,6 +3442,33 @@ async function mainSolve() {
       console.log('[TOS] FIRST_WAVE_NO=' + firstWaveNoTypes.map(t => TYPE_NAMES[t]).join(',')
         + ' (forbidden only in wave 1; cascades after gravity are allowed)');
     }
+    // Work order 170 (issue #157): --keep TYPES: no rune of these types clears in ANY batch of the move. Strict, for every batch that the plan knows; the runes that fall in from above
+    // are not known before the move. Set at EACH solve (a process can solve several times) and read by every search, every bound and the worker threads (BoardSimulator.keepTypes).
+    const keepTypes = parseRuneTypeList('--keep');
+    BoardSimulator.keepTypes = keepTypes;
+    const keepNames = keepTypes.map(t => TYPE_NAMES[t]).join(',');
+    if (process.argv.some(a => a === '--keep' || a.startsWith('--keep=')) && keepTypes.length === 0) throw new Error('--keep: name the types that stay, for example --keep=f,w');
+    /** True, with an ABORT line, when TYPES (what OPTION wants to clear) and the kept types share one. */
+    const keepClash = (option, types) => {
+      const both = types.filter(t => keepTypes.includes(t));
+      if (both.length > 0) console.log(`[TOS] ABORT=keep-conflict ${[...new Set(both)].map(t => TYPE_NAMES[t]).join(',')} cannot be both --keep and ${option} (no touch sent)`);
+      return both.length > 0;
+    };
+    if (keepTypes.length > 0) {
+      console.log(`[TOS] KEEP=${keepNames} (no rune of these types clears in any batch of this move; the runes that fall in from above are not known)`);
+      if (rearrangeMode) {
+        console.log('[TOS] ABORT=keep-unsupported --keep works for ONE drag only (not --rearrange) (no touch sent)');
+        return;
+      }
+      if (keepTypes.length === 6) {
+        console.log('[TOS] ABORT=keep-all all six types are kept (--keep), so no rune can clear in this move (no touch sent)');
+        return;
+      }
+      for (const t of keepTypes) for (let i = priorityCells.length - 1; i >= 0; i--) if (cells[priorityCells[i].y][priorityCells[i].x].type === t) priorityCells.splice(i, 1);   // an electric or iced rune that is kept is no first aim of the search
+      if (keepClash('--want-group', wantGroupType === null ? [] : [wantGroupType])) return;
+      if (keepClash('--dissolve-later (the marked rune must clear)', dissolveLaterCells.map(p => cells[p.y][p.x].type))) return;
+      if (keepClash('--shield-rule=clear_all (every shielded rune must clear)', shieldRule !== null && shieldRule.mode === 'clear_all' ? cells.flat().filter(c => c.shield && !c.frozen && !c.hurricane).map(c => c.type) : [])) return;
+    }
     // --clear-all TYPES: the first wave must dissolve EVERY rune of each
     // listed type. Accepts full names / letters / digits, comma-separated
     // (e.g. "heart", "h,w", "5,0"). STRICT semantics: the required count is
@@ -3436,6 +3482,7 @@ async function mainSolve() {
         + ' cannot be both --clear-all and --first-wave-no in wave 1 (no touch sent)');
       return;
     }
+    if (keepClash('--clear-all', clearTypes)) return;
     const noSolveClear = clearTypes.filter(t => noSolvableTypes.includes(t));
     if (noSolveClear.length > 0) {
       console.log('[TOS] ABORT=no-solvable-conflict ' + noSolveClear.map(t => TYPE_NAMES[t]).join(',')
@@ -3499,6 +3546,7 @@ async function mainSolve() {
         + ' cannot be both --first-wave-have and --first-wave-no in wave 1 (no touch sent)');
       return;
     }
+    if (keepClash('--first-wave-have', firstWaveHaveTypes) || keepClash('--first-wave-have-enhanced', firstWaveHaveEnhancedTypes)) return;
     const haveNoSolveConflict = firstWaveHaveTypes.filter(t => noSolvableTypes.includes(t));
     if (haveNoSolveConflict.length > 0) {
       console.log('[TOS] ABORT=no-solvable-conflict ' + haveNoSolveConflict.map(t => TYPE_NAMES[t]).join(',')
@@ -3603,7 +3651,7 @@ async function mainSolve() {
     if (minFirstAttr > 0) {
       let maxAttr = 0;
       for (const t of [0, 1, 2, 3, 4]) {
-        if (noSolvableTypes.includes(t) || firstWaveNoTypes.includes(t)) continue;
+        if (noSolvableTypes.includes(t) || firstWaveNoTypes.includes(t) || keepTypes.includes(t)) continue;
         const usableCells = cells.flat().filter(c => c.type === t && !c.frozen && !c.hurricane && !c.curse && !(shieldRule !== null && shieldRule.mode === 'clear_none' && c.shield));   // work order 74: see the first-wave-have gate
         const shieldN = shieldRule === null ? usableCells.filter(c => c.shield).length : 0;
         const dissolvable = usableCells.length - (shieldN > 0 ? 1 : 0);
@@ -3612,6 +3660,24 @@ async function mainSolve() {
       console.log(`[TOS] FIRST_ATTR_COMBOS_TARGET=${exactAttrMode ? '' : '>='}${minFirstAttr} (attribute=non-Heart groups; max constructible on this board=${maxAttr})`);
       if (maxAttr < minFirstAttr) {
         console.log(`[TOS] ABORT=first-attr-combos-infeasible only ${maxAttr} attribute combo(s) constructible this round (no touch sent)`);
+        return;
+      }
+    }
+    // Work order 170 (--keep): what counting says before any search. A drag adds no rune, and each combo takes 3 runes of ONE type that is not kept (2 with 2消), so these are proofs: a rune
+    // that is counted although it cannot clear (a sealed column, a shield) only makes the limit larger. Nothing else may call "no plan" a proof beside --keep (TargetPlanner.noTarget).
+    if (keepTypes.length > 0) {
+      const allowed = (batch, more) => computeMaxTotalCombosBound(board, { twoMatch: batch === 1 ? firstTwos : twoMatch, noSolvableTypes: [...noSolvableTypes, ...keepTypes, ...more] });
+      const free = (count, more) => TYPE_NAMES.map((name, t) => [name, t]).filter(([, t]) => ![...noSolvableTypes, ...keepTypes, ...more].includes(t)).map(([name, t]) => `${name}:${count.counts[t]}`).join(' ') || 'no type is left';
+      const first = allowed(1, firstWaveNoTypes), whole = allowed(0, []);
+      if (convertType === null) console.log(`[TOS] KEEP_ROOM=first:${first.bound} all:${whole.bound} (the most combos that the colour counts allow beside the kept types)`);
+      if (convertType === null && first.bound === 0) {
+        console.log(`[TOS] ABORT=keep-too-few beside the kept ${keepNames} no type has runes enough for a combo of the first batch: ${free(first, firstWaveNoTypes)} (a combo takes ${firstTwos ? '2 or 3' : '3'} runes of one type) (no touch sent)`);
+        return;
+      }
+      for (const [need, exact, limit, more, where] of [[minFirstArg, exactMode, first, firstWaveNoTypes, 'in the first batch'], [minTotalArg, exactTotalMode, whole, [], 'in all batches']]) {
+        if (convertType !== null || need <= limit.bound) continue;
+        console.log(`[TOS] NOT_FOUND by count: beside the kept ${keepNames} the colour counts allow at most ${limit.bound} combos ${where} (${free(limit, more)}): ${need} is out of reach on this board (a wider search cannot change this)`);
+        console.log(`[TOS] ABORT=keep-count at most ${limit.bound} combo(s) ${where} beside the kept ${keepNames}, required ${exact ? 'exactly ' : '>='}${need} (no touch sent)`);
         return;
       }
     }
@@ -3967,6 +4033,9 @@ async function mainSolve() {
     const dissolveLaterSimOptions = { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes };
     const dissolveLaterMissed = (s = sol) => dissolveLaterCells.length > 0 && !trackMarks(s.board, dissolveLaterCells, dissolveLaterSimOptions).batchOf.every(b => b >= 2);
 
+    // Work order 170 (--keep): judged on the board that the plan leaves, through every batch, by the simulator and not by the claim of the search. A plan that clears nothing is no plan either.
+    const keepMissed = (s = sol) => keepTypes.length > 0 && !keepOk(BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes }), keepTypes);
+
     const shieldRuleMissed = (s = sol) => {
       if (shieldRule === null) return false;
       return !shieldRuleOk(BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null }));
@@ -3986,7 +4055,10 @@ async function mainSolve() {
     // result stands as-is (same "no dedicated planner yet" scope decision
     // documented on wantGroupType).
     // Work order 61: the planner builds target boards from plain colours and knows no enhanced identity: it never runs with the enhanced demand.
-    if (!rearrangeMode && !maxMode && dissolveLaterCells.length === 0 && minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && ((minFirstArg > 0 && missesTarget()) || attrMissesTarget() || clearAllMissed() || firstWaveNoMissed() || firstWaveHaveMissed())) {
+    // Work order 170: beside --keep a number of combos goes to the ladder at once: its beams come first there and the planner after them. (30 boards, 400,000 states, one to three kept types: with the planner
+    // here 5.7, 4.7 and 3.5 combos, without it 6.0, 5.0 and 3.8, for 70 percent of the work.) A clear-all or a must-clear needs the lines of the planner, so there it stays.
+    const beamsFirst = keepTypes.length > 0 && clearTypes.length === 0 && firstWaveHaveTypes.length === 0;
+    if (!beamsFirst && !rearrangeMode && !maxMode && dissolveLaterCells.length === 0 && minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && ((minFirstArg > 0 && missesTarget()) || attrMissesTarget() || clearAllMissed() || firstWaveNoMissed() || firstWaveHaveMissed())) {
       // plannerBeam is a CEILING: solveClearAllParallel escalates internally
       // (300 -> 2000 -> 8000 -> ... up to this value), so it stays fast on
       // easy/no-pin cases (routes at 300) while still succeeding on a
@@ -4018,6 +4090,7 @@ async function mainSolve() {
         console.log('[TOS] PLANNER=failed reason=' + planned.reason + (planned.reason === 'routing-failed'
           ? ` (targets exist; escalated routing up to beam=${plannerBeam} maxPath=${plannerMaxPath} (${planned.targetsTried} target-attempts total); ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : planned.reason === 'no-target-of-threes' ? ` (the planner lays lines of three, and a colour clears in twos here: this proves nothing; ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
+          : planned.reason === 'no-target-beside-kept' ? ` (the planner laid no target beside the kept runes; it looks at a part of the places only: this proves nothing; ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : ' (demand provably impossible on this board)'));
       }
     }
@@ -4036,6 +4109,7 @@ async function mainSolve() {
       if (minFirstRunes > 0 && (exactRunesMode ? s.firstRunes !== minFirstRunes : s.firstRunes < minFirstRunes)) why.push('first-runes');
       if (clearAllMissed(s)) why.push('clear-all');
       if (firstWaveNoMissed(s)) why.push('first-wave-no');
+      if (keepMissed(s)) why.push('keep');
       if (dissolveLaterMissed(s)) why.push('dissolve-later');
       if (firstWaveHaveMissed(s)) why.push('first-wave-have');
       if (firstWaveHaveEnhancedMissed(s)) why.push('first-wave-have-enhanced');
@@ -4511,6 +4585,15 @@ async function mainSolve() {
       if (hit.length > 0) {
         console.log('[TOS] ABORT=first-wave-no ' + hit.map(o => `${TYPE_NAMES[o.t]}=${o.n}`).join(',')
           + ` dissolved in wave 1 (no touch sent; ${retryHint})`);
+        return;
+      }
+    }
+
+    if (keepTypes.length > 0) {
+      const lost = keepTypes.map(t => ({ t, n: afterSim.totalClearedByType[t] })).filter(o => o.n > 0);
+      console.log(`[TOS] KEEP_RESULT=kept ${keepTypes.map(t => TYPE_LETTERS[t]).join(',')} ${keepMissed() ? 'MISS' : 'ok'}`);
+      if (keepMissed()) {
+        console.log(`[TOS] ABORT=keep ${lost.length ? lost.map(o => `${TYPE_NAMES[o.t]}=${o.n}`).join(',') + ' would clear in this move' : 'nothing clears in this move'} (no touch sent; ${retryHint})`);
         return;
       }
     }

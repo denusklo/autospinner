@@ -1,4 +1,4 @@
-"""Work order 168: the combos of a finished plan, counted again by the rule of the game. No code of the solver, no picture, no device.
+"""Work orders 168 and 170: the combos of a finished plan, and what clears in it, counted again by the rule of the game. No code of the solver, no picture, no device.
 
 The rule: runes of one colour that stand in a line of three or more, in a row or in a column, clear. For a colour of 2消 (the team clears it in twos: `--2-match`) a line of TWO is enough. Lines of one
 colour that touch are ONE combo. All of them clear at once: that is a batch. Then the runes above fall, and what stands in a line now is the next batch, until nothing does. Runes that fall in from
@@ -6,6 +6,7 @@ above are not counted: nobody knows them before the move. A frozen rune moves an
 2消 has three kinds (`--2-match-when`): in every batch (`all`), in the first batch only (`first`), or in every batch but the first (`later`). In the other batches the colour needs three, as each colour.
 
 `check` holds a plan log against this count: spin_one.py asks it before a plan with 2消 goes on, because what the solver counts as a clear decides what is played.
+`keeps` does it for a wave that KEEPS colours (work order 170, `--keep`): no rune of them clears in any batch of the plan, and the move clears something.
 """
 from collections import namedtuple
 import re
@@ -13,7 +14,7 @@ import re
 LETTER = {'Water': 'w', 'Fire': 'f', 'Wood': 'g', 'Light': 'l', 'Dark': 'd', 'Heart': 'h'}
 FROZEN = '#'   # a rune without a colour: it can stand in no line
 KINDS = ('all', 'first', 'later')
-Batch = namedtuple('Batch', 'combos cells')
+Batch = namedtuple('Batch', 'combos cells colours')   # colours: the letters of the runes that clear in it
 
 
 def letters(value):
@@ -31,6 +32,12 @@ def kind(text):
     """In which batches the colours of `twos` clear in twos, by the plan log TEXT (its line TWO_MATCH_WHEN=; without it: in all)."""
     said = re.search(r'^\[TOS\] TWO_MATCH_WHEN=(\w+)', text or '', re.M)
     return said[1] if said else 'all'
+
+
+def kept(text):
+    """The colours that the plan log TEXT keeps on the board (its line KEEP=, work order 170), as letters; '' without that line."""
+    said = re.search(r'^\[TOS\] KEEP=([A-Za-z,]+)', text or '', re.M)
+    return letters(said[1]) if said else ''
 
 
 def twos_in(batch, two, when='all'):
@@ -80,7 +87,7 @@ def batches(board, two='', still=(), when='all'):
         cells = in_line(board, twos_in(len(out) + 1, two, when), still)
         if not cells:
             return out
-        out.append(Batch(combos(board, cells), cells))
+        out.append(Batch(combos(board, cells), cells, ''.join(sorted({board[cell] for cell in cells}))))
         for x in range(6):
             stay = [board[x, y] for y in range(4, -1, -1) if (x, y) in board and (x, y) not in cells]
             for y in range(5):
@@ -120,13 +127,18 @@ def check(text, want, when='all'):
     finger leaves, the cells and the combos of the first batch, the combos of all batches. A line that is missing, or a rune that this count does not know, is a difference as well."""
     if (set(twos(text)), kind(text)) != (set(want), when):
         return f'the solver counted with 2消 for {_name(twos(text), kind(text))}, and the wave asks for {_name(want, when)}'
+    return _counted(text, want, when)[0]
+
+
+def _counted(text, want, when):
+    """(what `check` says about the numbers of the plan of the log TEXT, or None; the batches of this count, or None when they cannot be counted)."""
     start, after = _rows(text, 'BOARD_ROW'), _rows(text, 'BOARD_AFTER_ROW')
     path, first, solve = (re.search(rf'^\[TOS\] {name}(.*)$', text, re.M) for name in ('PATH=', 'FIRST_WAVE_CLEARED=', 'SOLVE '))
     if None in (start, after, path, first, solve):
-        return 'the plan log is not complete'
+        return 'the plan log is not complete', None
     counts = dict(re.findall(r'\b(first|combos)=(\d+)', solve[1]))
     if set(counts) != {'first', 'combos'}:
-        return 'the plan log does not say its combos'
+        return 'the plan log does not say its combos', None
     sealed, dead = re.search(r'^\[TOS\] SEALED_COLS=\[([0-5,]*)\]', text, re.M), re.search(r'^\[TOS\] NO_SOLVABLE=([A-Za-z,]+)', text, re.M)
     still, dead = {int(c) for c in re.findall(r'\d', sealed[1])} if sealed else set(), letters(dead[1]) if dead else ''
     boards = []
@@ -134,17 +146,35 @@ def check(text, want, when='all'):
         board = {cell: _letter(token) for cell, token in rows.items()}
         unknown = [f'{x},{y}:{rows[x, y]}' for (x, y), letter in board.items() if letter is None]
         if unknown:
-            return 'runes that the second count does not know: ' + ' '.join(unknown)
+            return 'runes that the second count does not know: ' + ' '.join(unknown), None
         boards.append(board)
     cells = lambda found: [tuple(map(int, cell.split(','))) for cell in found.split()]   # noqa: E731
     here = moved(boards[0], cells(path[1]))
     if here != boards[1]:
-        return 'the path leaves another board than the plan says: ' + ' '.join(f'{x},{y}' for x, y in sorted(here) if here[x, y] != boards[1][x, y])
+        return 'the path leaves another board than the plan says: ' + ' '.join(f'{x},{y}' for x, y in sorted(here) if here[x, y] != boards[1][x, y]), None
     found = batches({cell: FROZEN if letter in dead else letter for cell, letter in here.items()}, want, still, when)
     mine = found[0].cells if found else set()
     if mine != set(cells(first[1])):
-        return 'the first batch clears other cells: ' + ' '.join(f'{x},{y}' for x, y in sorted(mine ^ set(cells(first[1]))))
+        return 'the first batch clears other cells: ' + ' '.join(f'{x},{y}' for x, y in sorted(mine ^ set(cells(first[1])))), found
     for name, count, said in (('the first batch', found[0].combos if found else 0, counts['first']), ('all batches', sum(batch.combos for batch in found), counts['combos'])):
         if count != int(said):
-            return f'{name}: {count} combos by the second count, {said} in the plan'
-    return None
+            return f'{name}: {count} combos by the second count, {said} in the plan', found
+    return None, found
+
+
+def keeps(text, keep, want='', when='all', first_only=False):
+    """Work order 170: None when the plan of the log TEXT keeps every rune of the colours KEEP (letters), by this count, else one line. The solver must have been asked for exactly these colours, the
+    numbers of the plan must be the ones of this count (as `check`; WANT and WHEN: 2消 of the wave, where a pair is a clear too), no kept colour clears in any batch, and the move clears something.
+    FIRST_ONLY: under the green grid only the first batch clears, so the solver was asked for the first batch (its line FIRST_WAVE_NO=), and this count looks at that batch."""
+    asked = kept(text) if not first_only else letters((re.search(r'^\[TOS\] FIRST_WAVE_NO=([A-Za-z,]+)', text or '', re.M) or [None, ''])[1])
+    if not (set(asked) == set(keep) or first_only and set(asked) >= set(keep)):
+        return f'the solver was asked to keep {_name(asked, "all")}, and the wave keeps {_name(keep, "all")}'
+    problem = check(text, want, when)
+    if problem:
+        return problem
+    found = _counted(text, want, when)[1][:1 if first_only else None]
+    for number, batch in enumerate(found, 1):
+        lost = set(keep) & set(batch.colours)
+        if lost:
+            return f'batch {number} clears runes that must stay: {_name("".join(lost), "all")}'
+    return None if found else 'the move clears nothing'

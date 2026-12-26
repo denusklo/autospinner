@@ -49,6 +49,7 @@ TOOLS = _by_code({
     'A list on the PC has a fault. Play this wave by hand.': 'defenders',
     'The path is too long for the move time. Plan again.': 'route_too_slow max_moves_exceeded max_path_exceeded',
     'The PC counted the combos of this path two times, and the counts differ. Plan again.': 'two_match_count',   # work order 168 (spin_one.py): a plan with 2消
+    'The second count of this path does not keep the runes that you keep. Plan again.': 'keep_count',   # work order 170 (spin_one.py): a plan with --keep
     'The answer of the search is not complete. Plan again.': 'missing_final_dry_marker missing_or_ambiguous_total_combos total_combos_below_minimum',
     # The loop of turn.py: the service does not run it. They have a text all the same, because they are names of the same tool.
     'The game is not on a still battle screen. Look at the game.':
@@ -156,6 +157,13 @@ PROOFS = (
     (rf'ABORT=first-wave-have-enhanced-impossible no enhanced {_COLOUR} rune', lambda m: f'Must clear enhanced {m[1]} is not possible: the PC sees no such rune. {TAP_RULES}'),
     (rf'ABORT=first-wave-have-enhanced-impossible only (\d+) {_COLOUR} runes', lambda m: f'Must clear enhanced {m[2]} is not possible: the board has {_runes(m[1], m[2])}. {TAP_RULES}'),
     (r'ABORT=first-attr-combos-infeasible only (\d+) attribute', lambda m: f'So many non-Heart combos are not possible: with these rules {m[1]} at most. {TAP_RULES}'),
+    # work order 170: the rune types that stay on the board (`Never clear`)
+    (r'ABORT=keep-all ', lambda m: f'No path: you keep all six types, so no rune can clear. {TAP_RULES}'),
+    (r'ABORT=keep-too-few ', lambda m: f'No path: the runes that you do not keep are too few for a combo. {TAP_RULES}'),
+    (r'ABORT=keep-count at most (\d+) combo\(s\) (in the first batch|in all batches)', lambda m: f'With the kept runes only {m[1]} combo{"" if m[1] == "1" else "s"}{" in the 1st batch" if "first" in m[2] else ""} are possible at most. {TAP_RULES}' if m[1] != '1'
+     else f'With the kept runes only 1 combo{" in the 1st batch" if "first" in m[2] else ""} is possible. {TAP_RULES}'),
+    (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --keep and --shield-rule', lambda m: f'Shielded {m[1].replace(",", ", ")} runes must clear, and you keep them. {TAP_RULES}'),
+    (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both', lambda m: f'{m[1].replace(",", ", ")} cannot stay and clear in one move. {TAP_RULES}'),   # a call of before (the panel does not let the user mark the two)
     (r'ABORT=total-combos-infeasible at most (\d+) combo', lambda m: f'So many combos are not possible: this board can make {m[1]} at most. {TAP_RULES}'),
     (r'ABORT=mech-not-found count: .*?: at most (\d+) group\(s\) of 5 runes', lambda m: f'This board has runes for {m[1]} L shape{"" if m[1] == "1" else "s"} at most.' if m[1] != '0' else 'This board has runes for no L shape: it needs five of one colour.'),
     (r'ABORT=mech-not-found no configuration of (\d) separate', lambda m: f'No path makes {m[1]} L shape{"" if m[1] == "1" else "s"} on this board.'),

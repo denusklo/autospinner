@@ -967,7 +967,7 @@ class Bridge:
     def _sources(self, s, search, merged, own):
         """Every option that the solver got, and where it came from."""
         team = team_profile.solver_flags(team_profile.for_tools(s.team, False)) if s.team else {}
-        own, merged = rules.typed(own), rules.typed(merged)   # (work order 168: the options as the solver has them)
+        own, merged = rules.demands(own), rules.demands(merged)   # (work order 168: the options as the solver has them; work order 170: a kept colour is `--first-wave-no` for it under the green grid)
         out = []
         for option in self.seam.pool.last_search or []:
             key, _, value = option.partition('=')

@@ -185,7 +185,7 @@ RULE_LINE = re.compile(r'^\[TOS\] (?!TOUCH_)([A-Z_]*_(?:RESULT|TARGET))=', re.M)
 OTHER_RULE_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'PUZZLE_PLAN')   # plan lines that name a first-batch demand without a RESULT or TARGET suffix (review 104, Low); TOUCH_GROUPS is left out: m390 is a touch plan
 
 
-EVERY_BATCH_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'AVOID_CLEAR_RESULT', 'RESERVE_RESULT', 'TWO_MATCH')   # demands about EVERY batch (review 104 round 2, Low 1): the window test sees the first batch only
+EVERY_BATCH_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'AVOID_CLEAR_RESULT', 'RESERVE_RESULT', 'TWO_MATCH', 'KEEP_RESULT')   # demands about EVERY batch (review 104 round 2, Low 1): the window test sees the first batch only
 
 
 def every_batch_lines(plan_text):

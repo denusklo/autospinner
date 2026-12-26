@@ -25,12 +25,13 @@
 
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const os = require('os');
-const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, applyDragSwap, solveMaxFirstCombos, computeMaxFirstCombosBound, FROZEN, SHIELD_BASE, CURSE_BASE, baseType, ExactRunesSearch } = require('../algorithm.js');
+const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, applyDragSwap, solveMaxFirstCombos, computeMaxFirstCombosBound, FROZEN, SHIELD_BASE, CURSE_BASE, baseType, ExactRunesSearch, keepOk } = require('../algorithm.js');
 
 // Work order 74: the shield rule (BoardSimulator.shieldRule) is a process-wide setting. A worker is a new isolate with its own copy of
 // algorithm.js, so the driver hands the rule over in workerData and the worker sets it before it builds any solver.
 if (!isMainThread && workerData && workerData.shieldRule !== undefined) BoardSimulator.shieldRule = workerData.shieldRule;
 if (!isMainThread && workerData && workerData.twoMatchWhen !== undefined) BoardSimulator.twoMatchWhen = workerData.twoMatchWhen;   // work order 168 (2消): the same for the batches in which two runes are enough
+if (!isMainThread && workerData && workerData.keepTypes !== undefined) BoardSimulator.keepTypes = workerData.keepTypes;   // work order 170 (--keep): the same for the colours that may clear in no batch
 
 /**
  * Work order 134 (issue #85): the SPLIT and the THREADS are two numbers.
@@ -116,7 +117,7 @@ function qualifies(sol, options, clearTypeTotals) {
   for (const t of options.firstWaveHaveEnhancedTypes ?? []) {
     if (((sol.firstEnhancedByType ?? [])[t] ?? 0) === 0) return false;
   }
-  if (!shieldClearAllOk(sol, options)) return false;
+  if (!shieldClearAllOk(sol, options) || !keptOk(sol, options)) return false;
   const wantType = options.wantGroupType ?? null;
   if (wantType !== null) {
     // Best-effort target — sol.firstClearedByType only
@@ -145,11 +146,18 @@ function shieldClearAllOk(sol, options) {
   return sim.shieldFirstOk;
 }
 
+// Work order 170 (--keep): no rune of a kept colour clears in any batch. Derived again from the final board of the solution, as the rule above.
+function keptOk(sol, options) {
+  const types = options.keepTypes ?? BoardSimulator.keepTypes;
+  return types.length === 0 || keepOk(BoardSimulator.resolve(sol.board, { sealedColumns: options.sealedColumns, flags: options.flags, twoMatch: options.twoMatch, noSolvableTypes: options.noSolvableTypes }), types);
+}
+
 function hasDemands(options) {
   return (options.minFirstCombos ?? 0) > 0 || (options.minTotalCombos ?? 0) > 0 || (options.minFirstAttrCombos ?? 0) > 0
     || (options.minFirstRunes ?? 0) > 0
     || (options.clearTypes ?? []).length > 0 || (options.firstWaveNoTypes ?? []).length > 0
     || (options.firstWaveHaveTypes ?? []).length > 0 || (options.firstWaveHaveEnhancedTypes ?? []).length > 0 || (options.wantGroupType ?? null) !== null
+    || (options.keepTypes ?? BoardSimulator.keepTypes).length > 0
     || (BoardSimulator.shieldRule && BoardSimulator.shieldRule.mode === 'clear_all');
 }
 
@@ -172,7 +180,7 @@ function hardDemandsSatisfied(sol, options, clearTypeTotals) {
   for (const t of clearTypes ?? []) {
     if (sol.firstClearedByType[t] < clearTypeTotals[t]) return false;
   }
-  if (!shieldClearAllOk(sol, options)) return false;
+  if (!shieldClearAllOk(sol, options) || !keptOk(sol, options)) return false;
   return true;
 }
 
@@ -199,7 +207,7 @@ function runWorker(payload) {
     // Bigger young generation: the beam allocates hard (children/paths/key
     // strings) and default scavenger sizing cost ~15% (measured with
     // --max-semi-space-size=64; workers only expose the resourceLimits knob).
-    const w = new Worker(__filename, { workerData: { ...payload, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen }, resourceLimits: { maxYoungGenerationSizeMb: 128 } });
+    const w = new Worker(__filename, { workerData: { ...payload, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes }, resourceLimits: { maxYoungGenerationSizeMb: 128 } });
     w.once('message', resolve);
     w.once('error', reject);
     w.once('exit', code => { if (code !== 0) reject(new Error(`solver worker exited with code ${code}`)); });
@@ -310,7 +318,7 @@ async function solveDoraParallel(board, options = {}, workers = defaultWorkers()
     if (!r || r.moves.length === 0) continue;
     const sol = reviveBoard(r);
     if (demands && qualifies(sol, opts, clearTypeTotals)) bestQualified = mergePick(bestQualified, sol);
-    else if (((opts.clearTypes ?? []).length > 0 || (opts.firstWaveNoTypes ?? []).length > 0 || (opts.firstWaveHaveTypes ?? []).length > 0 || (opts.firstWaveHaveEnhancedTypes ?? []).length > 0)
+    else if (((opts.clearTypes ?? []).length > 0 || (opts.firstWaveNoTypes ?? []).length > 0 || (opts.firstWaveHaveTypes ?? []).length > 0 || (opts.firstWaveHaveEnhancedTypes ?? []).length > 0 || (opts.keepTypes ?? BoardSimulator.keepTypes).length > 0)
         && hardDemandsSatisfied(sol, opts, clearTypeTotals)) {
       bestHardOnly = mergePick(bestHardOnly, sol);
     } else best = mergePick(best, sol);
@@ -528,7 +536,7 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
   const K = Math.min(workers, remaining.length);   // the split: only the label of the engine line (work order 134)
   const threads = threadsFor(K);
   const pool = lanePool(threads, () => new Worker(__filename, {
-    workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen },
+    workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes },
     resourceLimits: { maxYoungGenerationSizeMb: 128 },
   }));
   const stop = pool.stop;
@@ -813,7 +821,7 @@ async function solveHaveParallel(board, plannerOptions = {}, workers = defaultWo
   const opts = plainOptions(plannerOptions);
   const planner = new TargetPlanner(board, opts);
   const targets = planner.planHaveTargets();
-  if (targets.length === 0) return { solution: null, reason: 'no-feasible-target', targetsTried: 0 };
+  if (targets.length === 0) return { solution: null, reason: planner.noLine(), targetsTried: 0 };
   const budget = Math.max(planner.maxTargets, 30);
   const capped = targets.slice(0, budget);
 

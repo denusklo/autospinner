@@ -1227,7 +1227,7 @@ class WaveRules(Http):
         self.assertLess(len(json.dumps(health)), 1000)   # the limit of `Test connection` in the app
         found = self.app.get('options')
         self.assertEqual((found['service'], found['protocol'], found['options']), ('bridge', 1, options.listing('full')))
-        self.assertEqual([entry['id'] for entry in found['options']['wave']], ['--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--2-match',
+        self.assertEqual([entry['id'] for entry in found['options']['wave']], ['--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--clear-all', '--2-match',
                                                                                     '--shield-rule', '--l-groups', '--overlay', '--move-time-ms'])
         for path in ('/v1/options', '/v1/health'):   # the token, as every call
             self.app.http.request('GET', path)
@@ -1298,7 +1298,7 @@ class WaveRules(Http):
                 ('a good rule and a bad one', {'--2-match': 'h', '--shield-rule': 'keep:1'}, '--shield-rule', titled('--shield-rule')),
                 ('two choices that the solver refuses together, and the list cannot say it', {'--first-combos': 'max', '--total-combos': '6+'}, '--first-combos', "'Try most' goes without a rule for 'Combos, whole move'."),
                 ('L shapes beside another rule', {'--l-groups': '3', '--clear-all': 'd'}, '--l-groups', 'L shapes go alone: clear the other rules first.'),
-                ('a set in another order', {'--clear-all': 'f,w'}, '--clear-all', titled('--clear-all')), ('a pair of not_together', {'--first-wave-have': 'w,f', '--first-wave-no': 'f'}, '--first-wave-have', "One colour cannot be 'must clear' and 'never' in the first batch.")):
+                ('a set in another order', {'--clear-all': 'f,w'}, '--clear-all', titled('--clear-all')), ('a rule that had a row before work order 170', {'--first-wave-no': 'f'}, '--first-wave-no', general), ('a pair of not_together', {'--first-wave-have': 'w,f', '--keep': 'f'}, '--first-wave-have', "One colour cannot be 'must clear' and 'never' in the first batch.")):
             with self.subTest(name):
                 answer = self.app.rules(flags)
                 refused = answer['refused']
@@ -1547,9 +1547,45 @@ class WaveRules(Http):
         self.assertEqual(self.app.confirm(plan['plan'], self.shot)['refused']['code'], 'auto_stopped')
         self.assertEqual(self.app.post('session/wave', dict(step='next', mode='preview'))['flags'], {})   # at Next wave it goes, as every rule does
 
+    def test_runes_that_stay_on_the_board(self):
+        """Work order 170 (issue #157, the row `Never clear`): `session/rules` brings the colours, the solver gets them as the options of spin.sh, and no batch of the route that the app would play clears one of them, by the
+        count of plan_replay.py on the board and the route of the answer. No new hold: auto-wave plays such a plan. All six colours: no path, at once, with the reason."""
+        import plan_replay
+        for flags, keep, solver, line in (({'--keep': 'l'}, 'l', {'--keep': 'l'}, 'keep: \u5149'), ({'--keep': 'f,g'}, 'fg', {'--keep': 'f,g'}, 'keep: \u706b\u6728'), ({'--keep': 'l,first'}, 'l', {'--first-wave-no': 'l'}, 'never 1st: \u5149'),
+                                          ({'--keep': 'h', '--2-match': 'w,h', '--total-combos': '4+'}, 'h', {'--keep': 'h', '--2-match': 'w,h', '--total-combos': '4+'}, 'total 4+ \u00b7 keep: \u5fc3 \u00b7 2\u6d88: \u6c34\u5fc3')):
+            with self.subTest(flags):
+                self.app.start()
+                if '--total-combos' in flags:   # (a value that the panel does not offer: the wave step of a call of before)
+                    self.app.post('session/wave', dict(step='same', flags=flags))
+                else:
+                    self.assertEqual(self.app.rules(flags)['flags'], flags)   # as it was sent: the app compares the two
+                plan = self.app.plan(self.shot())
+                self.assertEqual((plan['rules_now']['line'], {r['rule']: r['value'] for r in plan['rules'] if r['source'] == 'the user, this wave'}), (line, solver), plan)
+                board = plan_replay.moved({(x, y): c for y, row in enumerate(plan['board']) for x, c in enumerate(row)}, [tuple(map(int, c.split(','))) for c in plan['path']])
+                found = plan_replay.batches(board, 'wh' if '--2-match' in flags else '')
+                self.assertEqual(sum(b.combos for b in found), plan['combos'], plan)
+                self.assertFalse(set(keep) & set(''.join(b.colours for b in (found[:1] if 'first' in flags['--keep'] else found))), plan)
+                self.assertEqual((plan.get('first_live_kind'), plan['results'].get('KEEP_RESULT')), ('two_match' if '--2-match' in flags else None, None if 'first' in flags['--keep'] else f'kept {",".join(keep)} ok'), plan)
+                self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
+        for six in ('w,f,g,l,d,h', 'w,f,g,l,d,h,first'):   # nothing blocks the six marks, and the answer comes without a search
+            self.app.start()
+            self.assertEqual(self.app.rules({'--keep': six})['flags'], {'--keep': six})
+            answer = self.app.plan(self.shot())
+            self.assertEqual((answer['refused']['code'], answer['refused']['phone']), ('no_plan', 'No path: you keep all six types, so no rune can clear. Tap Rules.'), answer)
+            self.assertNotIn('LADDER', ''.join(p.read_text(encoding='utf-8') for p in self.session.folder.glob('t*.log')))
+        self.app.start()
+        self.app.rules({'--keep': 'l'})
+        with patch.object(seam.spin_one.plan_replay, 'keeps', return_value='batch 2 clears runes that must stay: Light'):   # the second count, before any touch
+            refused = self.app.plan(self.shot())['refused']
+        self.assertEqual((refused['code'], refused['phone']), ('keep_count', phone_texts.TOOLS['keep_count']), refused)
+        self.ruled({'--keep': 'l'})
+        plan = self.app.plan(self.shot())
+        self.assertEqual((plan.get('first_live_kind'), plan['auto']['may_continue']), (None, True), plan)
+        self.assertEqual(self.app.post('session/wave', dict(step='next', mode='preview'))['flags'], {})   # at Next wave it goes, as every rule does
+
     def test_as_many_combos_as_possible_is_never_to_check(self):
         """Work order 158, the owner's battle of 2026-12-26: `total most` alone, a sign (the HP bar ended), and Auto goes on after the wave step, as with a plain wave. With one more rule: `rules_check`."""
-        for flags, line, open_ in (({'--total-combos': 'max'}, 'total most', False), ({'--total-combos': 'max', '--first-wave-no': 'f'}, 'total most \u00b7 never: \u706b', True)):
+        for flags, line, open_ in (({'--total-combos': 'max'}, 'total most', False), ({'--total-combos': 'max', '--keep': 'f'}, 'total most \u00b7 keep: \u706b', True)):
             with self.subTest(line):
                 self.ruled(flags)
                 plan = self.go(self.shot(), self.shot())
@@ -1607,7 +1643,7 @@ class WaveRules(Http):
         """`rules` = `rules_now` = {line, open} in a session start, a wave step, `session/rules` and a result; a plan answer keeps its long list `rules` and has `rules_now`. The calls of before take
         what they took: a pair that `session/rules` refuses, a flag that the list does not offer."""
         old = {'--first-wave-have': 'f', '--first-wave-no': 'f', '--beam': '800'}
-        now = dict(line='must: \u706b \u00b7 never: \u706b \u00b7 other: 1', open=False)
+        now = dict(line='must: \u706b \u00b7 never 1st: \u706b \u00b7 other: 1', open=False)   # (work order 170: `--first-wave-no` has no row, and its own words all the same)
         started = self.app.post('session/start', dict(mode='preview', flags=old))
         self.assertEqual((started['rules'], started['rules_now']), (now, now), started)
         self.app.session = started['session']

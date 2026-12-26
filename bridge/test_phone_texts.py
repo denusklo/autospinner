@@ -194,19 +194,30 @@ class Texts(unittest.TestCase):
             'Must clear is not possible: only 2 Fire, 1 Dark can clear (2 or 3 needed). Tap Rules.': (['--first-wave-have=l,f,d', '--2-match=d'], two.replace('d', 'g', 1)),
             'So many combos are not possible: this board can make 9 at most. Tap Rules.': (['--total-combos=10+', '--2-match=f,d'], two),
             'No-entry sign: Water cannot clear in twos now. Tap Rules.': (['--2-match=w,h', '--no-solvable=w'], one),
+            # work order 170: the runes that stay on the board
+            'No path: you keep all six types, so no rune can clear. Tap Rules.': (['--keep=w,f,g,l,d,h', '--first-combos=5+'], one),
+            'No path: you keep all six types, so no rune can clear. Tap Rules. ': (['--keep=w,f,g,l,d,h', '--combo-policy=auto'], one),
+            'No path: the runes that you do not keep are too few for a combo. Tap Rules.': (['--keep=w,f,g,l,h'], one),
+            'With the kept runes only 6 combos in the 1st batch are possible at most. Tap Rules.': (['--keep=l', '--first-combos=7+'], one.replace('l l/h', 'w w/h')),
+            'With the kept runes only 1 combo in the 1st batch is possible. Tap Rules.': (['--keep=l,g,h,w', '--first-combos=2'], one),
+            'With the kept runes only 5 combos are possible at most. Tap Rules.': (['--keep=l', '--total-combos=8+'], one),
+            'Shielded Light runes must clear, and you keep them. Tap Rules.': (['--keep=l', '--shield-rule=clear_all'], one.replace('l l/h g', 'l+ l+/h g')),
+            'Light cannot stay and clear in one move. Tap Rules.': (['--keep=l,f', '--clear-all=l'], one),
+            'So many non-Heart combos are not possible: with these rules 4 at most. Tap Rules.': (['--first-attr-combos=5+', '--keep=l'], one),
         }
         for phone, (flags, rows) in cases.items():
             with self.subTest(phone):
                 answer = refused(flags, rows)
                 self.assertEqual((answer['code'], answer['phone'], len(phone) <= 90), ('no_plan', phone.strip(), True), answer)
         self.assertEqual(refused(['--first-combos=9+', '--max-moves=4'], one)['phone'], core.PHONE['no_plan'])   # a search that found nothing is no proof: the text of before
+        self.assertEqual(refused(['--keep=w,g,l,d,h', '--max-moves=1'], one)['phone'], core.PHONE['no_plan'])   # work order 170: nor beside kept runes
         self.assertEqual(core.PHONE['no_plan'], 'No path meets the rules of this wave.')   # the copy of the app
 
     def test_every_proof_of_the_solver_has_its_words(self):
         """A new line `X_INFEASIBLE=` or `ABORT=x-infeasible`, `-impossible`, `-too-few` in autospin.js fails here until phone_texts.PROOFS has a text for it, or this list says why it needs none."""
         source = (seam.ROOT / 'phone' / 'autospin.js').read_text(encoding='utf-8')
         found = set(re.findall(r'\b([A-Z_]+_INFEASIBLE)=', source)) | set(re.findall(r'ABORT=([a-z-]+-(?:infeasible|impossible|too-few))\b', source))
-        said = {'CLEAR_ALL_INFEASIBLE', 'FIRST_WAVE_HAVE_INFEASIBLE', 'first-wave-have-too-few', 'first-wave-have-enhanced-impossible', 'first-attr-combos-infeasible', 'total-combos-infeasible', 'shield-rule-keep-impossible'}   # (the L shapes are in mech-search.js: `mech-not-found`)
+        said = {'CLEAR_ALL_INFEASIBLE', 'FIRST_WAVE_HAVE_INFEASIBLE', 'first-wave-have-too-few', 'first-wave-have-enhanced-impossible', 'first-attr-combos-infeasible', 'total-combos-infeasible', 'shield-rule-keep-impossible', 'keep-too-few'}   # (the L shapes are in mech-search.js: `mech-not-found`)
         self.assertEqual({name for name in said if not any(name in pattern for pattern, _ in phone_texts.PROOFS)}, set())
         self.assertEqual(found - said, {'clear-all-infeasible', 'first-wave-have-infeasible'})   # each stands behind its *_INFEASIBLE line, and the tools take the first line
 
@@ -220,6 +231,8 @@ class Texts(unittest.TestCase):
                     self.assertLessEqual(len(phone), 90, phone)
                     self.assertTrue(phone.endswith(' Tap Rules.') and (n > 3 or all(c in phone for c in some)), phone)
             self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=no-solvable-conflict {",".join(colours[:n])} cannot be both --2-match and --no-solvable (no touch sent)')), 90)
+            for option in ('--clear-all', '--shield-rule=clear_all (every shielded rune must clear)'):   # (work order 170: six kept types have an answer of their own)
+                self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=keep-conflict {",".join(colours[:min(n, 5)])} cannot be both --keep and {option} (no touch sent)')), 90)
         self.assertIsNone(phone_texts.no_path('unknown_rune', 'CLEAR_ALL_INFEASIBLE=Dark=1'))   # another code keeps its own text
         self.assertIsNone(phone_texts.no_path('no_plan', 'FIRST_WAVE_HAVE_INFEASIBLE=Dark=shield-conflict (2 shielded, 1 plain'))   # only without a shield rule, and then the tools stop before the search
 

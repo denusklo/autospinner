@@ -507,6 +507,32 @@ def two_match_counted(options, text):
         raise turn.Stop(f'two_match_count: the plan with 2消 is counted in two ways, and they differ: {problem}')
 
 
+def kept_colours(options):
+    """The colours of `--keep` in OPTIONS (work order 170), as letters; '' without it."""
+    return plan_replay.letters(','.join(o.partition('=')[2] for o in options if o.startswith('--keep=')))
+
+
+def keep_first_batch(options):
+    """Work order 170: OPTIONS for a wave in which only the first batch clears (the green grid). A kept colour then has to stay out of the first batch only: `--keep=f` goes into `--first-wave-no`, with the
+    colours that are there already. All six colours stay as they are: then no rune can clear, and the solver says it at once."""
+    keep = kept_colours(options)
+    if len(keep) in (0, 6):
+        return options
+    no = plan_replay.letters(','.join(o.partition('=')[2] for o in options if o.startswith('--first-wave-no=')))
+    return [o for o in options if o.partition('=')[0] not in ('--keep', '--first-wave-no')] + ['--first-wave-no=' + ','.join(dict.fromkeys(no + keep))]
+
+
+def keep_counted(keep, options, text, only_first=False):
+    """Work order 170 (`--keep`): the finished plan of the log TEXT is counted again by code that is not the solver (plan_replay.keeps). KEEP: the colours that the wave keeps, as letters. A kept rune that
+    clears in any batch, a plan that clears nothing, or numbers that differ are a Stop before any touch. ONLY_FIRST: the green grid, where no batch after the first one clears. Without the option nothing is asked."""
+    if not keep and not plan_replay.kept(text):
+        return
+    two, when = ([o.partition('=')[2] for o in options if o.startswith(name)] for name in ('--2-match=', '--2-match-when='))
+    problem = plan_replay.keeps(text, keep, plan_replay.letters(','.join(two)), *(when or ['all']), first_only=only_first)
+    if problem:
+        raise turn.Stop(f'keep_count: the wave keeps {",".join(keep) or "no colour"}, and the second count of the plan does not: {problem}')
+
+
 def _run(folder, name, flags):
     if not folder.is_dir() or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', name):
         raise ValueError('Expected a run directory and a simple spin name.')
@@ -583,9 +609,9 @@ def _run(folder, name, flags):
         grid_alone(grid, shocked_runes=shocked, sticky_runes=sticky, iced_runes=info)
         if set(sticky) & set(info):
             raise turn.Stop('sticky_under_mark: ' + _cells_text(set(sticky) & set(info)) + ' is also an iced rune or inside position brackets: not covered by any evidence. HAND')
-        grid_lines, floor = [], None
+        grid_lines, floor, keep = [], None, kept_colours(options)
         if only_first:   # work order 164: a later batch clears nothing
-            options, floor, grid_lines = first_batch_options(options)
+            options, floor, grid_lines = first_batch_options(keep_first_batch(options))
             grid_lines += [TWOS_LATER_LINE] if '--2-match-when=later' in options else []
             grid_lines += [] if grid else [GRID_UNSEEN_LINE]
         under_marks = turn.shield_under_marks(shielded, route_marked['exempt'])   # work order 127 (issue #79): a glass rune under GO or END keeps its shield mark (`g@`): the plan then lists it in SHIELD_CELLS
@@ -617,6 +643,7 @@ def _run(folder, name, flags):
     turn.check_position_cells(plan.read_text(encoding='utf-8-sig'), frame)   # work order 77 round 2: the reader and marks.py see the same bracket cells
     path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'), frozen=frozen, shielded=shielded)
     two_match_counted(options, plan.read_text(encoding='utf-8-sig'))   # work order 168: a plan with 2消 is counted again before it goes on
+    keep_counted(keep, options, plan.read_text(encoding='utf-8-sig'), only_first)   # work order 170: so is a plan of a wave that keeps rune types
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:

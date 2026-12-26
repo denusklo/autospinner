@@ -364,13 +364,13 @@ The service owns the list of what an app can offer as a choice. An app has no ta
   "wave": [
     {"id": "--first-combos", "title": "Combos, first batch", "group": "enemy", "kind": "one",
      "choices": [{"value": "5+", "label": "5", "part": "at least", "short": "first 5+"}, {"value": "5", "label": "5", "part": "exactly", "short": "first =5"}]},
-    {"id": "--first-wave-no", "title": "Never in 1st batch", "group": "enemy", "kind": "set", "join": ",", "short": "never",
-     "choices": [{"value": "w", "label": "\u6c34"}, {"value": "f", "label": "\u706b"}]},
+    {"id": "--keep", "title": "Never clear", "group": "enemy", "kind": "set", "join": ",", "short": "keep",
+     "choices": [{"value": "w", "label": "\u6c34"}, {"value": "f", "label": "\u706b"}, {"value": "first", "label": "1st only"}]},
     {"id": "--2-match", "title": "Clears in twos (2\u6d88)", "group": "team", "kind": "set", "join": ",", "short": "2\u6d88", "choices": [{"value": "w", "label": "\u6c34"}, {"value": "h", "label": "\u5fc3"}]},
     {"id": "--move-time-ms", "title": "Move time, at most", "group": "path", "kind": "one", "choices": [{"value": "1500", "label": "1.5 s", "short": "time 1.5 s"}]}],
   "not_together": [
-    {"ids": ["--first-wave-have", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'must clear' and 'never' in the first batch."},
-    {"ids": ["--clear-all", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'clear all' and 'never' in the first batch."}],
+    {"ids": ["--first-wave-have", "--keep"], "rule": "same_value", "phone": "One colour cannot be 'must clear' and 'never' in the first batch."},
+    {"ids": ["--clear-all", "--keep"], "rule": "same_value", "phone": "One colour cannot be 'clear all' and 'never' in the first batch."}],
   "presets": []}}
 ```
 
@@ -382,7 +382,7 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 - The short texts: each choice of a row `one` has its `short`; a row `set` has one `short` for the row. `part` groups the choices of a row (`at least`, `exactly`); a choice can have none. The choices of one `part` stand in one line of keys.
 - **The room of the app (work order 158).** The panel of the app has at most 12 lines of keys and 8 keys in a line, a title of 60 and a label of 40 characters (`Options.kt`). The app ENDS EACH START with a list above that, with another `kind`, or with another rule in `not_together`. The list of today has 12 lines.
 - `not_together`: `same_value` (the two sets cannot share a value) or `both` (the two options cannot both be set: `--l-groups` beside each rule but `--overlay` and `--move-time-ms`). `spin.sh` and the calls of before take these pairs, and the solver then refuses each board; `session/rules` refuses them at once. An app makes the keys that would break a pair grey.
-- What the list cannot say: `--first-combos` `max` beside `--total-combos`, and in the row `--2-match` the choices `first` and `later` together, or one of them without a colour (work order 168). An app lets the user mark it, and `session/rules` refuses it with its own words.
+- What the list cannot say: `--first-combos` `max` beside `--total-combos`, and in the rows `--2-match` and `--keep` the choices `first` and `later` together, or one of them without a colour (work orders 168 and 170). An app lets the user mark it, and `session/rules` refuses it with its own words.
 - `presets`: empty. An app stores its own.
 
 | Rule of a wave | Choices |
@@ -390,7 +390,8 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 | `--first-combos` | `4+` to `10+` and `max` (at least), `3` to `10` (exactly) |
 | `--first-attr-combos` | `4+` to `7+`, `4` to `7`: combos that are not Heart (all five colours together, not one colour) |
 | `--total-combos` | `5+` to `10+`, `max` |
-| `--first-wave-have`, `--first-wave-no`, `--clear-all` | `w f g l d h` (Water, Fire, Wood, Light, Dark, Heart) |
+| `--first-wave-have`, `--clear-all` | `w f g l d h` (Water, Fire, Wood, Light, Dark, Heart) |
+| `--keep` | `w f g l d h`, and then `first` (work order 170, the row `Never clear`). `f,w`: NO batch of the move clears a rune of these colours, so they stay on the board (new runes that fall in from above are not known). `f,w,first`: the first batch clears none of them, and a later one can: that is `--first-wave-no` of `spin.sh`. `first` without a colour is refused with its own words. All six colours can be set: each plan is then the refusal `no_plan`, at once, with the reason in `phone`. The service counts a plan with kept colours again with code of its own; a kept rune that clears there is the refusal `keep_count`. Under the green grid only the first batch clears |
 | `--2-match` | `w f g l d h`, and then `first` or `later` (group `team`): 2消, the colours that the team clears in twos: a line of two runes is a combo (work order 168). `w,h`: in every batch; `w,h,first`: in the first batch only; `w,h,later`: in every batch but the first. The two words are two keys of the same row; both of them, or one without a colour, is refused with its own words. A call of before can also send `--2-match-when` (`all`, `first`, `later`) beside the colours: the service keeps the one form of the row. Not beside `--l-groups`. A plan with it has the `first_live_kind` `two_match`, `two_match_first` or `two_match_later`, so auto-wave holds. The service counts such a plan again with code of its own; a difference is the refusal `two_match_count` |
 | `--shield-rule` | `clear_all`, `keep_one`, `keep:2` to `keep:6`, `clear_none` |
 | `--l-groups` | `1`, `2`, `3`: L shapes in the first batch. It goes alone; only `--move-time-ms` and `--overlay` can stand beside it (and `--max-moves` of a call of before). A plan with it has `first_live_kind: l_shield`, so auto-wave holds |
@@ -401,10 +402,12 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 
 `--max-moves` (a shorter path) had a row until work order 168. The list has no line for it now; `session/start`, `session/wave` and `plan` take it as before.
 
+`--first-wave-no` had a row until work order 170, and the key `1st only` of `Never clear` says it now. `session/start`, `session/wave` and `plan` take it as before and give it back as it was sent. What the service itself offers as `flags` (`icon.flags`, `choices`, and the rule in the words `the enemy icon reads ... (its rule: ...)`) has the form of the list: `--keep=d,first` in the place of `--first-wave-no=d`. A wave that keeps a colour in the whole move holds the demand of an icon that bans it in the first batch.
+
 #### `session/rules`
 
 ```
-{"session": "...", "options": "7ba9441e5ec8", "flags": {"--first-wave-no": "f", "--shield-rule": "keep_one"}}
+{"session": "...", "options": "7ba9441e5ec8", "flags": {"--keep": "f", "--shield-rule": "keep_one"}}
 ```
 
 - `flags` is the WHOLE set of the rules of this wave, not a change. An empty object is the plain wave. A lost request cannot leave half a change.
@@ -432,7 +435,7 @@ A refused `session/rules` stops auto-wave and takes the word about the icon away
 #### `rules` and `rules_now`: the rules that count
 
 ```
-"rules_now": {"line": "never: \u706b \u00b7 shield: keep 1", "open": false}
+"rules_now": {"line": "keep: \u706b \u00b7 shield: keep 1", "open": false}
 ```
 
 | Answer | Field |

@@ -222,6 +222,22 @@ class FirstBatch(Grid):
                 self.assertEqual((FIRST in plan['warnings'], spin_one.TWOS_LATER_LINE in plan['warnings']), (True, value == 'w,h,later'), plan['warnings'])
                 self.assertEqual(spin_one.TWOS_LATER_LINE in self.log(), value == 'w,h,later')
 
+    def test_runes_that_stay_on_the_board(self):
+        """Work order 170 (`--keep`): only the first batch clears under the grid, so a kept colour has to stay out of that batch, and the solver is asked for that. All six: no rune can clear."""
+        import plan_replay
+        for flags, keep in (({'--keep': 'w,h'}, 'wh'), ({'--keep': 'f', '--first-wave-no': 'g'}, 'fg'), ({'--keep': 'f,first'}, 'f')):
+            with self.subTest(flags):
+                plan = self.planned(0.4, flags=flags)
+                self.assertIn('plan', plan, plan)
+                board = plan_replay.moved({(x, y): c for y, row in enumerate(plan['board']) for x, c in enumerate(row)}, [tuple(map(int, c.split(','))) for c in plan['path']])
+                first = plan_replay.batches(board)[0]
+                self.assertFalse(set(first.colours) & set(keep), plan)
+                self.assertEqual((first.combos, FIRST in plan['warnings']), (plan['first_batch']['combos'], True))
+                asked = [r for r in plan['rules'] if r['rule'] in ('--keep', '--first-wave-no')]
+                self.assertEqual([(r['rule'], set(r['value'].split(',')), r['source']) for r in asked], [('--first-wave-no', set(keep), 'the user, this wave')])
+        plan = self.planned(0.4, flags={'--keep': 'w,f,g,l,d,h'})
+        self.assertEqual((plan['refused']['code'], plan['refused']['phone']), ('no_plan', 'No path: you keep all six types, so no rune can clear. Tap Rules.'), plan)
+
     def test_the_word_of_the_user_without_a_grid_on_the_picture(self):
         plan = self.planned(None, flags={'--overlay': 'grid'})
         self.assertIn('plan', plan, plan)

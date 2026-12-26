@@ -90,7 +90,8 @@ def _seconds(ms):
 # for the owner. `why`: for a row of the panel what is good to know; for each other row why the panel does not have it, and then `comes` (a key of COMES) says what brings it. A class A row has `title` and `choices` (the team list is made at each call:
 # `teams`), a class A rule of a wave also `group`, `kind` (`one`: one value of the choices or not set; `set`: one or more values, joined with `join` in the order of the list) and its words for
 # `rules.line`: `short` of each choice (kind `one`) or of the row (kind `set`), and `word` for a value that another call set and that is no choice. Choices of one `part` stand in one line of keys.
-# `batch` (work order 168): the choices of a set that are no colour: they say in which batches the colours count, each with its own words in front of the colours. At most one of them, never alone.
+# `batch` (work order 168): the choices of a set that are no colour: they say in which batches the colours count, each with its own words in front of the colours. At most one of them, never alone
+# (`alone`: the words of the refusal). `place` (work order 170): a rule without a row that a call of before can still set has the `kind` and the `short` of a row, and its text stands at the place of that row.
 TABLE = (
     # ---- the rules of a wave: rules.FLAGS ------------------------------------------------------------------------------------------
     dict(id='--first-combos', cls=A, where='wave', title='Combos, first batch', group='enemy', no_word=('max',), kind='one', word='first',
@@ -106,12 +107,17 @@ TABLE = (
          does='All batches of the move together make at least N combos.', why='Runes that fall in from above are not counted: 30 runes make at most 10 combos, and more only with `Clears in twos`. `most`: as many as the search finds'),
     dict(id='--first-wave-have', cls=A, where='wave', title='Must clear, 1st batch', group='enemy', kind='set', join=',', short='must', choices=_colours(),
          does='The first batch clears a group of EACH marked colour (enemy text: \u4e09\u5c6c\u76fe, \u4e94\u5c6c\u76fe).', why='The five-colour shield: mark the five colours without Heart'),
-    dict(id='--first-wave-no', cls=A, where='wave', title='Never in 1st batch', group='enemy', kind='set', join=',', short='never', choices=_colours(),
-         does='The first batch clears NO rune of a marked colour (enemy text: \u9023\u64ca\u96f6\u5316).', why='A later batch can clear it'),
+    dict(id='--keep', cls=A, where='wave', title='Never clear', group='enemy', kind='set', join=',', short='keep', choices=_colours() + [dict(value='first', label='1st only')], batch=dict(first='never 1st'),
+         alone="Mark the colours too: '1st only' says only in which batch.",
+         does='NO batch of the move clears a rune of a marked colour, so these runes stay on the board. With `1st only` the first batch clears none of them, and a later batch can (enemy text: '
+              '\u9023\u64ca\u96f6\u5316).',
+         why='New runes that fall in from above are not known before the move: they can still clear a marked rune. More marked colours leave fewer combos. With all six marked no rune can clear: the PC then says '
+             'that there is no path. Under the green grid only the first batch clears'),
     dict(id='--clear-all', cls=A, where='wave', title='Clear ALL of a colour', group='enemy', kind='set', join=',', short='every', choices=_colours(),
          does='The first batch clears EVERY rune of a marked colour that is on the board (enemy text: \u9996\u6d88\u5168 X \u76fe).', why='With one or two runes of the colour on the board there is no path'),
     dict(id='--2-match', cls=A, where='wave', title='Clears in twos (2\u6d88)', group='team', kind='set', join=',', short='2\u6d88',
          choices=_colours() + [dict(value='first', label='1st only'), dict(value='later', label='not 1st')], batch=dict(first='2\u6d88 1st', later='2\u6d88 later'),
+         alone="Mark the colours too: '1st only' and 'not 1st' say only in which batch.",
          does='A line of TWO runes of a marked colour is a combo: in every batch, with `1st only` in the first batch only, with `not 1st` in every batch but the first. It is what your team can do '
               '(team text: 2\u6d88), not what the enemy wants.',
          why='Mark it only when the team can do it: the path counts on these combos. No live wave has proven it yet: Auto holds, and you look at the path and tap Go. A new enemy does not put it in doubt, '
@@ -132,6 +138,8 @@ TABLE = (
     dict(id='--move-time-ms', cls=A, where='wave', title='Move time, at most', group='path', kind='one', word='time', choices=[dict(value=str(ms), label=_seconds(ms), short=f'time {_seconds(ms)}') for ms in MOVE_TIMES],
          does='The path fits into this time. For an enemy that cuts the move time.', why='The PC keeps 0.15 s spare, and after the move it also looks if the finger was faster than this time. 1.5 s gives '
          'a path of 32 cells at most, 5 s one of 120. More than 5 s is never a choice: the game would cut such a path in the middle'),
+    dict(id='--first-wave-no', cls=B, where='wave', group='enemy', kind='set', join=',', short='never 1st', place='--keep', does='The first batch clears NO rune of a named colour. A later batch can clear it.',
+         why='It has no row of its own: the key `1st only` of the row `Never clear` says it', comes='row'),
     dict(id='--2-match-when', cls=B, where='wave', group='team', does='In which batches two runes are enough: in every batch (`all`), in the first one only (`first`), or in every one but the first (`later`).',
          why='It has no row of its own: the last two keys of the row `Clears in twos` say it', comes='row'),
     dict(id='--max-moves', cls=B, where='wave', group='path', does='The path has N cells at most.',   # (`group`: a call of before can still set it, and it stays a rule about the path only)
@@ -177,22 +185,21 @@ TABLE = (
     dict(id='--shocked-series', cls=C, where='service', does='Reads the shocked runes from 4 to 8 pictures.', why='It names files of the PC', comes='never'),
 )
 # The pairs of class A rules that cannot go together, as the list says them. `same_value`: the two sets cannot share a value; `both`: the two options cannot both be set. The app makes the keys
-# that would break a pair grey. The solver refuses each of these pairs on each board (ABORT=first-wave-have-conflict, first-wave-no-conflict, mech-combined); `session/rules` refuses it at once,
+# that would break a pair grey. The solver refuses each of these pairs on each board (ABORT=keep-conflict, first-wave-have-conflict, first-wave-no-conflict, mech-combined); `session/rules` refuses it at once,
 # with the words of `phone`, and the calls of before are not changed.
 _L_ALONE = 'L shapes go alone: clear the other rules first.'   # work order 158: phone/mech-mode.js solves them with a path cap only (and counts lines of three: no 2\u6d88, work order 168). rules.WITH_MECHANIC and spin.sh let --shield-rule through too, and the solver then refuses it
 _ONE_BATCH = "Take '1st only' or 'not 1st', not both."   # work order 168: the list cannot say it (its pairs are pairs of rows), so the panel lets the user mark the two, and `session/rules` refuses
-_NO_COLOUR = "Mark the colours too: '1st only' and 'not 1st' say only in which batch."
 NOT_TOGETHER = (
-    dict(ids=['--first-wave-have', '--first-wave-no'], rule='same_value', phone="One colour cannot be 'must clear' and 'never' in the first batch."),
-    dict(ids=['--clear-all', '--first-wave-no'], rule='same_value', phone="One colour cannot be 'clear all' and 'never' in the first batch."),
-    *(dict(ids=['--l-groups', name], rule='both', phone=_L_ALONE) for name in ('--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--2-match', '--shield-rule')),
+    dict(ids=['--first-wave-have', '--keep'], rule='same_value', phone="One colour cannot be 'must clear' and 'never' in the first batch."),
+    dict(ids=['--clear-all', '--keep'], rule='same_value', phone="One colour cannot be 'clear all' and 'never' in the first batch."),
+    *(dict(ids=['--l-groups', name], rule='both', phone=_L_ALONE) for name in ('--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--clear-all', '--2-match', '--shield-rule')),
 )
 # Work order 158: a value that does not go with another option at all (the solver refuses each board: ABORT=total-combos-unsupported). The list cannot say it: the app knows `same_value` and
 # `both` only, and any other rule of a pair ends each of its starts. `same_value` on the two combo rows would forbid `first 5+` beside `total 5+`, and `both` would forbid `first 5+` beside
 # `total 8+`, which the solver plays. So the panel lets the user mark such a set, and `session/rules` refuses it, with the words of `phone`.
 ALONE = (dict(ids=['--first-combos', '--total-combos'], value='max', phone="'Try most' goes without a rule for 'Combos, whole move'."),)
 _ROWS = {name: row for row in TABLE for name in (row['id'], row.get('flag')) if name}
-_NAMES = {'water': 'w', 'fire': 'f', 'wood': 'g', 'light': 'l', 'dark': 'd', 'heart': 'h'}   # rules.TYPES takes the words too
+_NAMES = rules._LETTER   # rules.TYPES takes the words too
 
 
 class NotTaken(Exception):
@@ -249,9 +256,7 @@ def listing(speed='full', team_ids=None):
     return dict(version=sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()[:12], **out)
 
 
-def _members(value):
-    """The colours of a set value as letters, as they were written (rules.TYPES: letters or words)."""
-    return [_NAMES.get(part, part) for part in value.split(',')]
+_members = rules.members   # the colours of a set value as letters, as they were written (rules.TYPES: letters or words)
 
 
 def valid(flags):
@@ -282,7 +287,7 @@ def check(flags):
         if len(when) > 1:
             raise NotTaken(name, f'{name}={value}: two kinds of batch cannot go together (batch): {_ONE_BATCH}')
         if when and value in when:
-            raise NotTaken(name, f'{name}={value}: a kind of batch without a colour cannot go together (batch): {_NO_COLOUR}')
+            raise NotTaken(name, f'{name}={value}: a kind of batch without a colour cannot go together (batch): {r["alone"]}')
     for pair in NOT_TOGETHER:
         one, two = (flags.get(name) for name in pair['ids'])
         if one is not None and two is not None and (pair['rule'] == 'both' or set(one.split(',')) & set(two.split(','))):
@@ -322,18 +327,20 @@ def _said(flags):
 
 
 def parts(flags):
-    """The rules FLAGS ({name: text}) as short texts, in the order of the list. A flag that the list does not offer (another call set it) is counted in the last text: it is never left out."""
-    out = []
-    for r in wave_rows():
+    """The rules FLAGS ({name: text}) as short texts, in the order of the list. A flag that the list does not offer (another call set it) is counted in the last text: it is never left out. One with a `place`
+    (`--first-wave-no`, work order 170) has its own words at the place of that row."""
+    out, named = [], []
+    for r in (r for a in wave_rows() for r in (a, *(b for b in TABLE if b.get('place') == a['id']))):
         value = flags.get(r['id'])
         if value is None:
             continue
+        named.append(r['id'])
         if r['kind'] == 'set':
             colours, when = rules.twos(value) if 'batch' in r else (value, 'all')
             out.append(f'{r["batch"][when] if when != "all" else r["short"]}: {_set_text(colours)}')
         else:
             out.append(next((c['short'] for c in r['choices'] if c['value'] == value), f'{r["word"]} {value[:12]}'))
-    others = sum(cls(name) != A or row(name)['where'] != 'wave' for name in _said(flags))
+    others = sum(name not in named for name in _said(flags))
     return out + ([f'other: {others}'] if others else [])
 
 
@@ -413,8 +420,8 @@ def page():
         f'- With the wider searches of the PC in the place of `--beam` and `--max-path` it is {made["search"]}. The path is then not always the same one.',
         f'- The largest gap is `--use-team-ignores`: {number["--use-team-ignores"]} commands. {number["--defender"]} of them also name the enemy of the arena.', '',
         '## The panel, as the app draws it', '', '```', *(''.join((title.ljust(wide[0]), part.ljust(wide[1]), ' | '.join(labels))).rstrip() for title, part, labels in lines), '```', '',
-        'Each row has one value or none. In the four rows with the colours each colour is its own switch. In the row `Clears in twos` the last two keys say in which batch the marked colours do it: '
-        'one of them at most, and never without a colour. A mark counts only after the key Use.', '',
+        'Each row has one value or none. In the four rows with the colours each colour is its own switch. In the rows `Never clear` and `Clears in twos` the keys behind the colours say in which batch '
+        'the marked colours count: one of them at most, and never without a colour. A mark counts only after the key Use.', '',
         'The signs: ' + ', '.join(f'{sign} {word.capitalize()}' for (_, sign), word in zip(COLOURS, _NAMES)) + '.', '',
         '## Every option', '',
         'The last column says how many of the recorded commands have the option. A `-` is a setting that the tools have in no command.', '',
@@ -439,7 +446,7 @@ def covered(option):
     """True when a typed command needs nothing for OPTION (`--name=value`) that the app does not offer: a choice (`offered`), an option that the service decides itself (rules.ALWAYS), or one
     that says what the tools do without it (DEFAULTS)."""
     name, _, value = option.partition('=')
-    if name == '--2-match-when':   # two keys of the row `Clears in twos` (`panel` puts it into the value of `--2-match`)
+    if name in ('--2-match-when', '--first-wave-no'):   # keys of the rows `Clears in twos` and `Never clear` (`panel` puts them into the values of these rows)
         return bool(re.fullmatch(rules.FLAGS[name], value))
     return option in DEFAULTS or name in rules.ALWAYS or offered(name, value)
 
@@ -452,7 +459,7 @@ def panel(options, leave=()):
         return None
     fields, _ = fields_of(rest)
     try:
-        flags = check(in_order(rules.check_flags(fields.pop('flags'))))
+        flags = check(in_order(rules.offer(rules.check_flags(fields.pop('flags')))))
     except (NotTaken, ValueError):
         return None
     return fields, flags

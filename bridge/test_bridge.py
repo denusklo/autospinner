@@ -1242,7 +1242,7 @@ class WaveRules(Http):
         self.assertEqual(self.app.rules(), dict(wave=1, mode='preview', flags={}, rules=dict(line='plain', open=False), rules_now=dict(line='plain', open=False), auto=None))
         first = self.app.plan(self.shot())
         chosen = {'--2-match': 'h', '--total-combos': '5+'}
-        now = dict(line='total 5+ \u00b7 2\u6d88: Heart', open=False)
+        now = dict(line='total 5+ \u00b7 2\u6d88: \u5fc3', open=False)
         self.assertEqual(self.app.rules(chosen), dict(wave=1, mode='preview', flags=chosen, rules=now, rules_now=now, auto=None))
         self.assertEqual(self.app.post('ticket', dict(plan=first['plan']))['refused']['code'], 'plan_gone')
         again = self.app.plan(frame=first['frame_ids'][0])   # the kept frames of the session stay: no second upload
@@ -1534,14 +1534,14 @@ class WaveRules(Http):
             self.assertEqual((refused['code'], refused['option'], refused['phone'][:5]), ('rules_refused', '--2-match', 'Take ' if 'h' in value.split(',') else 'Mark '), refused)
         self.app.start(flags={'--2-match': 'h', '--2-match-when': 'first'})   # the way of spin.sh
         said = self.app.rules()
-        self.assertEqual((said['flags'], said['rules']['line']), ({'--2-match': 'h,first'}, '2\u6d88 1st: Heart'))   # one form: the panel marks its keys from it
+        self.assertEqual((said['flags'], said['rules']['line']), ({'--2-match': 'h,first'}, '2\u6d88 1st: \u5fc3'))   # one form: the panel marks its keys from it
         self.app.rules({'--2-match': 'h'})
         with patch.object(seam.spin_one.plan_replay, 'check', return_value='all batches: 6 combos by the second count, 7 in the plan'):
             refused = self.app.plan(self.shot())['refused']
         self.assertEqual((refused['code'], refused['phone']), ('two_match_count', phone_texts.TOOLS['two_match_count']), refused)
         self.ruled({'--2-match': 'h'})
         self.assertEqual(self.app.plan(*(frame(bars=None) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable')   # a sign that the enemy may be another one
-        self.assertEqual(self.word()['rules'], dict(line='2\u6d88: Heart', open=False))
+        self.assertEqual(self.word()['rules'], dict(line='2\u6d88: \u5fc3', open=False))
         plan = self.app.plan(self.shot())
         self.assertEqual((plan['first_live_kind'], plan['auto']['may_continue'], plan['auto']['code']), ('two_match', False, 'first_live_kind'), plan)
         self.assertEqual(self.app.confirm(plan['plan'], self.shot)['refused']['code'], 'auto_stopped')

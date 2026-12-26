@@ -415,7 +415,7 @@ class BoardTurnsTest {
         fun real(name: String) = HandBoard.real(name).answer
         script(
             "session/start" to START, "plan" to real("a rune with a mark that nobody names (the check of the cells)"), "plan" to real("set cells, and another unknown rune"), "plan" to real("a plan with set cells"),
-            "ticket" to TICKET, "confirm" to real("the GO of a plan with set cells"), "result" to same(), "plan" to real("a glowing rune (the reader of the board)").replace("\"f1\"", "\"f4\""), "session/stop" to "{}",
+            "ticket" to TICKET, "confirm" to real("the GO of a plan with set cells"), "result" to same(), "plan" to real("a rune without a colour of the PC (the reader of the board)").replace("\"f1\"", "\"f4\""), "session/stop" to "{}",
         ) {
             run(start, plan, open, { v ->
                 assertEquals("the PC reads the colour and not the mark: this cell is the one to say", listOf(Cell(2, 2), 'w', "?"), listOf(v.pane!!.selected, v.pane!!.reading.base(Cell(2, 2)), v.pane!!.reading.marks[Cell(2, 2)]))
@@ -447,14 +447,32 @@ class BoardTurnsTest {
         // what the PC remembers from a set that was played, a mark that it names, and a set that comes in auto-wave
         script("session/start" to START, "plan" to real("the same rune again after a played set: a proposal"), "session/stop" to "{}") {
             run(start, plan, open, { v ->
-                assertEquals("dashed: Light, two taps to a path", listOf(Cell(3, 0), emptyList<SetCell>(), listOf(SetCell(Cell(3, 0), 'l', true))), v.shown())
+                assertEquals("dashed: Wood, two taps to a path", listOf(Cell(3, 0), emptyList<SetCell>(), listOf(SetCell(Cell(3, 0), 'g', true))), v.shown())
                 Tap.End
             })
         }
-        script("session/start" to START, "plan" to real("a frozen rune without an answer of the owner"), "plan" to real("a set cell on a rune with a named mark"), "session/stop" to "{}") {
-            run(start, plan, open, type('f'), use, open, { v ->
-                assertEquals("the pane opens at the frozen rune, set: Don't touch is the next tap", listOf(Cell(1, 3), listOf(SetCell(Cell(1, 3), 'f', true)), emptyList<SetCell>(), "frozen"), v.shown() + v.pane!!.reading.marks[Cell(1, 3)])
-                assertTrue(v.pane!!.takes(BoardTap.Hold))
+        fun Rig.bar(v: View) = dev.autospinner.client.ui.Presenter(clock).bar(v, dev.autospinner.client.ui.Form(noTouch = false)).status
+        val skull = Cell(4, 1)
+        script(
+            "session/start" to START, "plan" to real("a skull on a rune that the PC reads"), "plan" to real("a set cell on a rune with a named mark"), "plan" to real("the same cell with \"Do not touch\""), "session/stop" to "{}",
+        ) {
+            run(start, plan, open, type('w'), use, { v ->
+                assertEquals("W1 \u00B7 plain | Look at the game. The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand. Tap Board to set it.", bar(v))
+                BoardTap.Open
+            }, { v ->
+                assertEquals("the pane opens at that rune, set: Don't touch is the next tap", listOf(skull, listOf(SetCell(skull, 'w', true)), emptyList<SetCell>(), "skull"), v.shown() + v.pane!!.reading.marks[skull])
+                BoardTap.Hold
+            }, use, { v ->
+                assertEquals(listOf(Phase.READY, listOf(SetCell(skull, 'w', false))), listOf(v.phase, v.plan!!.runes))
+                assertTrue(bar(v), bar(v).startsWith("W1 \u00B7 plain | Your runes: 4,1 Water (not touched). Look at the path before Go."))
+                Tap.End
+            })
+        }
+        // a mark that the PC does not play at all, also not with Don't touch: its text says so, and the bar does not send the owner back to the pane
+        script("session/start" to START, "plan" to real("a frozen rune"), "plan" to real("a frozen rune is not taken with \"Do not touch\" either"), "session/stop" to "{}") {
+            run(start, plan, open, type('f'), { BoardTap.Hold }, use, { v ->
+                assertEquals(listOf(Phase.IDLE, "owner_cell_mark", listOf(Cell(1, 3))), listOf(v.phase, v.code, v.cells))
+                assertEquals("W1 \u00B7 plain | Look at the game. The PC cannot play a rune with this mark. Play this turn by hand.", bar(v))
                 Tap.End
             })
         }

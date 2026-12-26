@@ -104,10 +104,12 @@ object Runes {
 
     /**
      * Behind the text of a refusal that names cells: the key with which the owner says what the rune is. Only where that key is alive, and only where his word about a rune can help: a text of [OTHER]
-     * asks for something else. While the eighth place has "Enemy read" the key is one tap further, beside the panel of the rules.
+     * asks for something else, and for a rune that he set to "Don't touch" already there is nothing more to say (`owner_cell_mark` for a mark that the PC does not play at all). While the eighth place has
+     * "Enemy read" the key is one tap further, beside the panel of the rules.
      */
     fun hint(v: View): String = when {
         v.phase != Phase.IDLE || v.cells.isEmpty() || v.code in OTHER || !v.takes(Button.BOARD) -> ""
+        v.board!!.reading!!.cells.filter { !it.touch }.map { it.cell }.containsAll(v.cells) -> ""
         v.read == null -> " $TO_SET"
         v.takes(Button.RULES) -> " $TO_SET_BEHIND"
         else -> ""

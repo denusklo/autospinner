@@ -351,7 +351,7 @@ The PC stops when it cannot read a rune: "A rune is not known. Look at the red c
 - **Don't touch** (for the selected rune, when it has a colour): the path never starts on it, never passes it and never ends on it. The rune can still clear in a group. It has a cross.
 - **Remove** takes your mark of the selected cell away. **Clear** takes each mark away; Clear, then Use, plans without your runes. **Back** leaves the pane, and nothing was sent.
 - **A dashed frame is a proposal:** your runes of the last picture of the same board, or what the PC remembers from earlier words of yours. It counts only after Use. Look at each dashed rune before Use, and remove a wrong one. Your runes are proposed until a move, the next wave, or a picture with another board.
-- "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.": Board, Don't touch, Use.
+- "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.": Board, Don't touch, Use. "The PC cannot play a rune with this mark. Play this turn by hand.": also Don't touch does not help (a frozen rune, for example).
 - "The picture is old. Tap Plan, then Board: your runes are kept.": the PC keeps a picture for 3 minutes. Plan, Board, Use.
 - "The PC needed new pictures. Tap Board, then Use: your runes are kept.": the board has marks for which the PC wants five pictures. The runes of these pictures are on the pane now: look at them, then Use.
 - "The PC answered for other runes. Tap Plan again.": no path is shown.

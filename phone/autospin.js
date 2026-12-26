@@ -2422,6 +2422,8 @@ const COMBO_POLICY = {
   'colour-shield': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   'clear-all': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   'start-end': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
+  // issue #96 (--avoid-clear, locked runes): the plain search FIRST, which counts the penalty, so the policy never clears more locked runes than it; then the same climb
+  'locked': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   // work order 170 (--keep): the rules of the wave FIRST (a plan at once), then the floor 5+ or the highest one that the counts allow (the line KEEP_ROOM of the first step), and a floor that is not met is
   // followed by the lower ones that are still above the plan: beside kept runes 5 combos in the first batch are often too many. (With `plain` the floors used up the budget and one of 14 boards had no plan.)
   'keep': {start: 'base', baseShare: 0.4, climbFrom: 5, lower: [4, 3, 2], climbShare: 0.5, climb: true, total: true},   // 30 boards, 400,000 states: a plan on each one, with 91 to 96 percent of the combos that the counts allow
@@ -2443,12 +2445,14 @@ function policyKind(args) {
   if (has('--keep')) return 'keep';
   if (has('--clear-all')) return 'clear-all';
   if (has('--start') || has('--end')) return 'start-end';
+  if (has('--avoid-clear')) return 'locked';
   if (has('--first-wave-have') || has('--first-wave-no') || has('--first-wave-have-enhanced') || has('--shield-rule')) return 'colour-shield';
   return 'plain';
 }
 const WORTH_LEFT = 0.25;   // work order 170: no further step when the counts say that a plan can be worth at most this much more, in combos
 const POLICY_STEP_DOWN = /ABORT=(first-combos|total-combos|first-attr-combos|first-runes|clear-all|shield-rule|first-wave|start-end|no-route|keep )|NOT_FOUND/;   // (`keep ` is the search that broke the rule; keep-all and keep-too-few hold for every target)
 // Work order 170 (天降): beside --keep a plan is worth its combos less the risk that new runes clear a kept one (the line KEEP_RISK of its log; planWorth of algorithm.js). Without --keep: its combos, as before.
+// Issue #96: and less a price for each locked rune that it clears (--avoid-clear, the line AVOID_CLEAR_RESULT) that no number of combos makes good.
 const policyBetter = (a, b) => b === null || a.worth > b.worth || (a.worth === b.worth && (a.first > b.first || (a.first === b.first && a.moves < b.moves)));
 async function runComboPolicy(args) {
   const flagList = args.filter(a => a.startsWith('--combo-policy'));
@@ -2505,20 +2509,22 @@ async function runComboPolicy(args) {
     try { await mainSolve(); } catch (e) { error = e; }
     console.log = realLog;
     const text = out.join('\n');
-    const met = /\[TOS\] DRY_RUN=1/.test(text) && !/\[TOS\] ABORT=/.test(text) && !error;
+    const locked = Number((/\[TOS\] AVOID_CLEAR_RESULT=\S+ locked_cleared=(\d+) /.exec(text) || [])[1] || 0), tooMany = best !== null && locked > best.locked;   // issue #96: such a plan is none
+    const met = /\[TOS\] DRY_RUN=1/.test(text) && !/\[TOS\] ABORT=/.test(text) && !error && !tooMany;
     const work = Number((text.match(/\[TOS\] SEARCH_WORK states=(\d+)/) || text.match(/\[TOS\] LADDER_WORK states=(\d+)/) || [])[1] || 0);
     const solve = text.match(/\[TOS\] SOLVE ms=\d+ .* moves=(\d+) first=(\d+) .* combos=(\d+)/);
     statesLeft = Math.max(0, statesLeft - work);
     const shown = flags.filter(f => f !== '--worth-rungs=off').join(' ').replace(/--/g, '') || 'constraints only';
-    const reasonText = error ? error.message : ((text.match(/\[TOS\] (ABORT=[^\n]{0,90}|NOT_FOUND[^\n]{0,90})/) || [])[1] || 'no plan');
+    const reasonText = error ? error.message : tooMany ? `the plan clears ${locked} locked rune(s), the best one so far ${best.locked}` : ((text.match(/\[TOS\] (ABORT=[^\n]{0,90}|NOT_FOUND[^\n]{0,90})/) || [])[1] || 'no plan');
     const why = met ? '' : ` reason=${reasonText.replace(/ABORT=/g, 'stopped:').replace(/MISS|WARNING|INFEASIBLE|SETTLE_|UNKNOWN_CELLS|did not settle/gi, '...')}`;   // turn.py refuses a log with these words
-    const cand = {met, text, shown, step: count, error, exitCode: process.exitCode, first: solve ? Number(solve[2]) : 0, combos: solve ? Number(solve[3]) : 0, moves: solve ? Number(solve[1]) : 0,
+    const cand = {met, text, shown, step: count, error, locked, exitCode: process.exitCode, first: solve ? Number(solve[2]) : 0, combos: solve ? Number(solve[3]) : 0, moves: solve ? Number(solve[1]) : 0,
       stepDown: POLICY_STEP_DOWN.test(text) || !!(error && /NOT_FOUND/.test(error.message))};
     const stays = /\[TOS\] KEEP_RISK=\S+ stays in (\d+)% /.exec(text), wished = /\[TOS\] PREFER_RESULT=\S+ (\d+) of /.exec(text);
-    cand.worth = stays || wished ? planWorth(cand.combos, stays ? 1 - Number(stays[1]) / 100 : 0, wished ? Number(wished[1]) : 0) : cand.combos;
+    cand.worth = planWorth(cand.combos, stays ? 1 - Number(stays[1]) / 100 : 0, wished ? Number(wished[1]) : 0, locked);   // (its combos without --keep, --prefer and --avoid-clear)
     cand.wished = wished ? Number(wished[1]) : 0;
     realLog(`[TOS] POLICY step ${count} target=${shown} result=${met ? 'met' : 'short'}${solve ? ` first=${cand.first} combos=${cand.combos} moves=${cand.moves}` : ''}${stays ? ` stays=${stays[1]}%` : ''}${wished ? ` wished=${wished[1]}` : ''} states=${work} left=${statesLeft}${why}`);
     last = cand;
+    if (met && best !== null && locked < best.locked) reachedFirst = 0;   // (issue #96: a first batch that costs more locked runes is no floor for the next steps)
     if (met && policyBetter(cand, best)) best = cand;
     if (met) reachedFirst = Math.max(reachedFirst, cand.first);
     return cand;
@@ -4100,10 +4106,11 @@ async function mainSolve() {
     // Part 2 (天降): in how many of FALLS played falls every kept rune of now stays, and what a plan is worth (algorithm.js: planWorth). The ladder and the total rungs compare plans by it; without --keep by the
     // combos, as before.
     const keepFalls = (s, falls) => playFalls(s.board, keepTypes, { falls, sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes });
-    const wishedBy = s => wishedOf(BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes }), wish);
+    const simOf = s => BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes });
+    const wishedBy = s => wishedOf(simOf(s), wish), lockedBy = s => { const all = avoidClearTypes.length === 0 ? null : simOf(s).totalClearedByType; return avoidClearTypes.reduce((n, t) => n + all[t], 0); };   // (issue #96: the locked runes that a plan clears)
     const worthOf = s => {
-      if ((keepTypes.length === 0 && wish === null) || s.moves.length === 0) return s.comboCount;
-      if (s.value === undefined) { const played = keepTypes.length === 0 ? null : keepFalls(s, 200); s.value = planWorth(wish !== null && wish.first ? s.firstCombos : s.comboCount, played === null ? 0 : 1 - played.stay / played.falls, wishedBy(s)); }
+      if ((keepTypes.length === 0 && wish === null && avoidClearTypes.length === 0) || s.moves.length === 0) return s.comboCount;
+      if (s.value === undefined) { const played = keepTypes.length === 0 ? null : keepFalls(s, 200); s.value = planWorth(wish !== null && wish.first ? s.firstCombos : s.comboCount, played === null ? 0 : 1 - played.stay / played.falls, wishedBy(s), lockedBy(s)); }
       return s.value;
     };
 

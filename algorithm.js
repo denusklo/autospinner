@@ -274,8 +274,9 @@ function fallSign(after, lines) {
 /**
  * What a plan is worth beside its demands, in combos: its combos, less keepPrice for the risk that a kept rune clears by what falls in (RISK: a share from 0 to 1), plus preferPrice for each rune of the
  * preferred types that clears (WISHED: how many; --prefer). In steps of 0.02, so that a difference that says nothing does not decide against a shorter route. Without --keep and --prefer: the combos.
+ * Issue #96: less 100 for each locked rune that clears (LOCKED: how many; --avoid-clear), which is more than the combos of any plan: a plan that clears one is never better than a plan that clears none.
  */
-const planWorth = (combos, risk, wished = 0) => Math.round((combos - BoardSimulator.keepPrice * risk + BoardSimulator.preferPrice * wished) * 50) / 50;
+const planWorth = (combos, risk, wished = 0, locked = 0) => Math.round((combos - BoardSimulator.keepPrice * risk + BoardSimulator.preferPrice * wished - 100 * locked) * 50) / 50;
 
 /** Work order 170 (--prefer): how many runes of the wished types a plan clears, by the simulation SIM of its board: in the whole move, or in the first batch only (WISH.first: the green grid). */
 const wishedOf = (sim, wish) => wish === null ? 0 : wish.types.reduce((n, t) => n + (wish.first ? sim.firstClearedByType : sim.totalClearedByType)[t], 0);
@@ -1867,7 +1868,8 @@ class DoraSolver {
     }
     weight += sim.totalCombos * t.comboBonus;
     weight += Math.max(0, sim.chains - 1) * t.chainBonus;
-    for (const at of this.avoidClearTypes) weight -= sim.totalClearedByType[at] * this.avoidClearPenalty;
+    const locked = this.avoidClearTypes.reduce((n, at) => n + sim.totalClearedByType[at], 0);
+    weight -= locked * this.avoidClearPenalty;
     if (this.priorityCells.length > 0) {
       const firstWave = new Set();
       for (const g of sim.groups.slice(0, sim.firstCombos)) {
@@ -1877,11 +1879,11 @@ class DoraSolver {
         if (firstWave.has(pc.x * 10 + pc.y)) weight += t.priorityClearBonus;
       }
     }
-    if (this._keptLines === null && this.prefer === null) return {weight, sim};
-    // Work order 170: beside --keep and --prefer a plan has a worth (planWorth). A wished rune counts in the weight as well: there a combo is worth 5 points.
+    if (this._keptLines === null && this.prefer === null && this.avoidClearTypes.length === 0) return {weight, sim};
+    // Work order 170: beside --keep and --prefer a plan has a worth (planWorth). A wished rune counts in the weight as well: there a combo is worth 5 points. (Issue #96: and beside --avoid-clear.)
     const wished = wishedOf(sim, this.prefer);
     weight += wished * BoardSimulator.preferPrice * (t.comboBonus + 1);
-    return {weight, sim, worth: planWorth(combosFor(sim, this.prefer), this._keptLines === null ? 0 : fallSign(sim.boardAfter, this._keptLines), wished)};
+    return {weight, sim, locked, worth: planWorth(combosFor(sim, this.prefer), this._keptLines === null ? 0 : fallSign(sim.boardAfter, this._keptLines), wished, locked)};
   }
 
   /**
@@ -1892,7 +1894,7 @@ class DoraSolver {
     let best = null;
     for (const child of children.sort((a, b) => b.worth - a.worth || a.moves.length - b.moves.length).slice(0, POOL)) {
       const played = playFalls(child.board, this.keepTypes, {falls: SEARCH_FALLS, sealedColumns: this.sealedColumns, flags: this.flags, twoMatch: this.twoMatch, noSolvableTypes: this.noSolvableTypes});
-      const worth = planWorth(this.prefer !== null && this.prefer.first ? child.firstCombos : child.comboCount, 1 - played.stay / played.falls, child.wished);
+      const worth = planWorth(this.prefer !== null && this.prefer.first ? child.firstCombos : child.comboCount, 1 - played.stay / played.falls, child.wished, child.locked);
       if (best === null || worth > best.worth || (worth === best.worth && child.moves.length < best.moves.length)) best = {...child, worth};
     }
     return best;
@@ -2159,12 +2161,12 @@ class DoraSolver {
           seen.add(cellKey);
           let sc = scoreCache.get(gridKey);
           if (sc === undefined) {
-            const {weight, sim, worth} = this.calculateWeight(childBoard);
+            const {weight, sim, worth, locked} = this.calculateWeight(childBoard);
             const steered = this.steerFor(childBoard, sim);
             sc = {weight, ...steered};
             if (worth !== undefined) {
-              sc.worth = worth; sc.wished = wishedOf(sim, this.prefer);
-              if (this._keptLines !== null) sc.steer += (worth - planWorth(combosFor(sim, this.prefer), 0, sc.wished)) * (this.tunable.comboBonus + 1) * FALL_STEER;   // the risk
+              sc.worth = worth; sc.wished = wishedOf(sim, this.prefer); sc.locked = locked;
+              if (this._keptLines !== null) sc.steer += (worth - planWorth(combosFor(sim, this.prefer), 0, sc.wished, locked)) * (this.tunable.comboBonus + 1) * FALL_STEER;   // the risk
             }
             if (scoreCache.size >= 1000000) scoreCache.clear();
             scoreCache.set(gridKey, sc);
@@ -2181,7 +2183,7 @@ class DoraSolver {
             firstEnhancedByType: sc.firstEnhancedByType,
             chains: sc.chains,
           };
-          if (sc.worth !== undefined) { child.worth = sc.worth; child.wished = sc.wished; }
+          if (sc.worth !== undefined) { child.worth = sc.worth; child.wished = sc.wished; child.locked = sc.locked; }
           // Work order 61: entering a TOUCH_ENDS cell ends the move there. The child is still an answer (the swap counts), but it
           // is never expanded: the route may end on such a cell and may not pass through it.
           if ((f(nx, ny) & CELL_FLAGS.TOUCH_ENDS) === 0) children.push(child);

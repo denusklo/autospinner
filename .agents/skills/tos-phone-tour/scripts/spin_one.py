@@ -10,6 +10,7 @@ import time
 import numpy as np
 
 import drag
+import grid_board
 import marked_board
 import route_limit
 import outline_play
@@ -361,6 +362,62 @@ def run(folder, name, flags):
         special_cells.STICKY_DECLARED = None
 
 
+# ---- work order 164 (issue #145): a board under the green grid 結界地型 --------------------------------------------------------------
+def take_grid(frame):
+    """(the frame that every reader gets, the grid_board.Look or None) of a planning capture. With the green grid on the board (the picture test of marks.py) the readers, the solver and the cell check
+    get the board with the grid taken out, and nothing of them changes: a flag that only the haze made is gone, a real mark is still there and stops as on any board. A grid that the picture does not
+    explain stops here (`grid_unreadable`); so does a cell that neither the hue nor the symbol reads, or that the two read as different colours (`grid_cell_unread`, before the search)."""
+    if not grid_board.seen(frame):
+        return frame, None
+    try:
+        found = grid_board.look(frame)
+    except grid_board.Unexplained as error:
+        raise turn.Stop(f'grid_unreadable: the green grid ({grid_board.TEXT}) is on the board, but {error}. Capture again, else HAND') from error
+    import marks
+    here = marks.analyse(found.frame)
+    grid_alone(found, a_GO_tag=[here.go] if here.go else [], runes_with_the_no_entry_sign=here.noentry, locked_runes=here.locked, position_brackets=here.position)
+    bad = grid_board.unread(found.frame, skulls=skulls_of(frame))
+    if bad:
+        raise turn.Stop(f'grid_cell_unread: under the green grid ({grid_board.TEXT}) a rune is not read: {bad}. Capture again (the grid pulses), else HAND')
+    return found.frame, found
+
+
+def skulls_of(raw):
+    """The cells with a Pandora skull on the capture as it came (a skull lies ABOVE the green grid, so it is looked for before the grid is taken out)."""
+    import marks
+    return set(marks.analyse(raw).skulls)
+
+
+def grid_alone(grid, **special):
+    """Raise a Stop when a grid board has another special thing (SPECIAL: name -> cells or anything that is true): no board with both was recorded. A Pandora skull, an enhanced rune and an eye badge
+    are no such thing: the owner's boards of 2026-12-26 have them."""
+    named = [f'{name.replace("_", " ")}' + (f' at {_cells_text(cells)}' if isinstance(cells, (dict, set, list, tuple)) else '') for name, cells in special.items() if cells]
+    if grid and named:
+        raise turn.Stop('grid_with_mark: under the green grid (' + grid_board.TEXT + ') there is also: ' + '; '.join(named) + '. No board with both was recorded. HAND')
+
+
+def grid_cells(grid, frame, raw, labels, accepted):
+    """The last look at the planning picture of a grid board (FRAME: without the grid; RAW: as it came): each of the 30 cells reads, by hue and symbol, as the colour that the plan has (LABELS).
+    ACCEPTED: the lines of turn.ordinary; a cell that passed as an enhanced rune or an eye badge (rule c or d) has a colour rule of its own, so one confident reading is enough there.
+    Returns dict(own, skulls) for the check of the live picture; a Stop names the cells."""
+    own = {tuple(map(int, m[1].split(','))) for m in (re.match(r'cell (\d,\d) .* accepted by rule [cd] ', line) for line in accepted) if m}
+    rule = dict(own=own, skulls=skulls_of(raw))
+    bad = grid_board.unread(frame, labels, **rule)
+    if bad:
+        raise turn.Stop(f'grid_cell_unread: under the green grid ({grid_board.TEXT}) the picture does not say what the plan has: {bad}. Capture again, else HAND')
+    return rule
+
+
+def grid_changed(raw, live, labels, rule):
+    """None when the LIVE capture shows the board of the planning capture RAW (both with the grid), else one line: no pixel outside the pulse of the grid (grid_board.check), and all 30 cells read again as
+    the colours of the plan."""
+    problem = grid_board.check(raw, live)
+    if problem:
+        return problem
+    bad = grid_board.unread(grid_board.look(live).frame, labels, **rule)
+    return f'not read as the plan has them: {bad}' if bad else None
+
+
 def _run(folder, name, flags):
     if not folder.is_dir() or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', name):
         raise ValueError('Expected a run directory and a simple spin name.')
@@ -392,6 +449,7 @@ def _run(folder, name, flags):
         frame = drag.raw_frame(ref.read_bytes())
         turn.no_selection_prompt(frame)   # work order 118 (issue #13): the game waits for the choice of a skill: before any reader, any decision and any plan
         capture_gate(folder, arena, frame)   # work orders 118 and 126: the arena default, then the capture against the last judged frame
+        raw, (frame, grid) = frame, take_grid(frame)   # work order 164: every reader below, the solver and turn.ordinary see the board WITHOUT the green grid; RAW is the capture as it came
         outline = outline_decision(team, arena, frame)   # work order 90: before the reader runs
         special_cells.OUTLINE_IGNORED = outline
         options = outline_options(options, outline)
@@ -400,6 +458,7 @@ def _run(folder, name, flags):
         enhanced, enhanced_lines = turn.enhanced_marks(frame)
         frozen, frozen_lines = turn.frozen_marks(frame)   # work order 73: frozen runes (look + the user's answer) go to the solver as `w#`
         shielded, shield_lines = turn.shield_marks(frame)   # work order 74: glass-shield runes (look + the user's answer) go to the solver as `d@`
+        grid_alone(grid, frozen_runes=frozen, shielded_runes=shielded, a_shape_outline=outline)
         turn.require_shield_decision(shielded, options)   # work order 74: shields on the board and no --shield-rule: stop before the solver (plan_handoff:shield_decision)
         route_marked = start_end_marks(frame, options, adb, start_end_named=bool(entry) and entry.get('key') == 'start-end')   # work order 80: the GO and END marks (over three captures), flags and exempt cells
         options = route_marked['options']
@@ -430,6 +489,7 @@ def _run(folder, name, flags):
         info, info_lines, info_kinds = turn.info_marks(frame)   # work order 77: partly iced runes and runes inside position brackets play as their colour (the user's answers are needed)
         if series:
             shocked_mark_conflicts(shocked, info)   # review 101: a cell that the series names keeps no mark of another reader
+        grid_alone(grid, shocked_runes=shocked, sticky_runes=sticky, iced_runes=info)
         if set(sticky) & set(info):
             raise turn.Stop('sticky_under_mark: ' + _cells_text(set(sticky) & set(info)) + ' is also an iced rune or inside position brackets: not covered by any evidence. HAND')
         under_marks = turn.shield_under_marks(shielded, route_marked['exempt'])   # work order 127 (issue #79): a glass rune under GO or END keeps its shield mark (`g@`): the plan then lists it in SHIELD_CELLS
@@ -465,7 +525,10 @@ def _run(folder, name, flags):
     turn.sticky_plan_check(sticky, labels, path)   # work order 127: the second guard behind --stop-cell and --no-end-cell
     before = drag.board(frame)
     accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **sticky, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
-                             spill=turn.spill_of(route_marked['marked']))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
+                             spill=turn.spill_of(route_marked['marked']), dead=skulls_of(raw))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
+    grid_rule = grid_cells(grid, frame, raw, labels, accepted) if grid else None
+    if grid:
+        accepted = [f'GRID {grid_board.TEXT}: taken out of the picture (phase {grid.phase:.2f}, it explains {grid.share:.0%} of the wood between the runes); all 30 cells read by hue and symbol as the plan has them'] + accepted
     with (folder/'actions.log').open('a', encoding='utf-8') as out:
         for line in accepted:   # one line per cell that was not pixel-identical, with the rule that accepted it
             print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=out)
@@ -477,7 +540,11 @@ def _run(folder, name, flags):
     def veto(live):
         turn.no_selection_prompt(live, drag.GuardRefusal)   # work order 118: the comparisons below leave cells out on some boards; the prompt is refused on every one
         # Only the exact board pixels already accepted by the solver and ordinary() can authorize DOWN.
-        if go_end:   # work order 108: the GO burst and the END sparks animate (two captures are never equal): equal outside the marks, the cells next to them and the colours under the marks judged (marked_board.py)
+        if grid:   # work order 164: the grid pulses, so two captures of one board are never equal: no pixel outside the pulse, and every cell read again (PreTouch.veto judges the marks after this)
+            problem = grid_changed(raw, live, labels, grid_rule)
+            if problem:
+                raise drag.GuardRefusal(f'The grid board changed after planning: {problem}. No touch.')
+        elif go_end:   # work order 108: the GO burst and the END sparks animate (two captures are never equal): equal outside the marks, the cells next to them and the colours under the marks judged (marked_board.py)
             problem = marked_board.check(before, live, go_end, route_marked['exempt'], labels)
             if problem:
                 raise drag.GuardRefusal(f'The GO/END board changed after planning: {problem}. No touch.')
@@ -497,7 +564,8 @@ def _run(folder, name, flags):
         raise drag.GuardRefusal('Final capture is outside the allowed interval. No touch.')
     if arena['arena']:   # review 90 round 1 (High): from here on the wave may change; only a frame after the move that is judged `no` (status.py) clears it
         wave_change.mark_touch(folder)
-    code = drag.execute_plan(adb, folder, ref, plan, path, before, animated=animated, frame_veto=veto, expires=expires, shocked=tuple(shocked), shocked_series=series)
+    code = drag.execute_plan(adb, folder, ref, plan, path, drag.board(raw), animated=animated, frame_veto=veto, expires=expires, shocked=tuple(shocked), shocked_series=series,
+                             **(dict(overlay=grid_board.PLANNED) if grid else {}))   # work order 164: the gate takes the grid out of every picture that it reads
     if arena['arena'] and code == 1:   # refused before the touch: nothing happened
         wave_change.clear_touch(folder)
     return code

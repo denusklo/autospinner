@@ -23,6 +23,8 @@ HELD = {
                        'shocked runes read from a series'),
     'shocked_cell': ('the plan has a named shocked cell, --dissolve-later (work order 90; replay-proven only as the others. It names a cell, so it can come in preview only: the entry marks it)',
                      'a shocked rune'),
+    'grid': ('drag.execute_plan got overlay = grid_board.PLANNED: a board under the green grid 結界地型, planned and judged on the picture with the grid taken out (work order 164, issue #145)',
+             'the green grid over it'),
 }
 
 
@@ -32,7 +34,7 @@ def _value(options, name):
 
 def kinds(call, options, log):
     """The names of HELD that this plan rests on, in the order of HELD; [] for every other plan. CALL: the arguments of drag.execute_plan as spin_one.run made them (animated = the shocked and
-    the sticky cells, shocked, shocked_series). OPTIONS: the options that the solver got. LOG: the text of the plan log."""
+    the sticky cells, shocked, shocked_series, overlay). OPTIONS: the options that the solver got. LOG: the text of the plan log."""
     names = {o.partition('=')[0] for o in options}
     shocked = {tuple(c) for c in call.get('shocked') or ()}
     shields = re.search(r'^\[TOS\] SHIELD_CELLS=((?:[0-5],[0-4] ?)+)', log or '', re.M)
@@ -44,6 +46,7 @@ def kinds(call, options, log):
         'glass_under_go_end': bool(shields and ends & set(shields[1].split())),
         'shocked_series': bool(call.get('shocked_series')),
         'shocked_cell': bool(shocked) and not call.get('shocked_series'),
+        'grid': call.get('overlay') == 'grid',
     }
     return [name for name in HELD if found[name]]
 

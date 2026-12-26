@@ -291,8 +291,10 @@ class Bridge:
         """After a GO for a plan with runes that the owner set: the records for the confirm on the PC (board_pane.write). They wait until the answer has left (`afterwards`): the 3.0 s of the GO run."""
         frame_id, seen = s.read_as or (None, None)
         new = board_pane.to_learn(seen, p['cells']) if seen else {}
-        if not new or self.records is None:
-            return self._log(s, f'{p["name"]} | app record | none: ' + ('this service writes no records' if new else 'every rune that the owner set is what the PC reads itself, or has a mark that the tools name'))
+        why = ('nobody knows what the PC read there' if not seen else 'every rune that the owner set is what the PC reads itself, or has a mark that the tools name' if not new else
+               'this service writes no records' if self.records is None else None)
+        if why:
+            return self._log(s, f'{p["name"]} | app record | none: {why}')
 
         def write():
             for cell, letter, why in board_pane.write(self.records, s.folder.name, frame_id, p['frame'], new):

@@ -185,9 +185,10 @@ def look(notes, frame, cells=()):
     kinds, enhanced = notes.of('recognise', frame), notes.of('enhanced_marks', frame)
     seen, glowing = kinds[1] if kinds else state_kinds.recognise(frame), set(enhanced[1][0]) if enhanced else set()
     found, badges = marks.analyse(frame), special_cells.badges_of(frame)   # both are there already: the memory of the service (memory.py), and the run of the reader that gave the labels
-    doubts, sparks = {**(getattr(badges, 'unsure', None) or {}), **badges.refused}, marks.spark_scores(frame)
+    doubts = {**(getattr(badges, 'unsure', None) or {}), **badges.refused}
+    sparks = marks.spark_scores(frame) if any('END mark' in why for _, why in doubts.values()) else None
     grey, tiles = symbol_runes.monochrome_board(frame) is not None, state_kinds.to_board(frame)
-    known = dict(found=found, seen=seen, enhanced=glowing, shocked=marks.find_shocked(frame), lightning=marks.halo_cells(frame))
+    known = dict(found=found, seen=seen, enhanced=glowing, shocked=marks.find_shocked(frame), lightning=marks.halo_cells(frame) if any(label not in special_cells.PLAIN or not sure for label, sure in labels) else ())
     rows, out = [], {}
     for n, (cell, (label, sure)) in enumerate(zip(BOARD, labels)):
         x, y = cell

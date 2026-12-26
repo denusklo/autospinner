@@ -194,8 +194,9 @@ def every_batch_lines(plan_text):
 
 
 def rule_lines(plan_text):
-    """The names of the plan's first-batch rule lines other than the shield decision (every `*_RESULT=` and `*_TARGET=` except TOUCH_*, and the lines of OTHER_RULE_LINES)."""
-    names = {m[1] for m in RULE_LINE.finditer(plan_text or '')} - {'SHIELD_RESULT'}
+    """The names of the plan's first-batch rule lines other than the shield decision (every `*_RESULT=` and `*_TARGET=` except TOUCH_*, and the lines of OTHER_RULE_LINES).
+    The line of a wish (`--prefer`, work order 170) is no rule: a plan with it alone is a plain plan here."""
+    names = {m[1] for m in RULE_LINE.finditer(plan_text or '')} - {'SHIELD_RESULT', 'PREFER_RESULT'}
     names |= {n for n in OTHER_RULE_LINES if re.search(rf'^\[TOS\] {n}=', plan_text or '', re.M)}
     return sorted(names)
 

@@ -224,14 +224,27 @@ class Names(unittest.TestCase):
         self.assertTrue(said.startswith('owner_cell_mark:'), said)
         listed = dict(re.findall(r'([0-5],[0-4]) ([A-Za-z-]+)(?:; |:)', said.split(': the readers see', 1)[0] + ':'))
         self.assertEqual(listed, {f'{self.AT[name][0]},{self.AT[name][1]}': mark for name, mark in self.NAMED.items()})
-        # what no reader names is the word of the owner: weathered runes (three of them with the `+` of a shield signature on a rim that is no glass), the orange no-entry sign, a badge, a dragon badge
+        # what no reader names is the word of the owner: weathered runes (three of them with the `+` of a shield signature on a rim that is no glass), a badge, a dragon badge
         open_ = {name for name in self.AT if name not in self.NAMED}
         self.assertEqual({look.marks for look in self.look(True, open_).values()}, {()})
+
+    def test_a_light_rune_under_the_orange_sign_is_dimmed_and_no_other_light_rune_is(self):
+        where = self.AT['noentry-light']
+        for touch in (True, False):
+            with owner({where: ('l', touch)}), self.assertRaisesRegex(special_cells.Refused, '^owner_cell_mark:5,2 dimmed: '):
+                special_cells.owner_look(self.board)
+        lights = {cell: ('l', True) for cell in ALL - set(self.AT.values()) if letter(cell) == 'l'}
+        self.assertGreater(len(lights), 3)
+        with owner(lights):
+            self.assertEqual({look.marks for look in special_cells.owner_look(self.board).values()}, {()})
+        import marks
+        values = sorted(marks.disc_stats(self.board, *cell)[2] for cell in lights)
+        self.assertTrue(marks.disc_stats(self.board, *where)[2] < 150 < marks.CLEAN_V < 180 < values[0], values)
 
     def test_the_names_of_all_30_cells_for_the_service(self):
         looks = special_cells.marks_of(self.board)
         self.assertEqual(set(looks), ALL)
-        self.assertEqual({cell: look.marks for cell, look in looks.items() if look.marks}, {self.AT[name]: (mark,) for name, mark in self.NAMED.items()})
+        self.assertEqual({cell: look.marks for cell, look in looks.items() if look.marks}, {**{self.AT[name]: (mark,) for name, mark in self.NAMED.items()}, self.AT['noentry-light']: ('dimmed',)})
         self.assertEqual((looks[1, 0].label, looks[5, 4]), ('Wood+', rules.Look('plain', ())))
         fog = put(frame(), (2, 1), cv2.imread(str(FX / 'wo116' / 'fog-cells.png'))[:90, :90])
         self.assertEqual(special_cells.marks_of(fog), {})
@@ -261,6 +274,7 @@ class Names(unittest.TestCase):
         self.assertEqual((name('Badge?Water/Dark', badge='a grey skull look (0.17): Pandora skull'), name('Badge?Water/Light', badge='glow or overlay on the rune: saturation 87'), name('Badge?Heart/Fire', badge='best colour Heart has 0.70')),
                          (('skull',), ('glow',), ()))
         self.assertEqual(name('Badge?Water/Dark', badge='the white GO glyph (0.7): GO tag'), ('GO',))
+        self.assertEqual((name(dim={(1, 1)}), name('Light$', dim={(1, 1)}), name(dim={(2, 1)})), (('dimmed',), ('fire',), ()))
         self.assertTrue(all(len(mark) <= 12 for mark in rules.MARKS))
         both = {(1, 1): rules.Look('plain', ('skull', 'brackets'))}
         self.assertIn('owner_cell_mark:1,1 skull and brackets: ', rules.refusal({(1, 1): ('w', False)}, both))

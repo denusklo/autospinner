@@ -809,7 +809,7 @@ class PreTouch:
         board = owner_cells.whole_board(_small(frame), self.owner)
         if board:
             raise Refused(board + '. No touch.')
-        looks = self._looks(frame, order, cells, found, seen)
+        looks = self._looks(frame, order, cells, found, seen, [c for c in order if self.owner[c][0] == 'l'])
         marked = owner_cells.refusal(self.owner, looks)
         if marked:
             raise Refused(marked + '. No touch.')
@@ -835,8 +835,9 @@ class PreTouch:
                        + (f', the route enters none of {owner_cells.text(closed)}' if closed else '') + '; the readers name no mark on them that his word does not cover')
         return [c for c in cells if (c[0], c[1]) not in self.owner]
 
-    def _looks(self, frame, order, cells, found, seen):
-        """Work order 160: {cell: owner_cells.Look} of the cells ORDER on FRAME: what the node reader calls each (CELLS: its flags) and the names of the marks that the readers of the tools see on it."""
+    def _looks(self, frame, order, cells, found, seen, light=()):
+        """Work order 160: {cell: owner_cells.Look} of the cells ORDER on FRAME: what the node reader calls each (CELLS: its flags) and the names of the marks that the readers of the tools see on it. LIGHT: the
+        cells that are said to be Light (by the owner, or by the node reader): owner_cells.dimmed knows this colour only."""
         import marks
         import owner_cells
         import state_kinds
@@ -845,7 +846,8 @@ class PreTouch:
         doubts = {**(getattr(badges, 'unsure', None) or {}), **badges.refused}
         glowing = [c for c in order if '^' in labels.get(c, '')]
         sparks = end_spill_explained(frame, found.end, cells, position_cells=found.position) if found.go and found.end else {}   # `Light$` next to END: the red sparks and no fire (work order 96)
-        known = dict(enhanced=set(self._enhanced_notes(frame, glowing)) if glowing else set(), shocked=marks.find_shocked(frame), lightning=marks.halo_cells(frame))
+        known = dict(enhanced=set(self._enhanced_notes(frame, glowing)) if glowing else set(), shocked=marks.find_shocked(frame), lightning=marks.halo_cells(frame),
+                     dim={c for c in light if owner_cells.dimmed(_small(frame), c)})
         looks = {}
         for cell in order:
             why = doubts.get(cell, ('', ''))[1]
@@ -1811,7 +1813,7 @@ def marks_of(frame, review=None):
     cells = inspect(frame) or []
     if _ABORTS.get(_frame_key(frame)) or any(label in BLOCK_LABELS for _, _, label in cells):
         return {}
-    return pre._looks(frame, [(x, y) for y in range(5) for x in range(6)], cells, marks.analyse(frame), pre._recognise(frame))
+    return pre._looks(frame, [(x, y) for y in range(5) for x in range(6)], cells, marks.analyse(frame), pre._recognise(frame), [c for c, label in plain_labels(frame).items() if label == 'Light'])
 
 
 def frozen_seen(seen):

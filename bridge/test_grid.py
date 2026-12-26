@@ -296,6 +296,21 @@ class FirstBatch(Grid):
         plan = self.planned(0.4, flags={'--total-combos': '8+', '--first-combos': '6'})
         self.assertIn('exactly 6 combos in it cannot meet the floor of 8', plan['refused']['text'])
 
+    def test_runes_that_clear_in_twos(self):
+        """Work order 168 (2消): only the first batch clears under the grid. A colour that clears in twos in every batch, or in the first one, counts by two there; `not 1st` never counts, and a line says so."""
+        import plan_replay
+        for value, two in (('w,h', 'wh'), ('w,h,first', 'wh'), ('w,h,later', '')):
+            with self.subTest(value):
+                plan = self.planned(0.4, flags={'--2-match': value, '--total-combos': '5+'})
+                self.assertIn('plan', plan, plan)
+                board = plan_replay.moved({(x, y): c for y, row in enumerate(plan['board']) for x, c in enumerate(row)}, [tuple(map(int, c.split(','))) for c in plan['path']])
+                first = plan_replay.batches(board, two)[0]
+                self.assertEqual((first.combos, sorted(f'{x},{y}' for x, y in first.cells)), (plan['first_batch']['combos'], sorted(plan['first_batch']['cells'])), plan)
+                self.assertGreaterEqual(first.combos, 5)   # the floor of the whole move is a floor of the first batch here
+                self.assertEqual(plan['first_live_kind'], {'w,h': 'two_match', 'w,h,first': 'two_match_first', 'w,h,later': 'two_match_later'}[value] + '+grid')
+                self.assertEqual((FIRST in plan['warnings'], spin_one.TWOS_LATER_LINE in plan['warnings']), (True, value == 'w,h,later'), plan['warnings'])
+                self.assertEqual(spin_one.TWOS_LATER_LINE in self.log(), value == 'w,h,later')
+
     def test_the_word_of_the_user_without_a_grid_on_the_picture(self):
         self.assertIn('need', self.planned(None, flags={'--overlay': 'grid'}))   # (class Look)
         plan = self.app.plan(tb.again(picture(None), 2), tb.again(picture(None), 3))

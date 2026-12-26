@@ -51,6 +51,7 @@ Marks = namedtuple('Marks', 'go end skulls noentry locked position', defaults=(N
 FRAME = drag.raw_frame(tb.frame())
 PLAIN = [turn.NAMES[letter] for letter in turn.PLAIN]   # the labels of the gallery board
 LETTERS = [''.join(turn.PLAIN[6 * y:6 * y + 6]) for y in range(5)]
+HARMLESS = owner_cells.Shown(0.0, 'plain', 'w', 0.0, 0.0)   # owner_cells.look_of the picture of a plain rune
 
 
 class Set(unittest.TestCase):
@@ -135,7 +136,7 @@ class Words(unittest.TestCase):
         notes = bp.Notes()
         notes.said = dict(remember_badges=(FRAME, (text,), None), recognise=(FRAME, (), state_kinds.Recognised(kinds or {}, {})), enhanced_marks=(FRAME, (), (enhanced or {}, [])), shield_marks=(FRAME, (), (shields or {}, [])))
         notes.said.update(more)
-        scores, shown = iter([(rims or {}).get(cell, 0.1) for cell in bp.BOARD]), iter([(looks or {}).get(cell, (0.0, 'plain', 'w')) for cell in bp.BOARD])
+        scores, shown = iter([(rims or {}).get(cell, 0.1) for cell in bp.BOARD]), iter([(looks or {}).get(cell, HARMLESS) for cell in bp.BOARD])
         with patch.multiple(marks, analyse=lambda frame: found, find_shocked=lambda frame: set(shocked), halo_cells=lambda frame: set(halo)), patch.object(symbol_runes, 'monochrome_board', lambda frame: grey), \
                 patch.object(special_cells, 'badges_of', lambda frame: badges), patch.object(state_kinds, 'blessed_score', lambda tile: next(scores)), \
                 patch.object(owner_cells, 'look_of', lambda tile: next(shown)):
@@ -152,10 +153,11 @@ class Words(unittest.TestCase):
         for label, more, word, base in (
                 ('Water+', dict(kinds=sure('blessed'), shields={at: 'd@'}), 'shield', 'd'),          # the colour under the shield is the one that the tools gave to the solver
                 (None, dict(rims={at: 0.59}), 'shield', letter),                                     # a rim of glass on a rune that the reader calls plain
-                ('Water+', dict(looks={at: (0.0, 'weathered', 'w')}), '?', '?'),                      # a weathered rune: a harmless look that the PC does not know
+                ('Water+', dict(looks={at: HARMLESS._replace(look='weathered')}), '?', '?'),          # a weathered rune: a harmless look that the PC does not know
                 ('Water+', {}, 'unclear', '?'),                                                       # a sign that nothing explains
-                ('Dark+', dict(looks={at: (0.44, 'weathered', 'd')}), 'unclear', '?'),                # a frozen Heart under the pink crystal (review 161)
-                (None, dict(looks={at: (0.44, 'plain', 'w')}), 'unclear', letter),                    # a rune that the reader calls plain, with a look that nobody knows
+                ('Dark+', dict(looks={at: HARMLESS._replace(core=0.56, look='weathered')}), 'unclear', '?'),   # a frozen Heart under the pink crystal (review 161)
+                (None, dict(looks={at: HARMLESS._replace(core=0.56)}), 'unclear', letter),            # a rune that the reader calls plain, with a look that nobody knows
+                (None, dict(looks={at: HARMLESS._replace(corner=0.35)}), 'unclear', letter),          # the same for a sign in the corner of a badge
                 ('Fire#', dict(kinds=sure('frozen'), shocked=[at]), 'frozen', '?'),
                 ('Water^', dict(kinds={at: [Seen('sticky', False)]}), 'glow', '?'),
                 ('Water^', dict(kinds=sure('sticky')), 'sticky', '?'),

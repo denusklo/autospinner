@@ -92,6 +92,10 @@ Work order 127 (owner decisions of 2026-12-22, issues #16, #6, #3, #79):
   names cells that are judged by PreTouch._sticky: each has the glow haze on this capture, no other cell has it, none looks shocked, the ring colour of each is the plan's colour, the user answered
   sticky, and the route never enters one (no start, no pass, no end).
   淨化印記 under --allow-kind purify_mark: the rune under the mark must be a CLEAN rune (marks.sign_over): a no-entry sign over it refuses by rule (gods-night/b c44-after.png).
+
+Work order 160 (issue #144): the runes that the OWNER set in the app (OWNER_CELLS; the rules are in owner_cells.py). PreTouch._owner judges them on every capture and the rules above do not judge
+them again: no mark that the word of the owner does not cover, the plan plays the colour of the owner, the route keeps out of a cell that it must not touch, and the capture before the touch shows
+the pixels of the planning capture there and nothing new. Every other cell keeps every rule.
 """
 import re
 import sys
@@ -289,6 +293,7 @@ def inspect(frame, timeout=10, detail=False):
 
 STICKY_DECLARED = None   # work order 127: {(x, y): colour name} of the sticky cells of the move that spin_one.py plays with --sticky (set for one move, like OUTLINE_IGNORED); None = no declared sticky cell
 OUTLINE_IGNORED = None   # work order 90: a Decision of outline_play.py while a tool plays the outline board of a shape shield that the team ignores (see outline_scope)
+OWNER_CELLS = None   # work order 160: {(x, y): (letter, may the route touch it)} of the runes that the owner set in the app, for the time of one spin_one.run (owner_cells.py; the service sets it again for the check of the live frame); None = no set cell
 
 
 class outline_scope:
@@ -314,6 +319,7 @@ _REAL_INSPECT = inspect   # the reader of this module (the default inspector of 
 _ABORTS = {}   # frame digest -> 'puzzle_outline' / 'puzzle_outline_uncertain' when the node reader stopped on it (work order 89), else None
 _UNDER = {}   # frame digest -> {cell: label} that the node reader gives without the 淨化印記 mark (its line PURIFY_UNDER; work order 116 round 2)
 _BADGES = {}   # frame digest -> badge_kind.Badges of the node run that inspect() made for it (work order 85); a few entries
+_LABELS = {}   # frame digest -> {cell: label} of the runes that the node reader calls plain and known in that run (work order 160)
 
 
 def _frame_key(frame):
@@ -336,6 +342,15 @@ def remember_badges(frame, text):
     if len(_UNDER) >= 8:
         _UNDER.pop(next(iter(_UNDER)))
     _UNDER[_frame_key(frame)] = {(int(p[0]), int(p[2])): p[4:] for p in under[1].split()} if under else {}
+    entries = re.search(r'^\[TOS\] (?:ORDINARY_CELLS|CELL_RGB)=(\S+)', text, re.M)   # `Water,Fire,...` for 30 plain runes, else `Water:r.g.b:unknown,...`
+    if len(_LABELS) >= 8:
+        _LABELS.pop(next(iter(_LABELS)))
+    _LABELS[_frame_key(frame)] = {(i % 6, i // 6): entry.split(':')[0] for i, entry in enumerate(entries[1].split(',') if entries else ()) if entry.split(':')[0] in PLAIN and not entry.endswith(':1')}
+
+
+def plain_labels(frame):
+    """Work order 160: {cell: label} of the runes of FRAME that the node reader calls plain and known, from the node run that inspect() made for it; {} when it was not read."""
+    return _LABELS.get(_frame_key(frame), {})
 
 
 def under_marks(frame):
@@ -443,6 +458,8 @@ class PreTouch:
         # here; a capture that cannot (the bracket pulse hides the badge) is refused at once (work order 107: no pending state; every capture reads the cell by itself).
         self.position_colours = {}   # cell -> the set of confident colours (letters; badge or symbol, work order 107) that any capture of this gate read there
         self._capture = 'this capture'   # which capture of the gate is judged now (preflight: the reference; veto: the capture before the touch): named in the refusal of a bracket cell
+        self.owner = dict(OWNER_CELLS or {})   # work order 160: the runes that the owner set in the app (owner_cells.py), judged by _owner
+        self.owner_looks = None   # {cell: owner_cells.Look} of the set cells on the first capture of this gate: a later capture must show nothing new
 
     def _rules(self):
         if self.rules is None:
@@ -491,6 +508,7 @@ class PreTouch:
         self._refuse_blocked({(x, y): BLOCK_LABELS[label] for x, y, label in cells if label in BLOCK_LABELS})   # work order 116: the node reader names it
         found = marks.analyse(frame)
         seen = self._recognise(frame)
+        cells = self._owner(frame, cells, found, seen)   # work order 160: the set cells are judged here; the rules below judge the others
         self._flagged = cells
         flagged = {(x, y) for x, y, _ in cells}
         known = set()
@@ -608,8 +626,9 @@ class PreTouch:
         import badge_kind
         import marks
         badges = self.badger(frame)
-        if self.replaced & (set(badges.accepted) | set(badges.refused) | set(getattr(badges, 'unsure', None) or {})):
-            drop = lambda m: {c: v for c, v in m.items() if c not in self.replaced}   # noqa: E731
+        left_out = self.replaced | set(self.owner)   # work order 160: a set cell plays as the owner says, whatever its badge reads
+        if left_out & (set(badges.accepted) | set(badges.refused) | set(getattr(badges, 'unsure', None) or {})):
+            drop = lambda m: {c: v for c, v in m.items() if c not in left_out}   # noqa: E731
             badges = badges._replace(accepted=drop(badges.accepted), refused=drop(badges.refused), unsure=drop(getattr(badges, 'unsure', None) or {}))
         accepted = set(badges.accepted)
         unsure = dict(getattr(badges, 'unsure', None) or {})
@@ -750,10 +769,7 @@ class PreTouch:
         candidates = [c for c in sorted(flagged) if labels.get(c) == 'Water^']
         if not candidates:
             return set()
-        import cv2
-        native = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_NEAREST) if frame.shape == (1170, 540, 3) else frame
-        accepted = enhanced.resolve(upscale(frame), candidates, self.enhanced_data, colour=native,
-                                    exemplars=lambda: self._rules().exemplars_with_base('enhanced'))
+        accepted = self._enhanced_notes(frame, candidates)
         for cell, note in accepted.items():
             planned = self.letters.get(cell)
             if planned is not None and planned != note['letter']:
@@ -762,6 +778,82 @@ class PreTouch:
             if line not in self.notes:
                 self.notes.append(line)
         return set(accepted)
+
+    def _enhanced_notes(self, frame, candidates):
+        """{cell: note} of the CANDIDATES (cells that the node reader calls a glow) that are enhanced runes with a confident base colour (enhanced.resolve)."""
+        sys.path.insert(0, str(PHONE/'tools'))
+        import cv2
+        import enhanced
+        native = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_NEAREST) if frame.shape == (1170, 540, 3) else frame
+        return enhanced.resolve(upscale(frame), candidates, self.enhanced_data, colour=native,
+                                exemplars=lambda: self._rules().exemplars_with_base('enhanced'))
+
+    def _owner(self, frame, cells, found, seen, planned=True):
+        """Work order 160 (issue #144): the runes that the owner set in the app, on one capture. CELLS: what the node reader flags on it. Refused: a black-and-white board and a dragon board with an
+        unread cell; a set cell with a mark that the word of the owner does not cover (owner_cells.MARKS); on a later capture of this gate a label or a mark that the first one did not show; and with a
+        finished plan (PLANNED; False: spin_one asks before the search) a plan letter that is not the owner's and a route that enters a cell that it must not touch. The pixels of the cells are compared
+        by _owner_pixels. Returns CELLS without the set cells: no rule below judges them again. Without a set cell nothing happens here."""
+        if not self.owner:
+            return cells
+        import marks
+        import owner_cells
+        import state_kinds
+        order = owner_cells.in_order(self.owner)
+        board = owner_cells.whole_board(_small(frame), self.owner)
+        if board:
+            raise Refused(board + '. No touch.')
+        labels = {(x, y): label for x, y, label in cells}
+        badges = self.badger(frame)
+        doubts = {**(getattr(badges, 'unsure', None) or {}), **badges.refused}
+        glowing = [c for c in order if '^' in labels.get(c, '')]
+        known = dict(enhanced=set(self._enhanced_notes(frame, glowing)) if glowing else set(), shocked=marks.find_shocked(frame), lightning=marks.halo_cells(frame))
+        looks = {}
+        for cell in order:
+            why = doubts.get(cell, ('', ''))[1]
+            if 'END mark' in why and int(marks.spark_scores(frame)[cell[1]][cell[0]]) < marks.SPARK_MIN:
+                why = ''   # the red glow of a Heart (work order 96, _resolve_unsure_badges); a real END mark is found.end
+            rim = float(state_kinds.blessed_score(state_kinds.tile(state_kinds.to_board(frame), *cell)))
+            looks[cell] = owner_cells.Look(labels.get(cell, 'plain'), owner_cells.named(cell, labels.get(cell, ''), found=found, seen=seen, rim=rim, badge=why, **known))
+        marked = owner_cells.refusal(self.owner, looks)
+        if marked:
+            raise Refused(marked + '. No touch.')
+        if self.owner_looks is None:
+            self.owner_looks = looks
+        first = self.owner_looks
+        new = [c for c in order if looks[c].label != first[c].label or set(looks[c].marks) - set(first[c].marks)]
+        if new:
+            said = lambda look: ' '.join((look.label, *look.marks))   # noqa: E731
+            raise Refused('The board changed after planning: the readers say something new about a rune that the owner set: '
+                          + '; '.join(f'{x},{y} {said(looks[x, y])} (before: {said(first[x, y])})' for x, y in new) + '. No touch.')
+        if planned:
+            rows = _board_tokens(self.plan_text)   # the token of the cell itself: `self.letters` is empty for a board with one frozen rune
+            plays = {(x, y): rows[y][x] if y in rows else 'no colour' for x, y in order}
+            wrong = [c for c in order if plays[c] != owner_cells.NAMES[self.owner[c][0]]]
+            if wrong:
+                raise Refused('The plan does not play the colour that the owner set: '
+                              + '; '.join(f'{x},{y} the plan has {plays[x, y]}, the owner set {owner_cells.NAMES[self.owner[x, y][0]]}' for x, y in wrong) + '. No touch.')
+            closed = owner_cells.untouched(self.owner)
+            if closed and (self.route is None or set(closed) & set(self.route)):
+                raise Refused(f'The owner set {owner_cells.text(closed)} as not to be touched and the plan route {"is not given" if self.route is None else "enters it"}. No touch.')
+            self._note(f'runes that the owner set in the app ({owner_cells.line(self.owner)}): the plan plays each as he says'
+                       + (f', the route enters none of {owner_cells.text(closed)}' if closed else '') + '; the readers name no mark on them that his word does not cover')
+        return [c for c in cells if (c[0], c[1]) not in self.owner]
+
+    def _owner_pixels(self, live):
+        """Work order 160: the word of the owner is about the picture that he saw. Each set cell of the LIVE capture shows exactly the pixels of the planning capture, on every board. (On an ordinary
+        board the comparison of spin_one asks this of the whole board. It asks less next to the GO tag and the END mark (marked_board.check: up to 1,200 changed pixels are the same rune there) and on
+        a board with sticky or shocked cells (drag.changed_cells: up to 2,025 in each cell).)"""
+        if not self.owner:
+            return
+        import marks
+        import owner_cells
+        if self.reference is None:
+            raise Refused(f'The owner set runes at {owner_cells.text(self.owner)} and there is no planning capture to compare with. No touch.')
+        before, now = marks.board(_small(self.reference)), marks.board(_small(live))
+        moved = {c: int((marks.cell_of(before, *c) != marks.cell_of(now, *c)).any(axis=2).sum()) for c in owner_cells.in_order(self.owner)}
+        if any(moved.values()):
+            raise Refused('The board changed after planning: a rune that the owner set does not show the pixels of the planning capture ('
+                          + '; '.join(f'{x},{y}: {n} of 8100 changed' for (x, y), n in moved.items() if n) + '). His word is about that picture. No touch.')
 
     def _rune_states(self, frame, found, flagged):
         """Work order 44: cells under a no-entry sign (state no_solvable) or a lock glow (state locked) need no per-pixel
@@ -1097,7 +1189,7 @@ class PreTouch:
         if handling != ORDINARY_HANDLING:
             raise Refused(f'Rune state position at {where}: the user answered the handling "{handling}", this check only knows "{ORDINARY_HANDLING}". No touch.')
         badge_board = bool(self.badge_now or (self.badge_cells and self.badge_cells[0]))   # a board on which eye badges were read in any capture of this gate
-        for cell in sorted(cells, key=lambda c: (c[1], c[0])):
+        for cell in sorted(cells - set(self.owner), key=lambda c: (c[1], c[0])):   # work order 160: a set cell is the word of the owner; _owner has judged what else is on it
             iced = cell in iced_seen(seen)   # an iced rune inside brackets: the reader's `+` is its ice, its colour is read from the visible top
             allowed = r'[A-Za-z]+\+' if iced else ''
             if badge_board:
@@ -1650,6 +1742,7 @@ class PreTouch:
         self._capture = 'the capture before the touch (send again)'
         self._buoy(live)
         self._board_state(live)
+        self._owner_pixels(live)   # work order 160
         cells = self.known_marks(live, self.inspector(live) or [])
         if not cells:
             return
@@ -1657,6 +1750,20 @@ class PreTouch:
         fresh = [c for c in cells if crop_png(full, c[0], c[1]) not in self.covered]
         if fresh:
             self._require(full, fresh)
+
+
+def owner_look(frame, review=None):
+    """Work order 160, for spin_one.py before the search: the set cells (OWNER_CELLS) judged on the planning capture as PreTouch judges them before the touch. Returns {cell: owner_cells.Look}; raises
+    Refused. {} when the node reader stops on the board by itself (fog, 淨化印記, a dark board, the outline of a shape): the solver then stops with the text that it has without a set cell."""
+    import marks
+    pre = PreTouch(None, review=review, sticky={})
+    if not pre.owner:
+        return {}
+    cells = inspect(frame) or []
+    if _ABORTS.get(_frame_key(frame)) or any(label in BLOCK_LABELS for _, _, label in cells):
+        return {}
+    pre._owner(frame, cells, marks.analyse(frame), pre._recognise(frame), planned=False)
+    return pre.owner_looks
 
 
 def frozen_seen(seen):

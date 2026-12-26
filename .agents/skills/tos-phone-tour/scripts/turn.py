@@ -1107,7 +1107,7 @@ def reader_flags(framed, exempt, soft, spill=None, labels=None, notes=None):
     return out
 
 
-def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None, soft=None, spill=None):
+def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None, soft=None, spill=None, owner=None):
     """Raise Stop unless every cell is ordinary. Returns one line per accepted inexact cell (the caller logs them).
 
     Exact pixels always pass. Every other cell passes by rule a, b or c (see the comment above CELL_BOTTOM_BAND).
@@ -1121,15 +1121,20 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     their neighbours leave out the strip that the bracket glow or the crystal spills into.
     ANSWERS: list from board_answers.recent (default: read the saved answers when a cell needs them); NOW and REVIEW
     are for tests.
+    OWNER (work order 160): {(x, y): the plain label that the reader gives the cell by itself, or None}: the cells whose colour the owner set in the app (LABELS has his colour there). They are not
+    judged here, and they are NOT exempt: an exempt cell lowers the number of inexact cells from which no edge line is asked (WHOLE_BOARD) and is left out when a saved answer looks for its board, so a
+    set cell would make the check of ANOTHER cell looser. A set cell counts as what it is without the word of the owner: inexact against the label of the reader; without a label of the reader,
+    inexact when it is no saved rune of any colour. So every number that the check of another cell reads is the one of the same board without a set cell.
     """
+    owner = dict(owner or {})
     soft = dict(soft or {})
     masks = soft_masks(soft)
     left_out = {}   # {cell: spark sliver pixels that the rule of work order 110 left out}, for the log line of rule a
     spills = spill_masks(spill or {}, left_out)   # work order 80: the burst and the sparks of a GO / END cell over the edge of its neighbours
     cells = tiles(board)
-    inexact = [i for i, (cell, label) in enumerate(zip(cells, labels, strict=True))
+    inexact = [i for i, (cell, label) in enumerate(zip(cells, [owner.get((i % 6, i // 6), label) for i, label in enumerate(labels)], strict=True))
                if (i % 6, i // 6) not in exempt
-               and not any(base == label and np.array_equal(cell, example) for base, example in gallery)]
+               and not any((base == label or label is None) and np.array_equal(cell, example) for base, example in gallery)]
     if not inexact:
         return []
     import special_cells
@@ -1141,13 +1146,15 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     badges = None    # work order 85: the eye-badge cells of the frame (the reading of the node run of special_cells.inspect), read once
     for i in inexact:
         col, row = i % 6, i // 6
+        if (col, row) in owner:
+            continue
         where, label = f'{col},{row}', labels[i]
         mask = both_masks(masks.get((col, row)), spills.get((col, row)))
         if tolerant_cell_match(cells[i], label, gallery, bottom=row == 4, mask=mask) and (
                 whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=len(inexact) >= CELL_SHIMMER_MIN, mask=mask)):
             if flagged is None:
                 try:
-                    flagged = reader_flags(framed, exempt, soft, spill, labels, notes)   # the reader misreads a mark: marks.py explained it
+                    flagged = reader_flags(framed, {*exempt, *owner}, soft, spill, labels, notes)   # the reader misreads a mark: marks.py explained it
                 except special_cells.Refused as e:
                     raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
             if (col, row) not in flagged:
@@ -1169,7 +1176,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             nonlocal flagged
             if flagged is None:
                 try:
-                    flagged = reader_flags(framed, exempt, soft, spill, labels, notes)
+                    flagged = reader_flags(framed, {*exempt, *owner}, soft, spill, labels, notes)
                 except special_cells.Refused as e:
                     raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
             return cell in flagged
@@ -1188,7 +1195,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             notes.append(f'cell {where} {label}: accepted by rule d ({rule_d})')
             continue
         if enhanced_cells is None:
-            enhanced_cells = enhanced_letters(framed, [(i % 6, i // 6) for i in inexact])
+            enhanced_cells = enhanced_letters(framed, [(i % 6, i // 6) for i in inexact if (i % 6, i // 6) not in owner])
         note = enhanced_cells.get((col, row))
         if note and note['name'] == label:
             covered.add((col, row))
@@ -1203,7 +1210,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     # A cell that the reader flags and no answer or enhanced rule explained keeps the stop (a flagged exact cell too).
     if flagged is None:   # every inexact cell was explained by an answer or the enhanced rule: the reader still must agree
         try:
-            flagged = reader_flags(framed, exempt, soft, spill, labels, notes)
+            flagged = reader_flags(framed, {*exempt, *owner}, soft, spill, labels, notes)
         except special_cells.Refused as e:
             raise Stop(f'unknown_or_special_cell:{inexact[0]%6},{inexact[0]//6}: {e}') from e
     left = sorted(flagged - covered, key=lambda c: (c[1], c[0]))
@@ -1673,12 +1680,13 @@ def iced_cells(frame, skulls=()):
     return out
 
 
-def info_marks(frame, found=None):
+def info_marks(frame, found=None, owner=()):
     """Work order 77: ({(x, y): base colour}, [note], {(x, y): kind}) of the runes that play as their colour although their look is special: the clearly iced
     runes (凍結; the user's answer for iced is needed) and the runes inside yellow position brackets (information only; the user's answer for position is needed).
     KIND is `position`, `iced` or `both` (ordinary() judges such a cell with soft_masks, never as exempt). Stop when an answer is missing, a colour cannot be
     read, the ice look is unclear, or the rune carries another mark (a Pandora skull). The notes say that clearing iced runes this turn is usually wanted (not
-    forced) and that the wave rule of the positions is a plan note."""
+    forced) and that the wave rule of the positions is a plan note.
+    OWNER (work order 160): the cells whose colour the owner set in the app. A bracket on one of them keeps its KIND (the neighbours leave out the glow), but its colour is not read."""
     found = found or marks.analyse(frame)
     out, notes, kinds = {}, [], {}
     iced = iced_cells(frame, found.skulls)
@@ -1689,6 +1697,9 @@ def info_marks(frame, found=None):
     if found.position:
         require_answered('position', found.position)
         for cell, name in sorted(found.position.items(), key=lambda t: (t[0][1], t[0][0])):
+            if cell in owner:
+                kinds[cell] = 'position'
+                continue
             if cell in found.skulls or marks.skull_in_bracket(frame, *cell):
                 raise Stop(f'position_other_mark:{cell[0]},{cell[1]}: a Pandora skull inside the brackets; the answer for position does not cover it')
             if cell in iced:

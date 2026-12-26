@@ -25,6 +25,10 @@ board that differs as a whole, 'shimmer', 'strict') to recent() and to match(); 
 (`edge`). No state given, or the 10-minute window (no board): both edge forms, as before. match() refuses a provisional answer that was judged for a looser board state
 than the one it is asked for. Round 2 (review 155, H1): the LIVE cell itself must look like a clean rune of the user too. The answer dict carries the clean runes that recent()
 read (`clean`), and match() gives them and the mask of rule a to mark_guard.live.
+Round 3 (review 155 round 2, M2): a saved answer opens only a rune that looks like the one that was answered. An answer of the USER is not judged, but it stands for the picture
+that he saw: the live cell must show the cell of the frame of the question (`question` of the answer dict) inside the strong limits, the bottom band, the faint limit and the
+strict edge line (mark_guard.same_picture: the same comparison as for a provisional answer). The pixel test of rule b (the strong limits) hid a thin frame that came after his
+answer. A refusal goes to `changed` = {(col, row): reason} of the list, so that turn.ordinary can name it in its stop; the cell is then asked again.
 """
 from datetime import datetime, timedelta, timezone
 import os
@@ -44,12 +48,14 @@ OK_STATES = {'normal', 'enhanced'}
 
 class Answers(list):
     """The list of recent(), with `guard` = {(col, row): why the mark guard refused the provisional answer for that cell of this board} (work order 148), and `edge` =
-    the board state that the mark guard judged the provisional answers of this list for (work order 155: 'none', 'shimmer', or None = both edge forms)."""
+    the board state that the mark guard judged the provisional answers of this list for (work order 155: 'none', 'shimmer', or None = both edge forms), and `changed` =
+    {(col, row): why match() did not use the answer of the USER for that cell: the live cell is not the picture that he answered} (work order 155 round 3)."""
 
     def __init__(self, rows=(), guard=None, edge=None):
         super().__init__(rows)
         self.guard = dict(guard or {})
         self.edge = edge
+        self.changed = {}
 
 
 LOOSE = {'none': 2, 'shimmer': 1}   # work order 155: how many edge tests of rule a a board state takes away from the mark guard (every other state: 0, both forms are asked)
@@ -188,8 +194,9 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
                 except Exception:
                     print(f'PROVISIONAL answer for cell {meta["col"]},{meta["row"]} REFUSED: {why}', file=sys.stderr)
         question = None
-        if prov and refusal is None:
+        if refusal is None:
             try:   # round 2: the cell of the frame of the question in the form of the live board, for the live part of the guard (match). Unreadable: the answer opens nothing
+                import mark_guard   # work order 155 round 3: also for an answer of the user (mark_guard.same_picture)
                 question = mark_guard.question_cell(meta['files']['pre'], meta['col'], meta['row'])
             except Exception:
                 question = None
@@ -258,7 +265,9 @@ def match(answers, cell, col, row, colour, similar, states=OK_STATES, flagged=No
     the picture of the question it asks the strict edge line on every board: round 3). The answers must have been judged for this state or a stricter one (`answers.edge`): a
     list that was judged for a looser board state gives no provisional answer.
     Work order 155 round 2 (review 155, H1): mark_guard.live also asks the LIVE cell itself: it must look like a clean rune of the user (`clean` of the answer: the runes that
-    recent() read) for this board state. MASK: the pixels that rule a leaves out for this cell (turn.ordinary gives it)."""
+    recent() read) for this board state. MASK: the pixels that rule a leaves out for this cell (turn.ordinary gives it).
+    Round 3 (review 155 round 2, M2): an answer of the USER opens the live cell only when the cell shows the picture that he answered (mark_guard.same_picture, with `question`).
+    It is not judged by anything else. A refusal is written to `answers.changed`; another answer of the user for this cell (a newer capture) can still open it."""
     edge = edge_of(edge)
     for a in answers:
         if (a['col'], a['row']) == (col, row) and a['state'] in states and colour in (None, a['colour']):
@@ -284,6 +293,16 @@ def match(answers, cell, col, row, colour, similar, states=OK_STATES, flagged=No
                     judge_store.log_use(a['review'], p, a.get('device_class') or 'unknown', f"it names {a['colour']}/{a['state']} for cell {col},{row}")
                     return (f"PROVISIONAL judge answer {p['model']} (confidence {p['confidence']:.2f}, not confirmed by the user) named {a['colour']}/{a['state']} "
                             f"for this cell at {a['time'].astimezone().isoformat(timespec='seconds')}", a['colour'])
+                try:
+                    import mark_guard
+                    fine, why = mark_guard.same_picture(cell, a.get('question'), row == 4, user=True)
+                except Exception as error:   # the comparison cannot run: the answer does not count
+                    fine, why = False, f'the live cell cannot be compared with the picture of the question ({type(error).__name__}: {str(error)[:120]})'
+                if not fine:
+                    if isinstance(getattr(answers, 'changed', None), dict):
+                        answers.changed[(col, row)] = why
+                    print(f'The answer of the user for cell {col},{row} is NOT USED: {why}. The cell is asked as an unknown rune', file=sys.stderr)
+                    continue
                 return (f"user answered {a['colour']}/{a['state']} for this cell at {a['time'].astimezone().isoformat(timespec='seconds')}",
                         a['colour'])
     return None

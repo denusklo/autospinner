@@ -2142,7 +2142,7 @@ class TurnTests(unittest.TestCase):
         from datetime import datetime, timezone
         cell = turn.tiles(board)[6*row+col] if crop is None else crop
         return dict(col=col, row=row, colour=colour, state=state, time=datetime.now(timezone.utc),
-                    crop=cv2.resize(cell, (180, 180), interpolation=cv2.INTER_CUBIC))
+                    crop=cv2.resize(cell, (180, 180), interpolation=cv2.INTER_CUBIC), question=cell.copy())
 
     def test_user_answer_for_this_cell_accepts_an_enhanced_fire(self):
         board, labels = self.run7('b4')
@@ -2207,6 +2207,13 @@ class TurnTests(unittest.TestCase):
         self.assertIsNone(board_answers.match([a], cell, 2, 1, 'Fire', ok))
         self.assertIsNone(board_answers.match([a], cell, 3, 1, 'Water', ok))
         self.assertIsNone(board_answers.match([a], turn.tiles(board)[8], 3, 1, 'Fire', ok))
+        # Work order 155 round 3: the answer stands for the picture that the user saw (`question`: the cell of the frame of his question). A line that came after it is inside the strong limits.
+        framed = cell.copy()
+        framed[2, 2:88] = np.clip(framed[2, 2:88].astype(int) - 40, 0, 255).astype(np.uint8)
+        self.assertTrue(ok(framed, cv2.resize(a['crop'], (90, 90), interpolation=cv2.INTER_AREA)))
+        self.assertIsNone(board_answers.match([a], framed, 3, 1, 'Fire', ok))
+        self.assertIn('Fire/enhanced', board_answers.match([a, dict(a, question=framed)], framed, 3, 1, 'Fire', ok)[0])   # a newer answer of his for the changed picture
+        self.assertIsNone(board_answers.match([dict(a, question=None)], cell, 3, 1, 'Fire', ok))                          # no picture to compare with: it opens nothing
 
     def test_tests_never_read_the_private_answer_store(self):
         # Work order 60 round 3: every other test runs against a store that does not exist (as in a worktree), not against the 7 MB store of

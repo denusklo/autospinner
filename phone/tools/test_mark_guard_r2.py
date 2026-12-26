@@ -175,10 +175,15 @@ class Live(Board):
                 self.assertIn(words, text)
         self.assertEqual(judge_store.uses(self.review), [])
 
-    def test_an_answer_of_the_user_is_not_held_by_the_live_part(self):
+    def test_an_answer_of_the_user_stands_for_the_picture_that_he_answered(self):
+        """The word of the user wins over the judge answer, and nothing judges it. Until round 3 of work order 155 it also opened an outline that came after it; now the live cell must show the
+        picture that he answered, as for a provisional answer (test_mark_guard_155_owner.py has the cases)."""
         self.user(2, 0, 'water', 'normal')
-        notes, _ = self.ordinary(unknown=[(2, 0)], live={(2, 0): dotted(self.SMALL[2], 32)})
+        notes, _ = self.ordinary(unknown=[(2, 0)])
         self.assertIn('cell 2,0 Water: accepted by rule b (user answered', '\n'.join(notes))
+        with self.assertRaises(turn.Stop) as stop:
+            self.ordinary(unknown=[(2, 0)], live={(2, 0): dotted(self.SMALL[2], 32)})
+        self.assertTrue(str(stop.exception).startswith('unknown_or_special_cell:2,0: the answer of the user was not used: the live cell is not the picture that the user answered: '), str(stop.exception))
 
     def test_the_live_cell_is_compared_with_the_cell_of_the_capture_not_with_the_crop(self):
         """The crop of the item is cut from the doubled frame. Reduced again it has weak differences along the edge with no change at all (here 12 in one line for the plain

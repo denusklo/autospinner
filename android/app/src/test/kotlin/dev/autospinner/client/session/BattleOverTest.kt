@@ -244,6 +244,32 @@ class BattleOverTest {
         assertTrue(had.views.none { it.news != null })
     }
 
+    @Test
+    fun `the end of a battle leaves nothing behind - the next battle without a rule names no old rules, and a new session knows no end`() {
+        // issue #152, L6: the step to the next wave and the start of a session forget the end and the line of its rules
+        val hint = "Tap Strategy to set your spin strategy"
+        val plain = ByHand.refused("battle_over", "The battle is over. On the board of the next battle: tap Next wave.", line = "plain")
+        val rig = script(
+            "session/start" to START, ruledFire(), "plan" to ENDED, "session/wave" to step(wave = 2), "plan" to plain, "session/wave" to step(wave = 3), "plan" to plain, "session/start" to START, "session/stop" to "{}",
+        ) {
+            run(start, *setFire, plan, next, yes, { v ->
+                assertEquals("the first battle had a rule", listOf(Phase.IDLE, 2, "New battle. Cleared: never: Fire. $hint"), listOf(v.phase, v.wave, v.news))
+                Tap.Plan
+            }, next, yes, { v ->
+                assertEquals("the second one had none", listOf(Phase.IDLE, 3, hint), listOf(v.phase, v.wave, v.news))
+                Tap.Plan
+            }, { v ->
+                assertEquals(Phase.OVER, v.phase)
+                Tap.Start(Settings())
+            }, { v ->
+                assertEquals("a new session", listOf(Phase.IDLE, 1, Rules("plain", false), hint), listOf(v.phase, v.wave, v.rules, v.news))
+                assertTrue("its keys are alive", v.takes(Button.PLAN) && v.takes(Button.AUTO))
+                Tap.End
+            })
+        }
+        assertEquals(0, rig.plays.size)
+    }
+
     // ---- 3. the way to the strategy is always there
 
     @Test

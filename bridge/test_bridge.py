@@ -3197,6 +3197,7 @@ class Nodes(unittest.TestCase):
             outs[floor] = self.pool.run([*self.CMD[:2], '--spin-frame', '--dry', '--raw-board-log', f'--first-combos={floor}', '--search-ms=0', '--search-states=20000'], input=data).stdout
         for floor, out in outs.items():
             self.assertIn(f'--first-combos={floor}', self.pool.played(out))
+            self.assertIn(f'--first-combos={floor}', self.pool.played(b'OWNER_CELLS=3,1:h\n' + out))   # the log of a plan with a rune that the owner set has one line more (issue #152, REL2-L2)
         self.assertIn('--first-combos=20+', self.pool.played(b'another text'))   # no such search: the last one, as before
         self.pool.take_calls()
         self.assertEqual((self.pool.searches, self.pool.played(outs['3+'])), ([], self.pool.last_search))   # the next plan starts with none

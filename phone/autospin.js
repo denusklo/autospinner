@@ -14,7 +14,7 @@
  *   node phone/autospin.js --puzzle "3,0;3,1;3,2;3,3;3,4" --board B --start 2,0 --end 0,4 --dry   # work order 131 (issue #4): a shape together with the GO and END cells of
  *                                             # 起結有序 on a TYPED board (plain runes; all three options together; --puzzle auto --puzzle-image PNG reads the outline from a
  *                                             # capture, the colours stay typed). The route starts on --start, ends on --end and leaves the exact shape, or the tool says why
- *                                             # not: PUZZLE_CANNOT=by-count ... (a proof by counting) or PUZZLE_CANNOT=not-found ... (nothing inside the time budget: no proof).
+ *                                             # not: PUZZLE_CANNOT=by-count ... (a proof by counting), =not-found ... (nothing inside the budget of states) or =unsupported ... (not built): no proofs.
  *   node phone/autospin.js --spin-frame --dry --raw-board-log --shape-cells=3,1+4,1+5,1+5,2+5,3:h   # work order 163 (issue #129, phone/shape-mode.js): a shape shield as a target of
  *                                             # the frame mode (the frame on stdin; also --turn-frame, or --board FILE). The marked cells (3 to 9, each in a line of three marked cells) hold ONE
  *                                             # type when the finger lifts (w f g l d h; a = any type, Heart is tried last) and dissolve in the first batch as ONE group, exactly these cells.
@@ -45,7 +45,7 @@
  *                                                # (no skyfall; a cascade of the plan's own runes counts). TOTAL_COMBOS_RESULT re-derives it from the original board and the route.
  *                                                # With --first-combos 6 as well: 6 in the first batch and no combo after it. A count the colour counts rule out (at most
  *                                                # sum of floor(runes of a colour / 3)) is refused at once: ABORT=total-combos-infeasible. --total-combos max: as before.
- *                                                # --first-combos N (exact) that the ladder misses is searched again by the same wide rungs.
+ *                                                # --first-combos N (exact) that the ladder misses is searched again by the same wide rungs. So is N+ with --2-match (issue #151).
  *   node phone/autospin.js --first-attr-combos 6 # EXACTLY 6 first-wave ATTRIBUTE combos
  *                                                # (首消N屬: non-Heart groups; repeats of one
  *                                                # attribute count; Heart groups allowed but
@@ -408,7 +408,8 @@
  * no frozen rune dissolved in any batch. --mark-cells=x,y:w# (or w#2) passes a frozen cell of turn.py.
  * Work order 61: `s` a touch on this cell ENDS the move (an enemy shot row, a sticky rune): the route may END on it (the last
  * step enters it and the swap counts) and may never pass through it or start on it (CELL_FLAGS TOUCH_ENDS); `e` the rune is an
- * enhanced rune (white sparkle), used by --first-wave-have-enhanced (the mark travels with the rune).
+ * enhanced rune (white sparkle), used by --first-wave-have-enhanced (the mark travels with the rune). Issue #114: `b` the rune is an
+ * enhanced race rune (the eye badge of a team): it plays as its colour, and only --convert start:N (phone/convert-start.js) reads the mark.
  * Example line:  f* l w! g^ h f#   or   ws ws gs fs ls ds   (a shot row)
  *
  * Sealed columns (special-card mode): thorn-overlaid runes mark columns that
@@ -1883,14 +1884,15 @@ function readBoardFromFile(file) {
     const tokens = line.split(/[\s,]+/).filter(Boolean);
     if (tokens.length !== 6) throw new Error(`row ${gy} needs 6 cells, got ${tokens.length}`);
     return tokens.map((tok, gx) => {
-      let core = tok.toLowerCase(), thorn = false, electric = false, iced = false, frozen = false, enhanced = false, shield = false, flags = 0, frozenLevel = null;
+      let core = tok.toLowerCase(), thorn = false, electric = false, iced = false, frozen = false, enhanced = false, eyeBadge = false, shield = false, flags = 0, frozenLevel = null;
       // Work order 73: `#1`, `#2`, `#3` = frozen with that level (turns until it thaws). The level has no effect on one drag; it is logged.
       const levelMatch = /#([123])$/.exec(core);
       if (levelMatch) { frozenLevel = Number(levelMatch[1]); core = core.slice(0, -1); }
-      while (/[*!x^~#se+]$/.test(core)) {
+      while (/[*!x^~#seb+]$/.test(core)) {
         const s = core.slice(-1);
         if (s === 's') flags |= CELL_FLAGS.TOUCH_ENDS;   // work order 61: a touch ends the move here (shot row, sticky rune)
         if (s === 'e') enhanced = true;                   // work order 61: enhanced rune (white sparkle)
+        if (s === 'b') eyeBadge = true;                   // issue #114: enhanced race rune (the eye badge): plays as its colour; only --convert start:N reads the mark
         if (s === '+') shield = true;                     // work order 74: glass shield (加護); the same suffix as the label `Dark+`
         if (s === '*') thorn = true;
         if (s === '!') flags |= CELL_FLAGS.NO_PICKUP | CELL_FLAGS.NO_SWAP;
@@ -1902,7 +1904,7 @@ function readBoardFromFile(file) {
       }
       const type = /^[0-5]$/.test(core) ? Number(core) : TYPE_LETTERS.indexOf(core);
       if (type === -1) throw new Error(`bad token "${tok}" at (${gx},${gy})`);
-      return { type, thorn, electric, iced, frozen, frozenLevel, enhanced, shield, flags, dist: 0, rgb: null, darkPct: null };
+      return { type, thorn, electric, iced, frozen, frozenLevel, enhanced, eyeBadge, shield, flags, dist: 0, rgb: null, darkPct: null };
     });
   });
 }
@@ -2422,6 +2424,8 @@ const COMBO_POLICY = {
   'colour-shield': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   'clear-all': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   'start-end': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
+  // issue #96 (--avoid-clear, locked runes): the plain search FIRST, which counts the penalty, so the policy never clears more locked runes than it; then the same climb
+  'locked': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   // work order 170 (--keep): the rules of the wave FIRST (a plan at once), then the floor 5+ or the highest one that the counts allow (the line KEEP_ROOM of the first step), and a floor that is not met is
   // followed by the lower ones that are still above the plan: beside kept runes 5 combos in the first batch are often too many. (With `plain` the floors used up the budget and one of 14 boards had no plan.)
   'keep': {start: 'base', baseShare: 0.4, climbFrom: 5, lower: [4, 3, 2], climbShare: 0.5, climb: true, total: true},   // 30 boards, 400,000 states: a plan on each one, with 91 to 96 percent of the combos that the counts allow
@@ -2443,12 +2447,14 @@ function policyKind(args) {
   if (has('--keep')) return 'keep';
   if (has('--clear-all')) return 'clear-all';
   if (has('--start') || has('--end')) return 'start-end';
+  if (has('--avoid-clear')) return 'locked';
   if (has('--first-wave-have') || has('--first-wave-no') || has('--first-wave-have-enhanced') || has('--shield-rule')) return 'colour-shield';
   return 'plain';
 }
 const WORTH_LEFT = 0.25;   // work order 170: no further step when the counts say that a plan can be worth at most this much more, in combos
 const POLICY_STEP_DOWN = /ABORT=(first-combos|total-combos|first-attr-combos|first-runes|clear-all|shield-rule|first-wave|start-end|no-route|keep )|NOT_FOUND/;   // (`keep ` is the search that broke the rule; keep-all and keep-too-few hold for every target)
 // Work order 170 (天降): beside --keep a plan is worth its combos less the risk that new runes clear a kept one (the line KEEP_RISK of its log; planWorth of algorithm.js). Without --keep: its combos, as before.
+// Issue #96: and less a price for each locked rune that it clears (--avoid-clear, the line AVOID_CLEAR_RESULT) that no number of combos makes good.
 const policyBetter = (a, b) => b === null || a.worth > b.worth || (a.worth === b.worth && (a.first > b.first || (a.first === b.first && a.moves < b.moves)));
 async function runComboPolicy(args) {
   const flagList = args.filter(a => a.startsWith('--combo-policy'));
@@ -2505,20 +2511,22 @@ async function runComboPolicy(args) {
     try { await mainSolve(); } catch (e) { error = e; }
     console.log = realLog;
     const text = out.join('\n');
-    const met = /\[TOS\] DRY_RUN=1/.test(text) && !/\[TOS\] ABORT=/.test(text) && !error;
+    const locked = Number((/\[TOS\] AVOID_CLEAR_RESULT=\S+ locked_cleared=(\d+) /.exec(text) || [])[1] || 0), tooMany = best !== null && locked > best.locked;   // issue #96: such a plan is none
+    const met = /\[TOS\] DRY_RUN=1/.test(text) && !/\[TOS\] ABORT=/.test(text) && !error && !tooMany;
     const work = Number((text.match(/\[TOS\] SEARCH_WORK states=(\d+)/) || text.match(/\[TOS\] LADDER_WORK states=(\d+)/) || [])[1] || 0);
     const solve = text.match(/\[TOS\] SOLVE ms=\d+ .* moves=(\d+) first=(\d+) .* combos=(\d+)/);
     statesLeft = Math.max(0, statesLeft - work);
     const shown = flags.filter(f => f !== '--worth-rungs=off').join(' ').replace(/--/g, '') || 'constraints only';
-    const reasonText = error ? error.message : ((text.match(/\[TOS\] (ABORT=[^\n]{0,90}|NOT_FOUND[^\n]{0,90})/) || [])[1] || 'no plan');
+    const reasonText = error ? error.message : tooMany ? `the plan clears ${locked} locked rune(s), the best one so far ${best.locked}` : ((text.match(/\[TOS\] (ABORT=[^\n]{0,90}|NOT_FOUND[^\n]{0,90})/) || [])[1] || 'no plan');
     const why = met ? '' : ` reason=${reasonText.replace(/ABORT=/g, 'stopped:').replace(/MISS|WARNING|INFEASIBLE|SETTLE_|UNKNOWN_CELLS|did not settle/gi, '...')}`;   // turn.py refuses a log with these words
-    const cand = {met, text, shown, step: count, error, exitCode: process.exitCode, first: solve ? Number(solve[2]) : 0, combos: solve ? Number(solve[3]) : 0, moves: solve ? Number(solve[1]) : 0,
+    const cand = {met, text, shown, step: count, error, locked, exitCode: process.exitCode, first: solve ? Number(solve[2]) : 0, combos: solve ? Number(solve[3]) : 0, moves: solve ? Number(solve[1]) : 0,
       stepDown: POLICY_STEP_DOWN.test(text) || !!(error && /NOT_FOUND/.test(error.message))};
     const stays = /\[TOS\] KEEP_RISK=\S+ stays in (\d+)% /.exec(text), wished = /\[TOS\] PREFER_RESULT=\S+ (\d+) of /.exec(text);
-    cand.worth = stays || wished ? planWorth(cand.combos, stays ? 1 - Number(stays[1]) / 100 : 0, wished ? Number(wished[1]) : 0) : cand.combos;
+    cand.worth = planWorth(cand.combos, stays ? 1 - Number(stays[1]) / 100 : 0, wished ? Number(wished[1]) : 0, locked);   // (its combos without --keep, --prefer and --avoid-clear)
     cand.wished = wished ? Number(wished[1]) : 0;
     realLog(`[TOS] POLICY step ${count} target=${shown} result=${met ? 'met' : 'short'}${solve ? ` first=${cand.first} combos=${cand.combos} moves=${cand.moves}` : ''}${stays ? ` stays=${stays[1]}%` : ''}${wished ? ` wished=${wished[1]}` : ''} states=${work} left=${statesLeft}${why}`);
     last = cand;
+    if (met && best !== null && locked < best.locked) reachedFirst = 0;   // (issue #96: a first batch that costs more locked runes is no floor for the next steps)
     if (met && policyBetter(cand, best)) best = cand;
     if (met) reachedFirst = Math.max(reachedFirst, cand.first);
     return cand;
@@ -2711,7 +2719,7 @@ async function mainSolve() {
       // Work order 131 (issue #4): the typed board of a shape with start and end cells (--board FILE --start c,r --end c,r). Plain runes only: a token with a suffix is refused.
       board(file) {
         return readBoardFromFile(file).flat().map((c, k) => {
-          if (cellLabel(c) !== TYPE_NAMES[c.type] || (c.flags ?? 0) !== 0 || c.thorn || c.enhanced) throw Error(`Uncertain or modified puzzle cell ${k % 6},${Math.floor(k / 6)} in the typed board (plain runes only; no touch)`);
+          if (cellLabel(c) !== TYPE_NAMES[c.type] || (c.flags ?? 0) !== 0 || c.thorn || c.enhanced || c.eyeBadge) throw Error(`Uncertain or modified puzzle cell ${k % 6},${Math.floor(k / 6)} in the typed board (plain runes only; no touch)`);
           return c.type;
         });
       },
@@ -4100,10 +4108,11 @@ async function mainSolve() {
     // Part 2 (天降): in how many of FALLS played falls every kept rune of now stays, and what a plan is worth (algorithm.js: planWorth). The ladder and the total rungs compare plans by it; without --keep by the
     // combos, as before.
     const keepFalls = (s, falls) => playFalls(s.board, keepTypes, { falls, sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes });
-    const wishedBy = s => wishedOf(BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes }), wish);
+    const simOf = s => BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes });
+    const wishedBy = s => wishedOf(simOf(s), wish), lockedBy = s => { const all = avoidClearTypes.length === 0 ? null : simOf(s).totalClearedByType; return avoidClearTypes.reduce((n, t) => n + all[t], 0); };   // (issue #96: the locked runes that a plan clears)
     const worthOf = s => {
-      if ((keepTypes.length === 0 && wish === null) || s.moves.length === 0) return s.comboCount;
-      if (s.value === undefined) { const played = keepTypes.length === 0 ? null : keepFalls(s, 200); s.value = planWorth(wish !== null && wish.first ? s.firstCombos : s.comboCount, played === null ? 0 : 1 - played.stay / played.falls, wishedBy(s)); }
+      if ((keepTypes.length === 0 && wish === null && avoidClearTypes.length === 0) || s.moves.length === 0) return s.comboCount;
+      if (s.value === undefined) { const played = keepTypes.length === 0 ? null : keepFalls(s, 200); s.value = planWorth(wish !== null && wish.first ? s.firstCombos : s.comboCount, played === null ? 0 : 1 - played.stay / played.falls, wishedBy(s), lockedBy(s)); }
       return s.value;
     };
 
@@ -4161,6 +4170,7 @@ async function mainSolve() {
         console.log('[TOS] PLANNER=failed reason=' + planned.reason + (planned.reason === 'routing-failed'
           ? ` (targets exist; escalated routing up to beam=${plannerBeam} maxPath=${plannerMaxPath} (${planned.targetsTried} target-attempts total); ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : planned.reason === 'no-target-of-threes' ? ` (the planner lays lines of three, and a colour clears in twos here: this proves nothing; ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
+          : planned.reason === 'no-target-in-part' ? ` (the planner laid no target, and it looked at a part of the possibilities only: this proves nothing; ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : planned.reason === 'no-target-beside-kept' ? ` (the planner laid no target beside the kept runes; it looks at a part of the places only: this proves nothing; ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : ' (demand provably impossible on this board)'));
       }
@@ -4252,11 +4262,8 @@ async function mainSolve() {
           console.log(`[TOS] NOT_FOUND with pinned beam=${reached.beam} maxPath=${reached.maxPath} (--beam/--max-path pin the search: no ladder ran, so this is not a proof; leave both out to let the solver escalate by itself)`);
         } else if (countProof) {
           console.log('[TOS] NOT_FOUND by count: ' + countProof + ' (a wider search cannot change this)');
-        } else if (plannerImpossible && touchEndsCells.length === 0) {
+        } else if (plannerImpossible) {   // (issue #149: only a real proof; an empty list of the planner on a board with a shielded rune or a TOUCH_ENDS cell is none, and the ladder runs)
           console.log('[TOS] NOT_FOUND by count: the planner shows that no board arrangement can meet the demand (reason=no-feasible-target; a wider search cannot change this)');
-        } else if (plannerImpossible) {
-          // Work order 61 round 2: the planner never enters a TOUCH_ENDS cell, so this is not a proof for a route that ENDS on one.
-          console.log('[TOS] NOT_FOUND: the planner finds no arrangement for routes that never touch the cells where a touch ends the move (reason=no-feasible-target); a route that ends on such a cell is not searched by the planner, so this is not a proof');
         } else {
           const plannerApplies = minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && (minFirstArg > 0 || minFirstAttr > 0 || clearTypes.length > 0 || firstWaveNoTypes.length > 0 || firstWaveHaveTypes.length > 0);
           const haveSearchApplies = firstWaveHaveTypes.length >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null;
@@ -4352,7 +4359,8 @@ async function mainSolve() {
           // appear at 6000 to 20000). A total floor also steers the beam toward N combos in the FIRST batch (steerFirstCombos: many groups at once is the way to a high total; the total
           // target alone steers worse). The time cap of the ladder (8 s) is not enough for the wide rungs: without an explicit --search-ms they get WIDE_EXTRA_MS more (an explicit
           // --search-ms N is the whole wall time and is kept). The work budget (--search-states) is shared with the ladder.
-          const wideApplies = !found && minFirstRunes === 0 && !haveSearchApplies && (minTotalArg > 0 || (exactMode && minFirstArg > 0));
+          // Issue #151: also for "at least N" in the first batch when a type clears in twos there: ten combos and more are asked then, and "exactly 10" was found where "at least 10" ended without a path.
+          const wideApplies = !found && minFirstRunes === 0 && !haveSearchApplies && (minTotalArg > 0 || ((exactMode || firstTwos !== null) && minFirstArg > 0));
           let wideRan = 0;
           if (wideApplies) {
             const wideDeadline = searchMs > 0 ? (searchMsRaw === null ? t0 + searchMs + WIDE_EXTRA_MS : deadline) : Infinity;

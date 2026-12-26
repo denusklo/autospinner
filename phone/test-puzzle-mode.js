@@ -59,13 +59,13 @@ withWorkClock(async () => {
         const shape = await runPuzzle(['--puzzle', '3,1;4,1;5,1;5,2;5,3', '--dry', '--min-total-combos', '2'], {...io, types: () => wave3.types});
         assert(shape.combos >= 1); } finally { console.log = realLog; }
   assert(logs.some(l => /^\[TOS\] PUZZLE_FLOOR=\d\+ tried=/.test(l)));
-  // Work order 59: a floor that fails is searched at a growing beam (700, 1200, 2000) before the planner steps down; the 5+ floor
+  // Work order 59: a floor that fails is searched at a growing beam (1200, 2000; issue #97: without the rung 700, which never ran) before the planner steps down; the 5+ floor
   // of this board has no route, and the single-floor run says NOT_FOUND after the ladder.
   const rung = (f) => logs.filter(l => l.startsWith('[TOS] ESCALATE ') && l.includes(' result=short floor=' + f + '+ ')).map(l => +l.match(/beam=(\d+)/)[1]);
-  // A rung that has less than 500 ms left is skipped and not printed (review round 1): the printed rungs start at 700, grow, and each had time.
+  // A rung that has less than 500 ms left is skipped and not printed (review round 1): the printed rungs start at 1200, grow, and each had time.
   const r5 = rung(5);
-  assert(r5.length >= 1 && r5[0] === 700 && r5.every((b, i) => i === 0 || b > r5[i - 1]), logs.join('|'));
-  assert(logs.filter(l => /^\[TOS\] ESCALATE /.test(l)).every(l => +l.match(/time_share_ms=(\d+)/)[1] >= 500 || /beam=700 /.test(l)), logs.join('|'));
+  assert(r5.length >= 1 && r5[0] === 1200 && r5.every((b, i) => i === 0 || b > r5[i - 1]), logs.join('|'));
+  assert(logs.filter(l => /^\[TOS\] ESCALATE /.test(l)).every(l => +l.match(/time_share_ms=(\d+)/)[1] >= 500 || /beam=1200 /.test(l)), logs.join('|'));
   assert(logs.some(l => /^\[TOS\] NOT_FOUND after ladder to beam=2000 maxPath=30 \(work budget used\)/.test(l)), logs.join('|'));
   assert(!logs.some(l => /ABORT|MISS|WARNING|INFEASIBLE/i.test(l)), 'ladder lines must not look like a refusal to turn.py');
   // --max-moves cuts every rung (the route limit from the move time and touch profile); the limit is printed

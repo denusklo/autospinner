@@ -7,8 +7,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { BoardSimulator, Board } = require('../algorithm.js');
+const route = require('./puzzle-route');
+const { planPuzzle, verifyPuzzle, planPinned, verifyPinned, pinnedFeasibility } = route;
+let search = planPinned;   // the search that puzzle-mode.js gets: a test puts another one in its place (the last check of the mode)
+route.planPinned = (...args) => search(...args);
 const { runPuzzle } = require('./puzzle-mode');
-const { planPuzzle, verifyPuzzle, planPinned, verifyPinned, pinnedFeasibility } = require('./puzzle-route');
 const { withWorkClock } = require('./work-clock');
 
 const W = 6, H = 5;
@@ -76,7 +80,7 @@ test('negative, a proof by counting: END inside the shape and the start rune has
   assert.equal(planPinned(relicTypes, relicMask, { start: cell('2,0'), end: cell('3,2'), timeLimitMs: 2000 }), null, 'no search result either');
   const { error, logs } = await quiet(() => runPuzzle(['--puzzle', relic.mask, '--board', 'typed', '--start', '2,0', '--end', '3,2', '--dry'], io));
   assert(error && /^Cannot plan the shape together with the start and end cells: .*Dark: the shape needs 5, the board has 4.*\(no touch\)$/.test(error.message), error && error.message);
-  assert(logs.some(l => /^\[TOS\] PUZZLE_CANNOT=by-count .*a proof by counting/.test(l)), logs.join('|'));
+  assert(logs.some(l => /^\[TOS\] PUZZLE_CANNOT=by-count .*\(a proof by counting: no search can change it\)$/.test(l)), logs.join('|'));
   assert(!logs.some(l => /ESCALATE|PUZZLE_PLAN|DRY_RUN/.test(l)), 'no search ran and no plan was printed');
 });
 
@@ -93,13 +97,54 @@ test('negative, a proof by counting: END beside the shape when only the colour o
   assert(/^Water: the end 0,1 is beside the shape and the start rune \(Water\) ends there/.test(beside.reasons[0]), beside.reasons.join('|'));
   const { error, logs } = await quiet(() => runPuzzle(['--puzzle', '1,1;2,1;3,1', '--puzzle-type', 'water', '--board', 'typed', '--start', '0,4', '--end', '0,1', '--dry'], { ...io, board: () => types }));
   assert(error && /^Cannot plan the shape together with the start and end cells: Water: the end 0,1 is beside the shape/.test(error.message), error && error.message);
-  assert(logs.some(l => /^\[TOS\] PUZZLE_CANNOT=by-count /.test(l)));
+  assert(logs.some(l => /^\[TOS\] PUZZLE_CANNOT=by-count .*\(a proof by counting under the rule of this planner: no rune of the shape colour lies beside the shape\./.test(l)), logs.join('|'));
+});
+
+test('issue #114: that rule is the planner\'s own: a route exists that the text of the game allows, and the words say so', async () => {
+  // Review 131, L4 (0 Water, 1 Fire): a Fire rune beside the shape that stands in no line of three does not dissolve, and the first batch is exactly the shape.
+  const types = [...'000100001000101100001100000000'].map(Number), mask = maskOf('2,2;3,2;4,2'), flat = types.slice();
+  const cells = '3,2 2,2 2,1 3,1 4,1 4,2 3,2 2,2 2,3'.split(' ').map(cell);
+  for (let i = 1; i < cells.length; i++) { const a = cells[i - 1].y * W + cells[i - 1].x, b = cells[i].y * W + cells[i].x; [flat[a], flat[b]] = [flat[b], flat[a]]; }
+  const board = new Board(W, H);
+  board.fromArray(Array.from({ length: H }, (_, y) => flat.slice(y * W, y * W + W)));
+  const fire = BoardSimulator.findComboGroups(board).filter(g => g.type === 1).map(g => g.cells.map(([x, y]) => y * W + x).sort((a, b) => a - b));
+  assert.deepEqual(fire, [mask], 'the one Fire group of the first batch is the shape');
+  const feasible = pinnedFeasibility(types, mask, { start: cells[0], end: cells[8], type: 1 });
+  assert.deepEqual([feasible.types, feasible.underRule], [[], true]);
+  const { logs } = await quiet(() => runPuzzle(['--puzzle', '2,2;3,2;4,2', '--puzzle-type', 'fire', '--board', 'typed', '--start', '3,2', '--end', '2,3', '--dry'], { ...io, board: () => types }));
+  assert(logs.some(l => /^\[TOS\] PUZZLE_CANNOT=by-count Fire: the end 2,3 is beside the shape .*under the rule of this planner.*but the text of the game does not ask for that rule\)$/.test(l)), logs.join('|'));
+});
+
+test('issue #114: the last check of the mode: a plan of the search that leaves a pin is not printed', async () => {
+  const free = planPuzzle(relicTypes, relicMask, { minCombos: 1, timeLimitMs: 3000 });
+  assert(free && verifyPuzzle(relicTypes, relicMask, free.path, {}), 'a route that makes the shape');
+  search = () => free;
+  try {
+    const { error, logs } = await quiet(() => runPuzzle(pinArgs(['--first-combos', '1+']), io));
+    assert(error && /no verified route within budget/.test(error.message), error ? error.message : logs.join('|'));
+    assert(!logs.some(l => /PUZZLE_PLAN|DRY_RUN/.test(l)), logs.join('|'));
+    const { result } = await quiet(() => runPuzzle(['--puzzle', relic.mask, '--board', 'typed', '--start', ...[free.path[0], free.path[free.path.length - 1]].flatMap((p, i) => [...(i ? ['--end'] : []), `${p.x},${p.y}`]), '--dry', '--first-combos', '1+'], io));
+    assert.deepEqual(result.path, free.path, 'the same plan is good for its own two cells');
+  } finally { search = planPinned; }
+});
+
+test('issue #114: the search with both marks is bounded by work: on a machine where each state takes 0.7 s it gives the same plan', async () => {
+  const args = pinArgs(['--first-combos', '1+', '--max-moves', '30']), was = globalThis.performance;
+  const normal = await quiet(() => runPuzzle(args, io));
+  let now = 0;
+  globalThis.performance = { now: () => (now += 700) };
+  let slow;
+  try { slow = await quiet(() => runPuzzle(args, io)); assert.equal(globalThis.performance.now(), now, 'the clock of the process is back'); } finally { globalThis.performance = was; }
+  assert(normal.result && slow.result, slow.logs.join('|'));
+  assert.deepEqual(slow.logs, normal.logs);
 });
 
 test('negative: the same cell for start and end, an end beyond the route limit, a shape that cannot dissolve as one group', async () => {
   assert.match(pinnedFeasibility(relicTypes, relicMask, { start: cell('2,0'), end: cell('2,0') }).fatal, /the start and the end are the same cell \(2,0\)/);
   assert.match(pinnedFeasibility(relicTypes, relicMask, { start: cell('2,0'), end: cell('0,4'), maxMoves: 5 }).fatal, /the end 0,4 is 6 moves from the start 2,0, the route limit is 5/);
   assert.match(pinnedFeasibility(relicTypes, maskOf('0,0;1,0'), { start: cell('2,0'), end: cell('0,4') }).fatal, /do not dissolve as one group/);
+  const same = await quiet(() => runPuzzle(['--puzzle', relic.mask, '--board', 'typed', '--start', '2,0', '--end', '2,0', '--dry'], io));
+  assert(same.error && same.logs.some(l => /^\[TOS\] PUZZLE_CANNOT=unsupported the start and the end are the same cell \(2,0\).*\(not a proof: /.test(l)), same.logs.join('|'));   // (issue #114: a loop can exist)
   const { error, logs } = await quiet(() => runPuzzle(pinArgs(['--max-moves', '5']), io));
   assert(error && /the end 0,4 is 6 moves from the start 2,0, the route limit is 5 \(no touch\)$/.test(error.message), error && error.message);
   assert(logs.some(l => /^\[TOS\] PUZZLE_CANNOT=by-count /.test(l)));
@@ -109,7 +154,7 @@ test('negative, no proof: a route limit that counting allows and the search cann
   const { error, logs } = await quiet(() => runPuzzle(pinArgs(['--max-moves', '8', '--time-ms', '4000']), io));
   assert(error && /^Cannot plan the shape together with the start and end cells: no verified route within budget \(no touch\)$/.test(error.message), error && error.message);
   assert(logs.some(l => /^\[TOS\] NOT_FOUND after ladder to beam=\d+ maxPath=8 /.test(l)), logs.join('|'));
-  assert(logs.some(l => /^\[TOS\] PUZZLE_CANNOT=not-found no route of at most 8 moves from the start 2,0 to the end 0,4 .*NOT a proof/.test(l)), logs.join('|'));
+  assert(logs.some(l => /^\[TOS\] PUZZLE_CANNOT=not-found no route of at most 8 moves from the start 2,0 to the end 0,4 .* inside the budget of 4000 ms = 400000 states \(NOT a proof/.test(l)), logs.join('|'));
   assert(!logs.some(l => /PUZZLE_PLAN|DRY_RUN/.test(l)), 'no plan is printed, also not a plan that breaks one of the two rules');
 });
 

@@ -25,7 +25,7 @@
 
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const os = require('os');
-const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, applyDragSwap, solveMaxFirstCombos, computeMaxFirstCombosBound, FROZEN, SHIELD_BASE, CURSE_BASE, baseType, ExactRunesSearch, keepOk } = require('../algorithm.js');
+const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, applyDragSwap, solveMaxFirstCombos, computeMaxFirstCombosBound, betterFirstBatch, FROZEN, SHIELD_BASE, CURSE_BASE, baseType, ExactRunesSearch, keepOk } = require('../algorithm.js');
 
 // Work order 74: the shield rule (BoardSimulator.shieldRule) is a process-wide setting. A worker is a new isolate with its own copy of
 // algorithm.js, so the driver hands the rule over in workerData and the worker sets it before it builds any solver.
@@ -904,12 +904,19 @@ async function solveMaxFirstCombosParallel(board, options = {}, workers = defaul
   const wantGroupSize = opts.wantGroupSize ?? 0;
   const bound = computeMaxFirstCombosBound(board, opts);
 
-  const dora = await solveDoraParallel(board, {
+  const aimAt = combos => solveDoraParallel(board, {
     beamWidth: opts.beamWidth ?? 200, maxPath: opts.maxPath ?? 30,
-    sealedColumns, flags, minFirstCombos: bound, minFirstAttrCombos, exactFirstAttrCombos,
+    sealedColumns, flags, minFirstCombos: combos, minFirstAttrCombos, exactFirstAttrCombos,
     priorityCells: opts.priorityCells ?? [], startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, convertType, convertCount, wantGroupType, wantGroupSize,
   }, workers);
+  const dora = await aimAt(bound);
   let best = dora, achieved = dora.firstCombos;
+  // Issue #151, as solveMaxFirstCombos: with 2消 a second search aims at the limit by threes.
+  const threes = computeMaxFirstCombosBound(board, { ...opts, twoMatch: null });
+  if (threes < bound && achieved < bound) {
+    const second = await aimAt(threes);
+    if (betterFirstBatch(board, opts, second, best)) { best = second; achieved = second.firstCombos; }
+  }
 
   for (let n = bound; n > achieved; n--) {
     const plannerOpts = {

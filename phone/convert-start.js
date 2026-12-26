@@ -11,6 +11,8 @@ recordings agree (phone/fixtures/convert-start/recorded.json, table in docs/game
       The count is by move: a move that enters a rune that an earlier move already turned counts as one of the 10.
   R3  Moves 11 and later turn nothing.
   R4  Every rune that the finger enters (any move) becomes an enhanced race rune (the eye badge). It plays as its colour.
+Marks in the board file (issue #114): `b` is a rune with the eye badge (`db` = Dark). It plays as its colour: the recorded routes start on such runes and enter them. `e` is an enhanced rune WITHOUT that
+badge. No recorded route enters one, so the planned route never does; it clears as its colour.
 What the recordings do NOT show, so the planner says `cannot` (an ABORT line with its own reason, never a plan):
   - a start rune of Water, Fire or Heart (the recorded starts are Wood, Light and Dark);
   - a count other than 10; a board cell that is not a plain rune (frozen, glass shield, shocked, locked, a cell where a touch ends the move, a sealed column, ...);
@@ -25,7 +27,7 @@ start colour, start cells = the cells of that colour. Nothing in algorithm.js or
 not use the solver (replayRoute: one swap per move; cascade: runs of three, connected groups, gravity, no skyfall) and must give the solver's board and counts, else ABORT=convert-replay.
 Work is bounded by states (--search-states), never by a clock: the same board and options give the same plan on any machine.
 */
-const { Board, DoraSolver, BoardSimulator } = require('../algorithm.js');
+const { Board, DoraSolver, BoardSimulator, CELL_FLAGS } = require('../algorithm.js');
 
 const W = 6, H = 5, SIZE = W * H;
 const NAMES = ['Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart'];
@@ -343,14 +345,20 @@ function run(args, io) {
   const labels = cells.map(row => row.map(c => io.cellLabel(c)));
   out(`CONVERT_RULE=start:${RULE.count} link=${link} (moves 1 to ${RULE.count} turn the entered rune into the colour of the start rune, counted by move; the start rune is not counted; every entered rune becomes an enhanced race rune; replay-proven on the recorded USB moves, NOT proven by a planned move on the phone)`);
   io.logBoard('BOARD — DETECTED', labels, 'BOARD_ROW');
-  const notPlain = [];
+  const notPlain = [], badges = [], untouched = [];   // (issue #114: the cells with the marks `b` and `e`)
   cells.forEach((row, y) => row.forEach((c, x) => {
-    if (!NAMES.includes(labels[y][x]) || (c.flags ?? 0) !== 0 || c.enhanced || c.thorn) notPlain.push(`${x},${y}:${labels[y][x]}${(c.flags ?? 0) !== 0 ? '(flag)' : ''}${c.enhanced ? '(enhanced mark)' : ''}${c.thorn && NAMES.includes(labels[y][x]) ? '(thorn)' : ''}`);
+    if (!NAMES.includes(labels[y][x]) || (c.flags ?? 0) !== 0 || c.thorn) notPlain.push(`${x},${y}:${labels[y][x]}${(c.flags ?? 0) !== 0 ? '(flag)' : ''}${c.thorn && NAMES.includes(labels[y][x]) ? '(thorn)' : ''}`);
+    if (c.eyeBadge) badges.push(y * W + x);
+    if (c.enhanced) untouched.push(y * W + x);
   }));
   if (notPlain.length) return abort('convert-start-cell', `cannot plan: ${notPlain.join(' ')} is not a plain rune, and no recording shows what a touch converts there`);
   const types = labels.flat().map(l => NAMES.indexOf(l));
+  const flags = untouched.length === 0 ? null : Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => (untouched.includes(y * W + x) ? CELL_FLAGS.NO_SWAP | CELL_FLAGS.NO_PICKUP : 0)));
+  if (untouched.length) out(`CONVERT_UNTOUCHED=${untouched.map(cellText).join(' ')} (enhanced runes without the race badge: no recording shows a touch on one, so the route never enters them; they clear as their colour)`);
+  const pinnedOn = ['--start', '--end'].filter(flag => pin[flag] && untouched.includes(idx(pin[flag])));
+  if (pinnedOn.length) return abort('convert-start-cell', `cannot plan: ${pinnedOn.join(' and ')} is an enhanced rune without the race badge, and no recording shows a touch on one`);
 
-  const startCellsOf = t => types.map((type, i) => (type === t ? i : -1)).filter(i => i >= 0 && (!pin['--start'] || i === idx(pin['--start'])));
+  const startCellsOf = t => types.map((type, i) => (type === t && !untouched.includes(i) ? i : -1)).filter(i => i >= 0 && (!pin['--start'] || i === idx(pin['--start'])));
   if (pin['--start'] && !RULE.provenStartTypes.includes(types[idx(pin['--start'])])) {
     return abort('convert-start-type', `cannot plan a start on ${NAMES[types[idx(pin['--start'])]]} (${pin['--start'].x},${pin['--start'].y}): the recorded start colours are ${RULE.provenStartTypes.map(t => NAMES[t]).join(', ')}`);
   }
@@ -363,25 +371,29 @@ function run(args, io) {
 
   const toBoard = () => { const b = new Board(W, H); b.fromArray(Array.from({ length: H }, (_, y) => types.slice(y * W, y * W + W))); return b; };
   const meets = s => s.moves.length > 0 && (exactFirstRunes ? s.firstRunes === minFirstRunes : s.firstRunes >= minFirstRunes);
-  const better = (a, b) => b === null || a.sol.score > b.sol.score || (a.sol.score === b.sol.score && (a.sol.comboCount > b.sol.comboCount || (a.sol.comboCount === b.sol.comboCount && a.sol.moves.length < b.sol.moves.length)));
+  // Issue #114: "counted by move" rests on ONE recorded move. So a plan in which one of the first ten moves enters a turned rune again is taken only when there is no other: a rung whose best plan has such a
+  // move is searched a second time, and there the finger does not come back to one of the last ten cells (fireRoute of the solver).
+  const again = s => replayRoute(types, s.path).reentries.length > 0;
+  const better = (a, b) => b === null || (a.again !== b.again ? !a.again : a.sol.score > b.sol.score || (a.sol.score === b.sol.score && (a.sol.comboCount > b.sol.comboCount || (a.sol.comboCount === b.sol.comboCount && a.sol.moves.length < b.sol.moves.length))));
   const t0 = Date.now();
   let left = budget, best = null, rungs = 0, stopped = null;
   const ladder = LADDER.map(([beam, moves]) => [beam, Math.min(moves, maxMoves)]).filter(([b, m], i, all) => all.findIndex(([b2, m2]) => b2 === b && m2 === m) === i);
-  search: for (const [beam, moves] of ladder) {
+  search: for (const [beam, moves, fireRoute] of ladder.flatMap(([b, m]) => [[b, m, 0], [b, m, RULE.count]])) {
+    if (fireRoute > 0 && best === null) continue;
     for (const t of startTypes) {
       if (left <= 0) { stopped = 'states'; break search; }
       const solver = new DoraSolver(toBoard(), {
-        beamWidth: beam, maxPath: moves, convertType: t, convertCount: RULE.count, minFirstRunes, exactFirstRunes,
+        beamWidth: beam, maxPath: moves, convertType: t, convertCount: RULE.count, minFirstRunes, exactFirstRunes, fireRoute, flags,
         startCells: startCellsOf(t).map(i => ({ x: i % W, y: Math.floor(i / W) })), endCells: pin['--end'] ? [pin['--end']] : null, maxStates: left, shieldRule: null,
       });
       const sol = solver.solve();
       left -= solver.stats.states;
       rungs++;
       const met = meets(sol);
-      out(`ESCALATE beam=${beam} maxPath=${moves} start=${NAMES[t]} result=${met ? 'met' : 'short'} first_runes=${sol.firstRunes} states=${solver.stats.states}`);
-      if (met && better({ sol }, best)) best = { sol, beam, moves, type: t };
+      out(`ESCALATE beam=${beam} maxPath=${moves} start=${NAMES[t]}${fireRoute > 0 ? ' no_reentry=on' : ''} result=${met ? 'met' : 'short'} first_runes=${sol.firstRunes} states=${solver.stats.states}`);
+      if (met && better({ sol, again: again(sol) }, best)) best = { sol, beam, moves, type: t, again: again(sol) };
     }
-    if (best) break;
+    if (best && !best.again) break;
   }
   out(`CONVERT_WORK states=${budget - left} of ${budget} rungs=${rungs}${stopped ? ' stopped_by=states' : ''} (a count of work; ${Date.now() - t0} ms is information only)`);
   if (!best) {
@@ -402,6 +414,7 @@ function run(args, io) {
   if (sol.firstRunes !== own.firstRunes || sol.comboCount !== own.totalGroups) wrong.push('the counts of the plan differ from the replay');
   if (!meets({ moves: sol.moves, firstRunes: own.firstRunes })) wrong.push('the first batch of the replay misses the target');
   if (model.moves > maxMoves) wrong.push(`the route has ${model.moves} moves, the limit is ${maxMoves}`);
+  if (sol.path.some(p => untouched.includes(idx(p)))) wrong.push('the route enters an enhanced rune without the race badge');
   if (pin['--start'] && idx(sol.path[0]) !== idx(pin['--start'])) wrong.push('the route does not start on the pinned cell');
   if (pin['--end'] && model.heldCell !== idx(pin['--end'])) wrong.push('the route does not end on the pinned cell');
   if (wrong.length) return abort('convert-replay', `the plan failed its own replay: ${wrong.join('; ')}`);
@@ -412,6 +425,7 @@ function run(args, io) {
   out(`CONVERT_START=${NAMES[type]} at ${sol.path[0].x},${sol.path[0].y} (the start rune ends on ${cellText(model.heldCell)}: it keeps its colour and is not one of the ${RULE.count})`);
   out(`CONVERT_CONVERTED=${model.convertedCells.map(cellText).join(' ')} (the cells that hold, after the drag, a rune that one of the first ${model.convertingMoves} moves turned into ${NAMES[type]})`);
   out(`CONVERT_TOUCHED=${model.touchedCells.map(cellText).join(' ')} (enhanced race runes after the drag: every rune that the finger entered; the start rune is not in this list)`);
+  if (badges.length) out(`CONVERT_BADGES=${model.rune.map((r, i) => (badges.includes(r) || model.touchedCells.includes(i) ? i : -1)).filter(i => i >= 0).map(cellText).join(' ')} (every enhanced race rune after the drag: the touched ones, and those that had the badge before the move)`);
   out(`CONVERT_REENTRY=${model.reentries.length ? `moves ${model.reentries.join(',')} enter a rune that an earlier move already turned: each is one of the ${RULE.count} moves and turns no new rune (counted by move: the recorded USB move preset-run/s2 c2 shows it, the reading "10 different runes" does not give its board)` : 'none (no move of the first ' + model.convertingMoves + ' enters a rune that an earlier move turned)'}`);
   out('FIRST_WAVE_CLEARED=' + own.firstCells.map(cellText).join(' '));
   out(`CONVERT_BONUS=first batch ${own.firstRunes} runes: ${own.firstRunes >= 10 ? '10 or more' : 'fewer than 10'} (the team skill text gives ATK x10 and +10 combos for 10 or more runes cleared: TEXT ONLY, the damage is not modelled; runes that fall in are not known)`);

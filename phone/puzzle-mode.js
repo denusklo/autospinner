@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const { detectOutline, detectBrackets } = require('./puzzle-outline');
 const { planPuzzle, verifyPuzzle, planCross, runeCounts, planPinned, verifyPinned, pinnedFeasibility } = require('./puzzle-route');
+const { withWorkClock } = require('./work-clock');
 
 const DEFAULT_FLOOR = 5;
 const LADDER_TOTAL_MS = 20000;   // whole ladder, shared by its steps (--time-ms replaces it)
@@ -20,6 +21,7 @@ const POLICY_RUNG_MS = 3000;
 // (a longer route is not known to fit the move time).
 const PUZZLE_LADDER = [[700, 30], [1200, 45], [2000, 60]];
 const DEFAULT_FLOOR_MS = 10000;
+const NARROW_BELOW_MS = 2500;   // issue #97: a floor with less time than this begins with the narrow rung (measured: better at 500 to 2000 ms for each floor, not at 5000)
 const MIN_RUNG_MS = 500;   // a wider rung with less time than this does not search: it is skipped and not printed
 const names = ['water', 'fire', 'wood', 'light', 'dark', 'heart'];
 function parse(args) {
@@ -125,8 +127,12 @@ async function runPuzzle(args, io) {
     const feasible = pinnedFeasibility(start.types, start.mask, { type: opt.type, start: opt.pin.start, end: opt.pin.end, maxMoves: Math.max(...rungs.map(([, moves]) => moves)) });
     if (feasible.fatal || feasible.types.length === 0) {
       const reason = feasible.fatal || feasible.reasons.join('; ');
+      // Issue #114: what kind of answer it is. `unsupported`: a route can exist, and this planner does not build it. A reason that rests on the rule of the planner is a proof under that rule only.
+      const [kind, words] = feasible.unsupported ? ['unsupported', 'not a proof: a route that comes back to its start can exist, and it is not built']
+        : ['by-count', feasible.underRule ? 'a proof by counting under the rule of this planner: no rune of the shape colour lies beside the shape. No longer search can change it, but the text of the game does not ask for that rule'
+          : 'a proof by counting: no search can change it'];
       console.log(`[TOS] PUZZLE_MASK=${start.mask.map(k => `${k % 6},${Math.floor(k / 6)}`).join(';')} source=${opt.manual ? 'manual' : 'detected'}`);
-      console.log(`[TOS] PUZZLE_CANNOT=by-count ${reason} (a proof by counting: no search can change it)`);
+      console.log(`[TOS] PUZZLE_CANNOT=${kind} ${reason} (${words})`);
       throw Error(`Cannot plan the shape together with the start and end cells: ${reason} (no touch)`);
     }
     if (feasible.reasons.length) console.log(`[TOS] PUZZLE_PIN_COLOURS=${feasible.types.map(t => names[t]).join(',')} can make the shape; ruled out by counting: ${feasible.reasons.join('; ')}`);
@@ -134,9 +140,7 @@ async function runPuzzle(args, io) {
   if (opt.policyOn) console.log(`[TOS] POLICY puzzle floors=${allFloors.map(n => n + '+').join(',')} (plan floor ${opt.team}+; the floors above it are tried first, one or two rungs each; a floor that is not met steps down)`);
   const attempt = (f, beam, moves, rungMs) => {
     const tried = {...opt, beam, maxMoves: moves, minCombos: f, timeLimitMs: rungMs};
-    // (the time limit of the search must be a whole number: the first rung of a floor gets a share that is not one, and the old search then does not run at all;
-    // that is left as it is for the old options, see the report of work order 131; the pinned search rounds it down)
-    const pinOptions = opt.pin ? { ...tried, start: opt.pin.start, end: opt.pin.end, timeLimitMs: rungMs === undefined ? undefined : Math.max(1, Math.floor(rungMs)) } : null;
+    const pinOptions = opt.pin ? { ...tried, start: opt.pin.start, end: opt.pin.end } : null;
     const found = opt.pin ? planPinned(start.types, start.mask, pinOptions) : opt.cross ? planCross(start.types, tried) : planPuzzle(start.types, start.mask, tried);
     const m = opt.cross ? found?.mask : start.mask;
     const ok = found && (opt.pin ? verifyPinned(start.types, m, found.path, pinOptions) : verifyPuzzle(start.types, m, found.path, tried));
@@ -149,17 +153,21 @@ async function runPuzzle(args, io) {
   top: for (const f of opt.topFloors) {
     for (const [beam, moves] of rungs.slice(0, 2)) if (attempt(f, beam, moves, POLICY_RUNG_MS)) break top;
   }
+  // Issue #97: the rungs of a floor. The first and narrowest one never ran here: its share was no whole number, and the search takes no other one (searchDeadline). With a share that is right it takes time from
+  // the wide rungs. 100 cases of 28 recorded boards: in the 20 s that the tools give, fewer combos on 2 to 5 cases and more on 0 or 1 (route limits 23 to 120); with --time-ms 8000 or less, more combos in the
+  // mean (3.3 to 3.8, and 1.4 to 2.3 for 2000). So a floor with little time begins with it, and the others begin with the second rung, as they did. The search with the start and end cells has all three.
+  const floorMs = (opt.timeLimitMs ?? (opt.floors.length === 1 ? DEFAULT_FLOOR_MS : LADDER_TOTAL_MS)) / opt.floors.length;
+  const own = opt.pin || rungs.length === 1 || floorMs < NARROW_BELOW_MS ? rungs : rungs.slice(1);
   const ladderEnd = performance.now() + (opt.timeLimitMs ?? LADDER_TOTAL_MS);
   search: for (const [fi, f] of (sol ? [] : opt.floors).entries()) {
     // one time budget for the whole ladder: each floor gets an equal share of the time that is LEFT (time that an early floor
     // does not use goes to the next ones; review 56 L)
     const share = opt.floors.length === 1 ? opt.timeLimitMs : Math.max(1, Math.floor((ladderEnd - performance.now()) / (opt.floors.length - fi)));
-    // The first rung may use the whole share of the floor, as before (a plan that the old search found is still found). A search that
-    // ends early (the beam is exhausted) leaves its time to the wider rungs, which split what is left.
+    // The rungs split the time that is left; a search that ends early (the beam is exhausted) leaves its time to the next one. The narrow rung, where it runs, may take the whole share.
     const floorEnd = performance.now() + (share ?? DEFAULT_FLOOR_MS);
-    for (const [i, [beam, moves]] of rungs.entries()) {
-      const left = Math.max(1, floorEnd - performance.now());
-      const rungMs = rungs.length === 1 ? share : i === 0 ? left : Math.max(1, Math.floor(left / (rungs.length - i)));
+    for (const [i, [beam, moves]] of own.entries()) {
+      const left = Math.max(1, Math.floor(floorEnd - performance.now()));
+      const rungMs = rungs.length === 1 ? share : own === rungs && i === 0 ? left : Math.max(1, Math.floor(left / (own.length - i)));
       if (i > 0 && rungMs < MIN_RUNG_MS) continue;
       if (attempt(f, beam, moves, rungMs)) break search;
     }
@@ -177,7 +185,8 @@ async function runPuzzle(args, io) {
       ? `[TOS] NOT_FOUND with pinned beam=${reached[0]} maxPath=${reached[1]} (--beam/--max-path pin the search: no ladder ran, so this is not a proof)`
       : `[TOS] NOT_FOUND after ladder to beam=${reached[0]} maxPath=${reached[1]} (work budget used)`);
     if (opt.pin) {
-      console.log(`[TOS] PUZZLE_CANNOT=not-found no route of at most ${reached[1]} moves from the start ${cellText(opt.pin.start)} to the end ${cellText(opt.pin.end)} that makes the shape was found inside the time budget (NOT a proof that none exists; counting does not rule it out)`);
+      const budget = opt.timeLimitMs ?? (opt.floors.length === 1 ? DEFAULT_FLOOR_MS : LADDER_TOTAL_MS);
+      console.log(`[TOS] PUZZLE_CANNOT=not-found no route of at most ${reached[1]} moves from the start ${cellText(opt.pin.start)} to the end ${cellText(opt.pin.end)} that makes the shape was found inside the budget of ${budget} ms = ${100 * budget} states (NOT a proof that none exists; counting does not rule it out)`);
       throw Error('Cannot plan the shape together with the start and end cells: no verified route within budget (no touch)');
     }
     throw Error('No verified exact first-batch puzzle route within budget (no touch)');
@@ -188,4 +197,9 @@ async function runPuzzle(args, io) {
   console.log('[TOS] DRY_RUN=1 (no touch sent)');
   return sol;
 }
-module.exports = {runPuzzle};
+/**
+ * Issue #114: the search with the start and end cells (a typed board, dry only) is bounded by work and not by time: 1 ms of its budget stands for 100 states (work-clock.js). So a busy machine gives the same
+ * plan, only later. Every other puzzle search reads the clock as before.
+ */
+const runMode = (args, io) => (args.includes('--start') && args.includes('--end') ? withWorkClock(() => runPuzzle(args, io)) : runPuzzle(args, io));
+module.exports = {runPuzzle: runMode, PUZZLE_LADDER};

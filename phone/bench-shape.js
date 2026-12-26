@@ -125,7 +125,7 @@ function stepUp(types, mask, { candidates, passes = PASSES, limit = 120, budget,
 const bestAt = (events, budget) => events.filter(e => e.states <= budget).pop() ?? null;
 
 // ---- table 2: the order of today -------------------------------------------------------------------------------------------------------------------------------------------------------------
-/** The real puzzle mode with a time budget, on a clock where one state takes US microseconds. Returns { plan, states, floors, ms, load, reason }: `floors` = the ESCALATE lines (floor, beam, states of each). */
+/** The real puzzle mode with a time budget, on a clock where one state takes US microseconds. Returns { plan, states, rungs, ms, load, reason }: `rungs` = the ESCALATE lines (floor, beam, route limit, states of each). */
 async function stepDown(types, mask, { type = null, limit = 120, seconds, us }) {
   const args = ['--puzzle', cellsText(mask), '--dry', '--max-moves', String(limit), '--time-ms', String(Math.round(seconds * 1000)), ...(type === null ? [] : ['--puzzle-type', NAMES[type].toLowerCase()])];
   const lines = [], log = console.log, watch = stopWatch(), serial = process.env.ANDROID_SERIAL;
@@ -138,7 +138,7 @@ async function stepDown(types, mask, { type = null, limit = 120, seconds, us }) 
       let plan = null, reason = '';
       try { plan = await runPuzzle(args, { capture: () => ({ w: 1080, h: 2340, off: 0 }), types: () => types }); } catch (error) { reason = error.message; } finally { console.log = log; }
       states = clock.states;
-      const rungs = lines.filter(l => /ESCALATE/.test(l)).map((l, i) => { const m = /beam=(\d+) .*result=(\w+) floor=(\d+)\+/.exec(l); return { beam: +m[1], met: m[2] === 'met', floor: +m[3], states: marks[i] - (marks[i - 1] ?? 0) }; });
+      const rungs = lines.filter(l => /ESCALATE/.test(l)).map((l, i) => { const m = /beam=(\d+) maxPath=(\d+) result=(\w+) floor=(\d+)\+/.exec(l); return { beam: +m[1], moves: +m[2], met: m[3] === 'met', floor: +m[4], states: marks[i] - (marks[i - 1] ?? 0) }; });
       return { plan: plan ? { ...judge(types, mask, plan.path, type), path: plan.path } : null, states, rungs, reason, ...watch() };
     }, us / 1000);
   } finally {

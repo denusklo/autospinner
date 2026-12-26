@@ -10,6 +10,7 @@ The truth is fixtures/wo160/truth.json: the letters and the marks of the 61 boar
     path    a plan; EARLY is the gate on the planning capture (PreTouch.preflight and veto on the same picture), LIVE the whole way to the touch-down packet on the recorded capture before the touch
             (or on the planning capture again, where the recording kept none);
     stop    the text of the tool that is left.
+--after and --subset read the saved answers of the owner from TOS_REVIEW, else from the main folder, and stop without them (`use_answers`). Nothing is written there.
 Each row of a frame runs with the recorded options that the app can set. The wave gate of the arena is answered as the app answers it (a read of the enemy is recorded first).
 Importable: `frames()`, `play(...)`, `chain(...)`.
 """
@@ -43,6 +44,21 @@ def truth():
 def shots():
     import replay93
     return replay93.SHOTS
+
+
+def use_answers():
+    """The number of states with a saved answer that count, after every gate of this process was pointed at the store: TOS_REVIEW, else the folder beside the recordings. The gates read known_states.REVIEW, the
+    folder of THIS tree, and a worktree has none: then a board with brackets, a sign or a frozen rune stops for want of an answer that the owner gave long ago. Such a table says nothing, so no answer is an error."""
+    import known_states
+    import replay93
+    import review_queue
+    folder = os.environ.get('TOS_REVIEW') or replay93.REVIEW
+    states = len(known_states.KnownStates(Path(folder)).by_state) if folder and (Path(folder) / 'labels.csv').is_file() else 0
+    if not states:
+        raise SystemExit(f'no saved answer counts in {folder}: set TOS_REVIEW to a usable copy of the review folder')
+    os.environ[review_queue.SANDBOX_ENV] = '1'   # every writer of the tools refuses the real store
+    known_states.REVIEW = Path(folder)
+    return states
 
 
 def frames():
@@ -247,12 +263,14 @@ def main(argv=None):
         return 0
     if a.tables:
         rows = [json.loads(line) for path in a.tables for line in path.read_text(encoding='utf-8').splitlines()]
+        print('saved answers that count, by row:', counted(f'{r.get("states", 0)} states:' for r in rows))
         after = [r for r in rows if 'steps' in r]
         if after:
             table_after(after)
         if len(after) < len(rows):
             table_subset([r for r in rows if 'steps' not in r])
         return 0
+    states = use_answers()
     out = a.after or a.subset
     if a.subset:
         cases = truth()['played']
@@ -267,7 +285,7 @@ def main(argv=None):
             print(f'STOPPED by --seconds: {len(todo) - n} left')
             return 124
         row = subset(case, random.Random(case['name'])) if a.subset else dict(chain(case), recorded=bool(case['live']))
-        row = dict(name=case['name'], **{k: v for k, v in (row or {'skipped': 'no plan without a set cell'}).items() if k != 'name'})
+        row = dict(name=case['name'], states=states, **{k: v for k, v in (row or {'skipped': 'no plan without a set cell'}).items() if k != 'name'})
         with out.open('a', encoding='utf-8') as f:
             f.write(json.dumps(row, ensure_ascii=False) + '\n')
         print(json.dumps(row, ensure_ascii=False)[:300], flush=True)

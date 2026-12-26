@@ -1,8 +1,11 @@
 """Work order 160 (issue #144): recorded boards with the runes that the owner would set, through the real spin_one.run and the fake phone (replay160.py), up to the first touch-down packet. Needs the run
 folders of the main folder; skipped without them. The whole table: `python replay160.py --after ROWS`."""
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -31,6 +34,17 @@ class Table(unittest.TestCase):
                 x, y = map(int, cell.split(','))
                 self.assertEqual(letter, rows[y][x] if rows else '?', (frame['name'], cell))
                 self.assertIn(by, ('reader', 'cell check'))
+
+    def test_no_table_without_the_saved_answers(self):
+        """The first table was made with an empty store: 14 of its frames stopped for want of answers that exist."""
+        import known_states
+        before = known_states.REVIEW
+        with tempfile.TemporaryDirectory() as tmp:
+            for folder in (Path(tmp) / 'absent', Path(tmp)):
+                with patch.dict(os.environ, TOS_REVIEW=str(folder)), self.assertRaisesRegex(SystemExit, 'no saved answer counts in '):
+                    replay160.main(['--after', str(Path(tmp) / 'rows')])
+            self.assertFalse((Path(tmp) / 'rows').exists())
+        self.assertEqual(known_states.REVIEW, before)
 
 
 @unittest.skipUnless(HAVE, 'the recordings of the main folder are not on this machine')

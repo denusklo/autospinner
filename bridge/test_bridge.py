@@ -109,7 +109,7 @@ def filled(percent, arena=False, **look):
     """A frame with one HP bar at PERCENT (the full bar of the fixture with its right part empty)."""
     out = drag.raw_frame(frame(bars='one_a100', arena=arena, **look)).copy()
     (x0, x1, _), = enemy.hp_bars(out)
-    out[447:451, x0 + round((x1 - x0) * percent / 100):x1] = (12, 13, 12)
+    out[447:451, x0 + round((x1 - x0) * percent / 100):x1 + 4 * (percent < 100)] = (12, 13, 12)   # the fill of a full bar, and the empty track, go on for 4 columns behind X1 (bar_ends.BEHIND)
     return out
 
 

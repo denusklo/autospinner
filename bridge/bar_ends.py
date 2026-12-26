@@ -27,6 +27,7 @@ FOUND = 0.75                    # share of the pixels of an ornament that match:
 COLOURED = 45                   # difference between the strongest and the weakest colour channel: the fill has more, also under a white ring; grey and black have less
 EDGE = 3                        # columns on each side of the edge of the fill that must be clear
 NARROW = 2                      # percent of the bar: when the two limits are not farther apart, their middle is a number (it errs by 1 percent at most, as the rounding does)
+REST = 2                        # percent
 BARS = dict(lower=(enemy.FILL_ROWS, enemy.FRAME_ROWS[0][0], enemy.FRAME_ROWS[2][0]), upper=(enemy.UPPER_FILL, *(row for row, _ in enemy.UPPER_ROWS)))   # the rows of the fill; a row of the gold frame above it and one below it
 Look = namedtuple('Look', 'level colour fill empty tinted')   # what the columns of a bar show (`_look`)
 BEHIND = 4                      # the fill of a full bar goes on for 4 columns behind X1, up to the ornament: a bar at 99 percent shows five empty columns there and not one
@@ -148,7 +149,7 @@ def _agreed(said, own):
 
 def _active_limits(small, bar, said):
     """The limits of the ACTIVE bar of the enemy BAR (x0, x1, lower, upper: a whole bar), or None. SAID: the number that the tools have for this active bar, or '?'. Two readers that do not agree have no limits, as they have no
-    number (`_agreed`). A number without own limits (a rest of one or two columns, a left end that something hides from this reader) has the limits of its rounding."""
+    number (`_agreed`). A rest of one or two columns is no run of EDGE columns: a number of REST percent or less without own limits has the limits of its rounding."""
     x0, x1, lower, upper = bar
     if upper is not None and (lower == '?' or any(_has_end(small, x, side, name, THIRD_TOP) for name in ('upper', 'lower') for x, side in ((x0, -1), (x1, 1)))):
         return None         # two bars and one of them is not readable, or a third bar is the active one
@@ -158,7 +159,7 @@ def _active_limits(small, bar, said):
     if said == '?':
         return own
     if own is None:
-        return max(0, ceil((said - 0.5) * width / 100)), min(width, floor((said + 0.5) * width / 100) + 1)
+        return (max(0, ceil((said - 0.5) * width / 100)), floor((said + 0.5) * width / 100) + 1) if said <= REST else None
     return own if min(own[0], width) - 1 <= (said + 0.5) * width / 100 and (said - 0.5) * width / 100 <= own[1] + 1 else None
 
 

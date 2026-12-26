@@ -3,6 +3,7 @@ the main folder (skipped without it: the frames show the account of the owner, s
 
 What the service kept of that session: the planning frame and the live frame of each move, and only the LAST picture after it. The VICTORY picture of the first battle was saved by hand (a PNG of 540x1170
 with the pixels of the recorder). Not recorded: the picture that the service refused (`bad_frame`); here it is a black one, which has the same text of refusal."""
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -35,7 +36,7 @@ class Session(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import known_states
-        cls.before, known_states.REVIEW = known_states.REVIEW, SHOTS.parent / 'datasets' / 'review'
+        cls.before, known_states.REVIEW = known_states.REVIEW, Path(os.environ.get('TOS_REVIEW') or SHOTS.parent / 'datasets' / 'review')   # as test_bridge_replay.py
         cls.tmp = tempfile.TemporaryDirectory()
         cls.clock = clocks.Hand()
         cls.service = replay_client.Service(Path(cls.tmp.name), clock=cls.clock, speeds=dict(full=(('--search-ms=0', '--search-states=20000'), None)))

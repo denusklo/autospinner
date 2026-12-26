@@ -11,6 +11,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import test_bridge as base  # noqa: E402  (the service, the app and the frames of the bridge tests)
+import bar_ends  # noqa: E402
 import core  # noqa: E402
 import drag  # noqa: E402
 import numpy as np  # noqa: E402
@@ -539,6 +540,71 @@ class Carried(Started):
             self.assertEqual(('plan' in answer, answer['rules_now']['open']), (True, False), answer)
         self.assertIn('need', self.app.plan(base.heart()))
         self.assertEqual(self.app.plan(*(base.heart() for _ in range(3)))['rules_now']['open'], True)
+
+    def enemy(self, new=False, front='', pair=0):
+        """A planning picture with recorded HP bars (golden/bars-old-new.png, only the rows of the bars): the old enemy or the NEW one of the change PAIR (gods-night/b m36 to m37, m137 to m138), under two
+        made-up pictures. FRONT: a sign stands in front of the bars. `bar`: nothing of them can be seen. `number`: only their last part is hidden, so they are at their places and have no number. `left`, `right`
+        (issue #130): one gold end is hidden. A full bar without its left end has a number, at another place; without its right end it has none."""
+        out, n = drag.raw_frame(frame(bars=None, art=200 if new else 45)).copy(), 20 * (2 * pair + new)
+        if front != 'bar':
+            out[438:458, 48:456] = base.cv2.imread(str(HERE / 'golden' / 'bars-old-new.png'))[n:n + 20]
+        if front == 'number':
+            for _, x1, *_ in bar_ends.read(out):
+                out[438:460, x1 - 14:x1 + 2] = (205, 190, 255)
+        if front in ('left', 'right'):
+            x = bar_ends.read(out)[0][0] - 14 if front == 'left' else bar_ends.read(out)[-1][1] - 8
+            out[438:460, x:x + 22] = (205, 190, 255)
+        return raw(out)
+
+    def auto_after(self, first, *then, pair):
+        """The answer of auto-wave: a preview plan on the old enemy with a rule, the tap on Auto, the picture FIRST (no HP bar of it can be read, so the service asks for three more), and then the pictures THEN."""
+        self.app.start()
+        self.app.rules(RULE)
+        self.app.plan(self.enemy(pair=pair))
+        self.app.post('session/wave', dict(step='same', mode='auto-wave', icon_read='unknown'))
+        self.assertEqual(self.app.plan(self.enemy(pair=pair, **first))['need']['code'], 'bar_hidden')
+        return self.app.plan(*(self.enemy(pair=pair, **picture) for picture in then))
+
+    def test_a_sign_in_front_of_the_bar_does_not_hide_a_new_enemy(self):
+        """2026-12-27: auto-wave gave a path and a GO with the rule of the old enemy on a NEW one. Pair 0: something hides the whole bar of the old enemy on the first picture. Pair 1 (review): a sign hides the last
+        part of the bar of the new one there. That picture took the place of the old enemy, so the clear pictures after it were compared with nothing, or with the new enemy himself."""
+        clear = dict(new=True)
+        for pair, first in enumerate((dict(front='bar'), dict(new=True, front='number'))):
+            with self.subTest((pair, 'preview')):   # the path comes in each case, and at the clear picture the rules are to check. The first picture after the rules has no bar: it is no enemy to compare with
+                self.app.start()
+                self.app.rules(RULE)
+                self.assertEqual([self.app.plan(self.enemy(pair=pair, **picture))['rules_now']['open'] for picture in (dict(front='bar'), {}, first, clear)], [False, False, False, True])
+            for then in ((clear, clear, clear), (first, clear, clear)):
+                with self.subTest((pair, 'auto-wave', then)):
+                    answer = self.auto_after(first, *then, pair=pair)
+                    self.assertNotIn('plan', answer)
+                    self.assertEqual((answer['refused']['code'], answer['auto']['may_continue'], answer['rules_now'], self.session.plan), ('rules_check', False, dict(line='total 5+', open=True), None), answer)
+
+    def test_the_picture_that_is_planned_is_compared(self):
+        """Issue #130, the first form of the look: a sign hides one end of the bar of the OLD enemy on the first picture, and a new enemy stands on the next ones. The first picture was compared, another one was
+        planned, and auto-wave gave a GO with the rule of the old enemy. The same with the sign in front of the new enemy, on the first picture and once more on the second one."""
+        clear, old, new = dict(new=True), ('left', 'right'), (('left',), ('left', 'right'))   # (pair 0: without its right end the last bar of the new enemy is gone, and nothing has to be asked)
+        for pair in (0, 1):
+            for first in (*(dict(front=front) for front in old), *(dict(new=True, front=front) for front in new[pair])):
+                for then in ((clear, clear, clear), (first, clear, clear)):
+                    with self.subTest((pair, then)):
+                        answer = self.auto_after(first, *then, pair=pair)
+                        self.assertEqual(('plan' in answer, answer.get('refused', {}).get('code'), answer['rules_now']['open'], self.session.plan), (False, 'rules_check', True, None), answer)
+
+    def test_the_picture_that_is_not_clear_is_compared_too(self):
+        """No question of before gets lost: the next picture is compared with the enemy of the wave AND with the picture that was not clear."""
+        self.app.start()
+        self.app.rules(RULE)
+        self.assertEqual([self.app.plan(self.enemy(**picture))['rules_now']['open'] for picture in ({}, dict(new=True, front='number'), {})], [False, False, True])
+
+    def test_a_sign_in_front_of_the_bar_of_the_same_enemy(self):
+        """The same signs in front of the enemy of the wave: auto-wave goes on, as before."""
+        for pair, first in ((0, dict(front='bar')), (1, dict(front='number')), (1, dict(front='left'))):   # (without its right end the rules are to check for nothing, as before issue #130: a bar at another place)
+            for then in (({}, {}, {}), (first, {}, {})):
+                with self.subTest((pair, then)):
+                    answer = self.auto_after(first, *then, pair=pair)
+                    self.assertEqual(('plan' in answer, answer['auto']['may_continue'], answer['rules_now']['open']), (True, True, False), answer)
+                    self.assertTrue(self.app.confirm(answer['plan'], lambda: self.enemy(pair=pair))['go'])   # noqa: B023
 
 
 class CarriedOff(Carried):

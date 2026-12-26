@@ -4161,6 +4161,7 @@ async function mainSolve() {
         console.log('[TOS] PLANNER=failed reason=' + planned.reason + (planned.reason === 'routing-failed'
           ? ` (targets exist; escalated routing up to beam=${plannerBeam} maxPath=${plannerMaxPath} (${planned.targetsTried} target-attempts total); ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : planned.reason === 'no-target-of-threes' ? ` (the planner lays lines of three, and a colour clears in twos here: this proves nothing; ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
+          : planned.reason === 'no-target-in-part' ? ` (the planner laid no target, and it looked at a part of the possibilities only: this proves nothing; ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : planned.reason === 'no-target-beside-kept' ? ` (the planner laid no target beside the kept runes; it looks at a part of the places only: this proves nothing; ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : ' (demand provably impossible on this board)'));
       }
@@ -4252,11 +4253,8 @@ async function mainSolve() {
           console.log(`[TOS] NOT_FOUND with pinned beam=${reached.beam} maxPath=${reached.maxPath} (--beam/--max-path pin the search: no ladder ran, so this is not a proof; leave both out to let the solver escalate by itself)`);
         } else if (countProof) {
           console.log('[TOS] NOT_FOUND by count: ' + countProof + ' (a wider search cannot change this)');
-        } else if (plannerImpossible && touchEndsCells.length === 0) {
+        } else if (plannerImpossible) {   // (issue #149: only a real proof; an empty list of the planner on a board with a shielded rune or a TOUCH_ENDS cell is none, and the ladder runs)
           console.log('[TOS] NOT_FOUND by count: the planner shows that no board arrangement can meet the demand (reason=no-feasible-target; a wider search cannot change this)');
-        } else if (plannerImpossible) {
-          // Work order 61 round 2: the planner never enters a TOUCH_ENDS cell, so this is not a proof for a route that ENDS on one.
-          console.log('[TOS] NOT_FOUND: the planner finds no arrangement for routes that never touch the cells where a touch ends the move (reason=no-feasible-target); a route that ends on such a cell is not searched by the planner, so this is not a proof');
         } else {
           const plannerApplies = minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && (minFirstArg > 0 || minFirstAttr > 0 || clearTypes.length > 0 || firstWaveNoTypes.length > 0 || firstWaveHaveTypes.length > 0);
           const haveSearchApplies = firstWaveHaveTypes.length >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null;

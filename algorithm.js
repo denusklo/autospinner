@@ -2305,7 +2305,8 @@ class DoraSolver {
  *  Phase 1 (planTargets): enumerate concrete placements of N disjoint triples
  *  in the dissolvable area with a color assignment that respects movable rune
  *  counts and keeps same-color groups non-adjacent. If none exists the demand
- *  is PROVABLY infeasible (reason 'no-feasible-target').
+ *  is PROVABLY infeasible (reason 'no-feasible-target') when the counts rule it
+ *  out or when the planner looked at every possibility (issue #149: noTarget).
  *
  *  Phase 2 (routeToTarget): beam-search a drag path that realizes a target
  *  arrangement, scored by cells-already-correct plus a distance potential —
@@ -2340,6 +2341,7 @@ class TargetPlanner {
     this.maxStates = options.maxStates ?? Infinity;
     this.deadline = options.deadline ?? Infinity;
     this.stats = {states: 0, stopped: null};
+    this.complete = false;   // issue #149: did the last plan...Targets call look at every possibility? Only then is an empty list a proof (noTarget)
     this.verbose = options.verbose ?? false;
     // Start/end pinning (same semantics as DoraSolver). Threaded into
     // routeToTarget's beam. NOTE: a hard endCell rarely coexists with "all
@@ -2415,16 +2417,43 @@ class TargetPlanner {
    * (COLOURS: the ones that the demand is about; null: every colour), or when the colour counts, by twos, rule the number of combos out.
    * Work order 170 (--keep): never a proof ('no-target-beside-kept'). planTargets looks at 8000 sets of places at most and the two cartesian products at 30, and with fewer colours to lay such a cut list
    * is empty more often (issue #149). What the counts rule out is said before any search (autospin.js).
+   * Issue #149: a proof is only what the counts say (mostCombos) or an empty list for which the planner looked at every possibility. Else 'no-target-in-part', and the caller goes on to its wider searches:
+   * planTargets lays plain runes only, and no planner uses a cell that the finger cannot enter, but a shielded rune clears too, and so does a rune in such a cell.
    */
   noTarget(colours = null) {
     if (this.keepTypes.length > 0) return 'no-target-beside-kept';
+    if (colours === null && this.target > this.mostCombos()) return 'no-feasible-target';
     const twos = (BoardSimulator.twosIn(1, this.twoMatch) ?? []).filter(t => (colours === null || colours.includes(t)) && !this.firstWaveNoTypes.includes(t));
-    if (twos.length === 0) return 'no-feasible-target';
-    return colours === null && this.target > computeMaxTotalCombosBound(this.board, {twoMatch: twos, noSolvableTypes: this.noSolvableTypes}).bound ? 'no-feasible-target' : 'no-target-of-threes';
+    return twos.length > 0 ? 'no-target-of-threes' : this.complete ? 'no-feasible-target' : 'no-target-in-part';
   }
 
-  /** The reason when planHaveTargets laid no line: a proof as before (lines of two are laid there), but never with --keep (work order 170, see noTarget). */
-  noLine() { return this.keepTypes.length > 0 ? 'no-target-beside-kept' : 'no-feasible-target'; }
+  /** The reason when planHaveTargets laid no line (lines of two are laid there): never a proof with --keep (work order 170, see noTarget). */
+  noLine() { return this.keepTypes.length > 0 ? 'no-target-beside-kept' : this.complete ? 'no-feasible-target' : 'no-target-in-part'; }
+
+  /** Issue #149: is there a cell in which a rune clears and that the finger cannot enter (an electric rune, a cell where a touch ends the move)? No planner lays a line through it. */
+  clearsInPlace() { return this.board.grid.some((row, y) => row.some((_, x) => this.dissolvable(x, y) && !this.movable(x, y))); }
+
+  /**
+   * Issue #149: the most combos that the first batch can have by count, whatever planTargets looks at. Each combo takes a line of its type, 3 runes (2 for a type that clears in twos). Every rune that can clear
+   * counts: also one in a cell that the finger cannot enter, and a shielded one as far as the rule of the wave lets it. So a demand above it is impossible, by any search.
+   */
+  mostCombos() {
+    if (this.convertType !== null) return Infinity;   // (the finger changes the types)
+    const rule = BoardSimulator.shieldRule, twos = BoardSimulator.twosIn(1, this.twoMatch) ?? [], plain = Array(6).fill(0), shielded = Array(6).fill(0);
+    let cells = 0;
+    for (let y = 0; y < this.board.height; y++) {
+      for (let x = 0; x < this.board.width; x++) {
+        const v = this.board.get(x, y);
+        if (this.dissolvable(x, y)) cells++;
+        if (v >= 0 && v !== FROZEN && !isCursed(v)) (isShielded(v) ? shielded : plain)[baseType(v)]++;
+      }
+    }
+    const spare = shielded.reduce((n, c) => n + c, 0) - (rule !== null && rule.mode === 'keep' ? rule.keep : 0);   // so many shielded runes may clear, of all types together
+    const clears = c => rule === null ? Math.max(0, c - 1) : rule.mode === 'clear_none' ? 0 : Math.min(c, Math.max(0, spare));
+    const bound = [0, 1, 2, 3, 4, 5].filter(t => !this.firstWaveNoTypes.includes(t) && !this.noSolvableTypes.includes(t))
+      .reduce((n, t) => n + Math.floor((plain[t] + clears(shielded[t])) / (twos.includes(t) ? 2 : 3)), 0);
+    return Math.min(bound, Math.floor(cells / (twos.length > 0 ? 2 : 3)));
+  }
 
   /** Phase 1. Returns up to maxTargets targets (arrays of {x,y,type}), sorted
    * easiest-to-route first (most cells already correct). */
@@ -2443,12 +2472,19 @@ class TargetPlanner {
       }
     }
     const counts = Array(6).fill(0);
+    let shields = false;
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const v = this.board.get(x, y);
         if (this.movable(x, y) && v >= 0 && v < FROZEN) counts[v]++;
+        if (isShielded(v)) shields = true;
       }
     }
+    // Issue #149: what the sets below leave out. A shielded rune that may clear, a line through a cell that the finger cannot enter, the types after a conversion, and a combo of Hearts when fewer
+    // non-Heart combos than combos are asked. An empty list says nothing about these.
+    this.complete = !(shields && BoardSimulator.shieldRule?.mode !== 'clear_none') && !this.clearsInPlace() && this.convertType === null && (this.attrTarget === 0 || this.attrTarget >= N);
+    const laid = c => !this.firstWaveNoTypes.includes(c) && !this.noSolvableTypes.includes(c) && !this.keepTypes.includes(c) && !(this.attrTarget > 0 && c === 5);
+    if (counts.reduce((n, c, t) => n + (laid(t) ? Math.floor(c / 3) : 0), 0) < N) return [];   // too few runes for N lines: the list is empty, and the 8000 sets below would only cost seconds
 
     // Color a chosen shape set: per shape prefer colors already overlapping its
     // cells (cheap routing), respecting counts and same-color non-adjacency.
@@ -2459,8 +2495,7 @@ class TargetPlanner {
         if (i === set.length) return true;
         const options = [];
         for (let c = 0; c < 6; c++) {
-          if (this.firstWaveNoTypes.includes(c) || this.noSolvableTypes.includes(c) || this.keepTypes.includes(c)) continue;
-          if (this.attrTarget > 0 && c === 5) continue; // 首消N屬: construct non-Heart combos only
+          if (!laid(c)) continue; // (首消N屬: construct non-Heart combos only)
           if (remaining[c] < 3) continue;
           let clash = false;
           for (let j = 0; j < i; j++) {
@@ -2506,6 +2541,7 @@ class TargetPlanner {
       }
     };
     dfs(0);
+    if (setsTried > 8000) this.complete = false;
 
     const overlapOf = t => t.flat().filter(c => this.board.get(c.x, c.y) === c.type).length;
     results.sort((a, b) => overlapOf(b) - overlapOf(a));
@@ -2652,6 +2688,7 @@ class TargetPlanner {
   /**
    * @returns {{solution: object|null, reason: string, targetsTried: number}}
    * reason: 'ok' | 'no-feasible-target' (provably impossible under the caps)
+   *         | 'no-target-in-part', 'no-target-of-threes', 'no-target-beside-kept' (no target was laid, and that proves nothing: noTarget)
    *         | 'routing-failed' (targets exist; no drag path found — try a
    *           wider beamWidth / longer maxPath)
    */
@@ -2716,7 +2753,11 @@ class TargetPlanner {
   /** Coverage-only candidate targets for the clear-all demand (cartesian across
    * types, hard-capped). Each target = array of dissolving line-groups. */
   planClearAllTargets() {
+    this.complete = true;
     if (this.clearTypes.some(t => this.firstWaveNoTypes.includes(t) || this.noSolvableTypes.includes(t) || this.keepTypes.includes(t))) return [];
+    // Issue #149: the first 30 sets of lines of each type, in ONE way to share its runes among lines. All of them begin in the top row, so with two types often no pair fits; and six runes ask for a whole free
+    // row. So an empty list is a proof only when there are more runes to clear than cells in which a rune clears.
+    this.complete = this.clearTypes.reduce((n, t) => n + this.clearTypeTotals[t], 0) > this.board.grid.reduce((n, row, y) => n + row.filter((_, x) => this.dissolvable(x, y)).length, 0);
     const perType = this.clearTypes.map(t => this.coverageSets(t, 30));
     if (perType.some(list => list.length === 0)) return [];
     let combos = [[]];
@@ -2802,7 +2843,9 @@ class TargetPlanner {
    * with haveSets (single line) instead of coverageSets (partitioned full
    * coverage) per type. */
   planHaveTargets() {
+    this.complete = true;
     if (this.firstWaveHaveTypes.some(t => this.firstWaveNoTypes.includes(t) || this.noSolvableTypes.includes(t) || this.keepTypes.includes(t))) return [];
+    this.complete = !this.clearsInPlace();   // (issue #149)
     const perType = this.firstWaveHaveTypes.map(t => this.haveSets(t));
     if (perType.some(list => list.length === 0)) return [];
     let combos = [[]];
@@ -2815,7 +2858,7 @@ class TargetPlanner {
           next.push([...acc, line]);
           if (next.length >= 30) break;
         }
-        if (next.length >= 30) break;
+        if (next.length >= 30) { this.complete = false; break; }
       }
       combos = next;
       if (combos.length === 0) return [];

@@ -113,8 +113,8 @@ class Store(unittest.TestCase):
         self.addCleanup(gettemp.stop)
         if not self.GUARD:
             import mark_guard
-            for guard in (patch.object(mark_guard, 'verdict', lambda review, record, clean_of: (True, '')),
-                          patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None: (True, ''))):   # round 2: the live part of the guard (rule b)
+            for guard in (patch.object(mark_guard, 'verdict', lambda review, record, clean_of, edge=None: (True, '')),
+                          patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None, edge=None: (True, ''))):   # round 2: the live part of the guard (rule b)
                 guard.start()
                 self.addCleanup(guard.stop)
         self.review = self.tmp / 'review'

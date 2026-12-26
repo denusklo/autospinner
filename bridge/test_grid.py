@@ -9,6 +9,7 @@ The boards are fixtures of the tools with the measured picture of the grid laid 
   Recorded   the owner's two boards of 2026-12-26, the board of 2026-12-16 and one of 2026-12-01 as they were recorded: a path, and a GO for another picture of the same board (they skip without the
              recordings)
   FirstBatch only the first batch counts: no combo rule, `most`, a floor of the whole move, a mechanic target; and the wave rule --overlay=grid without a grid on the picture
+  Limit      work order 166: every search of one plan call ends before one time, in both passes together
 """
 import os
 from pathlib import Path
@@ -22,6 +23,7 @@ sys.path.insert(0, str(HERE))
 import test_bridge as tb  # noqa: E402  (the service, the app and the frames of the bridge tests)
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
+import core  # noqa: E402
 import seam  # noqa: E402
 import spin_one  # noqa: E402
 import make_wo164_grid as made  # noqa: E402
@@ -283,7 +285,7 @@ class FirstBatch(Grid):
             plan = self.planned(0.4, flags=flags)
             self.assertIn('plan', plan, plan)
             self.assertGreaterEqual(plan['first_batch']['combos'], whole['first_batch']['combos'])
-            self.assertRegex(self.log(), r'Grid: the most first-batch combos: 5\+ ')
+            self.assertRegex(self.log(), r'Grid: the most first-batch combos: the rules alone gave \d')
             self.assertFalse({r['rule'] for r in plan['rules']} & {'--total-combos', '--combo-policy'}, plan['rules'])
 
     def test_a_floor_of_the_whole_move_is_judged_by_the_first_batch(self):
@@ -355,44 +357,113 @@ class Search(unittest.TestCase):
             with self.assertRaises(ValueError):
                 spin_one.take_overlay(wrong)
 
-    def climb(self, reach, floor=0, clock=None):
-        """The floors that the climb asks for when the best path of the board has REACH first-batch combos (a met floor gives exactly itself)."""
-        asked = []
+    def climb(self, reach, floor=0, until=26.0, step=0.0, late=()):
+        """(the floors that the climb asks for, what its process says, its line) when the best path of the board has REACH first-batch combos: the rules alone give 2, a met floor gives exactly itself.
+        Each search takes STEP seconds; a search of a floor in LATE is ended by the time."""
+        asked, clock = [], tb.clocks.Hand(0.0)
 
-        def solve(options):
+        def solve(options, seconds):
             least = int(re.search(r'\d+', options[0])[0]) if options else 0
-            asked.append(least)
+            asked.append((least, seconds))
+            clock.forward(min(step, seconds))
+            if least in late:
+                raise tb.subprocess.TimeoutExpired('node', seconds)
             text = '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(turn.NAMES[c] for c in LETTERS[6 * y:6 * y + 6]) for y in range(5))
-            text += (f'\n[TOS] SOLVE ms=1 first={max(least, 2)} combos=9\n[TOS] PATH=0,0 1,0\n[TOS] DRY_RUN=1 (no touch sent)\n' if least <= reach else f'\n[TOS] ABORT=first-combos first=2 required=>={least}\n')
+            text += (f'\n[TOS] SOLVE ms=1 first={max(least, 2)} combos=9\n[TOS] PATH=0,0 1,0\n[TOS] DRY_RUN=1 (no touch sent)\n' if least <= reach else
+                     f'\n[TOS] LADDER_WORK states=1 of 9 ms=8001{" stopped_by=time" if reach != 6 else ""} result=not-found\n[TOS] ABORT=first-combos first=2 required=>={least}\n')
             return tb.subprocess.CompletedProcess([], 0, text.encode())
-        with patch.object(spin_one, 'time', clock or spin_one.time):
-            done, line = spin_one.first_batch_search(solve, floor)
-        return asked, re.search(rb'first=(\d+)|ABORT', done.stdout)[0].decode(), line
+        with patch.object(spin_one, 'time', clock):
+            done, line = spin_one.first_batch_search(solve, floor, until)
+        return [least for least, _ in asked], re.search(rb'first=(\d+)|ABORT', done.stdout.partition(b'LADDER_WORK')[2] or done.stdout)[0].decode(), line, [seconds for _, seconds in asked]
 
     def test_the_climb(self):
-        self.assertEqual(self.climb(7)[:2], ([5, 6, 7, 8], 'first=7'))
-        self.assertEqual(self.climb(4)[:2], ([5, 4, 5], 'first=4'))
-        self.assertEqual(self.climb(1)[:2], ([5, 4, 3, 0, 3], 'first=2'))
+        """The rules alone first, then upward (review 164, M2): a wave without a path costs one search."""
+        self.assertEqual(self.climb(7)[:2], ([0, 3, 4, 5, 6, 7, 8], 'first=7'))
+        self.assertEqual(self.climb(2)[:2], ([0, 3], 'first=2'))
+        self.assertEqual(self.climb(-1)[:2], ([0], 'ABORT'))
         self.assertEqual(self.climb(5, floor=6)[:2], ([6], 'ABORT'))   # the floor of the user is never undercut
+        self.assertEqual(self.climb(7, floor=6)[:2], ([6, 7, 8], 'first=7'))
         most = sum(LETTERS.count(c) // 3 for c in 'wfgldh')
-        self.assertEqual(self.climb(99)[0][-1], most)   # every group of the board: no search for one more
-        self.assertIn('8+ has no path', self.climb(7)[2])
+        asked, _, line, _ = self.climb(99)
+        self.assertEqual((asked[-1], line.rpartition(', ')[2]), (most, 'every group of the board'))   # no search for one more
         asked = []
 
-        def unknown(options):   # a rune that the reader does not know: a lower floor changes nothing
+        def unknown(options, seconds):   # a rune that the reader does not know: nothing else is asked
             asked.append(options)
             return tb.subprocess.CompletedProcess([], 0, b'[TOS] ABORT=unknown-or-special 0,0:Fire+\n')
-        self.assertIn(b'unknown-or-special', spin_one.first_batch_search(unknown, 0)[0].stdout)
-        self.assertEqual(asked, [['--first-combos=5+']])
+        self.assertIn(b'unknown-or-special', spin_one.first_batch_search(unknown, 0, spin_one.time.monotonic() + 9)[0].stdout)
+        self.assertEqual(asked, [[]])
 
-        class Late:
-            now = 0.0
+    def test_the_words_of_the_climb(self):
+        """Review 164, L3: a floor that the search did not find is no floor without a path."""
+        self.assertEqual(self.climb(4)[2], 'Grid: the most first-batch combos: the rules alone gave 2, 3+ gave 3, 4+ gave 4, 5+ not found in the time')
+        self.assertTrue(self.climb(6)[2].endswith('6+ gave 6, 7+ not found'))   # the search went to its end
+        self.assertTrue(self.climb(4, late=(4,))[2].endswith('3+ gave 3, 4+ not found in the time'))
+        self.assertTrue(self.climb(-1)[2].endswith(': no plan'))
+        self.assertTrue(self.climb(5, floor=6)[2].endswith(': 6+ has no plan'))
 
-            @classmethod
-            def monotonic(cls):
-                cls.now += 9
-                return cls.now
-        self.assertEqual(self.climb(9, clock=Late)[:2], ([5, 6], 'first=6'))   # after CLIMB_S no new search starts; the best plan so far is played
+    def test_the_one_time_limit(self):
+        asked, _, line, seconds = self.climb(9, step=6.0)
+        self.assertEqual((asked, seconds), ([0, 3, 4, 5, 6], [26.0, 20.0, 14.0, 8.0, 2.0]))   # each search has the time that is left, and the last one is ended by it
+        self.assertEqual(self.climb(9, step=8.5)[0], [0, 3, 4])   # 0.5 s are no time for another search
+        self.assertTrue(self.climb(9, step=8.5)[2].endswith(', then the time was over'))
+        self.assertEqual(self.climb(9, late=(3,))[:2], ([0, 3], 'first=2'))   # a higher floor that the time ends takes the path away from nobody
+        with self.assertRaises(tb.subprocess.TimeoutExpired):   # without any path there is nothing to show: `solver_timeout`
+            self.climb(9, late=(0,))
+        self.assertEqual(core.named(str(tb.subprocess.TimeoutExpired(['node'], 9))).code, 'solver_timeout')
+
+
+class Limit(Grid):
+    """The app waits 41 s for a plan (review 164, M2: 44.5 s with hard rules). The hand of the clock of the service moves by what each search takes."""
+    def plan(self, cost, found, flags=None):
+        """(the answer of a plan, [(the floor that a search got, its seconds)], the seconds of the whole call). In the place of the solver each search takes COST seconds (or what it gets) and finds
+        nothing; one for which FOUND(its number) is true is the real solver."""
+        pool, asked, began = self.bridge.seam.pool, [], self.clock.monotonic()
+        real = pool.run
+
+        def run(cmd, *args, timeout=None, **kw):
+            if '--spin-frame' not in cmd:
+                return real(cmd, *args, timeout=timeout, **kw)
+            options = [str(o) for o in cmd[2:]]
+            asked.append(([o for o in options if o.startswith('--first-combos=')], timeout))
+            self.clock.forward(min(cost, timeout))
+            if cost > timeout:
+                raise tb.subprocess.TimeoutExpired(cmd, timeout)
+            if found(len(asked)):
+                return real(cmd, *args, timeout=60, **kw)
+            return tb.subprocess.CompletedProcess(cmd, 0, b'[TOS] LADDER_WORK stopped_by=time result=not-found\n[TOS] ABORT=first-wave-have first=2\n')
+        with patch.object(pool, 'run', run), patch.dict(self.bridge.speeds, fast=(tb.FEW, tb.FEW)):   # two passes, as the speed that the app takes
+            self.app.start(flags=flags or {'--first-wave-have': 'w,f'}, speed='fast')
+            return self.app.plan(picture(0.4)), asked, self.clock.monotonic() - began
+
+    def test_no_path_costs_one_search_in_each_pass(self):
+        answer, asked, took = self.plan(13.0, lambda n: False)
+        self.assertEqual((answer['refused']['code'], [floor for floor, _ in asked]), ('no_plan', [[], []]), answer)   # before: 5+, 4+, 3+ and none, two times
+        self.assertLessEqual(took, core.SEARCH_END_S)
+
+    def test_a_path_of_the_last_search_is_shown_and_the_climb_ends_in_time(self):
+        for cost, floors in ((13.0, 1), (4.0, 5)):
+            with self.subTest(cost):
+                answer, asked, took = self.plan(cost, lambda n: n == 2)   # the short search finds nothing, the second one finds a path with the rules alone
+                self.assertIn('plan', answer, answer)
+                self.assertLessEqual(took, core.SEARCH_END_S)
+                self.assertEqual([floor for floor, _ in asked[:2]], [[], []])
+                self.assertLessEqual(len(asked) - 2, floors)
+                self.assertLessEqual(asked[-1][1], core.SEARCH_END_S - 2 * cost)
+        self.assertLess(core.SEARCH_END_S + 4, 35)   # what follows the last search took 4.0 s at most on the PC of the owner
+
+    def test_the_limit_holds_for_each_kind_of_two_match(self):
+        """Work order 168: runes that clear in twos in every batch, in the first one only, or in each but the first. More combos are possible, so the climb goes on for longer: the one time limit ends it."""
+        for value in ('w,h', 'w,h,first', 'w,h,later'):
+            with self.subTest(value):
+                answer, asked, took = self.plan(4.0, lambda n: n > 1, {'--2-match': value})
+                self.assertIn('plan', answer, answer)
+                self.assertEqual([floor for floor, _ in asked[:2]], [[], []])
+                self.assertGreater(len(asked), 2)
+                self.assertLessEqual(took, core.SEARCH_END_S)
+                answer, asked, took = self.plan(13.0, lambda n: False, {'--2-match': value})   # no path at all: one search in each pass
+                self.assertEqual((answer['refused']['code'], len(asked)), ('no_plan', 2), answer)
+                self.assertLessEqual(took, core.SEARCH_END_S)
 
 
 if __name__ == '__main__':

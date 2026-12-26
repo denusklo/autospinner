@@ -45,6 +45,9 @@ ASK_TEXT_S = 6.0           # a screen that moves for so long after a GO is also 
 GIVE_UP_S = drag.OBSERVE_MAX_SECONDS   # after a GO: a board that never settles
 TRIES = 5                 # live frames for one plan, only after a refusal for the age of the frame (tour skill, LESSONS 19 (a))
 HP_FLOOR, HIT_LIMIT = 35, 40   # percent of the team HP (LESSONS 4)
+# Work order 166 (review 164, M2: 44.5 s for a board with the green grid and hard rules; the app cuts a plan call after 41 s): the last search of a climb (spin_one.first_batch_search) has ended this many
+# seconds after the request came, in both passes together. All that is no search took 4.0 s at most on the PC of the owner (his 114 recorded plan calls), so the whole call stays under 35 s.
+SEARCH_END_S = 28.0
 NATIVE = ('screencap', 'png1080', 'reduced')   # frames that came in the size of the screen, or that the app made smaller with the same rule as the service (the average of 2x2 pixels)
 # Work order 122: may a plan or a confirm use a frame made smaller by the average of 2x2 pixels (NATIVE: by the app or by this service)? No: only a frame with the label `recorder` (`_planable`).
 # The label is a claim of the root helper: a 2x2 frame has the same size, and nothing in it tells the two apart. The cell check of the tools (turn.ordinary) compares each cell with
@@ -667,15 +670,16 @@ class Bridge:
         search, second = map(lambda o: o if o is None else list(o), self.speeds[s.speed])
         self._log(s, f'{name} | guarded spin {" ".join(options)} | {name}.log')
         try:
+            until = self.came[0] + SEARCH_END_S   # one limit for both passes
             try:
-                answer = self._run_plan(s, name, options, search, s.speed, merged, flags, shots, received, icon)
+                answer = self._run_plan(s, name, options, search, s.speed, merged, flags, shots, received, icon, until)
             except Refusal as refusal:
                 if refusal.code != 'no_plan' or second is None:
                     raise
                 name = f't{s.turn + 1:03d}'   # no plan inside the short search: the same frame once more with the search time of the tools
                 s.turn += 1
                 self._log(s, f'{name} | guarded spin {" ".join(options)} | {name}.log')
-                answer = self._run_plan(s, name, options, second, f'full after {s.speed}', merged, flags, shots, received, icon)
+                answer = self._run_plan(s, name, options, second, f'full after {s.speed}', merged, flags, shots, received, icon, until)
         except Refusal as refusal:
             if ends and refusal.code == 'no_plan':
                 s.plan = earlier   # the plan that the user saw is still open
@@ -890,7 +894,7 @@ class Bridge:
         self._doubt(s, f'the service asks about the icon `{reading.label}`', sign=False)   # a word for another label, or for other rules. (Work order 154: a question, as `enemy_rule` in auto-wave: no sign for the rules)
         return [re.sub(r', or say icon_read "[^"]*" in a wave step$', '', text)], field
 
-    def _run_plan(self, s, name, options, search, ran, merged, own, shots, received, icon=None):
+    def _run_plan(self, s, name, options, search, ran, merged, own, shots, received, icon=None, until=None):
         pool, kept, refused = self.seam.pool, {}, None
         pool.take_calls()
         began = checked = time.perf_counter()
@@ -937,7 +941,7 @@ class Bridge:
             return 1   # nothing was touched: spin_one takes back its mark that a touch is open (arena)
 
         try:
-            code, printed = self.seam.plan(s.folder, name, options + search, [shot.raw for shot in shots], on_plan)
+            code, printed = self.seam.plan(s.folder, name, options + search, [shot.raw for shot in shots], on_plan, until)
         except seam.FramesNeeded:
             return dict(need=dict(frames=5, gap_ms=int(turn.MORE_GAP_S * 1000), why='GO and END marks: the tools read them over several captures of the same board'), auto=self._auto(s))
         except _IconFirst as first:

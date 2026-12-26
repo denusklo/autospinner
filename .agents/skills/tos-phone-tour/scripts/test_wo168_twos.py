@@ -241,11 +241,12 @@ class Places(unittest.TestCase):
         def climbed(two, when=''):
             asked = []
 
-            def solve(options):
+            def solve(options, _seconds):   # (work order 166: the rules alone first, then upward, inside one time limit)
                 asked.append(int(re.search(r'\d+', options[0])[0]) if options else 0)
                 text = '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(NAME[c] for c in row) for y, row in enumerate(OWNER.split('/'))) + (f'\n[TOS] TWO_MATCH={two} (dissolve at a run of 2)' + (f'\n[TOS] TWO_MATCH_WHEN={when}' if when else '') if two else '')
                 return subprocess.CompletedProcess([], 0, f'{text}\n[TOS] SOLVE ms=1 first={max(asked[-1], 2)} combos=9\n[TOS] PATH=0,0 1,0\n[TOS] DRY_RUN=1 (no touch sent)\n'.encode())
-            line = spin_one.first_batch_search(solve, 0)[1]
+            line = spin_one.first_batch_search(solve, 0, spin_one.time.monotonic() + 60)[1]
+            self.assertEqual(asked[0], 0)
             self.assertIn('every group of the board', line)
             return asked[-1]
         letters = OWNER.replace('/', '')

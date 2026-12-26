@@ -364,7 +364,9 @@ class BoardTurnsTest {
 
     @Test
     fun `a path that comes on a rune that is not touched is not shown - the app looks at the path itself, after Use and after Re-plan`() {
-        val route = TURN[1].fields.texts("path").map(Cell::of)
+        // A recorded path that comes ONE time on its first cell and one time on its last one: the path of the other tests comes back to both, so a look at the cells between them would find these two as well
+        val once = recorded("auto")[1]
+        val route = once.fields.texts("path").map(Cell::of).also { all -> check(listOf(all.first(), all.last()).all { end -> all.count { it == end } == 1 }) }
         val off = SetCell(Reading.CELLS.first { it !in route }, 'd', false)
         val sorry = "The path comes on a rune that you set to Don't touch. Tap Plan again."
         fun hold(rune: SetCell) = arrayOf(pick(rune.cell), type(rune.base), { _: View -> BoardTap.Hold })
@@ -372,7 +374,7 @@ class BoardTurnsTest {
         for ((name, cell) in listOf("the first cell" to route.first(), "the last cell" to route.last(), "a cell in the middle" to route[route.size / 2])) {
             val on = SetCell(cell, 'h', false)
             val both = listOf(off, on).sortedBy { Reading.CELLS.indexOf(it.cell) }
-            script("session/start" to START, "plan" to path(), "plan" to counted(listOf(off), rows = READ), "plan" to counted(both, rows = READ), "session/stop" to "{}") {
+            script("session/start" to START, "plan" to path(), "plan" to counted(listOf(off), rows = READ, plan = once.answer), "plan" to counted(both, rows = READ, plan = once.answer), "session/stop" to "{}") {
                 run(start, plan, open, *hold(off), use, { v ->
                     assertEquals("beside the path: a path as each other one", listOf(Phase.READY, listOf(off)), listOf(v.phase, v.plan!!.runes))
                     BoardTap.Open
@@ -382,8 +384,8 @@ class BoardTurnsTest {
                 })
             }
         }
-        // the same rune, touched: the path can come on it
-        val on = SetCell(route[route.size / 2], 'h', false)
+        // the same runes, touched: the path can come on them
+        val on = SetCell(TURN[1].fields.texts("path").first().let(Cell::of), 'h', false)
         script("session/start" to START, "plan" to path(), "plan" to counted(listOf(on.copy(touch = true))), "plan" to counted(listOf(on.copy(touch = true)), id = "p3"), "session/stop" to "{}") {
             run(start, plan, open, pick(on.cell), type('h'), use, replan)
             assertEquals(listOf(Phase.READY, "p3"), last.let { listOf(it.phase, it.plan?.id) })
@@ -938,18 +940,18 @@ class BoardTurnsTest {
 
         fun wire(set: List<SetCell>) = set.map { HandBoard.cell("${it.cell.column},${it.cell.row}", it.base, it.touch) }
 
-        private fun quiet() = TURN[1].answer.replace(Regex("\"warnings\": \\[.*?]"), "\"warnings\": []").also { check(it != TURN[1].answer) } // without the question about the enemy icon
+        private fun quiet(plan: String = TURN[1].answer) = plan.replace(Regex("\"warnings\": \\[.*?]"), "\"warnings\": []").also { check(it != plan) } // without the question about the enemy icon
 
         /** The recorded plan on the new pictures [frames], with a reading of a board that the PC reads whole. */
         fun path(id: String = ID, frames: List<String> = listOf("f1")) =
             HandBoard.with(ByHand.with(quiet().replace(ID, id).replace("[\"f1\"]", frames.joinToString("\", \"", "[\"", "\"]"))), HandBoard.reading(frames[0], READ, emptyMap()))
 
-        /** The plan that answers a Use or a Re-plan: on the picture that the request named, so without `frame_ids`. It counts the runes [set]. */
-        fun counted(set: List<SetCell>, id: String = "set-plan", frame: String = "f1", kind: String? = "owner_cells", rows: List<String> = HandBoard.ROWS, auto: String = "null"): String {
+        /** The plan that answers a Use or a Re-plan: on the picture that the request named, so without `frame_ids`. It counts the runes [set]. [plan]: another recorded plan with its own path. */
+        fun counted(set: List<SetCell>, id: String = "set-plan", frame: String = "f1", kind: String? = "owner_cells", rows: List<String> = HandBoard.ROWS, auto: String = "null", plan: String = TURN[1].answer): String {
             val lines = "\"Your runes: ${set.joinToString("; ") { "${it.cell.column},${it.cell.row} ${it.base}" }}.\""
-            val plan = quiet().replace("\"frame_ids\": [\"f1\"], ", "").replace(ID, id).replace("\"auto\": null", "\"auto\": $auto").let { if (set.isEmpty()) it else it.replace("\"warnings\": []", "\"warnings\": [$lines]") }
-            check("frame_ids" !in plan)
-            return HandBoard.with(ByHand.with(if (kind == null || set.isEmpty()) plan else "{\"first_live_kind\": \"$kind\", " + plan.drop(1)), HandBoard.reading(frame, rows, emptyMap(), wire(set)))
+            val answer = quiet(plan).replace("\"frame_ids\": [\"f1\"], ", "").replace(ID, id).replace("\"auto\": null", "\"auto\": $auto").let { if (set.isEmpty()) it else it.replace("\"warnings\": []", "\"warnings\": [$lines]") }
+            check("frame_ids" !in answer)
+            return HandBoard.with(ByHand.with(if (kind == null || set.isEmpty()) answer else "{\"first_live_kind\": \"$kind\", " + answer.drop(1)), HandBoard.reading(frame, rows, emptyMap(), wire(set)))
         }
 
         fun goOn(id: String) = GO_ON.replace(ID, id)

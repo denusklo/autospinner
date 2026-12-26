@@ -421,7 +421,7 @@ class Records(Pane):
         with patch.object(self.bridge, 'afterwards', lambda: waiting.append(len(self.bridge.later))):   # server.py calls it when the answer has left
             answer = self.app.confirm(plan['plan'], lambda: tb.frame(SPOT))
         self.assertTrue(answer['go'])
-        self.assertEqual((waiting, len(self.bridge.later)), ([1], 1))
+        self.assertEqual((waiting, len(self.bridge.later)), ([0, 1], 1))   # after the ticket nothing waits; after the GO one record does
         self.app.result(plan['plan'], None, touch='not_sent')   # the next request does it first
         self.assertEqual(self.bridge.later, [])
         self.assertIn('| app record | 2,2 w |', self.log())

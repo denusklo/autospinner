@@ -49,6 +49,7 @@ Seen = namedtuple('Seen', 'state confident')
 Marks = namedtuple('Marks', 'go end skulls noentry locked position', defaults=(None, None, (), {}, {}, {}))
 FRAME = drag.raw_frame(tb.frame())
 PLAIN = [turn.NAMES[letter] for letter in turn.PLAIN]   # the labels of the gallery board
+LETTERS = [''.join(turn.PLAIN[6 * y:6 * y + 6]) for y in range(5)]
 
 
 class Set(unittest.TestCase):
@@ -186,6 +187,18 @@ class Words(unittest.TestCase):
         other[700, 100] ^= 255
         self.assertIsNone(self.look({}, remember_badges=(other, ('[TOS] ORDINARY_CELLS=' + ','.join(PLAIN),), None)))   # what the tools read of another picture says nothing about this one
 
+    def test_a_board_that_no_set_cell_opens(self):
+        """The word of each cell is the name with which the tools refuse every set cell there (owner_cells.whole_board), so the pane says it before the owner sets one."""
+        read = {cell: ('Water', 'both') for cell in bp.BOARD}
+        with patch.object(symbol_runes, 'dragon_board', lambda frame: {**read, (4, 1): (None, 'unreadable')}):
+            seen = self.look({})
+        self.assertEqual((''.join(seen.rows), seen.marks, seen.closed), (''.join(turn.PLAIN), dict.fromkeys(bp.BOARD, 'dragon'), True))
+        with patch.object(symbol_runes, 'dragon_board', lambda frame: read):   # each rune is read: the tools take a set cell there
+            self.assertEqual(self.look({}), (LETTERS, {}, False))
+        names = set(re.findall(r'owner_cell_mark:\{first\} ([\w-]+):', Path(owner_cells.__file__).read_text(encoding='utf-8')))
+        self.assertEqual(names, {'black-white', 'dragon'})
+        self.assertEqual(names - set(bp.BOARD_WORDS), set())
+
     def test_under_the_green_grid(self):
         """Work order 164: the readers of the tools got the picture with the grid taken out, and that one counts here. A Pandora skull lies above the grid: it is looked for on the picture as it came."""
         raw, notes = grid_board.lay(FRAME, 0.4), bp.Notes()
@@ -193,11 +206,11 @@ class Words(unittest.TestCase):
         with patch.object(marks, 'analyse', lambda frame: marks.Marks(None, None, {(4, 1)} if np.array_equal(frame, raw) else {(0, 2)})), patch.object(special_cells, 'badges_of', lambda frame: badge_kind.NONE):
             notes.said = dict(said, look=(raw, (), grid_board.Look(0.4, 1.0, FRAME.copy())))
             seen = bp.look(notes, raw)
-            self.assertEqual((''.join(seen.rows), seen.marks, seen.grid), (''.join(turn.PLAIN), {(4, 1): 'skull', (0, 2): 'skull'}, True))
-            self.assertTrue(bp.together(None, seen, {}).grid)
+            self.assertEqual((''.join(seen.rows), seen.marks, seen.closed), (''.join(turn.PLAIN), {(4, 1): 'skull', (0, 2): 'skull'}, True))
+            self.assertTrue(bp.together(None, seen, {}).closed)
             notes.said = dict(said)
             self.assertIsNone(bp.look(notes, raw))        # the tools did not take the grid out of this picture: they read no rune on it
-            self.assertFalse(bp.look(notes, FRAME).grid)
+            self.assertFalse(bp.look(notes, FRAME).closed)
 
     def test_the_owner_does_not_change_what_the_pc_reads(self):
         first = bp.Look(['wwwwww'] * 4 + ['w?wwww'], {(1, 4): '?', (0, 0): 'skull'})
@@ -380,7 +393,7 @@ class Memory(Store):
         frame = self.looks_like(((1, 0), (3, 1)))
         self.assertEqual(self.proposals(frame).get((1, 0)), 'w')
         self.assertNotIn((1, 1), self.proposals(self.looks_like(((1, 1), (3, 1)))))   # a cell with a colour of the PC gets no proposal
-        self.assertEqual(self.proposals(frame, self.seen._replace(grid=True)), {})   # under the green grid the tools take no set cell, so nothing is proposed
+        self.assertEqual(self.proposals(frame, self.seen._replace(closed=True)), {})   # a board on which the tools take no set cell: nothing is proposed
         judge_store.withdraw_app(self.review, self.record('3,1')['key'], SESSION)
         self.assertEqual(self.proposals(frame), {})
 

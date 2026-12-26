@@ -34,7 +34,6 @@ import numpy as np
 import owner_cells
 import special_cells
 import state_kinds
-import symbol_runes
 import turn
 
 COLUMNS, ROWS, CELL, TOP = 6, 5, 90, 620   # the board on the 540x1170 frame
@@ -109,12 +108,13 @@ def distances(frame):
 # The words for the screen of the phone (12 characters at most): word -> the label of the tools that it stands for. The names of the marks are those of the tools (owner_cells.MARKS, work order 160): they
 # decide with the same name if a set cell is taken, so a cell with one of these words is refused with `owner_cell_mark` when the owner sets it as a rune to touch, and a cell with `?` is not. The
 # first line that fits is the word of a cell: the board, then the mark, then a look that is no mark.
-BOARD_WORDS = {'fog': 'Fog (the reader of the board, state_kinds: fogged)', 'purify': 'PurifyMark (the same two: purify_mark)', 'black-white': 'symbol_runes.monochrome_board'}
+BOARD_WORDS = {'fog': 'Fog (the reader of the board, state_kinds: fogged)', 'purify': 'PurifyMark (the same two: purify_mark)',
+               'black-white': 'owner_cells.whole_board: a black-and-white board, on which the tools take no set cell', 'dragon': 'owner_cells.whole_board: the same for a board of dragon badges with a rune that nothing reads'}
 LOOK_WORDS = {'badge': 'Badge?A/B: an eye badge whose colour the reader of the board is not sure of', 'enhanced': 'turn.enhanced_marks: a glow that is a confirmed enhanced rune (its colour is in `rows`)'}
 WORDS = {**BOARD_WORDS, **{name: f'owner_cells.MARKS: {why}' for name, (_, why) in owner_cells.MARKS.items()}, **LOOK_WORDS}
 DARK = 'Dim'   # the label of each cell of a darkened board (a dialog, a fade): the PC reads no rune there, so there is no reading
 
-Look = namedtuple('Look', 'rows marks grid', defaults=(False,))   # rows: five texts of six letters (or `?`); marks: {(column, row): word}; grid: the board lies under the green grid 結界地型
+Look = namedtuple('Look', 'rows marks closed', defaults=(False,))   # rows: five texts of six letters (or `?`); marks: {(column, row): word}; closed: the tools take no set cell on this board (the green grid, `whole_board`)
 
 
 class Notes:
@@ -193,7 +193,7 @@ def look(notes, frame, cells=()):
         found.skulls = set(found.skulls) | over_grid
     doubts = {**(getattr(badges, 'unsure', None) or {}), **badges.refused}
     sparks = marks.spark_scores(frame) if any('END mark' in why for _, why in doubts.values()) else None
-    grey, tiles = symbol_runes.monochrome_board(frame) is not None, state_kinds.to_board(frame)
+    whole, tiles = re.match(r'owner_cell_mark:\S+ ([\w-]+): ', owner_cells.whole_board(frame, {BOARD[0]: ('w', True)}) or ''), state_kinds.to_board(frame)   # the name with which the tools refuse any set cell
     known = dict(found=found, seen=seen, enhanced=glowing, shocked=marks.find_shocked(frame), lightning=marks.halo_cells(frame) if any(label not in special_cells.PLAIN or not sure for label, sure in labels) else ())
     rows, out = [], {}
     for n, (cell, (label, sure)) in enumerate(zip(BOARD, labels)):
@@ -202,15 +202,15 @@ def look(notes, frame, cells=()):
         spill = cell in glowing and '^' not in label   # the sparks of END beside the rune: the tools explained the label, so it is a plain rune
         why = doubts.get(cell, ('', ''))[1]
         if 'END mark' in why and int(sparks[y][x]) < marks.SPARK_MIN:
-            why = ''   # the red glow of a Heart, as in special_cells.PreTouch._owner
+            why = ''   # the red glow of a Heart, as in special_cells.PreTouch._looks
         states = {one.state for one in seen.cells.get(cell, ())}
-        word = 'fog' if label == 'Fog' or 'fogged' in states else 'purify' if label == 'PurifyMark' or 'purify_mark' in states else 'black-white' if grey else None
+        word = 'fog' if label == 'Fog' or 'fogged' in states else 'purify' if label == 'PurifyMark' or 'purify_mark' in states else whole[1] if whole else None
         word = word or next(iter(owner_cells.named(cell, '' if plain or spill else label, rim=float(state_kinds.blessed_score(state_kinds.tile(tiles, x, y))), badge=why, **known)), None)
         word = word or ('badge' if label.startswith('Badge?') else 'enhanced' if cell in glowing and not spill else None if plain or spill else UNNAMED)
         if word:
             out[cell] = word
         rows.append(UNNAMED if word == 'frozen' else letters.get(cell) or (by_name[label] if plain else UNNAMED))
-    return Look([''.join(rows[a:a + COLUMNS]) for a in range(0, len(BOARD), COLUMNS)], out, under is not None)
+    return Look([''.join(rows[a:a + COLUMNS]) for a in range(0, len(BOARD), COLUMNS)], out, bool(under or whole))
 
 
 def letter_at(seen, cell):
@@ -232,7 +232,7 @@ def together(before, now, cells, unknown=()):
         words.pop((x, y), None)
         if (x, y) in before.marks:
             words[x, y] = before.marks[x, y]
-    return Look([''.join(row) for row in rows], {cell: words[cell] for cell in BOARD if cell in words}, now.grid)
+    return Look([''.join(row) for row in rows], {cell: words[cell] for cell in BOARD if cell in words}, now.closed)
 
 
 def field(frame_id, seen, cells, known):
@@ -321,8 +321,8 @@ class Known:
         return self.crops
 
     def proposals(self, frame, seen, review, answers):
-        """{cell: letter} for the cells of FRAME that have no colour of the PC (`?` in SEEN). None under the green grid: its haze is on each cell, and the tools take no set cell there (spin_one.take_grid)."""
-        asked = [cell for cell in BOARD if letter_at(seen, cell) == UNNAMED and not seen.grid]
+        """{cell: letter} for the cells of FRAME that have no colour of the PC (`?` in SEEN). None on a board on which the tools take no set cell (under the green grid the haze is on each cell too)."""
+        asked = [cell for cell in BOARD if letter_at(seen, cell) == UNNAMED and not seen.closed]
         crops = self.read(review, answers) if asked else []
         out = {}
         for x, y in asked:

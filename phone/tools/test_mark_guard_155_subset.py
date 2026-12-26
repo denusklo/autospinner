@@ -1,14 +1,16 @@
 """Work order 155 (issue #135): THE SUBSET for the board state. For every made store, device class and board state, the cells that a provisional answer opens at rule b are
 
-  (1) a part of the cells that the mark tests of rule a do not stop on a board of that state (`allowed`: the real functions of turn.py, with the clean runes of the user as
-      the gallery, for the picture of the question and for the live cell; the reader flags nothing on the made board), and
+  (1) a part of the cells that the mark tests of rule a take on a board of that state (`allowed`: the real functions of turn.py, for the LIVE cell, with the clean runes of
+      the user as the gallery; the reader flags nothing on the made board), and
   (2) a part of what opens with the guard taken out (review 148, M2: the witness rules), and
-  (3) with the state `strict` exactly what opens with no state (the code before this order), and never fewer with a looser state.
-And every decision that has no board state (rule b with no state, the 10-minute window, the cover, the kinds, the lookups) is the decision of the code before this order: the
-proof script of the report reads the same stores with the REAL modules of master 0aa0bd8 (the text of test_mark_guard_subset.decisions runs there unchanged).
+  (3) with the state `strict` exactly what opens with no state, and never fewer with a looser state.
+Round 2 (review 155, H1): `allowed` asks rule a about the live cell and the CLEAN RUNES. In round 1 it compared the live cell with the question, as the guard did then, so the
+proof could not see the finding. And the made outlines have every contrast from 8 to 150; the live board shows the outline of the question, a brighter one or a weaker one.
+The proof script of the report reads many such stores, also with the REAL modules of master (the text of test_mark_guard_subset.decisions runs there unchanged): what opens at
+rule b with no board state is a part of what master opens, and the cover, the kinds and the lookups decide as master does.
 
 `make_store` here is the generator of test_mark_guard_subset with records of the source `app` too (review 148 round 2, R2-L4; the entry of the app is open in a temp copy of
-the policy, as in test_mark_guard_ask.AppRecord). Temp review folders only: no phone, no model call, no service, no recordings.
+the policy, as in test_mark_guard_ask.AppRecord), and with the outlines. Temp review folders only: no phone, no model call, no service, no recordings.
 """
 import contextlib
 from datetime import datetime, timedelta, timezone
@@ -21,13 +23,15 @@ import unittest
 from unittest.mock import patch
 
 import cv2
+import numpy as np
 
 import judge_policy
 import judge_store
+import known_states as ks
 import mark_guard
 import review_queue as q
 from test_judge import env, ORDINARY
-from test_mark_guard import Board, MARKED, OUTLINED, PLAIN, board_answers, turn
+from test_mark_guard import Board, INFO, MARKED, OUTLINED, PLAIN, board_answers, turn
 import test_mark_guard_subset as base
 
 STATES = ('strict', 'shimmer', 'none')
@@ -44,9 +48,55 @@ def open_policy(folder):
     return patch.object(judge_policy, 'POLICY_FILE', path)
 
 
+SHAPES = ('dots in two columns', 'dots on four sides', 'a line round the cell', 'dashes round the cell', 'a line on one side', 'a patch')
+
+
+def outlined(cell, shape, contrast):
+    """CELL with a made mark of SHAPE, brighter by CONTRAST (darker when it is negative)."""
+    where, out = np.zeros((90, 90), bool), cell.astype(np.int16)
+    steps = np.arange(90) // 5 % 2 == 0
+    if shape == 'a patch':
+        where[36:52, 36:52] = True
+    elif shape == 'a line on one side':
+        where[2:88, 2] = True
+    else:
+        rows = slice(4, 90, 5) if shape.startswith('dots') else steps if shape.startswith('dashes') else slice(2, 88)
+        where[rows, 2] = where[rows, 87] = True
+        if shape != 'dots in two columns':
+            where[2, rows] = where[87, rows] = True
+    out[where] += contrast
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def add_outlines(board, seed, now):
+    """Round 2: 2 to 4 plain cells of the board get an outline: on two captures (each one with a contrast from 0 or 8 to 150) and on the live board (the contrast of the first
+    capture, a brighter one, or a weaker one), with a judge record `normal` for the first capture or for both. Returns (what was made, the 30 cells of the live board)."""
+    rng = random.Random(7000 + seed)
+    plain = PLAIN + [(n % 6, n // 6, INFO[board.NAMES[n]]['colour']) for n in range(21, 30)]      # 9 clean runes in the rows 3 and 4 that the user did not answer there
+    first, second, live, made = {}, {}, list(board.SMALL), []
+    cells_ = rng.sample(plain, rng.randint(2, 4))
+    for col, row, colour in cells_:
+        cell, shape, sign = board.SMALL[6 * row + col], rng.choice(SHAPES), rng.choice((1, 1, 1, -1))
+        asked = rng.choice((0, rng.randint(8, 79), rng.randint(15, 30), rng.randint(80, 120), rng.randint(80, 150)))      # more of them near the two floors of rule a (16 and 80)
+        other = asked if rng.random() < 0.5 else rng.randint(8, 150)
+        now_ = asked if rng.random() < 0.5 else min(150, asked + rng.randint(5, 78)) if rng.random() < 0.8 else rng.randint(0, asked)
+        first[(col, row)], second[(col, row)] = outlined(cell, shape, sign * asked), outlined(cell, shape, sign * other)
+        live[6 * row + col] = outlined(cell, shape, sign * now_)
+        made.append(f'{col},{row} {shape} {sign * asked} / {sign * other}, live {sign * now_}')
+    runs = [board.second_capture(f'd{seed}', change=first, mark=1), board.second_capture(f'e{seed}', change=second, mark=2)]
+    for n, (col, row, colour) in enumerate(cells_):
+        for run in runs[:rng.choice((1, 1, 2))]:
+            try:
+                board.judged_on(run, col, row, colour if rng.random() < 0.9 else rng.choice(base.COLOURS), when=(now - timedelta(seconds=100 - n)).isoformat(timespec='seconds'))
+            except judge_store.StoreError as error:
+                made.append(f'{col},{row}: not stored ({str(error)[:60]})')
+    return made, live
+
+
 def make_store(board, seed, now):
-    """The store of test_mark_guard_subset.make_store for SEED, and for two seeds of three also one or two records of the source `app` (an answer of the user in the phone
-    app for one cell of one capture: normal or enhanced, with the true colour or another one). Returns the list of what was made."""
+    """The store of test_mark_guard_subset.make_store for SEED, for two seeds of three also one or two records of the source `app` (an answer of the user in the phone app for
+    one cell of one capture: normal or enhanced, with the true colour or another one), and the outlines of add_outlines. Returns (the list of what was made, the 30 cells of
+    the live board)."""
     made = base.make_store(board, seed, now)
     rng = random.Random(1000 + seed)
     if seed % 3:
@@ -64,7 +114,8 @@ def make_store(board, seed, now):
                 made.append(f'capture {run} cell {col},{row}: app {said} {";".join(states)}')
             except (judge_store.StoreError, ValueError) as error:
                 made.append(f'capture {run} cell {col},{row}: app record not stored ({str(error)[:60]})')
-    return made
+    more, live = add_outlines(board, seed, now)
+    return made + more, live
 
 
 # --- by state: begin (the proof script runs this text too)
@@ -85,10 +136,9 @@ def by_state(review, board, now):
 
 
 def allowed(review, board, state):
-    """The cells of the live BOARD that the mark tests of RULE A do not stop on a board of STATE, for some provisional record of the store about that cell: with the real
-    functions of turn.py (tolerant_cell_match; edge_line_ok unless STATE is none, in the shimmer form for shimmer; on a strict board BOTH forms, the stricter option of the
-    guard), (a) the picture of the question (the crop of the item, reduced) against the clean runes that the user confirmed for the answered colour and state, and (b) the
-    live cell against the cell of the frame of the question. The reader flags nothing on the made boards."""
+    """{(col, row, colour)}: the cells of the live BOARD that the mark tests of RULE A take on a board of STATE, with the clean runes of the user for some provisional record
+    about that cell (its colour and state) as the gallery: the real functions of turn.py for the LIVE cell (tolerant_cell_match; edge_line_ok unless STATE is none, in the
+    shimmer form for shimmer; on a strict board BOTH forms, the stricter option of the guard). What the question showed is not read. The reader flags nothing here."""
     forms = () if state == 'none' else (True,) if state == 'shimmer' else (False, True)
     clean = mark_guard.Clean(review)
     out = set()
@@ -97,20 +147,20 @@ def allowed(review, board, state):
         if what is None:
             continue
         meta = q.item(Path(review), key)
-        col, row = meta['col'], meta['row']
-        label = str(record['base']).capitalize()
-        gallery = [(str(colour).capitalize(), cv2.resize(crop, (90, 90), interpolation=cv2.INTER_AREA)) for colour, crop in clean(what)]
-        crop = cv2.resize(cv2.imread(str(Path(review) / 'items' / key / 'crop.png')), (90, 90), interpolation=cv2.INTER_AREA)
-        question, live = mark_guard.question_cell(meta['files']['pre'], col, row), board[6 * row + col]
-        if all((turn.tolerant_cell_match(cell, label, examples, bottom=row == 4) and all(turn.edge_line_ok(cell, label, examples, bottom=row == 4, shimmer=shimmer) for shimmer in forms))
-               for cell, examples in ((crop, gallery), (live, [(label, question)]))) and any(name == label for name, _ in gallery):
-            out.add((col, row))
+        col, row, label = meta['col'], meta['row'], str(record['base']).capitalize()
+        gallery = [(str(colour).capitalize(), picture) for colour, pictures in clean.live(what) for picture in pictures]
+        live = board[6 * row + col]
+        if any(name == label for name, _ in gallery) and turn.tolerant_cell_match(live, label, gallery, bottom=row == 4) and all(
+                turn.edge_line_ok(live, label, gallery, bottom=row == 4, shimmer=shimmer) for shimmer in forms):
+            out.add((col, row, label))
     return out
 # --- by state: end
 
 
 class Subset155(Board):
-    SEEDS = (0, 1, 2, 5, 10)    # a quiet store (0), a store without a clean Fire (1), an answer of the user (10), records of the app (1, 2, 5, 10)
+    # Each store has records of the app and 2 to 4 outlines; 52 has no other record that the guard has a reason to refuse, and 46 has no clean Fire. In each one a mark opens
+    # without the comparison of round 2: on a board that differs as a whole (46, 49, 52), on a shimmering board (49), and on every board (25: a patch that gets brighter).
+    SEEDS = (25, 46, 49, 52)
 
     def setUp(self):
         super().setUp()
@@ -118,54 +168,64 @@ class Subset155(Board):
         opened.start()
         self.addCleanup(opened.stop)
 
+        read, kept = ks.user_only, {}                    # the answers of the user do not change while a store is read: they are read once for each store
+        once = patch.object(ks, 'user_only', lambda review: kept[str(review)] if str(review) in kept else kept.setdefault(str(review), read(review)))
+        once.start()
+        self.addCleanup(once.stop)
+
     def fresh(self, seed):
         self.review = self.tmp / f'review-{seed}'
         shutil.copytree(self.TEMPLATE[0], self.review)
         self.keys = dict(self.TEMPLATE[1])
 
-    def test_what_a_provisional_answer_opens_is_a_part_of_what_rule_a_does_not_stop_on_that_board(self):
+    def test_what_a_provisional_answer_opens_is_a_part_of_what_rule_a_takes_on_that_board_with_the_clean_runes(self):
         now = datetime.now(timezone.utc)
-        count = dict.fromkeys(STATES + ('more with a looser state', 'app', 'allowed and not opened'), 0)
+        count = dict.fromkeys(STATES + ('more with a looser state', 'app', 'allowed and not opened', 'only the live comparison'), 0)
         for seed in self.SEEDS:
             self.fresh(seed)
-            made = make_store(self, seed, now)
+            made, live = make_store(self, seed, now)
             count['app'] += any(': app ' in line for line in made)
-            for name, environment in base.DEVICES if seed == 2 else base.DEVICES[:2]:   # the fake phone has the policy of the emulator: one store is read with it
+            for name, environment in base.DEVICES if seed == 49 else base.DEVICES[:1]:      # the emulator lets every colour and state count; the fake phone has its policy
                 with self.subTest(seed=seed, device=name), env(**environment):
-                    here = by_state(self.review, self.SMALL, now)
+                    here = by_state(self.review, live, now)
                     with base.without_the_guard():
-                        master = base.decisions(self.review, self.SMALL, now)['rule b, the live board']
-                    without_guard = {(col, row) for col, row, _, who in master if who == 'judge'}
-                    cells_ = {state: {(col, row) for col, row, _, _ in here[state]} for state in here}
-                    self.assertEqual(here['strict'], here['no state'], made)                       # (3) strict = no state = the code before this order
+                        without = by_state(self.review, live, now)
+                    self.assertEqual(here['strict'], here['no state'], made)                       # (3)
+                    cells_ = {state: {(col, row, colour) for col, row, colour, _ in here[state]} for state in here}
                     self.assertLessEqual(cells_['strict'], cells_['shimmer'], made)
                     self.assertLessEqual(cells_['shimmer'], cells_['none'], made)
                     for state in STATES:
-                        may = allowed(self.review, self.SMALL, state)
-                        self.assertLessEqual(cells_[state], may, (state, made))                    # (1) the mark tests of rule a for that board
-                        self.assertLessEqual(cells_[state], without_guard, (state, made))          # (2) never more than with the guard out
+                        may = allowed(self.review, live, state)
+                        self.assertLessEqual(cells_[state], may, (state, made))                    # (1) the mark tests of rule a for that board, the live cell, the clean runes
+                        self.assertLessEqual(cells_[state], {(col, row, colour) for col, row, colour, _ in without[state]}, (state, made))     # (2) never more than with the guard out
                         count[state] += len(cells_[state])
                         count['allowed and not opened'] += len(may - cells_[state])
                     count['more with a looser state'] += len(cells_['none'] - cells_['strict'])
-        # no empty proof: cells opened on each board, a looser state opened more somewhere, stores with records of the app, and the witness rules closed a cell that the pixels allow
+                    if name == 'phone':
+                        with patch.object(mark_guard, 'judge_cell', lambda *_: (True, '')):        # the guard before round 2: it opens cells that `allowed` does not have
+                            before = by_state(self.review, live, now)
+                        count['only the live comparison'] += sum((col, row, colour) not in allowed(self.review, live, state) for state in STATES for col, row, colour, _ in before[state])
+        # no empty proof: cells opened on each board, a looser state opened more somewhere, stores with records of the app, the witness rules closed a cell that the pixels allow,
+        # and without the comparison of the live cell with the clean runes the proof fails
         self.assertGreaterEqual(count['strict'], 3, count)
         self.assertGreater(count['none'], count['strict'], count)
         self.assertGreaterEqual(count['more with a looser state'], 2, count)
         self.assertGreaterEqual(count['app'], 4, count)
         self.assertGreaterEqual(count['allowed and not opened'], 1, count)
+        self.assertGreaterEqual(count['only the live comparison'], 6, count)
 
     def test_with_no_provisional_record_every_board_state_decides_the_same(self):
         now = datetime.now(timezone.utc)
         self.fresh(3)
-        make_store(self, 3, now)
+        _, live = make_store(self, 3, now)
         (self.review / judge_store.STORE).unlink()                                                  # the answers of the user stay (seed 3: one more answer of the user)
         with patch.object(mark_guard, 'verdict', side_effect=AssertionError('the guard was asked')), patch.object(mark_guard, 'live', side_effect=AssertionError('the guard was asked')):
             for name, environment in base.DEVICES:
                 with env(**environment):
-                    found = [silent_recent(self.review, now, self.SMALL, state) for state in (None,) + STATES]
+                    found = [silent_recent(self.review, now, live, state) for state in (None,) + STATES]
                     self.assertTrue(all(rows == found[0] for rows in found), name)
                     self.assertGreaterEqual(len(found[0]), 6)
-                    self.assertEqual(by_state(self.review, self.SMALL, now), {state: [] for state in ('no state',) + STATES})
+                    self.assertEqual(by_state(self.review, live, now), {state: [] for state in ('no state',) + STATES})
 
 
 def silent_recent(review, now, board, state):

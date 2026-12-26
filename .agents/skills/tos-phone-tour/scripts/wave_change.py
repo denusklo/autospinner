@@ -66,6 +66,7 @@ STATE = 'wave-state.json'
 COUNTER = (slice(100, 135), slice(0, 190))   # rows and columns of the chest and coin counter in the 540x1170 frame
 READ_COLUMNS = 1         # work order 167: how far two readings of ONE bar can lie apart, in columns of the 540x1170 frame. Measured on 2,695 recorded pairs of captures of one untouched screen: 0 columns
                          # on each of the 350 bars below full and the 2,528 full ones that both captures show. So a bar is lower when it lost 2 columns: 0.6 percent of a wide bar, 2.4 of a narrow one
+ROSE = 'an enemy HP bar rose'   # the reason of the HP-bar answer `unknown` for a bar that is higher and not full
 COUNTER_LEVEL = 40       # max channel change of a counter pixel
 COUNTER_SHARE = 0.02     # share of the counter pixels that changed: a digit stepped
 GRID = enemy.ART_GRID
@@ -183,7 +184,7 @@ def sub_wave(old, now, moved=True):
         if is_ == 0:
             return 'ended', 'an enemy HP bar is empty'
         if is_ > was + 1:
-            return ('ended', 'an enemy HP bar is full again') if is_ >= enemy.FRESH_PCT else ('unknown', 'an enemy HP bar rose')
+            return ('ended', 'an enemy HP bar is full again') if is_ >= enemy.FRESH_PCT else ('unknown', ROSE)
         if moved and was >= enemy.FRESH_PCT and is_ >= enemy.FRESH_PCT:
             return 'unknown', 'an enemy HP bar was full before and after the move: no damage, or the next bar'
     return 'same', 'the same bars, none higher than before'
@@ -226,7 +227,7 @@ def by_the_bar(before, after, moved, sub, why):
         if below[-1] and last[1] < first[0] - READ_COLUMNS:
             fell.append(f'{show_bar(one, gone, width)} to {show_bar(two, new, wide)}')
     if rose and sub == 'unknown':
-        why = 'an enemy HP bar rose'
+        why = ROSE
     if rose or unclear:
         return sub, why, any(below), ''
     if all(below) and sub == 'unknown':

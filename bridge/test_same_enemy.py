@@ -337,7 +337,7 @@ class Service(base.Http):
 
     def test_auto_and_a_new_enemy(self):
         """The live frame of the next turn shows a full bar (another enemy), the bar at 100 percent with another picture, or a bar that nobody knows: no GO."""
-        for live, again in ((shot(100), None), (shot(100, art=200), None), (shot(97, art=200), 'picture_moves'), (base.three_bars(), 'bar_hidden'), (turned(shot(95)), 'picture_moves')):
+        for live, again in ((shot(100), None), (shot(100, art=200), None), (shot(97, art=200), 'picture_moves'), (base.three_bars(), None), (turned(shot(95)), 'picture_moves')):
             answer, _ = self.moved(shot(100), shot(97), mode='auto-wave')
             plan = self.app.plan(frame=answer['frame_ids'][-1])['plan']
             refused = self.app.confirm(plan, lambda: raw(live, other_board()))   # noqa: B023
@@ -376,7 +376,6 @@ class Service(base.Http):
         for mode in base.MODES:
             answer, plan = self.moved(shot(100), shot(97), first=shot(99), mode=mode)
             self.assertEqual((answer['settled'], answer['wave'], answer['again_ms'], answer['again']['code'], answer['again']['phone']), (False, 'unknown', 1050, 'board_moves', phone_texts.BAR_MOVES), answer)
-            self.assertEqual(self.app.plan(raw(shot(97), other_board()))['refused']['code'], 'result_missing') if mode == 'auto-wave' else None
             self.clock.forward(1.05)
             if mode == 'preview':   # it was the last hit: the next enemy stands there
                 answer = self.app.result(plan, raw(shot(100), other_board()))

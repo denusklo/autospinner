@@ -1222,7 +1222,7 @@ class Bridge:
             return 'picture_moved'
         if verdict.sub_wave == 'unknown':
             before, after = ([enemy.active(lower, upper) for _, _, lower, upper in stack] for stack in bars)
-            return 'no_damage' if any(a >= enemy.FRESH_PCT and b >= enemy.FRESH_PCT for a, b in zip(before, after)) else 'bar_unclear'
+            return 'no_damage' if verdict.sub_reason != wave_change.ROSE and any(a >= enemy.FRESH_PCT and b >= enemy.FRESH_PCT for a, b in zip(before, after)) else 'bar_unclear'
         return 'wave_unknown'
 
     def _reader(self):

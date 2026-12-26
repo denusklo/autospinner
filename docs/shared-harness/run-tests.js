@@ -50,6 +50,8 @@ Single tests (work order 135, issue #86): every Python file runs through py_repo
     says that this is a PART of the tier.
 Tier data: docs/shared-harness/test-tiers.json ({"slow": [relative paths], "skip": [files that match the name pattern but are not tests], "shards": {relative path of a unittest file: number of parallel shards}, "needsMainFolder": [files that cannot pass in a builder worktree], "smoke": [files that --changed always runs]}). A file that is not listed is fast; keep each fast file under about 5 s.
 Discovery: test_*.py, test-*.js under the repository (not .git, node_modules, .venv, phone/screenshots, build, .gradle, *.bak*), plus verify.js.
+A folder whose name starts with a dot is entered only when git tracks a file in it (issue #105): a scratch copy of the tree (`.scratch`) has test files with the names of the real ones. The
+`NOT SEARCHED` line names the folders that are left out; `--changed` does not see their files either. `git add` of one file makes such a folder count.
 The phone app (work order 121, issue #82): the Gradle tests of android/ are in NO tier here (they need the Android SDK and a filled Gradle cache). Run them with `node docs/shared-harness/harness-check.js --android`.
 In --changed a changed file under android/ that no test file reaches does not select the full tier; one `ANDROID: ...` line names the number of these files and the command.
 Tests of the runner itself: node docs/shared-harness/test-run-tests.js
@@ -66,19 +68,29 @@ const { SKIP_DIRS, isTestName, isTestPath, jobNames } = require('./tier-names.js
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
-function walk(dir, out = []) {
+function walk(dir, out, how) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const name = path.relative(how.root, path.join(dir, entry.name)).replace(/\\/g, '/');
     if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) walk(path.join(dir, entry.name), out);
+      if (how.known && entry.name.startsWith('.') && !SKIP_DIRS.has(entry.name) && !how.known.has(name)) { how.left.push(name); continue; }
+      if (!SKIP_DIRS.has(entry.name)) walk(path.join(dir, entry.name), out, how);
     } else if (isTestName(entry.name)) {
-      out.push(path.relative(ROOT, path.join(dir, entry.name)).replace(/\\/g, '/'));
+      out.push(name);
     }
   }
   return out;
 }
 
-function discover() {
-  return [...walk(ROOT), 'verify.js'].sort();
+// Issue #105: the folders whose name starts with a dot and that hold a tracked file (.agents, .codex, .pi). Another one is a scratch copy of a builder or of a reviewer: its test files have the names
+// of the real ones, and `--only NAME` ran the old copy too. null: git has no answer (then every folder is entered, as before).
+function trackedDotFolders(root) {
+  const files = gitLines(root, ['ls-files']);
+  return files && new Set(files.flatMap(file => file.split('/').slice(0, -1).map((name, index, all) => (name.startsWith('.') ? all.slice(0, index + 1).join('/') : ''))).filter(Boolean));
+}
+
+/** The test files of the checkout. `left` collects the folders that are not entered: untracked, and the name starts with a dot. */
+function discover(root = ROOT, left = []) {
+  return [...walk(root, [], { root, left, known: trackedDotFolders(root) }), 'verify.js'].sort();
 }
 
 function loadTiers() {
@@ -846,7 +858,9 @@ async function main() {
   if (order) { console.error(`RUN_TESTS ERROR: ${order}`); return 2; }
   const changedMode = argv.includes('--changed');
   const full = argv.includes('--full') || (changedMode && !argv.includes('--fast'));
-  const files = discover();
+  const scratch = [];
+  const files = discover(ROOT, scratch);
+  if (scratch.length) (argv.includes('--list') ? console.error : console.log)(`NOT SEARCHED (untracked, and the name starts with a dot): ${scratch.join(', ')}`);
   const tiers = loadTiers();
   let entries;
   try { entries = platformList.loadSkips({ files }); } catch (error) { console.error(`RUN_TESTS ERROR: ${error.message}`); return 2; }   // read AND checked: the one way to the list
@@ -861,7 +875,7 @@ async function main() {
     const next = arg('--changed');
     const ref = next && !next.startsWith('--') ? next : 'master';
     let changed;
-    try { changed = changedFiles(ROOT, ref); } catch (error) { console.error(`RUN_TESTS ERROR: ${error.message}`); return 2; }
+    try { changed = changedFiles(ROOT, ref).filter(file => !scratch.some(folder => file.startsWith(`${folder}/`))); } catch (error) { console.error(`RUN_TESTS ERROR: ${error.message}`); return 2; }
     const left = new Set(notRun.map(s => s.file));   // work order 135: a file that this machine leaves out is judged too, so that the run can say when the change needs it
     const bases = [...new Set(jobs.map(job => job.base)), ...left];
     const result = selectChanged(ROOT, bases, changed, { smoke: tiers.smoke || [] });

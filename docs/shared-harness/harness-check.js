@@ -10,6 +10,8 @@ Usage: node docs/shared-harness/harness-check.js            harness validators, 
 Work order 109: a PASS of the test step still prints the `TEMP:` line of the runner and every `WARNING` line (also from the other steps); tests of this file: test-harness-check.js.
 Option --android: a separate step. No other option runs it, so the fast tier, the full tier and the merge check need no Android SDK and no Gradle cache. It works in a builder worktree too, because it writes
 ignored files below android/ only. It runs Gradle with --offline: the first build on a machine needs the internet (android/README.md). It needs JAVA_HOME (JDK 17). A run without a test result is a failure.
+When no input changed, Gradle starts no test and the result files are the ones of an earlier run: the `ANDROID TESTS` line then says `no test ran now` (issue #105). The size of the APK says nothing about its
+content: a build that changes an old APK leaves unused space in it, and only a clean build of the same sources gives the smallest one (786,971 against 406,775 bytes).
 Run it for each change in android/ and at each merge that touches android/: node docs/shared-harness/watch-job.js NAME -- node docs/shared-harness/harness-check.js --android
 Repository root (work order 135, issue #86): on the PC exactly the fixed root, as before. On another platform a second root is accepted only when a local, untracked file in that folder
 declares it (platform.js, `rootState`; docs/shared-harness/SECOND-MACHINE.md). There the ONE step that platform-skips.json may name (platform.js, HARNESS_STEPS) is left out and printed, and the
@@ -159,6 +161,12 @@ function countAndroidTests(dir) {
   }, 0);
 }
 
+/** Issue #105: '' when Gradle ran the tests of the app in this run (`> Task :app:testDebugUnitTest` with no word after it, --console=plain), else what the line must say. */
+function notNow(output) {
+  const task = /^> Task :app:testDebugUnitTest(?: (\S+))?\s*$/m.exec(output);
+  return task && !task[1] ? '' : ` in an EARLIER run: no test ran now (Gradle: ${task ? task[1] : 'it does not name the test task'})`;
+}
+
 // deps (tests only): { env, run, results }.
 function android(deps = {}) {
   const step = androidStep(deps.env || process.env);
@@ -166,9 +174,11 @@ function android(deps = {}) {
     console.error('HARNESS_CHECK FAIL android: JAVA_HOME is not set (JDK 17, see android/README.md)');
     return 1;
   }
-  return all([step], { mode: 'android', run: deps.run, ok: () => true, last: () => {
+  let output = '';
+  const start = (command, args) => { const result = (deps.run || run)(command, args); output = String(result.stdout || ''); return result; };
+  return all([step], { mode: 'android', run: start, ok: () => true, last: () => {
     const count = countAndroidTests(deps.results || path.join(ROOT, 'android', 'app', 'build', 'test-results', 'testDebugUnitTest'));
-    if (count) console.log(`ANDROID TESTS: ${count} passed`);
+    if (count) console.log(`ANDROID TESTS: ${count} passed${notNow(output)}`);
     else console.error('HARNESS_CHECK FAIL android: Gradle ended without an error, but there is no test result');
     return count > 0;
   } });

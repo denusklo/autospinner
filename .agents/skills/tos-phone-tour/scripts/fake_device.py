@@ -340,8 +340,9 @@ class FakeDevice:
 
 def env_for(serial, *, profile=None, schedule=None):
     """Environment of one replayed turn: the pinned serial, the recorded profile and schedule, and the raw observer (the only one
-    that the recording supports: it keeps the last raw sample, not the PNG transfers)."""
-    env = {'TOS_SERIAL': serial, 'TOS_DRAG_OBSERVER': 'raw'}
+    that the recording supports: it keeps the last raw sample, not the PNG transfers). The eval marker (work order 66) is on: a replay
+    writes nothing into the real data, also when it is started by hand (issue #106: the rows of shadow.jsonl)."""
+    env = {'TOS_SERIAL': serial, 'TOS_DRAG_OBSERVER': 'raw', 'TOS_EVAL_SANDBOX': '1'}
     if profile:
         env['TOS_DRAG_PROFILE'] = profile
     if schedule:

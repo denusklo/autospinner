@@ -131,7 +131,7 @@ ARENA DEFENDER LIST (work order 90)
 ignores (with the profile key and the evidence), the hand-off cases and the lessons. The name never adds a flag. It switches the arena rule on, on every stage: the move stops with `read_defender` until the read step `status.py --capture --run RUN_DIR --defender NAME` was made in this run
 folder (WAVE CHANGE below). An entry with the route `stop` (黑嘉嘉: the look of the runes is false)
 stops spin.sh before the capture. So does the sticky entry (夸父; route `tool+hand`, flag `--sticky`) by its name alone; `--defender NAME --sticky` plays the move (work order 127 round 2). A name that no entry has is refused (exit 1), and so is an option with a control character (a line feed would forge a line of the log). An arena battle without a name prints, above the STATUS line, the rule entries that the icon of the frame after the
-move points to, or `READ_DEFENDER` when the icon is unknown or none of the list: read the text, then name the defender. The STATUS line is always the last line. `defender_list.py show NAME` prints one entry.
+move points to, or `READ_DEFENDER` when the icon is unknown or none of the list: read the text, then name the defender. With a name it prints the entry of that name as long as `wave_changed=no` (issue #115). The STATUS line is always the last line. `defender_list.py show NAME` prints one entry.
 
 FREE CUSTOM STAGE (召喚師自設關卡, preview; work order 133; replay-proven, NOT phone-proven)
 ------------------------------------------------------------------------------------------
@@ -139,6 +139,7 @@ The battle screen has the key 離開預覽 at the top left. STATUS and turn.py k
 - bright key: the game waits for your move: `screen=battle`, and the board and the enemy are read as on any stage (before, 36 of 55 recorded frames said `screen=dialog dialog=离开预`).
 - dim key: the game takes no move. A dialog with a button text is `screen=dialog`. Everything else (a popup without a button, the banner of a wave, the drag, the dissolve, GAME OVER) is
   `screen=other board=not-a-board ... other=preview_busy`: look at the screen, wait, capture again. The choice of a skill keeps `board=special:selection_prompt`.
+- the start buoy (起動浮標) on a board cell: `board=special:start_buoy@C,R` (issue #94): the next drag must start on that cell, and the checks of the tools refuse the dimmed board.
 No arena mark is on this screen: without `--defender` and `--arena` no read step is necessary. GO/END wave (起結有序), one run folder for each team, no typed `--start` or `--end`
 (S=.agents/skills/tos-phone-tour/scripts, P=.venv/Scripts/python.exe, RUN=an existing run folder):
   bash $S/spin.sh $RUN g1 --dry                                                               # every team
@@ -188,7 +189,7 @@ After every move spin.sh prints `wave_changed=yes|no|unsure` and `wave_seen=N` i
 the STATUS line. In an arena battle the NEXT spin is refused (`read_defender: ...`) until you read the text of the enemy (long-press at (540,620)), close the dialog and say
 what it is in a STEP OF ITS OWN: `status.py --capture --run RUN_DIR --defender NAME` (or `unlisted`). The FIRST wave of every arena battle needs this step too, and it is the default (work order 118): the tool
 sees the arena on the capture (the gold arms at the top left), `--arena` is not necessary (with it the refusal comes before the capture). After a result screen the next battle in the same folder starts unread.
-The read counts on the settled battle screen only: on a dialog, a banner or a result screen, or without `--run`, status.py prints `READ_NOT_RECORDED: why` and the next move stays refused. A `--defender` on the move itself never clears it (review 90: a fixed command line would pass every
+The read counts on the settled battle screen only: on a dialog, a dark board (`other=board_dark`), an open choice of a skill, a banner or a result screen, or without `--run`, status.py prints `READ_NOT_RECORDED: why` and the next move stays refused. A `--defender` on the move itself never clears it (review 90: a fixed command line would pass every
 wave). A move that touched the phone leaves the same pending read until a frame after it is judged `no` (exit 3 has no STATUS line: the next spin is refused too). A result screen is `wave_changed=no`.
 No clock is used. A bar that is back at full with the same picture is `unsure` in the arena (two equal defenders in a row look like this). LIMIT: when the first of two equal defenders is killed from a FULL bar
 the two frames are the same and the answer is `no`, the same as a move that did no damage; no recorded tower repeats a defender.

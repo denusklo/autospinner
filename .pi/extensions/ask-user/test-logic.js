@@ -476,6 +476,29 @@ test('index.ts parses (types stripped) and the extension asks for the judge only
     assert.equal((await logic.askFlow(skipped, { kind: 'first', seconds: 0 }, true)).type, 'form');
     count += 1; console.log('PASS only the status provisional ends the flow without the user');
   }
+  {
+    // work order 148 round 2 (review 148, M3): an answer that the MARK GUARD refuses does not count (judge_store.decide asks the guard): the flow never says "it counts",
+    // mode first shows the form, mode after:90 brings it back (without a timer), and the text for the agent names the guard
+    const refused = { status: 'provisional', key: 'c'.repeat(64), model: 'anthropic/claude-opus-5-5',
+      answer: { base: 'water', states: ['normal'], handling: 'normal (no special rule)', confidence: 0.95, reason: 'A plain blue rune.' },
+      policy: { device_class: 'phone', counts: false, reason: 'mark guard: the picture is not a clean normal water rune: against the nearest of 12 clean runes that the user confirmed it has 623 strong pixels' } };
+    for (const mode of [{ kind: 'first', seconds: 0 }, { kind: 'after', seconds: 90 }]) {
+      const forms = mode.kind === 'after' ? [{ timeout: true }, { base: 'water', states: ['weathered'] }] : [{ base: 'water', states: ['weathered'] }];
+      const { calls, deps } = flowDeps({ judge: refused, forms });
+      const r = await logic.askFlow(deps, mode, true);
+      assert.equal(r.type, 'form', mode.kind);                                     // the user is asked: the answer of the form is the result
+      assert.deepEqual(r.form.states, ['weathered']);
+      assert.deepEqual(calls.form, mode.kind === 'after' ? [90000, null] : [null]);   // after:90: the form came back, without a timer
+      assert.equal(calls.judge, 1);
+      assert.match(calls.notes[0], /it does not count on this device \(phone: mark guard: the picture is not a clean normal water rune.*the question stays with the user/);
+    }
+    const text = logic.judgeText(refused);
+    assert.match(text, /it does NOT count \(mark guard: the picture is not a clean normal water rune/);
+    assert.doesNotMatch(text, /counts like a user answer/);
+    const yes = logic.judgeText({ ...refused, policy: { device_class: 'phone', counts: true, reason: '' } });
+    assert.match(yes, /it counts like a user answer in the pre-touch checks, for the picture of this question \(the policy and the mark guard said yes; the turn compares the live cell/);
+    count += 1; console.log('PASS an answer that the mark guard refuses never ends the question (modes first and after:90), and the text names the guard');
+  }
 
   // ---- work order 76 round 2: the idle timer of after:N ------------------------------------------------------------------------
   {

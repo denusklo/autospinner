@@ -74,6 +74,10 @@ Run the check that exercises the change, not just a syntax check. For applicatio
 
 Test runs share the machine with the emulator and other panes (work order 78): `run-tests.js` starts every test at below-normal priority and uses logical CPUs minus 2 jobs (`RUN_TESTS_PRIORITY=normal`, `RUN_TESTS_JOBS=N`, `--jobs N` override). During work use `node docs/shared-harness/run-tests.js --changed` (only the test files that can see a changed file; it prints what it skips); run `--full` once at the end of a work order. `--changed` is not the merge check.
 
+**The owner plays through the Mac mini** (work order 151; [page](docs/shared-harness/SECOND-MACHINE-ANDROID.md), section 9). Only the commander switches the sign. Before the owner plays: `node docs/shared-harness/remote-android.js --owner-plays on` and exit 0 (it looks for 20 s; `NOT FREE` names what runs there, and nothing is ended: wait, then `--owner-plays status`). After it: `off`. A builder can use `--owner-plays status`, never `on` or `off`.
+While the sign is there, a call of `remote-android.js` ends `INCOMPLETE` with `the owner plays through this machine`: wait, and do not try again in a loop. `remote-run.js` does not look at the sign until its patch is applied: before each call of it, look with `--owner-plays status`, and call only at `OFF`.
+Use the `remote-android.js` of the main folder, or merge master first: a copy from before order 151 has no bound of connections. Nobody starts a test by hand on the Mac mini while the sign is there. A broken test (a mutation) or a loop goes to the Mac mini ONLY on the word of the commander.
+
 A changed file that no test reaches makes `--changed` run the full tier (`UNKNOWN DEPENDENCY`).
 
 After a change of the solver or the shadow reader (`algorithm.js`, `phone/autospin.js`, `phone/parallel.js`, `phone/puzzle-*.js`, `phone/mech-*.js`; the exact list: `node docs/shared-harness/solver-files.js`) or after merging master into your branch with such a change, run `node docs/shared-harness/regen-test-caches.js` and commit the cache files before your own `--full`.

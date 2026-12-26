@@ -17,7 +17,8 @@ for arg in "$@"; do
   esac
 done
 options=()
-declare -A seen=()
+typed=''   # one mark `seen[KEY]` per option typed so far. A string, not an associative array: macOS has bash 3.2, which has none (work order 135, issue #86)
+has() { [[ $typed == *"seen[$1]"* ]]; }
 target='(0?[1-9]|[1-9][0-9])[+]?'
 letters='[wfgldh](,[wfgldh])*'
 color='(water|fire|wood|light|dark|heart)'
@@ -50,8 +51,8 @@ while (( $# )); do
     --colour-runes) pattern='^[wfgldh],([1-9]|[12][0-9]|30)$' ;;
     *) die "Unsupported spin option: $arg" ;;
   esac
-  [[ ! ${seen[$key]+x} ]] || die "Duplicate option: $key. Use each option once. For rune types, use one comma list, e.g. --first-wave-no=w,f."
-  seen[$key]=1
+  ! has "$key" || die "Duplicate option: $key. Use each option once. For rune types, use one comma list, e.g. --first-wave-no=w,f."
+  typed+="seen[$key]"
   if [[ -z $pattern ]]; then
     options+=("$key"); continue
   fi
@@ -64,22 +65,22 @@ while (( $# )); do
   [[ $value =~ $pattern ]] || die "Invalid value for $key."
   options+=("$key=$value")
 done
-if [[ ${seen[--first-runes]+x} && ( ${seen[--first-combos]+x} || ${seen[--first-attr-combos]+x} ) ]]; then
+if has --first-runes && { has --first-combos || has --first-attr-combos; }; then
   die 'Cannot combine --first-runes with --first-combos or --first-attr-combos. Select the required target.'
 fi
 # Work order 75: a mechanic target (--l-groups, --squares, --colour-runes) is solved alone: one of them, and no other target or search option.
-mech=0; for k in --l-groups --squares --colour-runes; do [[ ${seen[$k]+x} ]] && mech=$((mech+1)); done
+mech=0; for k in --l-groups --squares --colour-runes; do if has "$k"; then mech=$((mech+1)); fi; done
 if (( mech > 1 )); then die 'Use one of --l-groups, --squares, --colour-runes.'; fi
 if (( mech == 1 )); then
   for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky; do
-    [[ ! ${seen[$k]+x} ]] || die "A mechanic target is solved alone: remove $k."
+    ! has "$k" || die "A mechanic target is solved alone: remove $k."
   done
 fi
 # Work order 70: the combo policy (autospin.js --combo-policy=auto) picks the best target of its table for an ordinary wave, inside the work
 # budget and the route limit. An explicit target (--first-combos, --first-attr-combos, --first-runes, --total-combos), --beam or --max-path pins
 # the search as before; --combo-policy=off turns the policy off. The policy is added only when nothing pins the search.
-if [[ ! ${seen[--combo-policy]+x} && ! ${seen[--first-combos]+x} && ! ${seen[--first-attr-combos]+x} && ! ${seen[--first-runes]+x} &&
-      ! ${seen[--total-combos]+x} && ! ${seen[--beam]+x} && ! ${seen[--max-path]+x} && $mech -eq 0 ]]; then
+if [[ ! $typed == *'seen[--combo-policy]'* && ! $typed == *'seen[--first-combos]'* && ! $typed == *'seen[--first-attr-combos]'* &&
+      ! $typed == *'seen[--first-runes]'* && ! $typed == *'seen[--total-combos]'* && ! $typed == *'seen[--beam]'* && ! $typed == *'seen[--max-path]'* && $mech -eq 0 ]]; then
   options+=("--combo-policy=auto")
 fi
 unused "$d/$name.log"; unused "$d/$name.png"; unused "$d/$name.jpg"
@@ -109,7 +110,7 @@ wave_args=()
 # Work order 90: --run keeps the wave state in the run folder (wave_change.py) and adds wave_seen=; an arena battle (--arena, --defender, or the arena mark that status.py sees on the frame: work order 118)
 # adds the entry of the defender list, or READ_DEFENDER, above the STATUS line. The STATUS line is always the LAST line.
 arena_args=()
-[[ ${seen[--arena]+x} || ${seen[--defender]+x} ]] && arena_args=(--arena)
+if has --arena || has --defender; then arena_args=(--arena); fi
 status_out=$("$py" -B "$tools/status.py" --capture --ref "$d/$name.ref.raw" --plan-log "$d/$name.log" --run "$d" ${arena_args[@]+"${arena_args[@]}"} ${wave_args[@]+"${wave_args[@]}"} 2>/dev/null) || true
 status=$(printf '%s\n' "$status_out" | grep '^STATUS' | tail -n 1) || true
 printf '%s\n' "$status_out" | grep -v '^STATUS' || true

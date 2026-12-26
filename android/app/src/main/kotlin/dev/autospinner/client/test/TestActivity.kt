@@ -16,6 +16,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.autospinner.client.OverlayService
@@ -82,6 +83,7 @@ class TestActivity : Activity(), Front {
         super.onCreate(savedInstanceState)
         entered = Ways.app.enter(self, OverlayService.running)
         if (!entered) return finish()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // work order 150: the display stays on while this screen is in front. A flag of the window: no wake lock, no permission
         log = TestLog(File(filesDir, TestLog.NAME), PhoneClock)
         worker = Executors.newSingleThreadExecutor { work -> thread(start = false, name = "test-screen") { work.run() } }
         overlay = Overlay(applicationContext, fingers, onTap = {}, onSpeed = {}) // the windows of a real move; the bar gets no key, and a tap on it does nothing

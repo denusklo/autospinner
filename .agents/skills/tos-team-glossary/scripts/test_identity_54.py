@@ -3,6 +3,7 @@
 Real rows: slot 98 (No. 1043, OCR 精擎·杨, wiki 顯聖真君 ‧ 楊戩) and slot 255 (No. 2508, OCR 魅刺星·机, wiki
 魑魅剋星 ‧ 檮杌) of cards-20261209-1041-scanA. Frames and the wiki cache are read from the MAIN folder, read-only;
 the tests skip when it is absent. They never read the live progress.json."""
+import os
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -11,7 +12,7 @@ import glossary
 import inventory as inv
 from card_identity import RULE_RANK, character_match, name_key
 
-MAIN = Path(r'C:\Projects\autospinner')
+MAIN = Path(os.environ['TOS_SHOTS']).parents[1] if os.environ.get('TOS_SHOTS') else Path(r'C:\Projects\autospinner')
 MAIN_RUN = MAIN / 'phone/screenshots/cards-20261209-1041-scanA'
 MAIN_CACHE = MAIN / 'phone/datasets/cards/wiki-by-number'
 RULE = 'number and attributes'

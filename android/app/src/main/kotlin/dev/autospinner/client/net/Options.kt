@@ -1,0 +1,167 @@
+package dev.autospinner.client.net
+
+/**
+ * The rules of a wave as the service has them (work order 153; DESIGN-OPTIONS section 4.4): [line] is its one line for the bar ("plain" for no rule), made by the service. [open]: the rules
+ * are to check, because the enemy may be another one. The app makes neither of them.
+ */
+data class Rules(val line: String, val open: Boolean)
+
+/** The answer of `session/rules`: the wave, the mode, the rules of the wave and their line, as the service has them after the call. */
+class Ruled(val wave: Int, val mode: String, val flags: Map<String, String>, val rules: Rules, val auto: Auto?)
+
+/** One value that the user can choose. [value] goes to the service as it came. [part]: the word in front of a group of choices of one row ("at least", "exactly"). [short]: its text in a label of a preset. */
+class Choice(val value: String, val label: String, val part: String?, val short: String?)
+
+/**
+ * One rule of a wave: one row of the panel. [id] is the name of the option for the service; the app never reads it. [set]: each choice is its own switch, and the values go joined with
+ * [join] in the order of the list. Not [set]: one value, or none.
+ */
+class Entry(val id: String, val title: String, val set: Boolean, val join: String, val short: String?, val choices: List<Choice>) {
+    /** The lines of keys of this row: the choices in their order, a new line where [Choice.part] changes. */
+    val lines: List<List<Choice>> = ArrayList<MutableList<Choice>>().also { all -> for (c in choices) if (all.isEmpty() || all.last().last().part != c.part) all += mutableListOf(c) else all.last() += c }
+}
+
+/** Two rows that cannot both hold ([same]: they cannot share a value; else: they cannot both be set). [phone]: the words of the service for it. */
+class Apart(val first: String, val second: String, val same: Boolean, val phone: String?)
+
+/** One choice of a session (the team, the search, the HP floor), for the settings screen. A value is null, a text or a whole number, as the service sent it. */
+class Field(val id: String, val title: String, val choices: List<Pair<Any?, String>>, val default: Any?)
+
+/**
+ * The list of the service: what the app can offer (`GET /v1/options`). The service owns it. The app keeps it in memory for one session, draws it in its order and sends back only values
+ * that it holds: no name of an option, no value and no title is in the code of the app.
+ * Everything of the rules of a wave that is not as section 4.2 says is [Broken], and so is a list that the panel cannot show whole: then there is no session.
+ * [session]: the choices of a session (the team, the search, the HP floor), for the settings screen of a later order. Nothing uses them yet, so a fault in that part never ends a start
+ * (review 153, M3): the part is then null, "no session part", and the rules of a wave are read as always.
+ */
+class Options(val version: String, val session: List<Field>?, val wave: List<Entry>, val apart: List<Apart>) {
+    fun entry(id: String) = wave.firstOrNull { it.id == id }
+
+    companion object {
+        /** The room of the panel: lines of keys, keys in one line, and the length of a text. A list above them cannot be shown whole. */
+        const val MOST_LINES = 12
+        const val MOST_KEYS = 8
+        const val MOST_TITLE = 60
+        const val MOST_LABEL = 40
+        private val ONE_LINE = Regex("[\\s\\p{Z}\\p{C}]+")
+
+        fun of(a: Fields): Options {
+            if (a.text("service") != "bridge" || a.int("protocol") != 1) throw Broken("another service or protocol")
+            val o = a.fields("options")
+            val wave = o.list("wave").map { entry(Fields.of(it, "wave")) }
+            if (wave.map { it.id }.toSet().size != wave.size) throw Broken("two rows of the list have one name")
+            if (wave.sumOf { it.lines.size } > MOST_LINES) throw Broken("the list has more rows than the panel can show")
+            val apart = (if (o.has("not_together")) o.list("not_together") else emptyList()).mapNotNull { apart(Fields.of(it, "not_together"), wave) }
+            if (o.has("presets")) o.list("presets") // version 1 of the service gives none, and section 4.2 does not say what one looks like: its entries are not read
+            val session = try {
+                o.list("session").map { field(Fields.of(it, "session")) }
+            } catch (_: Broken) {
+                null // a part that is missing, or that has a text that the settings screen could not show (a team label of 48 characters): no session part
+            }
+            return Options(text(o, "version", 64), session, wave, apart)
+        }
+
+        /** A text for the screen: one line of visible signs, not empty and not longer than [most]. A cut text could say another thing. */
+        private fun text(a: Fields, name: String, most: Int) = a.text(name).replace(ONE_LINE, " ").trim().also { if (it.isEmpty() || it.length > most) throw Broken("`$name` is empty or too long") }
+
+        private fun entry(e: Fields): Entry {
+            val set = when (e.text("kind")) {
+                "one" -> false
+                "set" -> true
+                else -> throw Broken("`kind` is not `one` or `set`")
+            }
+            val join = if (set) e.text("join").also { if (it.isEmpty()) throw Broken("`join` is empty") } else ""
+            val choices = e.list("choices").map { Fields.of(it, "choices").let { c -> Choice(c.text("value"), text(c, "label", MOST_LABEL), c.textOrNull("part")?.let { text(c, "part", MOST_LABEL) }, c.textOrNull("short")) } }
+            if (choices.isEmpty() || choices.map { it.value }.toSet().size != choices.size || choices.any { it.value.isEmpty() || (set && join in it.value) }) throw Broken("the choices of a row are not distinct values")
+            return Entry(e.text("id").also { if (it.isEmpty()) throw Broken("`id` is empty") }, text(e, "title", MOST_TITLE), set, join, e.textOrNull("short"), choices).also {
+                if (it.lines.any { line -> line.size > MOST_KEYS }) throw Broken("a row has more choices than the panel can show")
+            }
+        }
+
+        /** Null: the pair names a row that the list does not have. The panel cannot make such a pair, and the service refuses it. */
+        private fun apart(p: Fields, wave: List<Entry>): Apart? {
+            val ids = p.texts("ids")
+            if (ids.size != 2 || ids[0] == ids[1]) throw Broken("`not_together` is no pair")
+            val same = when (p.text("rule")) {
+                "same_value" -> true
+                "both" -> false
+                else -> throw Broken("`not_together` has another rule")
+            }
+            return if (ids.all { id -> wave.any { it.id == id } }) Apart(ids[0], ids[1], same, Answers.phone(p)) else null
+        }
+
+        private fun field(f: Fields): Field {
+            fun value(a: Fields, name: String): Any? = if (!a.has(name)) null else try {
+                a.text(name)
+            } catch (_: Broken) {
+                a.int(name) // a text or a whole number, and nothing else
+            }
+            val choices = f.list("choices").map { Fields.of(it, "choices").let { c -> value(c, "value") to text(c, "label", MOST_LABEL) } }
+            if (choices.isEmpty() || choices.map { it.first }.toSet().size != choices.size) throw Broken("the choices of a session field are not distinct values")
+            return Field(f.text("id"), text(f, "title", MOST_TITLE), choices, value(f, "default"))
+        }
+    }
+}
+
+/**
+ * The marks of the panel: a set of values that is NOT a rule yet. It becomes the rules of the wave only when the service has accepted it (`session/rules`), and the bar shows only what the
+ * service then says. It never changes: each tap makes a new one.
+ * [marks]: for each row its marked values, in the order of the list. [unlisted]: rules that the wave has at the service and that this list cannot show (another option, or a value that is
+ * no choice). The panel says how many they are; the set of [flags] does not hold them, so Use takes them away, and the line of the service then shows what counts.
+ */
+class Draft private constructor(val options: Options, private val marks: Map<String, List<String>>, val unlisted: Map<String, String>) {
+    fun marked(id: String, value: String) = marks[id]?.contains(value) == true
+
+    val empty: Boolean get() = marks.isEmpty()
+
+    /** The pair of the list that forbids to mark [value] in the row [id] now, or null. A marked value is never forbidden: a tap takes its mark away. */
+    fun blocked(id: String, value: String): Apart? {
+        if (marked(id, value) || options.entry(id)?.choices?.any { it.value == value } != true) return null
+        val after = tapped(id, value)
+        return options.apart.firstOrNull { (it.first == id || it.second == id) && after.broken(it) }
+    }
+
+    /** The first pair of the list that the marks break, or null. Only rules that came from the service can do it: a tap cannot ([blocked]). */
+    val conflict: Apart? get() = options.apart.firstOrNull(::broken)
+
+    private fun broken(pair: Apart): Boolean {
+        val a = marks[pair.first].orEmpty()
+        val b = marks[pair.second].orEmpty()
+        return if (pair.same) a.any { it in b } else a.isNotEmpty() && b.isNotEmpty()
+    }
+
+    /** True when a tap on this value counts: the list has it, and no pair forbids it. */
+    fun takes(id: String, value: String): Boolean = options.entry(id)?.choices?.any { it.value == value } == true && blocked(id, value) == null
+
+    /** After a tap on [value] of the row [id]: a second tap takes the mark away; a row of one value moves its mark. Null: the tap does not count ([takes]). */
+    fun tap(id: String, value: String): Draft? = if (takes(id, value)) tapped(id, value) else null
+
+    private fun tapped(id: String, value: String): Draft {
+        val entry = options.entry(id)!!
+        val old = marks[id].orEmpty()
+        val new = if (value in old) old - value else if (entry.set) entry.choices.map { it.value }.filter { it == value || it in old } else listOf(value)
+        return Draft(options, if (new.isEmpty()) marks - id else marks + (id to new), unlisted)
+    }
+
+    /** No mark: the plain wave, when Use sends it. */
+    fun cleared() = Draft(options, emptyMap(), unlisted)
+
+    /** The WHOLE set for `session/rules`, in the order of the list. */
+    fun flags(): Map<String, String> = options.wave.filter { it.id in marks }.associate { it.id to marks.getValue(it.id).joinToString(it.join) }
+
+    companion object {
+        /** The marks for the rules [flags] that the service has. */
+        fun of(options: Options, flags: Map<String, String>): Draft {
+            val marks = LinkedHashMap<String, List<String>>()
+            val unlisted = LinkedHashMap<String, String>()
+            for ((id, value) in flags) {
+                val entry = options.entry(id)
+                val values = if (entry == null) null else if (entry.set) value.split(entry.join) else listOf(value)
+                val known = entry?.choices?.map { it.value }.orEmpty()
+                // a value that the list does not have, or one that comes twice: the panel cannot show this rule as it is, so it marks nothing of it. The order of a set is that of the list
+                if (values == null || values.any { it !in known } || values.toSet().size != values.size) unlisted[id] = value else marks[id] = known.filter { it in values }
+            }
+            return Draft(options, marks, unlisted)
+        }
+    }
+}

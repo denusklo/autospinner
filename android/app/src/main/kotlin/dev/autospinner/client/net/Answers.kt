@@ -40,13 +40,23 @@ data class Cell(val column: Int, val row: Int) {
 /** One event: [kind] is 'd', 'm' or 'u'; [ms] after the DOWN. An UP has no place ([x] and [y] are -1). */
 data class TouchEvent(val ms: Int, val kind: Char, val x: Int = -1, val y: Int = -1)
 
-/** auto-wave: what the service says about the next turn. `null` in preview. */
-data class Auto(val mayContinue: Boolean, val reason: String?)
+/**
+ * auto-wave: what the service says about the next turn. `null` in preview. After a stop: [code] names the reason (`phone_texts.STOPS` and the refusal codes of bridge/core.py), and [phone] is its short text
+ * for the bar. [reason] is a free text for the log: nothing in the app decides from it.
+ */
+data class Auto(val mayContinue: Boolean, val reason: String?, val code: String? = null, val phone: String? = null)
 
-class Started(val session: String, val wave: Int, val captureAgeMs: Int)
+/**
+ * The service wants another capture of the same screen (bridge/PROTOCOL.md, "Another capture"): [code] says what it saw, [phone] is the short text for the bar, [afterMs] the wait before the capture.
+ * [number] of [of]: which try this was and how many there are; both null for a board that still moves (`result` only: the service decides after 30 s).
+ */
+data class Again(val code: String, val phone: String?, val afterMs: Int, val number: Int?, val of: Int?)
 
-/** [flags]: the rules of the wave, as the service has them after the step. */
-class Stepped(val wave: Int, val mode: String, val flags: Map<String, String>, val auto: Auto?)
+/** [rules]: the line of the rules of wave 1, from a service that has the list of options ([Bridge.options]); null from another one. */
+class Started(val session: String, val wave: Int, val captureAgeMs: Int, val rules: Rules? = null)
+
+/** [flags]: the rules of the wave, as the service has them after the step. [rules]: their line, as in [Started]. */
+class Stepped(val wave: Int, val mode: String, val flags: Map<String, String>, val auto: Auto?, val rules: Rules? = null)
 
 /**
  * What the service does not know about the enemy of this wave: a person must read its text. [label]: how the PC reads the skill icon (`unknown`: it cannot name it); null: the arena, where the service first
@@ -54,25 +64,35 @@ class Stepped(val wave: Int, val mode: String, val flags: Map<String, String>, v
  */
 class Enemy(val label: String?, val rule: Map<String, String> = emptyMap())
 
-/** The service wants [frames] captures of the same board, [gapMs] apart (GO and END marks). */
-class Need(val frames: Int, val gapMs: Int)
+/** The service wants [frames] captures of the same board, [gapMs] apart (GO and END marks; in auto-wave also an enemy HP bar that something hides: then [phone] is the short text for the bar). */
+class Need(val frames: Int, val gapMs: Int, val phone: String? = null)
 
-/** A plan. [frame] is the ID of its planning frame. [events] was checked: it plays exactly [path] and does not leave the board. */
+/**
+ * A plan. [frame] is the ID of its planning frame. [events] was checked: it plays exactly [path] and does not leave the board.
+ * [firstLiveKind]: the plan rests on a kind of board that no live wave has proven (`first_live_kind`: the names of bridge/first_live.py, joined with `+`). The user must see it before Go, and auto
+ * never plays such a plan. [rules]: the line of the rules that this plan was made with, as in [Started].
+ */
 class Plan(
     val id: String, val wave: Int, val frame: String, val path: List<Cell>, val events: List<TouchEvent>, val firstCombos: Int, val combos: Int,
-    val warnings: List<String>, val enemyHp: String?, val enemyIcon: String?, val auto: Auto?,
+    val warnings: List<String>, val enemyHp: String?, val enemyIcon: String?, val auto: Auto?, val firstLiveKind: String? = null, val rules: Rules? = null,
 ) {
     /** Preview: the service made the path, and it says that the rules of this wave do not cover the icon of the enemy. */
     val enemy: Enemy? = warnings.firstNotNullOfOrNull(Answers::icon)
+
+    /** The plan in a few words for the status line. */
+    val brief: String get() = "$combos combos, first $firstCombos"
+
+    /** What stands beside the plan before Go when no live wave has proven its kind of board, in the words of the service ("first live use (NAME)"). It goes in front: the end of a long line can be cut. */
+    val caution: String? get() = firstLiveKind?.let { "First live use ($it): look at the path before Go" }
 }
 
 /** `go: true`. The caller compares it with its own plan. */
 class Go(val plan: String, val path: List<Cell>, val events: List<TouchEvent>, val touchWithinMs: Int)
 
-/** The judgement after a move. [againMs]: not judged yet, send another frame after this time. */
+/** The judgement after a move. [againMs]: not judged yet, send another frame after this time; [again] then says why the service waits. [rules]: the line of the rules after this move, as in [Started]. */
 class Judged(
     val settled: Boolean, val againMs: Int?, val wave: String, val subWave: String, val why: List<String>, val frame: String?, val auto: Auto?,
-    val battleOver: Boolean, val readDefender: Boolean,
+    val battleOver: Boolean, val readDefender: Boolean, val again: Again? = null, val rules: Rules? = null,
 ) {
     val same get() = settled && wave == "same" && subWave == "same"
 }
@@ -84,13 +104,46 @@ internal object Answers {
     private val SUB_STATES = setOf("same", "ended", "unknown")
     private val ICON = Regex("the enemy icon reads `([^`]{1,80})`(?: \\(its rule: ([^()]*)\\))? and the flags of this wave do not cover it")
     private val OPTION = Regex("(--[a-z-]+)=([^=]+)")
+    private val CODE = Regex("[a-z][a-z0-9_]{0,59}")
+    private val KINDS = Regex("[a-z][a-z_]{0,39}(\\+[a-z][a-z_]{0,39}){0,7}")
+    private const val MAX_PHONE = 120 // the service promises 90 characters; the status line has two lines
+    private const val MAX_LINE = 40 // DESIGN-OPTIONS, section 4.4: the line of the rules has 40 characters at most
 
-    fun started(a: Fields): Started {
+    /**
+     * What is no visible sign of a short text: white space, each separator (also the line and the paragraph separator, the blank that does not break), control characters, format characters (zero
+     * width, the marks that turn the direction of a text), and what is no character at all (half of a pair, not assigned, private use). A row of them is ONE blank (review 137, L4).
+     */
+    private val BLANKS = Regex("[\\s\\p{Z}\\p{C}]+")
+
+    /** [listed] in each reader: the service has the list of options, so this answer must say which rules count (work order 153). From another service the field is not read at all. */
+    fun started(a: Fields, listed: Boolean = false): Started {
         if (a.text("mode") != "preview") throw Broken("the session is not in preview")
-        return Started(id(a, "session"), a.int("wave"), positive(a.fields("limits"), "capture_age_ms"))
+        return Started(id(a, "session"), a.int("wave"), positive(a.fields("limits"), "capture_age_ms"), must(a, listed))
     }
 
-    fun stepped(a: Fields) = Stepped(a.int("wave"), a.text("mode"), a.fields("flags").all(), auto(a))
+    fun stepped(a: Fields, listed: Boolean = false) = Stepped(a.int("wave"), a.text("mode"), a.fields("flags").all(), auto(a), must(a, listed))
+
+    /** The answer of `session/rules`. The call exists only at a service with the list, so its line of the rules is never left out. */
+    fun ruled(a: Fields) = Ruled(a.int("wave"), a.text("mode"), a.fields("flags").all(), must(a, true)!!, auto(a))
+
+    /**
+     * Which rules count, in the words of the service: the object `rules_now` (`line` and `open`; DESIGN-OPTIONS, section 4.4), or null: the answer does not say it.
+     * The name (PROTOCOL-NOTES-154, point 1): `rules_now` is in each answer that says it. The service puts the same object under `rules` too, but not in a plan answer, where `rules` is
+     * the long list of the solver options. So the app reads `rules_now` and nothing else, and an object `rules` beside it that says another thing is no answer.
+     * [Rules.line] is one line of visible signs, as [phone]; a longer one than the service promises is cut with a mark.
+     */
+    fun rules(a: Fields): Rules? {
+        fun read(r: Fields): Rules {
+            val line = r.text("line").replace(BLANKS, " ").trim().ifEmpty { throw Broken("the line of the rules is empty") }
+            return Rules(if (line.length <= MAX_LINE) line else line.take(MAX_LINE - 1).dropLastWhile(Char::isHighSurrogate) + "…", r.flag("open"))
+        }
+        val now = a.fieldsOrNull("rules_now")?.let(::read)
+        val twin = if (a.has("rules")) try { a.fields("rules") } catch (_: Broken) { null } else null // no object: the long list of a plan answer
+        if (now != null && twin != null && read(twin) != now) throw Broken("`rules` and `rules_now` say two things")
+        return now
+    }
+
+    private fun must(a: Fields, listed: Boolean): Rules? = if (!listed) null else rules(a) ?: throw Broken("the answer does not say which rules count")
 
     /** The question of the service about the enemy, in the refusal [code] with its whole [text]. */
     fun enemy(code: String, text: String): Enemy? = if (code == "read_defender") Enemy(null) else if (code == "enemy_rule") icon(text) else null
@@ -106,18 +159,35 @@ internal object Answers {
         return if (flags.size == options.size) Enemy(label, flags) else null
     }
 
+    /**
+     * The short text of the service for the bar (`refused.phone`, `auto.phone`, `again.phone`, `need.phone`): one line, at most [MAX_PHONE] characters. Null: the answer has none (an older service),
+     * or one that shows nothing ([BLANKS] only), and the app shows its own text for the code.
+     */
+    fun phone(a: Fields): String? = a.textOrNull("phone")?.replace(BLANKS, " ")?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.length <= MAX_PHONE) it else it.take(MAX_PHONE - 1).dropLastWhile(Char::isHighSurrogate) + "…" } // the cut never leaves half of a pair
+
+    /** `again` of an answer: beside `refused` (a confirm in auto-wave) or beside `again_ms` (a result). Null: the service does not ask for another capture. */
+    fun again(a: Fields): Again? = a.fieldsOrNull("again")?.let {
+        val again = Again(code(it), phone(it), it.int("after_ms"), it.intOrNull("try"), it.intOrNull("of"))
+        if (again.afterMs !in 0..5_000) throw Broken("`again.after_ms` is out of range")
+        if ((again.number == null) != (again.of == null) || (again.number != null && (again.number < 1 || again.of!! < 1))) throw Broken("`again.try` and `again.of` are not a number of tries")
+        again
+    }
+
+    private fun code(a: Fields) = a.text("code").also { if (!CODE.matches(it)) throw Broken("`code` is no code") }
+
     fun need(a: Fields): Need? = a.fieldsOrNull("need")?.let {
-        val need = Need(it.int("frames"), it.int("gap_ms"))
+        val need = Need(it.int("frames"), it.int("gap_ms"), phone(it))
         if (need.frames !in 2..5 || need.gapMs !in 0..2_000) throw Broken("`need` is out of range")
         need
     }
 
-    fun plan(a: Fields, named: String?): Plan {
+    fun plan(a: Fields, named: String?, listed: Boolean = false): Plan {
         val path = path(a)
         if (a.int("moves") != path.size - 1) throw Broken("`moves` is not the length of the path")
         return Plan(
             id(a, "plan"), a.int("wave"), a.textsOrNull("frame_ids")?.firstOrNull() ?: named ?: throw Broken("the planning frame has no ID"), path, events(a, path),
             a.fields("first_batch").int("combos"), a.int("combos"), a.textsOrNull("warnings").orEmpty(), a.textOrNull("enemy_hp"), a.textOrNull("enemy_icon"), auto(a),
+            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") }, must(a, listed),
         )
     }
 
@@ -127,16 +197,21 @@ internal object Answers {
         return Go(id(a, "plan"), path, events(a, path), positive(a, "touch_within_ms"))
     }
 
-    fun judged(a: Fields): Judged {
+    /**
+     * The line of the rules must be in the judgement of a move that was played ([played]) from a service with the list. A judgement that is not ready (`again_ms`) can leave it out: the
+     * service has not judged the move yet. The answer to `not_sent` can leave it out too: nothing was played, so nothing about the enemy changed. Where it is there, it is read.
+     */
+    fun judged(a: Fields, listed: Boolean = false, played: Boolean = true): Judged {
         val wave = a.text("wave")
         val sub = a.text("sub_wave")
         if (wave !in STATES || sub !in SUB_STATES) throw Broken("`wave` or `sub_wave` has another value")
         val settled = a.flag("settled")
-        val again = if (settled) null else a.intOrNull("again_ms")
-        if (again != null && again !in 0..5_000) throw Broken("`again_ms` is out of range")
+        val wait = if (settled) null else a.intOrNull("again_ms")
+        if (wait != null && wait !in 0..5_000) throw Broken("`again_ms` is out of range")
         return Judged(
-            settled, again, wave, sub, a.textsOrNull("why").orEmpty(), a.textsOrNull("frame_ids")?.lastOrNull(), auto(a),
-            a.flagOrNull("battle_over") ?: false, a.flagOrNull("read_defender") ?: false,
+            settled, wait, wave, sub, a.textsOrNull("why").orEmpty(), a.textsOrNull("frame_ids")?.lastOrNull(), auto(a),
+            a.flagOrNull("battle_over") ?: false, a.flagOrNull("read_defender") ?: false, if (wait == null) null else again(a),
+            if (!listed) null else if (wait == null && played) must(a, true) else rules(a),
         )
     }
 
@@ -144,7 +219,7 @@ internal object Answers {
 
     private fun positive(a: Fields, name: String) = a.int(name).also { if (it <= 0) throw Broken("`$name` is not positive") }
 
-    private fun auto(a: Fields): Auto? = a.fieldsOrNull("auto")?.let { Auto(it.flag("may_continue"), it.textOrNull("reason")) }
+    private fun auto(a: Fields): Auto? = a.fieldsOrNull("auto")?.let { Auto(it.flag("may_continue"), it.textOrNull("reason"), it.textOrNull("code")?.takeIf(CODE::matches), phone(it)) }
 
     private fun path(a: Fields): List<Cell> {
         val path = a.texts("path").map(Cell::of)

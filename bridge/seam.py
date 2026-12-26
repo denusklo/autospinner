@@ -294,6 +294,9 @@ class Seam:
         call.pop('passed', None)
         self.reused, self.version = False, None
         outline = call.pop('outline', None)     # of spin_one.run, which has ended at the confirm: the reader must read a board with an outline as it did for the plan
+        # Work order 138, point 8 (review 127 round 2): the declared sticky cells of the move, {cell: colour}. spin_one.run sets special_cells.STICKY_DECLARED for its move and clears it at its end,
+        # and PreTouch reads it when it is made. A confirm makes a new PreTouch when an answer file changed since the plan: without the cells it judged a sticky board as one without them.
+        sticky = call.pop('sticky', None)
         early, kept = raw is None, call.pop('kept', None)
         if run is not None:
             call['run'] = run
@@ -311,14 +314,16 @@ class Seam:
             pre = make(*a, **kw)
             self.kept = dict(made=(a, kw), pre=pre, files=files)
             return pre
-        drag.time, special_cells.PreTouch = self.clock, pre_touch
+        drag.time, special_cells.PreTouch, declared = self.clock, pre_touch, special_cells.STICKY_DECLARED
+        if sticky is not None:
+            special_cells.STICKY_DECLARED = dict(sticky)
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), special_cells.outline_scope(outline):
                 self.execute_plan(*args, **call)
         except (Go, GateReached):
             return 'go', self.service_clock.monotonic() - start
         finally:
-            drag.time, special_cells.PreTouch, self.gate = before, make, None
+            drag.time, special_cells.PreTouch, self.gate, special_cells.STICKY_DECLARED = before, make, None, declared
         text = out.getvalue().strip()
         return 'refused', text.removeprefix('Refused before touch. ').split(' Inspect the phone.')[0] or 'the gate refused without a text'
 

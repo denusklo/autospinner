@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from threading import Thread
 from unittest.mock import Mock, patch
@@ -40,6 +41,8 @@ class Profiles(unittest.TestCase):
         real = special_cells.PreTouch
         self.stack.enter_context(patch.object(special_cells, 'PreTouch',
                                               lambda path, **kw: real(path, **kw, inspector=lambda frame, timeout=10: None)))
+        # Work order 135: outside Windows Popen.wait(timeout) sleeps between two looks at the child. The tests replace time.sleep by a fake clock; the wait for a real solver keeps the real one.
+        self.mock(subprocess, 'time', new=types.SimpleNamespace(sleep=time.sleep))
         # Work order 52: the X^ enhanced-rune step runs the cell reader; its own tests are in test_turn.py.
         self.stack.enter_context(patch.object(turn, 'enhanced_marks', lambda frame, **kw: ({}, [])))
 

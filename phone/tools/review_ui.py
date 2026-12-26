@@ -118,19 +118,31 @@ def prompt_content(review,key,meta,prompt,archive,wanted=None):
 
 
 def pending_judge(review):
-    """[record] of the provisional judge answers that wait for the user (work order 76); [] when the store cannot be read."""
+    """[record] of the provisional judge answers that wait for the user (work order 76); [] when the store cannot be read.
+    Work order 145: the list also holds the answers of the phone app (who 'app': the user's own answers there; no model, no confidence)."""
     try:
         import judge_store
         return judge_store.pending(review)
     except (OSError,ValueError,KeyError,TypeError): return []
 
 
+def from_app(r):
+    """True for a provisional record that the phone app made (work order 145)."""
+    return r.get('who')=='app'
+
+
 def provisional_link(review):
-    return f'<a href="/provisional">Judge answers to confirm ({len(pending_judge(review))})</a>'
+    items=pending_judge(review); app=sum(1 for r in items if from_app(r))
+    if app: return f'<a href="/provisional">Answers to confirm ({len(items)}: {len(items)-app} judge, {app} app)</a>'
+    return f'<a href="/provisional">Judge answers to confirm ({len(items)})</a>'
 
 
 def provisional_banner(review,key):
     for r in pending_judge(review):
+        if r['key']==key and from_app(r):
+            return (f'<p class="judge"><b>You answered this question in the phone app</b> (app answer: provisional, not confirmed on the PC, it trains nothing): type {esc(r["base"])}; '
+                    f'states {esc(", ".join(r["states"]))}; handling {esc(r["handling"])}. Session folder {esc(r["session"])}, frame {esc(r["session_frame"])}, cell {esc(r["cell"])}. '
+                    '<a href="/provisional">Confirm or reject it</a> or answer below (your answer replaces it).</p>')
         if r['key']==key:
             return (f'<p class="judge"><b>The judge model {esc(r["model"])} answered this question</b> (provisional, not your answer): type {esc(r["base"])}; '
                     f'states {esc(", ".join(r["states"]))}; handling {esc(r["handling"])}; confidence {r["confidence"]:.2f}. {esc(r["reason"])} '
@@ -151,11 +163,22 @@ def provisional_page(review,token):
     head+=('<p>A judge model read these runes before you did. Its answer is <b>provisional</b>: it does not train the classifier and is not your answer. '
            '<b>Correct</b> turns it into your answer (it trains now). <b>Wrong</b> stops it at once, lists the moves that used it for the commander, and opens the normal form.</p>')
     if not items: return head+'<p>No provisional answers wait for you.</p></main></html>'
+    if any(from_app(r) for r in items):
+        head+=('<p>An answer marked <b>App</b> is YOUR OWN answer from the phone app: no judge model read that rune. It is provisional too: it trains nothing '
+               'until you say <b>Correct</b> here. <b>Wrong</b> stops it at once and lists the moves that used it.</p>')
     for r in items:
         d=judge_store.describe(review,r); k=r['key']
         def button(verdict,label):
             return (f'<form method="post" action="/confirm"><input type="hidden" name="token" value="{token}"><input type="hidden" name="id" value="{k}">'
                     f'<input type="hidden" name="stamp" value="{esc(r["time"])}"><input type="hidden" name="verdict" value="{verdict}"><button type="submit">{label}</button></form>')
+        if from_app(r):
+            head+=(f'<section class="card"><img src="/image/{k}/crop" alt="Rune at column {d["col"]}, row {d["row"]}"><div>'
+                   f'<h2>Column {d["col"]}, row {d["row"]}</h2><p>App (your answer in the phone app, not a judge model): type <b>{esc(r["base"])}</b>; '
+                   f'states <b>{esc(", ".join(r["states"]))}</b>; handling <b>{esc(r["handling"])}</b>.</p>'
+                   f'<p>Session folder {esc(r["session"])}, frame {esc(r["session_frame"])}, cell {esc(r["cell"])}.</p>'
+                   f'<p class="hint">Moves that used it so far: {d["uses"]}. <a href="/image/{k}/screen">Open the full screen</a></p>'
+                   f'<div class="row">{button("correct","Correct (my answer)")}{button("wrong","Wrong (I answer)")}{button("skip","Skip")}</div></div></section>')
+            continue
         head+=(f'<section class="card"><img src="/image/{k}/crop" alt="Rune at column {d["col"]}, row {d["row"]}"><div>'
                f'<h2>Column {d["col"]}, row {d["row"]}</h2><p>Judge {esc(r["model"])}: type <b>{esc(r["base"])}</b>; states <b>{esc(", ".join(r["states"]))}</b>; '
                f'handling <b>{esc(r["handling"])}</b>; confidence {r["confidence"]:.2f}.</p><p>{esc(r["reason"])}</p>'

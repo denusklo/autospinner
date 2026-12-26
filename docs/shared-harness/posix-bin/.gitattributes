@@ -1,0 +1,2 @@
+# scripts that run outside Windows only: LF in every working copy
+* text eol=lf

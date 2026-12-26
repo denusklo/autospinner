@@ -1,0 +1,79 @@
+Look at the saved files of a phone session (session_look.py, work order 139, issue #89)
+=====================================================================================
+
+Run it with the repository .venv Python from the repository root (S=.agents/skills/tos-phone-tour/scripts, P=.venv/Scripts/python.exe).
+It starts no adb, sends no input and opens no connection. `note` writes one line. The other commands only read.
+Replay-proven on recorded files. NOT proven in a phone session.
+
+EXIT CODES
+  0  the answer.
+  1  the answer has something to write down or to stop for. Read the line (DIFFERS, STOP, LOOK, two equal pictures, and in `move` also SENT and `exit ?`: nobody knows if the move landed).
+  2  there is no answer. The reason is on stderr: a missing file, a file of another kind, a capture of another size.
+     A command with two or more files gives no answer at all when one of them is wrong.
+`?` = no file gives this value. The tool never guesses it. Exit 0 of `move` is no pass: the last line `NOT A PASS: ...` names each check that you must do yourself.
+
+rows A.raw B.raw          (session plan step 1.3, README step A1.6: is the bar of the app in the capture?)
+  $P $S/session_look.py rows phone/screenshots/bridge/SESSION/tNNN.ref.raw $RUN/1.3/ref.raw
+  Prints the number of rows that differ, the first one and the last one. A pixel differs when one color channel changed by more than 3.
+  Then one line for the rows of the bar (1072 to 1169) and one for the rows of the board (620 to 1069, the path of the app).
+  - The enemy rows always differ: the game moves there. On 13 recorded pairs of still boards the last row was 590 to 615.
+  - `bar of the app ... DIFFER ... STOP`: the bar is in the capture. Stop the session.
+  - `board ... DIFFER ... LOOK`: the path of the app, another board, or the sparks of GO and END. Look at the two captures.
+  - `NOTE both files are pictures of the app`: a bar that is in both of them makes no difference. One of the two must come from `drag.py --capture-ref`, with the overlay closed.
+  On 62 recorded still pairs the rows of the bar were equal to the last bit. The rows of the board too, except on the 14 pairs with a GO and an END tag: their sparks move.
+  It takes raw captures of the recorder only (1,895,400 bytes). It refuses one file given two times, and a screen with one flat color.
+
+hp FRAME [FRAME ...]      (step 2.18, wave 5)
+  $P $S/session_look.py hp $RUN/2.18/w5a.png
+  Prints `enemy_hp=` as STATUS does: `100%,40%` = two enemies, `12%+100%` = one enemy with two bars (the active one first), `?` = no bar that can be read.
+  FRAME: a PNG of the whole screen (1080x2340 or 540x1170), or a raw capture (`*.ref.raw`, `drag-gate-*.raw`).
+
+marks FRAME [FRAME ...]   (step 2.24, and 2.31 for the two cells)
+  $P $S/session_look.py marks $RUN/2.24/s1.png $RUN/2.24/s2.png
+  One line for each capture: the GO cell, the END cell, the ring color, the median color and the color under GO that the tools use.
+  - `ring Heart (ring: Heart 0.34 ...)`: the number is the Heart share. The limit of the tools is 0.28. The recordings have 0.34 to 0.42.
+  - `ring ?` is no fault on a plain rune: the ring rule names Heart only, and the median names the other colors.
+  - The colors come from the cell where the GO tag is. The typed line of the plan always read the cell 0,0.
+  - Without a GO tag every value is `?`, also END. The sparks of END are red lines, and runes, cards and menus have red lines too. The typed line named an END there.
+
+same-shots SESSION-FOLDER (step 1.3, record: the pictures of the ten plans must all be different)
+  $P $S/session_look.py same-shots phone/screenshots/bridge/SESSION
+  Prints nothing when all is right. Give it a session with two plans or more. Else one line for each group of equal pictures:
+  - `t001.ref.raw = t002.ref.raw: ONE picture came, and the service planned on it again`: a Re-plan, or the second search of `fast`. No fault, exit 0.
+  - `f3 (11:22:12 plan) = f7 (11:22:20 plan, refused old_frame): the phone sent ONE picture more than one time`: this is the fault that the step looks for.
+    The service refuses such a picture before it saves it. So no pair of saved files can show it, and `sha256sum | uniq` prints nothing. Only bridge.jsonl shows it.
+  Exit 2 when a file is no whole picture, or when bridge.jsonl does not have it: a cut or a foreign file is different from every other one, and that proves nothing.
+
+move RUN NAME             (the table "Checks on each guarded move")
+  $P $S/session_look.py move $RUN/2.3 f2
+  RUN is the folder. NAME is the name of a move of spin.sh, or the name of the plan file of drag.py without its ending (.log, .plan, .txt). Capital and small letters are the same.
+  The answer is for the NEWEST run of this name, and the first words say so:
+  MOVE m1, run 2 of 2 | drag.py m1.log | 2026-12-28T10:12:05
+  Compare the time with your last command: a try that wrote no line into actions.log is not counted.
+  Each older run has its own line: `-` = it did not touch the board (a dry run, or it was refused), `SENT` = it did, `?` = nobody knows. After `SENT` and `?` the exit code is 1.
+  `No move was sent` is said only when no run of the name touched the board.
+  `move RUN NAME#2` gives the same answer when run 2 is the newest one. If it is not, there is no answer (exit 2).
+  It reads actions.log, the log of the move and the last capture of drag.py. The words: `ok`, `DIFFERS`, `STOP`, `?` (look yourself), `-` (this move has no such check).
+  There is no answer (exit 2) when the plan file is not the plan that was sent: its path has another first cell or another number of moves than actions.log says.
+  exit        The exit code against what drag.py and STATUS say about the board. `ok` = exit 0 and the board changed.
+              `DIFFERS` = exit 0 and nothing changed, or exit 3 and the board changed (issue #66). `?` = nobody knows, for example exit 3 and the board did not change.
+              Exit 3 is never `ok`: look at the phone, and never send the move again.
+  as planned  How many of the runes that the plan leaves on the board lie at their places on the last capture. This is always `?`: it is a sign, no proof.
+              On 190 recorded moves with exit 0 (5 or more runes left, each cell can be read) all of them lay at their places 83 times. So fewer of them is no sign against the
+              move: new runes dissolve with old ones and move them. A simulation (500 recorded plans, new runes by chance) had all of them at their places for 63 of 100 moves as
+              planned, for 11 of 100 moves that end one step early, and for 3 to 6 of 100 moves that end 2 to 5 steps early.
+              Only the look at the release in the video is sure, against the five rows of BOARD_AFTER_ROW that the command prints.
+  launched    `launched=n/m` of the portraits. `DIFFERS` = a planned launch did not go. No file has the banner, so the line says which number it must show (n x 100兆).
+  combos      `combos_seen` against `combos_planned`. `?` = not read: the counter is on the screen for about 2 seconds only.
+  NOT A PASS  The last line. It names each word that is not `ok`.
+  A session folder of the app needs `python bridge/session_report.py FOLDER`. A turn-loop folder of turn.py has its numbers in the STATUS line and in turns.jsonl.
+
+note RUN STEP proven|not-proven|stop [FILE ...] [--start TIME]      (rule 9: one line after each step)
+  $P $S/session_look.py note $RUN 2.4 proven 2.4/g1.log 2.4/check.log
+  Adds one line at the end of RUN/SESSION.md and prints it:
+  - 2.4 | start 2026-12-28 10:12:05 (end of 2.3) | end 2026-12-28 10:21:40 | proven | 2.4/g1.log, 2.4/check.log
+  The end is now. The start is `--start` (HH:MM, or "YYYY-MM-DD HH:MM", as the last option). Without it: the end of the last line of today, else the time of the first file, else `?`.
+  The words in parentheses say where the start comes from. After a break give `--start`.
+  FILE: as typed, or from RUN. Each one must exist. An empty name is refused (a shell variable that is not set).
+  `proven` needs one or more. A folder counts only when a file is in it, and never the folder RUN itself.
+  It never changes an old line: a second line for a step is a second note.

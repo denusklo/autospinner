@@ -8,9 +8,9 @@ Source of truth: docs/shared-harness/REPOSITORY-POLICY.md.
 
 const fs = require('fs');
 const path = require('path');
+const { rootState } = require('./platform.js');   // work order 135: the fixed root of the PC, or a root that another machine declares
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const EXPECTED_ROOT = path.win32.normalize('C:\\Projects\\autospinner').toLowerCase();
 const ROUTER_MAX_LINES = 100; // CLAUDE.md is an auto-loaded router; a growing router is an early failure sign
 const POLICY = 'docs/shared-harness/REPOSITORY-POLICY.md';
 const MARKER = 'SHARED_POLICY_AUTHORITY=docs/shared-harness/REPOSITORY-POLICY.md';
@@ -83,7 +83,8 @@ function validate() {
     if (!condition) errors.push(message);
   };
 
-  check(path.win32.normalize(ROOT).toLowerCase() === EXPECTED_ROOT, `root mismatch: ${ROOT}`);
+  // Review 135, L1: on the PC the text of before order 135; a declared root exists on another platform only, and there the reason is told.
+  check(rootState(ROOT).ok, process.platform === 'win32' ? `root mismatch: ${ROOT}` : `root mismatch: ${rootState(ROOT).why}`);
   const files = new Map();
   for (const relative of REQUIRED) {
     check(fs.existsSync(full(relative)), `missing required path ${relative}`);

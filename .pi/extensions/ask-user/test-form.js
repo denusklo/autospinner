@@ -930,6 +930,10 @@ async function realLib() {
     const root = execSync('npm root -g', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: NPM_ENV }).trim();
     candidates.push(path.join(root, '@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-tui/dist/index.js'));
   } catch (_) { /* no npm */ }
+  try {   // work order 135: a pi that its own installer manages (the Mac mini) is not below the global folder of npm
+    const own = path.join(os.homedir(), '.pi', 'agent', 'install');
+    candidates.push(path.join(own, 'releases', fs.readFileSync(path.join(own, 'current-version'), 'utf8').trim(), 'node_modules/@earendil-works/pi-tui/dist/index.js'));
+  } catch (_) { /* no such installation */ }
   for (const file of candidates.filter(Boolean)) {
     if (fs.existsSync(file)) return import(pathToFileURL(file).href);
   }

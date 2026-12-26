@@ -425,12 +425,14 @@ test('farmRoute reproduces phase 1 of the phone-proven two-phase plan tp1 (34 st
   assert.deepStrictEqual(f.pos, { x: 5, y: 2 });
   assert.strictEqual(f.path.length - 1, 34);
   assert.strictEqual(f.touches[5], 34);
-  if (fs.existsSync(TP1_FILE)) {   // the recorded plan itself (local data): phase 1 is its first 35 cells and phase 2 starts at the cell where phase 1 ends
-    const tp1 = /^path=(.*)$/m.exec(fs.readFileSync(TP1_FILE, 'utf8'))[1].split(' ');
-    assert.strictEqual(tp1.slice(0, 35).join(' '), TP1_PHASE1);
-    assert.strictEqual(tp1[34], '5,2');
-    assert.strictEqual(tp1.length - 1, 34 + 41);
-  }
+});
+
+test('the recorded plan tp1 itself (local data): phase 1 is its first 35 cells and phase 2 starts at the cell where phase 1 ends', () => {
+  if (!fs.existsSync(TP1_FILE)) return 'the recording phone-heart/cmd/tp1.txt is not on this machine (set TOS_SHOTS)';   // work order 135: SKIP, never ok
+  const tp1 = /^path=(.*)$/m.exec(fs.readFileSync(TP1_FILE, 'utf8'))[1].split(' ');
+  assert.strictEqual(tp1.slice(0, 35).join(' '), TP1_PHASE1);
+  assert.strictEqual(tp1[34], '5,2');
+  assert.strictEqual(tp1.length - 1, 34 + 41);
 });
 
 test('farmRoute: columns in ascending order, the crossing counts, a column at the target gets no step, the route is a legal walk', () => {
@@ -618,7 +620,7 @@ test('start on a portrait: refusals (no colour, bad slot, a typed --start, the t
 
 let failed = 0;
 for (const { name, fn } of tests) {
-  try { fn(); console.log('ok   ' + name); } catch (error) { failed++; console.log('FAIL ' + name + '\n' + (error.stack || error)); }
+  try { const left = fn(); console.log(typeof left === 'string' ? `SKIP ${name} :: ${left}` : 'ok   ' + name); } catch (error) { failed++; console.log('FAIL ' + name + '\n' + (error.stack || error)); }
 }
 console.log(`${tests.length - failed}/${tests.length} passed`);
 process.exit(failed ? 1 : 0);

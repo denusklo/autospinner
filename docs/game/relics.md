@@ -16,7 +16,7 @@ Play only stages that are NEW. Never play a CLEAR stage again (one standing exce
 | Group | Stamina | Coins at 確定 | Source |
 |---|---|---|---|
 | 遠古遺跡 (10 sections of 5 stages) | 15 | 200,000 | RLIST |
-| 地獄遺跡 (124 sections of 1 stage) | 50 | 250,000 | RLIST; paid once on 淪喪於光芒 (119,695,368 to 119,500,750 with +55,382 reward) |
+| 地獄遺跡 (124 sections of 1 stage) | 50 | 250,000 | RLIST; paid once on 淪喪於光芒 (-250,000 fee, +55,382 reward) |
 | 雙週遺跡 (124 sections, 4 levels) | 初級 10, 中級 20, 高級 30, 超級 40 | 200,000 each level | RLIST |
 | 活動遺跡 戰慄級 | 30 | 250,000 (200,000 in 3 stages of row 3 and 攜手往遠方) | RLIST |
 | 活動遺跡 三王進駐 / 四王進駐 | 60 | 250,000 | RLIST |
@@ -28,12 +28,12 @@ Play only stages that are NEW. Never play a CLEAR stage again (one standing exce
 ## Which first clears gave a Magic Stone (魔法石)
 | Stage | Stones | Source |
 |---|---|---|
-| 淪喪於光芒 地獄級 (遺跡特許, 12-13) | +1 (5 to 6) | SAT |
+| 淪喪於光芒 地獄級 (遺跡特許, 12-13) | +1 | SAT |
 | 多重分裂 地獄級 (12-10), 瘋拆禮物夜 (雙週, 40 stamina, 12-04) | +1 each | RLIST |
-| 心跳加速的特訓 II | +1 (6 to 7) | SUN |
-| 道具補充站 (10 stamina) | +1 (7 to 8) | SUN |
-| 進獻魔女的禮物 II, 讓精靈嬌羞吧！, 炙熱的依戀, AST的最強王牌 | +1 each (8 to 12) | PRESET |
-| 海峽追蹤 初級, 激水狂飆 初級 (WEEKLY, 10 stamina, 5 battles) | **none** (stayed at 8) | SUN |
+| 心跳加速的特訓 II | +1 | SUN |
+| 道具補充站 (10 stamina) | +1 | SUN |
+| 進獻魔女的禮物 II, 讓精靈嬌羞吧！, 炙熱的依戀, AST的最強王牌 | +1 each | PRESET |
+| 海峽追蹤 初級, 激水狂飆 初級 (WEEKLY, 10 stamina, 5 battles) | **none** (the count did not change) | SUN |
 - Found by play in the stone run of 2026-12-16 and 2026-12-17 (phone-proven; the evidence is local: `phone/screenshots/arena-task/STONE-RUN.md`): the single stages of the 古神遺跡 tab mostly gave a stone at the first clear; 精靈之力的共鳴 Lv. 1 gave none; a 遠古 row gives one stone per finished row (a row is 5 stages); the main story gives one stone per finished chapter, not per battle (第二間章 眾生怠惰 was complete). The stone run is paused.
 - Not known: whether a lower 雙週 level or a 活動遺跡 stage gives a stone. No screen names the reward before entry. Result text seen: 「你已完成遺跡特許 ‧ 在永絕的黑暗中 獲贈 1 粒魔法石」.
 - 海峽追蹤 and 激水狂飆 gave 「成就達成」 (no active skill, clear within 6 rounds) but no stone.

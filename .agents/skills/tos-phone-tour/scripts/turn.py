@@ -1162,7 +1162,18 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []   # unusable answers count as none; rule c may still apply
         import board_answers
-        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4))
+
+        def reader_says(cell=(col, row), where=where):
+            """Work order 148 round 2: True when the reader flags this cell on the live board. Asked only for a PROVISIONAL answer (board_answers.match): such an answer
+            never stands in for the reader. The flags are read once, as for rule a."""
+            nonlocal flagged
+            if flagged is None:
+                try:
+                    flagged = reader_flags(framed, exempt, soft, spill, labels, notes)
+                except special_cells.Refused as e:
+                    raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
+            return cell in flagged
+        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4), flagged=reader_says)
         if said:
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule b ({said[0]})')
@@ -1183,10 +1194,12 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule c ({enhanced_describe((col, row), note)})')
             continue
+        # Work order 148 (issue #125): a provisional answer for this cell of this board that the mark guard refused counts nowhere; the stop names the guard.
+        guard = getattr(answers, 'guard', {}).get((col, row))
         if (col, row) in badges.refused or (col, row) in badges.unsure:
             names, why = badges.refused.get((col, row)) or badges.unsure[(col, row)]
-            raise Stop(f'unknown_or_special_cell:{where}: eye badge (race_badge), base colour not confident, candidates {names} ({why})')
-        raise Stop(f'unknown_or_special_cell:{where}')
+            raise Stop(f'unknown_or_special_cell:{where}: eye badge (race_badge), base colour not confident, candidates {names} ({why})' + (f'; a provisional answer was refused: {guard}' if guard else ''))
+        raise Stop(f'unknown_or_special_cell:{where}' + (f': a provisional answer was refused: {guard}' if guard else ''))
     # A cell that the reader flags and no answer or enhanced rule explained keeps the stop (a flagged exact cell too).
     if flagged is None:   # every inexact cell was explained by an answer or the enhanced rule: the reader still must agree
         try:
@@ -1195,7 +1208,8 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             raise Stop(f'unknown_or_special_cell:{inexact[0]%6},{inexact[0]//6}: {e}') from e
     left = sorted(flagged - covered, key=lambda c: (c[1], c[0]))
     if left:
-        raise Stop(f'unknown_or_special_cell:{left[0][0]},{left[0][1]}')
+        guard = getattr(answers, 'guard', {}).get(left[0])   # work order 148: named when the answers were read for this board
+        raise Stop(f'unknown_or_special_cell:{left[0][0]},{left[0][1]}' + (f': a provisional answer was refused: {guard}' if guard else ''))
     return notes
 
 
@@ -1251,10 +1265,13 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []
         import board_answers
-        said = board_answers.match(answers, cells[6 * y + x], x, y, None, answer_pixels, states=('enhanced',))
+        # Work order 148 round 2: every candidate here is a cell that the reader flags (X^), so a PROVISIONAL answer `enhanced` never names it: only the user's answer does.
+        said = board_answers.match(answers, cells[6 * y + x], x, y, None, answer_pixels, states=('enhanced',), flagged=lambda: True)
         if said:
             out[(x, y)] = LETTER[said[1]]
             lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, passed to the solver as {said[1]} (rule b: {said[0]})')
+        elif getattr(answers, 'guard', {}).get((x, y)):   # work order 148: a provisional answer that the mark guard refused counts nowhere; say why the cell stays unknown
+            lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, NOT passed to the solver, a provisional answer was refused: {answers.guard[(x, y)]}')
     return {**out, **spill}, lines + spill_lines
 
 

@@ -3,6 +3,7 @@
 Real name pairs come from the scan cards-20261209-1041-scanA. The two frame tests read saved frames from the
 MAIN folder (C:\\Projects\\autospinner\\phone\\screenshots\\cards-20261209-1041-scanA) read-only and skip when absent.
 They never read the live progress.json (it changes when the commander runs resolve)."""
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -15,7 +16,7 @@ import glossary
 import inventory as inv
 from card_identity import RULE_RANK, character_match, split_title
 
-MAIN_RUN = Path(r'C:\Projects\autospinner\phone\screenshots\cards-20261209-1041-scanA')
+MAIN_RUN = Path(os.environ.get('TOS_SHOTS') or r'C:\Projects\autospinner\phone\screenshots') / 'cards-20261209-1041-scanA'
 TITLE = 'character name (title differs)'
 
 # (number, OCR name, wiki name, attribute, race)

@@ -1,0 +1,28 @@
+#!/usr/bin/perl
+# Status: COMPLETE
+# Purpose: stand-in for the GNU program `timeout` in the TESTS on a machine that does not have it (macOS; work order 135, issue #86). The shell tools of the phone skill
+#          (snap.sh, step.sh) call `timeout 15 adb ...`; run-tests.js puts this folder at the END of the PATH of every test outside Windows, so a real `timeout` always wins.
+#          It is not for a phone: on a machine that plays, install coreutils.
+# Usage:   timeout SECONDS COMMAND [ARGS...]      (whole or decimal seconds; no options, no units)
+# Exit:    the exit code of COMMAND, 128+n when a signal ended it, 124 when the time ran out (COMMAND gets TERM), 125 wrong use, 127 COMMAND cannot start: as GNU timeout.
+use strict;
+use warnings;
+use Time::HiRes ();
+
+my $limit = shift @ARGV;
+if (!defined $limit || $limit !~ /^\d+(?:\.\d+)?$/ || !@ARGV) { print STDERR "timeout (stand-in): usage: timeout SECONDS COMMAND [ARGS...]\n"; exit 125; }
+my $pid = fork();
+if (!defined $pid) { print STDERR "timeout (stand-in): cannot start a process: $!\n"; exit 125; }
+if (!$pid) {
+    { no warnings 'exec'; exec { $ARGV[0] } @ARGV; }
+    print STDERR "timeout (stand-in): failed to run command '$ARGV[0]': $!\n";
+    exit 127;
+}
+my $late = 0;
+$SIG{ALRM} = sub { $late = 1; kill 'TERM', $pid; };   # its own child, by process ID
+Time::HiRes::alarm($limit) if $limit > 0;             # 0: no limit, as GNU timeout
+1 while waitpid($pid, 0) != $pid && $!{EINTR};        # the alarm interrupts the wait
+my $status = $?;
+Time::HiRes::alarm(0);
+exit 124 if $late;
+exit(($status & 127) ? 128 + ($status & 127) : $status >> 8);

@@ -4,8 +4,8 @@
   pane_answer.py prepare FRAME --decision --question TEXT  a free-text/option decision about a saved screen
   pane_answer.py save --payload FILE                       store the user's answer, then run learn.py
   pane_answer.py judge --key ID [--model M] [--serial S]                the judge model answers the queued rune: a PROVISIONAL answer (work order 76)
-  pane_answer.py pending                                   the provisional answers the user has not confirmed yet
-  pane_answer.py confirm --key ID --verdict correct|wrong  the user confirms (a user answer, trains now) or rejects a provisional answer
+  pane_answer.py pending                                   the provisional answers the user has not confirmed yet (of the judge model, and of the phone app: source app)
+  pane_answer.py confirm --key ID --verdict correct|wrong  the user confirms (a user answer, trains now) or rejects a provisional answer (judge or app)
   pane_answer.py withdraw --key ID --time TIME --reason TEXT  a saved free-text decision that the user did NOT give stops counting (work order 117)
 
 Both print one JSON document. The answer is stored by review_queue.human_label with source 'user', the same
@@ -167,7 +167,8 @@ def judge_mode(serial=None):
 
 
 def pending(review=q.REVIEW):
-    """The provisional answers that wait for the user, each with its crop, frame, cell and the number of moves that used it."""
+    """The provisional answers that wait for the user, each with its crop, frame, cell and the number of moves that used it. Work order 145: an item with
+    `source` 'app' is an answer that the user gave in the phone app (no judge model, no confidence; `origin` names the session folder, the frame and the cell)."""
     import judge_store
     review = Path(review)
     items = []
@@ -184,7 +185,9 @@ def confirm(key, verdict, review=q.REVIEW, datasets=DATASETS, run_learn=True, st
     trains now). 'wrong': the answer stops counting at once and the moves that used it are listed for the commander; the caller then
     shows the normal form. 'skip': nothing changes. STAMP (the time of the record the user saw) is required for 'correct' and 'wrong': a record that
     changed meanwhile is refused. CHANNEL (pane, page or terminal: where the USER confirmed) is required for 'correct' and goes into the remark.
-    A shell command of an operator is none of them: SKILL.md says an agent never runs confirm itself."""
+    A shell command of an operator is none of them: SKILL.md says an agent never runs confirm itself.
+    Work order 145: a record of the phone app (who 'app') is settled the same way. 'correct' stores it as the user's answer with a remark that names the app,
+    the session folder, the frame and the cell; the result then has `source` 'app'. Until this confirm it trained nothing."""
     import judge_store
     review = Path(review)
     if verdict not in ('correct', 'wrong', 'skip'):
@@ -199,11 +202,17 @@ def confirm(key, verdict, review=q.REVIEW, datasets=DATASETS, run_learn=True, st
     judge_store.check_stamp(record, stamp)
     if verdict == 'correct' and channel not in judge_store.CHANNELS:
         raise ValueError(f'correct needs the channel where the user confirmed: {", ".join(judge_store.CHANNELS)}')
+    app = judge_store.is_app(record)
     if verdict == 'wrong':
         hits = judge_store.mark_wrong(review, key)
-        return dict(status='wrong', key=key, flagged=[dict(run=h.get('run'), turn=h.get('turn'), time=h.get('time')) for h in hits])
+        out = dict(status='wrong', key=key, flagged=[dict(run=h.get('run'), turn=h.get('turn'), time=h.get('time')) for h in hits])
+        if app:
+            out['source'] = judge_store.APP
+        return out
     out = save(judge_store.confirm_form(record, channel), review, datasets, run_learn)
     out['confirmed'] = key
+    if app:
+        out['source'] = judge_store.APP
     return out
 
 
@@ -238,7 +247,7 @@ def main(argv=None, out=None):
     c_.add_argument('--key', required=True)
     c_.add_argument('--verdict', required=True, choices=('correct', 'wrong', 'skip'))
     c_.add_argument('--no-learn', action='store_true')
-    c_.add_argument('--stamp', help='the time of the judge record that the user saw (from `pending`); a changed record is refused')
+    c_.add_argument('--stamp', help='the time of the record (judge or app) that the user saw (from `pending`); a changed record is refused')
     c_.add_argument('--channel', choices=judge_store_channels(), help='where the USER confirmed (pane, page, terminal); needed for correct')
     w_ = sub.add_parser('withdraw')
     w_.add_argument('--key', required=True)

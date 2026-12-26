@@ -141,6 +141,7 @@ def step_tests(run):
     staged = run/'with-venv'
     scripts_dir = staged/'a'/'b'/'c'/'scripts'; scripts_dir.mkdir(parents=True)
     (staged/'.venv'/'Scripts').mkdir(parents=True); (staged/'.venv'/'Scripts'/'python.exe').write_bytes(b'')
+    (staged/'.venv'/'Scripts'/'python.exe').chmod(0o755)   # work order 135: repo_python looks with -x; outside Windows only the mode makes a file executable
     for file in ('snap.sh','step.sh','enter.sh'):
         copyfile(SCRIPTS/file, scripts_dir/file)
     def trial(args, mode='clear', script='step.sh', scripts=scripts_dir):

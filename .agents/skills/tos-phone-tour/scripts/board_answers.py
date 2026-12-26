@@ -15,6 +15,10 @@ newest one) count as no answer.
 Work order 76: a PROVISIONAL judge answer (judge_store.py) counts like a user answer here only when judge-policy.json lets it count on
 this device class (on a real phone only a plain normal rune whose colour the reader confirms), only for a cell without any user answer, and never teaches. The answer dict then carries
 `provisional` (the record); match() prints one line and logs the use (run folder, turn) and says so in its note.
+
+Work order 148 (issue #125): a provisional answer is judged by the mark guard before it counts here (phone/tools/mark_guard.py: the picture of the cell saved with the
+question must look like a clean rune of that colour and state that the USER confirmed; the marks with a pixel mask of rule a are taken out). A refused record is not in
+the list of recent(); the list carries `guard` = {(col, row): reason} so that turn.ordinary can name the guard in its stop. A user answer is never judged.
 """
 from datetime import datetime, timedelta, timezone
 import os
@@ -30,6 +34,14 @@ sys.path.insert(0, str(HERE.parents[3] / 'phone' / 'tools'))
 WINDOW_MINUTES = 10
 COLOURS = dict(water='Water', fire='Fire', wood='Wood', light='Light', dark='Dark', heart='Heart')
 OK_STATES = {'normal', 'enhanced'}
+
+
+class Answers(list):
+    """The list of recent(), with `guard` = {(col, row): why the mark guard refused the provisional answer for that cell of this board} (work order 148)."""
+
+    def __init__(self, rows=(), guard=None):
+        super().__init__(rows)
+        self.guard = dict(guard or {})
 
 
 def review_dir(review=None):
@@ -123,6 +135,7 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
     for sample, stamp, meta, base, states, handling, pixels, crop, prov in rows:
         history.setdefault(sample, {}).setdefault(stamp, []).append((meta, base, states, handling, pixels, crop, prov))
     found, same = [], {}
+    refused, clean = {}, None   # work order 148: the cells whose provisional answer the mark guard refused; the user's clean runes (read once, only when a record is judged)
     for sample, versions in history.items():
         if sample in blocked:
             continue
@@ -138,24 +151,52 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
             continue
         if handling != ORDINARY or base not in COLOURS or len(states) != 1 or states[0] not in OK_STATES:
             continue
+        refusal = None
+        if prov:
+            # Work order 148 (issue #125): the mark guard decides if this provisional answer may count at all. It is asked last (after the window or the unchanged-board
+            # test), so only a record for THIS board is judged and named. It does not ask who wrote the record. No answer of the guard is a refusal.
+            try:
+                import mark_guard
+                clean = clean or mark_guard.Clean(review)
+                fine, why = mark_guard.verdict(review, prov, clean)
+            except Exception as error:   # the guard itself cannot run: the record does not count
+                fine, why = False, f'mark guard: it cannot run ({type(error).__name__}: {str(error)[:120]})'
+            if not fine:
+                refusal = refused[(meta['col'], meta['row'])] = why
+                try:
+                    print(mark_guard.line(prov, why, (meta['col'], meta['row'])), file=sys.stderr)
+                except Exception:
+                    print(f'PROVISIONAL answer for cell {meta["col"]},{meta["row"]} REFUSED: {why}', file=sys.stderr)
+        question = None
+        if prov and refusal is None:
+            try:   # round 2: the cell of the frame of the question in the form of the live board, for the live part of the guard (match). Unreadable: the answer opens nothing
+                question = mark_guard.question_cell(meta['files']['pre'], meta['col'], meta['row'])
+            except Exception:
+                question = None
+        # Round 2 (review 148, M2): a refused record is never an ANSWER, but it stays a WITNESS: it is in the group of its cell below, exactly as on master.
         found.append(dict(col=meta['col'], row=meta['row'], colour=COLOURS[base], state=states[0], time=stamp, crop=crop,
-                          provisional=prov, review=review, device_class=klass))
+                          provisional=prov, review=review, device_class=klass, refused=refusal, question=question))
     # Two answers for one cell with another colour or state: no answer.
     cells_ = {}
     for a in found:
         cells_.setdefault((a['col'], a['row']), []).append(a)
-    out = []
+    out = Answers(guard=refused)
     for group in cells_.values():
         users = [a for a in group if not a['provisional']]
         if users and len(users) < len(group):
             # Work order 79 (review 76 round 2, M2 b): the user's answer for the cell wins over a provisional judge answer, also when the user answered
             # a newer capture of the unchanged board (another item). The provisional answer is dropped, with one line when it disagrees.
             for a in group:
-                if a['provisional'] and (a['colour'], a['state']) not in {(u['colour'], u['state']) for u in users}:
+                if a['provisional'] and not a['refused'] and (a['colour'], a['state']) not in {(u['colour'], u['state']) for u in users}:
                     p = a['provisional']
                     print(f"PROVISIONAL judge answer {p['key'][:12]} ({a['colour']}/{a['state']}) for cell {a['col']},{a['row']} dropped: it disagrees with the "
                           f"user's answer for the same cell; the user's answer is used", file=sys.stderr)
             group = users
+        elif any(a['refused'] for a in group):
+            # Round 2 (M2), the stricter option: a cell with a provisional record that the mark guard refused takes NO provisional answer, also not one that agrees with
+            # the refused record (two captures of one rune, and one of them does not look clean: the user decides). On master the refused record was an answer of the
+            # group; here it only speaks against the others. So this cell opens only where master opened it, never more.
+            continue
         if len({(a['colour'], a['state']) for a in group}) == 1:
             out += group
     return out
@@ -186,10 +227,13 @@ def same_board(board, meta, similar, cache, skip=()):
         return False
 
 
-def match(answers, cell, col, row, colour, similar, states=OK_STATES):
+def match(answers, cell, col, row, colour, similar, states=OK_STATES, flagged=None):
     """The answer note for CELL (90x90 BGR tile at COL, ROW read as COLOUR; None = any colour), or None.
 
-    SIMILAR(cell, small) is the pixel test. STATES: the answered states that count. Returns (note, colour)."""
+    SIMILAR(cell, small) is the pixel test. STATES: the answered states that count. Returns (note, colour).
+    Work order 148 round 2: a PROVISIONAL answer opens the live cell only when mark_guard.live says yes too: the live cell shows the cell of the frame of the question
+    (`question` of the answer, from recent()) inside every pixel limit of the guard, and the reader of rule a does not flag the live cell. FLAGGED: a function without arguments, True when the reader flags this cell on the
+    live board (turn.ordinary gives it; the default None = nobody asked the reader: a provisional answer is refused). A refusal is written to `answers.guard`."""
     for a in answers:
         if (a['col'], a['row']) == (col, row) and a['state'] in states and colour in (None, a['colour']):
             small = cv2.resize(a['crop'], (90, 90), interpolation=cv2.INTER_AREA)
@@ -197,6 +241,16 @@ def match(answers, cell, col, row, colour, similar, states=OK_STATES):
                 if a.get('provisional'):   # work order 76: say so, print one line, log the use
                     import judge_store
                     p = a['provisional']
+                    try:
+                        import mark_guard
+                        fine, why = mark_guard.live(cell, a.get('question'), row == 4, flagged)
+                    except Exception as error:   # the guard itself cannot run: the answer does not count
+                        fine, why = False, f'mark guard: it cannot run ({type(error).__name__}: {str(error)[:120]})'
+                    if not fine:
+                        if isinstance(getattr(answers, 'guard', None), dict):
+                            answers.guard[(col, row)] = why
+                        print(f'PROVISIONAL answer {str(p.get("key"))[:12]} for cell {col},{row} REFUSED: {why}. It is not used; the cell is asked as an unknown rune', file=sys.stderr)
+                        continue
                     judge_store.log_use(a['review'], p, a.get('device_class') or 'unknown', f"it names {a['colour']}/{a['state']} for cell {col},{row}")
                     return (f"PROVISIONAL judge answer {p['model']} (confidence {p['confidence']:.2f}, not confirmed by the user) named {a['colour']}/{a['state']} "
                             f"for this cell at {a['time'].astimezone().isoformat(timespec='seconds')}", a['colour'])

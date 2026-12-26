@@ -20,7 +20,32 @@ judge_mode() resolves it for the device that gets the input. The environment var
   judge_policy.py [--class CLASS] [--file FILE]    print the effective policy for a device class
 
 Only the models listed under `models` (each with its own threshold, from the benchmark) may count; an answer of another model never does.
+
+Work order 145 (issue #123): the optional key `sources` holds the entry of a source that is NOT a judge model. The one source is `app`: the word of
+the user about one cell of one frame, given in the phone app (judge_store.make_app_record: who `app`, no model, no confidence). Its entry names the
+device classes, the states and the handling that may count, the scope and the approval of the owner (date and text). The file can only NARROW what the
+code was reviewed for: the states normal and enhanced (the states that rule b of the turn reads, board_answers.OK_STATES), the ordinary handling, the
+scope `cell and board of the answer`. An entry with anything else, or without the approval, is a broken policy (nothing counts, for the judge too).
+Without the entry (or without the key) an answer of the app counts nothing; the judge rules do not change. The class switch `use` and the list
+`models` are for judge answers only: they do not open or close the source `app`.
+
+THE SWITCH `open` of the entry (decision of the commander, 2026-12-25, after the table of work order 136). The entry ships CLOSED (`open: false`, and
+`closed`: one line that says why). A closed entry lets an answer of the app count for NOTHING at the gate, on any device class: it is stored for the
+confirmation of the user on the PC only. Reason: with an answer "normal" from the phone, 4 of the 19 recorded frames that such an answer opens show a rune
+that is not normal (weathered runes, Light under a no-entry sign, a burning glow), and they still got a GO of the check before the touch, because after the answer nothing
+sees a mark that no reader knows. A later order sets `open: true`, after a guard for such marks exists and after the owner has heard the finding. `open`
+must be true or false; a closed entry without its `closed` line is a broken policy. Everything else of the entry (classes, states, handling, scope, the
+approval of the owner as he gave it) is what counts once it is open.
+
+Review 145, round 2. (L2) The line `closed` says that the entry counts for nothing, so it is true only while `open` is false: an entry with `open: true`
+AND the line `closed` says two things and is a broken policy. The order that opens the entry sets `open: true` and DELETES the line `closed`. (L1) A key
+that is written two times in one object of the file (`"open": false, "open": true`) is a broken policy: the JSON reader would take the last one without a
+word. (L3) class_known(): `phone` is also the answer of device_class() when NO device is known, because it is the strict class for the judge. For the
+source `app` the phone is the ONLY class that counts, so there the fallback would be the open side: judge_store.current gives an answer of the app only
+when the class comes from a named device. (M1) A closed entry opens nothing, but a record of the app still STOPS a judge answer that says something else
+about the same rune (judge_store.app_against): that rule does not read this file.
 """
+import datetime
 import argparse
 import json
 import math
@@ -32,6 +57,11 @@ import sys
 POLICY_FILE = Path(__file__).resolve().with_name('judge-policy.json')
 CLASSES = ('fake', 'emulator', 'phone')
 COLOURS = ('water', 'fire', 'wood', 'light', 'dark', 'heart')
+SOURCES = ('app',)                       # the sources that are not a judge model (work order 145)
+SOURCE_KEYS = {'open', 'classes', 'states', 'handling', 'scope', 'approval'}   # each one is necessary
+SOURCE_OPTIONAL = {'closed'}             # the line that says why the entry is closed: necessary while `open` is false, and refused while `open` is true
+SOURCE_STATES = ('normal', 'enhanced')   # the widest list that an entry may name: the states that rule b reads (board_answers.OK_STATES)
+SOURCE_SCOPE = 'cell and board of the answer'   # the one scope that the code has: judge_store.provisional_entries gives such a record to rule b only
 FAKE_ENV = 'TOS_FAKE_SESSION'
 MODE_ENV = 'ASK_USER_JUDGE'
 EMULATOR_SERIAL = re.compile(r'emulator-\d+')
@@ -59,15 +89,41 @@ def device_class(env=None, serial=None):
     return 'emulator' if EMULATOR_SERIAL.fullmatch(serial) else 'phone'
 
 
+def class_known(env=None, serial=None):
+    """True when device_class() has its answer from ONE NAMED device: the fake phone, or a serial that is not empty (SERIAL, else TOS_SERIAL) and that, when
+    both are given, is the same in both. False for "no serial at all" and for two different serials: device_class() says `phone` for them because that is
+    the STRICT class of the judge. For a source that counts ONLY on the phone (the app) the same fallback would be the open side (review 145 L3), so
+    judge_store.current gives an answer of such a source only when this is True. The same arguments as device_class()."""
+    env = os.environ if env is None else env
+    if (env.get(FAKE_ENV) or '').strip() not in ('', '0'):
+        return True
+    tos = (env.get('TOS_SERIAL') or '').strip()
+    if serial is None:
+        return bool(tos)
+    serial = str(serial).strip()
+    return bool(serial) and (not tos or tos == serial)
+
+
+def _one_of_each_key(pairs):
+    """object_pairs_hook of load(): the object as a dict; a key that is there two times is an error (review 145 L1: json.loads takes the LAST value without a
+    word, so `"open": false, "open": true` after a hand edit or a bad merge would read as an open entry)."""
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError(f'the key "{key}" is there two times in one object (only the last one would count)')
+        out[key] = value
+    return out
+
+
 def load(path=None):
     """The validated policy dict. Raises PolicyError for anything unexpected (the callers fail closed)."""
     path = Path(path or POLICY_FILE)
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
+        data = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=_one_of_each_key)
     except (OSError, ValueError) as error:
         raise PolicyError(f'cannot read the judge policy {path.name}: {error}') from error
-    if not isinstance(data, dict) or set(data) - {'version', 'note', 'models', 'classes'} or data.get('version') != 1:
-        raise PolicyError('the judge policy needs version 1 and only the keys version, note, models, classes')
+    if not isinstance(data, dict) or set(data) - {'version', 'note', 'models', 'classes', 'sources'} or data.get('version') != 1:
+        raise PolicyError('the judge policy needs version 1 and only the keys version, note, models, classes, sources')
     models = data.get('models')
     if not isinstance(models, dict) or not models:
         raise PolicyError('the judge policy needs models: {model: threshold}')
@@ -99,12 +155,86 @@ def load(path=None):
             raise PolicyError('class phone: use true needs a non-empty list of states (the states the benchmark shows safe)')
         if name == 'phone' and entry['use'] and entry.get('reader_colour') is not True:
             raise PolicyError('class phone: use true needs reader_colour true (the judge colour must agree with the colour that the reader sees in the cell)')
+    if 'sources' in data:
+        check_sources(data['sources'], q.ORDINARY)
     return data
+
+
+def check_sources(sources, ordinary):
+    """Raise PolicyError unless SOURCES is {} or {'app': entry} with exactly: classes (device classes, not empty), states (not empty, inside SOURCE_STATES),
+    handling (the ordinary handling ORDINARY, nothing else), scope (SOURCE_SCOPE, nothing else), approval {date: YYYY-MM-DD, text: the words of the owner}
+    and the switch `open` (true or false, nothing else). `closed` (a text, one line: why it is closed) is necessary while `open` is false, and must NOT be
+    there while `open` is true (review 145 L2: the line says that the entry counts for nothing; the order that opens the entry deletes it)."""
+    if not isinstance(sources, dict) or set(sources) - set(SOURCES):
+        raise PolicyError(f'sources must be an object with only the sources {", ".join(SOURCES)}')
+    for name, entry in sources.items():
+        if not isinstance(entry, dict) or set(entry) - SOURCE_OPTIONAL != SOURCE_KEYS:
+            raise PolicyError(f'source {name}: the entry needs exactly the keys {", ".join(sorted(SOURCE_KEYS))} (and, while it is closed, {", ".join(SOURCE_OPTIONAL)})')
+        if entry['open'] is not True and entry['open'] is not False:
+            raise PolicyError(f'source {name}: open must be true or false')
+        if 'closed' in entry and (not isinstance(entry['closed'], str) or not entry['closed'].strip() or '\n' in entry['closed']):
+            raise PolicyError(f'source {name}: closed must be one line of text that says why the entry is closed')
+        if entry['open'] is False and 'closed' not in entry:
+            raise PolicyError(f'source {name}: a closed entry (open false) needs the line `closed` that says why')
+        if entry['open'] is True and 'closed' in entry:
+            raise PolicyError(f'source {name}: an open entry (open true) still has the line `closed`, which says that the entry counts for nothing: '
+                              f'the order that opens the entry deletes that line (the file must not say two things)')
+        for key, allowed in (('classes', CLASSES), ('states', SOURCE_STATES)):
+            values = entry[key]
+            if (not isinstance(values, list) or not values or any(not isinstance(v, str) or v not in allowed for v in values)
+                    or len(set(values)) != len(values)):
+                raise PolicyError(f'source {name}: {key} must be a list, not empty, with no repeat, of: {", ".join(allowed)}')
+        if entry['handling'] != ordinary:
+            raise PolicyError(f'source {name}: the handling must be "{ordinary}" (an answer of the {name} never names another handling for the gate)')
+        if entry['scope'] != SOURCE_SCOPE:
+            raise PolicyError(f'source {name}: the scope must be "{SOURCE_SCOPE}" (the code has no wider one)')
+        approval = entry['approval']
+        if (not isinstance(approval, dict) or set(approval) != {'date', 'text'} or not isinstance(approval['date'], str)
+                or not isinstance(approval['text'], str) or not approval['text'].strip()):
+            raise PolicyError(f'source {name}: approval must be {{date, text}}: the day and the words of the owner')
+        try:
+            if datetime.date.fromisoformat(approval['date']).isoformat() != approval['date']:
+                raise ValueError(approval['date'])
+        except ValueError as error:
+            raise PolicyError(f'source {name}: the approval date must be YYYY-MM-DD ({error})') from error
+
+
+def decide_source(answer, policy, klass):
+    """decide() for an ANSWER whose `who` names a source that is not a judge model (work order 145: `app`). (True, '') only when ALL hold: the policy has
+    an entry for the source; the entry is OPEN (`open` is exactly true: a closed entry counts nothing on any device class); the device class KLASS is in its
+    `classes`; the rune type is one of the six colours; the handling is the handling of the entry (the ordinary one); the answer has exactly ONE state and it
+    is in `states` of the entry. No model, no threshold and no confidence are read: the answer is the word of the user. The scope of the entry (the cell and
+    the board of the answer) is kept by judge_store.provisional_entries, not here."""
+    who = answer.get('who')
+    sources = policy.get('sources')
+    entry = sources.get(who) if isinstance(sources, dict) and isinstance(who, str) else None
+    if not isinstance(entry, dict):
+        return False, f'the judge policy has no entry for the source {who}: such an answer is stored for the confirmation of the user and counts nothing'
+    if entry.get('open') is not True:
+        return False, (f'the source {who} is closed in the judge policy ({entry.get("closed") or "no reason given"}): an answer of the {who} is stored for the '
+                       f'confirmation of the user on the PC and counts nothing at the gate, on any device class')
+    if klass not in entry['classes']:
+        return False, f'the judge policy lets an answer of the {who} count only on the device class {", ".join(entry["classes"])}, not on the device class {klass}'
+    if answer.get('base') not in COLOURS:
+        return False, f'an answer of the {who} counts only for a rune of one of the six colours'
+    if answer.get('handling') != entry['handling']:
+        return False, f'an answer of the {who} counts only with the handling "{entry["handling"]}"'
+    import review_queue as q
+    states = answer.get('states')
+    states = q.canonical_states(states) if isinstance(states, (list, tuple)) else []
+    if len(states) != 1 or states[0] not in entry['states']:
+        return False, (f'the state {", ".join(states) or "(none)"} is not one state of the list that may count for an answer of the {who} '
+                       f'({", ".join(entry["states"])})')
+    return True, ''
 
 
 def decide(answer, policy, klass):
     """(True, '') when the provisional ANSWER (a dict: base, states, handling, confidence) may count like a user answer for the
-    device class KLASS; else (False, reason). POLICY is the dict of load()."""
+    device class KLASS; else (False, reason). POLICY is the dict of load(). Work order 145: an answer whose `who` is not a judge (`judge:<model>`, or no
+    `who` at all: the dicts of the judge flow) is decided by its SOURCE entry alone (decide_source); a source without an entry counts nothing."""
+    who = answer.get('who')
+    if who is not None and not (isinstance(who, str) and who.startswith('judge:')):
+        return decide_source(answer, policy, klass)
     entry = policy['classes'].get(klass)
     if not entry or not entry['use']:
         return False, f'the judge policy does not let provisional answers count on a {klass} (the user must answer)'
@@ -201,7 +331,8 @@ def main(argv=None):
         return 1
     entry = policy['classes'][klass]
     print(json.dumps(dict(device_class=klass, models=policy['models'], use=entry['use'], states=entry.get('states'),
-                          mode=entry.get('mode', 'off'), counts=entry['use'])))
+                          mode=entry.get('mode', 'off'), counts=entry['use'],
+                          sources={name: dict(source, counts=source['open'] is True and klass in source['classes']) for name, source in (policy.get('sources') or {}).items()})))
     return 0
 
 

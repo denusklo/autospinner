@@ -2,12 +2,16 @@ package dev.autospinner.client.session
 
 import dev.autospinner.client.net.Bridge
 import dev.autospinner.client.net.Device
+import dev.autospinner.client.net.Fields
 import dev.autospinner.client.net.Format
 import dev.autospinner.client.net.Frame
+import dev.autospinner.client.net.Json
 import dev.autospinner.client.net.Server
 import dev.autospinner.client.net.Settings
 import dev.autospinner.client.net.TouchEvent
 import dev.autospinner.client.net.WaveStep
+import dev.autospinner.client.ui.Form
+import dev.autospinner.client.ui.Presenter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -29,12 +33,10 @@ class LiveServiceTest {
     private fun live(pictures: List<String>, user: (View, Int) -> Tap?): Run {
         val dir = System.getenv("BRIDGE_LIVE")
         assumeTrue("BRIDGE_LIVE is not set", dir != null)
+        assumeTrue("BRIDGE_LIVE has the recorded moves of a run folder, not the made-up pictures", File(dir, "before.raw").isFile)
         val (port, token) = File(dir, "service.txt").readLines()
         val screens = pictures.map { File(dir, "$it.raw").readBytes() }
-        val clock = object : Clock {
-            override fun now() = System.nanoTime() / 1_000_000
-            override fun sleep(ms: Long) = Thread.sleep(ms)
-        }
+        val clock = Real
         var captures = 0
         var plays = 0
         val device = Device(true, true, "1080x2340")
@@ -71,6 +73,114 @@ class LiveServiceTest {
         return Run(views, plays)
     }
 
+    private object Real : Clock {
+        override fun now() = System.nanoTime() / 1_000_000
+        override fun sleep(ms: Long) = Thread.sleep(ms)
+    }
+
+    /**
+     * Work order 137: each recorded move of DIR/moves.txt (`record_answers.py --live DIR --recorded RUN MOVE...`: the real frames of a run folder, and the real service with its real clock, its real
+     * search and its real text reader) as ONE auto-wave session of the app, with the keys of the bar only: Start, Auto, the question about the enemy icon, "No rule", Auto.
+     * The screen is the recorded one. Before the first touch: the planning frame for each plan, and for each live picture the capture before the touch, then the planning frame again, and so on.
+     * After the touch: the captures of the still screen after the move, one after the other. A capture that is used again gets another first pixel (a corner of the HUD that no reader uses), as in
+     * bridge/auto_stops.py: the service takes no picture twice. The touch itself is not played: the finger waits the time of the list. A second GO ends the turn, and its touch is "not sent": no
+     * recording shows what that path would do.
+     * One row for each move goes to the output and to DIR/table.txt: how many live pictures the first turn took, where auto ended, with which code, and what the bar says there.
+     */
+    @Test
+    fun `the recorded moves of a run folder - where each turn of auto ends, and with which text`() {
+        val dir = System.getenv("BRIDGE_LIVE")
+        assumeTrue("BRIDGE_LIVE is not set", dir != null)
+        val list = File(dir, "moves.txt")
+        assumeTrue("BRIDGE_LIVE has no recorded moves", list.isFile)
+        val (port, token) = File(dir, "service.txt").readLines()
+        val table = File(dir, "table.txt")
+        for (move in list.readLines().filter(String::isNotBlank)) {
+            val row = "$move | " + recorded(File(dir, move), Server("127.0.0.1", port.toInt(), token))
+            println(row)
+            table.appendText(row + "\n")
+        }
+    }
+
+    private fun recorded(folder: File, server: Server): String {
+        val fields = Fields.of(Json.parse(File(folder, "settings.json").readText()), "settings")
+        val settings = Settings(team = fields.textOrNull("team"), flags = fields.fields("flags").all(), arena = fields.flagOrNull("arena") ?: false, speed = "fast")
+        fun shots(kind: String) = List(fields.int(kind)) { File(folder, "$kind-$it.raw") }
+        val before = shots("before")
+        val after = shots("after")
+        val uses = HashMap<File, Int>()
+        val views = ArrayList<View>()
+        val live = ArrayList<Int>() // for each turn: its live pictures
+        var plays = 0
+        var lives = 0
+        var afters = 0
+        var second = false
+        val device = Device(true, true, "1080x2340")
+        val frames = object : FrameSource {
+            override fun capture(): Frame {
+                val checking = views.last().phase == Phase.CHECKING
+                val file = when {
+                    plays > 0 -> after[afters++ % after.size]
+                    checking -> listOf(before[1], before[0])[lives % 2] // the capture before the touch, then the planning frame again
+                    else -> before[0]
+                }
+                if (checking) {
+                    lives++
+                    live[live.size - 1]++
+                }
+                val taken = Real.now()
+                val bytes = file.readBytes()
+                val used = uses.merge(file, 1, Int::plus)!! - 1
+                bytes[0] = (bytes[0].toInt() xor used).toByte()
+                return Frame(bytes, taken, device, Format.RECORDER)
+            }
+
+            override fun device() = device
+        }
+        val player = object : TouchPlayer {
+            override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played {
+                val down = Real.now()
+                if (down > downBeforeMs) return Played.NotSent("late")
+                if (plays > 0) {
+                    second = true
+                    return Played.NotSent("the recorded turn ends at its second GO")
+                }
+                Real.sleep(events.last().ms.toLong())
+                plays++
+                return Played.Sent(down, Real.now())
+            }
+        }
+        var autos = 0
+        var answered = false
+        var end: View? = null
+        val presenter = Presenter(Real)
+        val bars = ArrayList<String>()
+        lateinit var turns: Turns
+        turns = Turns(Bridge(server), frames, player, Real) { v ->
+            if (v.phase == Phase.CHECKING && views.lastOrNull()?.phase != Phase.CHECKING) live += 0
+            views += v
+            bars += presenter.bar(v, Form(noTouch = false)).status
+            println("    ${v.phase} auto=${v.auto} ${v.code ?: ""} ${v.text}")
+            if (v.phase in Rig.WAITING) {
+                val tap = when {
+                    views.size == 1 -> Tap.Start(settings)
+                    v.phase == Phase.IDLE && v.code == null && autos == 0 -> Tap.Auto.also { autos = 1 }
+                    v.phase == Phase.IDLE && v.code == "enemy_rule" && v.read != null && !answered -> Tap.Enemy
+                    v.phase == Phase.ASKING && v.read != null && !answered -> Tap.Yes.also { answered = true }
+                    v.phase == Phase.IDLE && v.code == null && answered && autos == 1 -> Tap.Auto.also { autos = 2 }
+                    else -> null
+                }
+                if (tap == null && end == null) end = v
+                turns.tap(tap ?: Tap.End)
+            }
+        }
+        turns.run()
+        val last = end!!
+        val bar = bars[views.indexOf(last)]
+        val where = if (second) "goes on: the second GO came" else "${last.phase} [${last.code ?: "-"}] ${last.text.take(160)}"
+        return "live pictures ${live.joinToString("+")} | touches $plays | $where | bar: ${if (second) "-" else bar}"
+    }
+
     @Test
     fun `an auto wave of two moves until the wave changes`() {
         val run = live(listOf("before", "after", "wave2")) { v, plays ->
@@ -83,7 +193,8 @@ class LiveServiceTest {
         }
         assertEquals(2, run.plays)
         assertEquals(Phase.CHANGED, run.last.phase)
-        assertTrue(run.views.none { it.code != null })
+        assertEquals("no refusal and no fault: the one code is the one of the stop at the wave change (`auto.code`)", listOf("wave_changed"), run.views.mapNotNull { it.code })
+        assertEquals("The wave changed. Read the enemy, then tap Next wave.", run.last.said)
         assertTrue("another wave: the word about the enemy is gone", run.last.dropped)
     }
 
@@ -99,7 +210,7 @@ class LiveServiceTest {
             }
         }
         assertEquals(2, run.plays)
-        assertEquals(listOf("enemy_rule", "enemy_rule"), run.views.mapNotNull { it.code })
+        assertEquals(listOf("enemy_rule", "wave_changed", "enemy_rule"), run.views.mapNotNull { it.code })
         assertEquals(1, run.views.count { it.text == "Wave 1. Enemy read: no rule" })
         assertEquals(listOf(Phase.IDLE, 2, "unknown"), listOf(run.last.phase, run.last.wave, run.last.read?.iconRead))
     }

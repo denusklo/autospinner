@@ -103,7 +103,9 @@ class BridgeTest {
 
     @Test
     fun `every recorded answer is read`() {
-        val names = listOf("preview", "auto", "auto_bar_ended", "auto_bar_unreadable", "auto_board_same", "auto_text", "auto_refused", "board_changed", "too_old", "not_sent", "uncertain", "full_bar", "no_alternative", "marks", "arena", "enemy_read", "enemy_offer", "enemy_stop_icon", "enemy_text", "enemy_text_icon")
+        val names = listOf("preview", "auto", "auto_bar_ended", "auto_bar_unreadable", "auto_board_same", "auto_text", "auto_refused", "board_changed", "too_old", "not_sent", "uncertain", "full_bar", "no_alternative", "marks", "arena", "enemy_read", "enemy_offer", "enemy_stop_icon", "enemy_text", "enemy_text_icon",
+            "enemy_bar_ended", "enemy_bar_unknown", "enemy_not_same", "enemy_kept", "auto_again", "auto_again_end", "auto_again_slow", "first_live",
+        )
         for (row in names.flatMap(::recorded)) {
             val a = row.fields
             if (a.has("refused")) continue
@@ -252,6 +254,72 @@ class BridgeTest {
         val row = recorded("enemy_offer").first { it.call == "session/wave" }
         FakeService { _, _ -> Act.Answer(200, row.answer) }.use { assertEquals(mapOf("--total-combos" to "5+"), it.bridge().wave(WaveStep(false), "preview", null).flags) }
         for ((old, new) in listOf("\"flags\": {" to "\"x\": {", "\"5+\"" to "5", "{\"--total-combos\": \"5+\"}" to "null")) assertEquals(new, "broken_answer", fault(Act.Answer(200, row.replace(old, new).answer)) { it.wave(WaveStep(false), "preview", null) }.code)
+    }
+
+    // ---- the short texts of the answers, the wish for another capture, the kind without a live proof (work order 137)
+
+    private val looks = "Something is in front of an enemy HP bar. Looking again."
+    private val maybe = "The enemy may be another one. Look at the game."
+    private val notSame = """{"go":false,"refused":{"code":"wave_not_same","phone":"$maybe","text":"the enemy is not surely the one of the last frame","cells":[],"again":"fresh_frame"},""" +
+        """"auto":{"may_continue":false,"reason":"confirm was refused: wave_not_same","code":"wave_not_same","phone":"$maybe"},"again":{"code":"bar_hidden","phone":"$looks","after_ms":400,"try":1,"of":5}}"""
+
+    private fun String.with(old: String, new: String) = replace(old, new).also { check(it != this) { "`$old` is not in the answer" } }
+
+    @Test
+    fun `a refusal brings the short text of the service, and its wish for another capture when it has one`() {
+        val f = fault(Act.Answer(200, notSame), call = ::confirm)
+        assertEquals(listOf(Fault.Kind.REFUSED, "wave_not_same", "fresh_frame", maybe, Again("bar_hidden", looks, 400, 1, 5)), listOf(f.kind, f.code, f.again, f.phone, f.retry))
+        val plain = fault(Act.Answer(200, """{"refused":{"code":"x","text":"no","cells":[],"again":"look"}}"""), call = ::confirm)
+        assertEquals("an answer without them, as before work order 130", listOf(null, null), listOf(plain.phone, plain.retry))
+        // the short text is one line for the bar: no line feed, no empty text, and never longer than the bar can show
+        fun phone(text: String) = fault(Act.Answer(200, notSame.with("\"phone\":\"$maybe\",\"text\"", "\"phone\":$text,\"text\"")), call = ::confirm)
+        assertEquals("Two lines", phone("\"Two\\n lines \"").phone)
+        assertNull(phone("\"  \"").phone)
+        assertNull(phone("null").phone)
+        assertEquals(listOf(120, true), phone("\"${"x".repeat(500)}\"").phone!!.let { listOf(it.length, it.endsWith("\u2026")) })
+        assertEquals("broken_answer", phone("7").code)
+        // Review 137, L4: a character that shows nothing is no text (control and format characters, each separator, half of a pair). A row of them is ONE blank, and a text of them only is no
+        // text: then the bar has the text of the app for the code, not an empty line in its place
+        assertEquals("A B C D E", phone("\"A\\u0000B\\u2028C\\u0085\\u202eD\\u200b\\u00a0E\"").phone)
+        for (nothing in listOf("\\u0000\\u0007", "\\u200b\\u202e\\ufeff", "\\u2028\\u2029\\u0085\\u00a0", "\\ud800", " \\t\\u200d ")) assertNull(nothing, phone("\"$nothing\"").phone)
+        assertEquals("a sign of two halves is a sign", "ok \ud83d\ude00", phone("\"ok \\ud83d\\ude00\"").phone)
+        assertEquals("the cut never leaves half of it", "x".repeat(118) + "\u2026", phone("\"${"x".repeat(118)}\\ud83d\\ude00yyy\"").phone)
+        // a wish that is not as the protocol says is no wish and no refusal: nobody knows what the service means
+        for ((old, new) in listOf(
+            "\"after_ms\":400" to "\"after_ms\":-1", "\"after_ms\":400" to "\"after_ms\":5001", "\"after_ms\":400" to "\"after_ms\":\"400\"", "\"after_ms\":400," to "", "\"try\":1," to "", "\"try\":1" to "\"try\":0",
+            ",\"of\":5" to "", "\"of\":5" to "\"of\":0", "\"code\":\"bar_hidden\"," to "", "\"code\":\"bar_hidden\"" to "\"code\":\"Bar hidden\"", "\"again\":{" to "\"again\":[],\"x\":{",
+        )) assertEquals(old + new, "broken_answer", fault(Act.Answer(200, notSame.with(old, new)), call = ::confirm).code)
+    }
+
+    @Test
+    fun `a result that waits says why, and the stop of auto has its code and its short text`() {
+        fun judged(text: String) = Answers.judged(Fields.of(Json.parse(text), "answer"))
+        val waits = """{"wave":"unknown","sub_wave":"unknown","settled":false,"board_changed":null,"why":["the enemy is not clear"],"again_ms":400,""" +
+            """"again":{"code":"bar_hidden","phone":"$looks","after_ms":400,"try":1,"of":3},"auto":{"may_continue":false,"reason":"the enemy is not clear: send another frame","code":"bar_hidden","phone":"$looks"}}"""
+        val said = judged(waits)
+        assertEquals(listOf(400, Again("bar_hidden", looks, 400, 1, 3), Auto(false, "the enemy is not clear: send another frame", "bar_hidden", looks)), listOf(said.againMs, said.again, said.auto))
+        val moves = judged(waits.with("\"code\":\"bar_hidden\",\"phone\":\"$looks\",\"after_ms\":400,\"try\":1,\"of\":3", "\"code\":\"board_moves\",\"phone\":\"The board still moves.\",\"after_ms\":1050"))
+        assertEquals("a board that still moves has no number of tries", Again("board_moves", "The board still moves.", 1050, null, null), moves.again)
+        assertNull("a service that does not say why", judged(waits.with("\"again\":{", "\"x\":{")).again)
+        val full = "The enemy HP bar is still full. Did the move do damage? Look at the game."
+        val stopped = judged("""{"wave":"same","sub_wave":"unknown","settled":true,"board_changed":true,"why":["x"],"auto":{"may_continue":false,"reason":"the enemy HP bar is unknown: x","code":"no_damage","phone":"$full"}}""")
+        assertEquals(listOf(null, Auto(false, "the enemy HP bar is unknown: x", "no_damage", full)), listOf(stopped.again, stopped.auto))
+        // a code that is no code is no code: the app then decides as for a stop without one
+        val odd = judged("""{"wave":"same","sub_wave":"same","settled":true,"why":[],"auto":{"may_continue":false,"reason":"x","code":"The team HP is low"}}""")
+        assertEquals(Auto(false, "x", null, null), odd.auto)
+        assertEquals("as before work order 130", Auto(true, null), judged("""{"wave":"same","sub_wave":"same","settled":true,"why":[],"auto":{"may_continue":true,"reason":null}}""").auto)
+    }
+
+    @Test
+    fun `a plan names the kind of board that no live wave has proven, and a wish for more pictures has its short text`() {
+        fun kind(value: String) = Answers.plan(plan.replace("\"auto\": null", "\"first_live_kind\": $value, \"auto\": null").fields, "f0")
+        assertEquals(listOf("sticky+lock_glow", "First live use (sticky+lock_glow): look at the path before Go"), kind("\"sticky+lock_glow\"").let { listOf(it.firstLiveKind, it.caution) })
+        assertEquals("glass_under_go_end", kind("\"glass_under_go_end\"").firstLiveKind)
+        assertEquals(listOf(null, null), Answers.plan(plan.fields, "f0").let { listOf(it.firstLiveKind, it.caution) })
+        for (bad in listOf("\"\"", "\"Sticky runes\"", "\"sticky+\"", "\"+sticky\"", "7", "[\"sticky\"]", "true")) assertThrows(bad, Broken::class.java) { kind(bad) }
+        val need = Answers.need(Fields.of(Json.parse("""{"need":{"frames":3,"gap_ms":400,"code":"bar_hidden","phone":"$looks","why":"x"},"auto":null}"""), "answer"))!!
+        assertEquals(listOf(3, 400, looks), listOf(need.frames, need.gapMs, need.phone))
+        assertNull(Answers.need(Fields.of(Json.parse(recorded("marks")[1].answer), "answer"))!!.phone)
     }
 
     @Test

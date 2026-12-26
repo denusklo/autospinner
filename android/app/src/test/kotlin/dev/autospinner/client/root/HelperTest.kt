@@ -4,6 +4,7 @@ import dev.autospinner.client.net.Device
 import dev.autospinner.client.net.Format
 import dev.autospinner.client.net.TouchEvent
 import dev.autospinner.client.session.Played
+import dev.autospinner.client.ui.HelperFactory
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -124,8 +125,22 @@ class HelperTest {
             val last = plan.events[plan.events.size - 2]
             assertEquals(plan.events.map { if (it.kind == 'u') TouchEvent(it.ms, 'u', last.x, last.y) else it }, finger.touches.map { TouchEvent(((it.atNs - begin) / 1_000_000).toInt(), it.kind, it.x, it.y) })
             assertEquals(begin / 1_000_000 to plan.ms.toLong(), played.downMs to played.upMs - played.downMs)
-            assertEquals(Timing(played.downMs, played.upMs, plan.ms.toLong(), plan.ms * 1_000L, 0, 0, 8_000), helper.lastTiming)
+            assertEquals(Timing(played.downMs, played.upMs, plan.ms.toLong(), plan.ms * 1_000L, 0, 0, 8_000, 8_000), helper.lastTiming)
         }
+    }
+
+    @Test
+    fun `the hand of the app has the times of the last touch of this helper, and none after a touch that was not played`() {
+        // work order 137: `ui/Moves` writes them to the log for each game move
+        val helper = start(real())
+        val hand = HelperFactory.hand(helper)
+        assertNull(hand.timing())
+        assertTrue(hand.player.play(list, Long.MAX_VALUE) is Played.Sent)
+        val times = hand.timing()!!
+        assertEquals(helper.lastTiming, times)
+        assertEquals(listOf(list.last().ms.toLong(), 8_000L), listOf(times.plannedMs, times.moveGapUs))
+        assertTrue(hand.player.play(list, 0) is Played.NotSent) // too late for the DOWN
+        assertNull("the numbers of an older touch are gone", hand.timing())
     }
 
     @Test
@@ -363,7 +378,8 @@ class HelperTest {
     @Test
     fun `after the list has gone out every broken answer is uncertain, never not sent`() {
         val broken = listOf(
-            "sent", "sent 1 2", "sent a b c d e f g", "sent 5 105 100 100000 0 0", "sent 5 105 100 100000 0 0 8000 1", "sent -5 105 100 100000 0 0 8000", "sent +5 105 100 100000 0 0 8000", "sent 5 105 100 100000 0 0 99999999999999999999",
+            "sent", "sent 1 2", "sent a b c d e f g h", "sent 5 105 100 100000 0 0 8000", "sent 5 105 100 100000 0 0 8000 8000 1", "sent -5 105 100 100000 0 0 8000 8000", "sent +5 105 100 100000 0 0 8000 8000",
+            "sent 5 105 100 100000 0 0 8000 99999999999999999999", // seven numbers: the line of a helper from before work order 137 (the smallest gap before a MOVE is the eighth)
             "done", "frame recorder true true x", "fault the finger", "", "late", "late 5 105 100",
         )
         for (answer in broken) {
@@ -372,8 +388,8 @@ class HelperTest {
         }
         // The app asks the rule of the times itself: `sent` with times that are late is not sent, and `late` is never sent.
         fun said(answer: String) = start(says("${Loop.HELLO} 0", WHERE, answer)).play(list, Long.MAX_VALUE)
-        assertEquals(5L to 105L, (said("sent 5 105 100 100000 0 0 8000") as Played.Sent).let { it.downMs to it.upMs })
-        for (late in listOf("sent 5 105 100 100000 8001 0 8000", "sent 5 114 100 108001 0 0 8000", "sent 5 4856 4850 4850001 0 0 8000", "sent 5 4856 4850 4850000 0 0 8000", "late 5 105 100 100000 0 0 8000", "late 5 105 100 100000 9000 0 8000"))
+        assertEquals(5L to 105L, (said("sent 5 105 100 100000 0 0 8000 8000") as Played.Sent).let { it.downMs to it.upMs })
+        for (late in listOf("sent 5 105 100 100000 8001 0 8000 8000", "sent 5 114 100 108001 0 0 8000 8000", "sent 5 4856 4850 4850001 0 0 8000 8000", "sent 5 4856 4850 4850000 0 0 8000 8000", "late 5 105 100 100000 0 0 8000 8000", "late 5 105 100 100000 9000 0 8000 8000"))
             assertTrue(late, (said(late) as Played.Uncertain).why.startsWith("late: "))
     }
 

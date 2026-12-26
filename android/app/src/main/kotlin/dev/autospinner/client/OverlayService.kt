@@ -15,6 +15,7 @@ import dev.autospinner.client.ui.Client
 import dev.autospinner.client.ui.Fingers
 import dev.autospinner.client.ui.HelperFactory
 import dev.autospinner.client.ui.Helpers
+import dev.autospinner.client.ui.Moves
 import dev.autospinner.client.ui.Overlay
 import dev.autospinner.client.ui.Store
 import kotlin.concurrent.thread
@@ -35,7 +36,7 @@ class OverlayService : Service() {
         lateinit var c: Client
         val fingers = Fingers(PhoneClock)
         val o = Overlay(this, fingers, onTap = { c.tap(it) }, onSpeed = { c.speed()?.let { fast -> store.write(store.read().withSpeed(fast)) } })
-        c = Client(Bridge(form.server()), form, o, Helpers { HelperFactory.open(applicationInfo.sourceDir) }, PhoneClock, fingers) { Log.i("autospinner", it) }
+        c = Client(Bridge(form.server()), form, o, Helpers { HelperFactory.open(applicationInfo.sourceDir) }, PhoneClock, fingers) { Log.i("autospinner", it); Moves.keep({ filesDir }, it, PhoneClock) }
         client = c
         overlay = o
         running = true
@@ -67,7 +68,8 @@ class OverlayService : Service() {
     }
 
     companion object {
-        /** Main thread. */
+        /** Written on the main thread. The guard of the test screen reads it on its worker thread. */
+        @Volatile
         var running = false
             private set
     }

@@ -93,6 +93,16 @@ class Recorded(unittest.TestCase):
                 self.assertGreater(count, 300)
                 self.assertIsNone(first)
 
+    def test_the_rules_of_a_wave_by_session_rules_give_the_path_of_the_session_start(self):
+        """Work order 154: recorded sends with typed flags that are choices of the app. The flags come with `session/start` (the way of before), or with `session/rules` after a plain
+        start: the same board, the same path, and the solver got the same rules. The whole table is `python bridge/replay_client.py --rules`."""
+        for name in ('arena-1209/t2', 'yz-1217/w1f'):   # a combo target in the arena (the read step comes after the rules); a shield rule on a board with glass shields
+            with self.subTest(name):
+                self.assertIsNotNone(replay_client.rules_of(self.cases[name][2]), name)
+                row, = replay_client.by_rules(self.app, [self.cases[name]])
+                self.assertEqual((row['start']['code'], row['same'], row['rules']['said']), ('plan', True, row['flags']), row)
+        self.assertIsNone(replay_client.rules_of(self.cases['relic-run/w3c'][2]))   # `--first-combos=max` is no choice of the app: not in this table
+
     def test_the_live_frame_of_another_send(self):
         _, folder, turn = self.cases['arena-1209/t2']
         _, _, other = self.cases['arena-1209/t3']

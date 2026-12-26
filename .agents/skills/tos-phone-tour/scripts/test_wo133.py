@@ -7,6 +7,7 @@ local recordings (TOS_SHOTS) with the OCR rows that the real model gave (fixture
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -53,6 +54,16 @@ LIT, DIM = key('a capture of the tools'), key('a skill dialog')
 
 def scan(frame, *rows):
     return turn.scan(frame, reader(*rows))
+
+
+def judge(frame, *rows):
+    """(the word of STATUS, the answer or the stop of the fast loop, the scan) of typed OCR rows."""
+    data = scan(frame, *rows)
+    try:
+        loop = turn.hud_state(data, Floor)
+    except turn.Stop as stop:
+        loop = str(stop).split(':')[0]
+    return status.screen_state(data), loop, data
 
 
 class ThePicture(unittest.TestCase):
@@ -105,13 +116,7 @@ class ThePicture(unittest.TestCase):
 
 class TheScreen(unittest.TestCase):
     """turn.scan, status.screen_state and turn.hud_state from typed OCR rows."""
-    def judge(self, frame, *rows):
-        data = scan(frame, *rows)
-        try:
-            loop = turn.hud_state(data, Floor)
-        except turn.Stop as stop:
-            loop = str(stop).split(':')[0]
-        return status.screen_state(data), loop, data
+    judge = staticmethod(judge)
 
     def test_the_lit_key_is_the_battle_screen(self):
         for text, score in (('離開预', .832), ('離開预', .76), ('離開预覺', .67), ('離開預覽', .99)):
@@ -199,6 +204,52 @@ class TheScreen(unittest.TestCase):
         data = scan(np.zeros((1170, 540, 3), np.uint8), HP)
         del data['preview']
         self.assertEqual((status.screen_state(data), turn.hud_state(data, Floor)), ('battle', 'battle'))
+
+
+class TheCount(unittest.TestCase):
+    """Work order 144 (issue #116): a row of a dialog can hold a count of the account. The refill offer (relic9/s1b.png) says how many Magic Stones are left after it. The file holds NEUTRAL there, the builder
+    writes it by itself, and the decision reads the words, the score and the place of the row, never the number. A count meets the sentence at run time only. It is one of MADE_UP of
+    docs/shared-harness/test_privacy.py (numbers that no local recording has; its class MadeUpNumbers reads this class), or a test takes every count of one to three digits, or a part of them in equal steps."""
+    FRAME, ROW, SEEN = 'relic9/s1b.png', '使用後將剩餘{}粒魔法石', (.959, 614, 1042)   # the score and the place that OCR gave
+    COUNTS, FULL_WIDTH = ('98207', '98,207', '982,407,915'), {0x30 + n: 0xFF10 + n for n in range(10)}   # made up. The digits as a full-width font has them
+
+    def test_every_number_of_the_file_is_neutral_or_a_constant_of_the_game(self):
+        self.assertIn([self.ROW.format(fixtures.NEUTRAL), *self.SEEN], ROWS[self.FRAME])
+        numbers = {text for rows in ROWS.values() for text, *_ in rows if re.search(r'\d', text) and not re.fullmatch(r'\d{1,4}/1000', text)}   # N/1000: the team HP
+        self.assertEqual(numbers, {*fixtures.CONSTANTS, self.ROW.format(fixtures.NEUTRAL)})
+
+    def test_the_row_is_a_refill_offer_with_any_count(self):
+        """With the other rows of the dialog, and alone over a readable HP number (then nothing else on the screen says dialog): the same words, the same warning, the same stop."""
+        plain, others = np.zeros((1170, 540, 3), np.uint8), [tuple(row) for row in ROWS[self.FRAME] if row[0] != self.ROW.format(fixtures.NEUTRAL)]
+        self.assertEqual(len(others), 3)
+        self.assertEqual(judge(plain, HP)[:2], ('battle', 'battle'))
+        for count in (fixtures.NEUTRAL, *self.COUNTS, *range(0, 1000, 37), '', 'l'):   # '', l: OCR lost the digit or read a letter
+            text = self.ROW.format(count)
+            for rows, warnings in (([(text, *self.SEEN), HP], [text]), ([others[0], (text, *self.SEEN), *others[1:]], [others[0][0], text])):
+                state, loop, data = judge(plain, *rows)
+                self.assertEqual((state, loop, data['warnings']), ('dialog', 'warning_or_unreadable_scan', warnings), 'the neutral count' if count == fixtures.NEUTRAL else 'another count')
+
+    def test_the_builder_writes_the_neutral_count_by_itself(self):
+        """make_wo133_fixtures.decision_rows is the only way of a row into the file: whatever count OCR reads, in the recorded sentence or in one that nobody recorded yet."""
+        for read in (self.ROW, '使用后将剩余{}粒魔法石', '使用後将剩馀{}粒魔法石', '現有魔法石：{}', '{}粒魔法石', '獲贈{}粒魔法石', '背包上限已滿 {}', '分解 ({})', '確定購買 {}'):
+            for count in (*self.COUNTS, *range(0, 1000, 1 if read == self.ROW else 37), self.COUNTS[0].translate(self.FULL_WIDTH)):
+                if read.format(count) not in fixtures.CONSTANTS:   # 獲贈 and the one stone of the reward: a number of the game
+                    self.assertEqual(fixtures.decision_rows([(read.format(count), .9594, 613.6, 1042.3)]), [[read.format(fixtures.NEUTRAL), *self.SEEN]], read)
+        for count in (*(f' {n} ' for n in range(0, 1000, 37)), 'l', 'IO'):   # between 剩餘 and 粒 also what is no digit
+            self.assertEqual(fixtures.decision_rows([(self.ROW.format(count), .9594, 613.6, 1042.3)]), [[self.ROW.format(fixtures.NEUTRAL), *self.SEEN]])
+        both = '背包上限已滿 {0}/{0}'
+        self.assertEqual(fixtures.decision_rows([(both.format(self.COUNTS[0]), .9, 540, 700)]), [[both.format(fixtures.NEUTRAL), .9, 540, 700]])
+
+    def test_the_builder_keeps_the_constants_and_every_word(self):
+        for text in (*fixtures.CONSTANTS, '以 1 粒魔法石完全回復體力', '確定', '背包上限已滿', '離開預', 'Battle'):
+            self.assertEqual(fixtures.decision_rows([(text, .9, 540, 700)]), [[text, .9, 540, 700]])
+        words = '剩餘魔法石 {} 粒'   # a word between 剩餘 and the count stays: the decision reads it
+        self.assertEqual(fixtures.decision_rows([(words.format(self.COUNTS[0]), .9, 540, 700)]), [[words.format(fixtures.NEUTRAL), .9, 540, 700]])
+
+    def test_a_rebuild_changes_no_row(self):
+        """The builder gives each row of the file back as it stands there."""
+        for name, rows in ROWS.items():
+            self.assertEqual(fixtures.decision_rows(rows), rows, name)
 
 
 class TheStatusLine(unittest.TestCase):

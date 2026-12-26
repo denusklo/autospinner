@@ -1,8 +1,8 @@
 package dev.autospinner.client.ui
 
 /**
- * The short texts of the service for its refusals, by code: the table `PHONE` of bridge/core.py. The service also sends them (`refused.phone`), but the client in `net/` keeps only `text`, which names
- * commands of the PC. When `net/` gives the short text, delete this file. `PresenterTest` compares the two tables ("the short texts are those of the service").
+ * The short texts of the service for its refusals, by code: the table `PHONE` of bridge/core.py. The service sends its text with each answer (`refused.phone`), and the bar shows THAT text
+ * (`View.said`, work order 137). This table is only for an answer that came without one. `PresenterTest` compares the two tables ("the short texts are those of the service").
  */
 object Words {
     /** Null for a reason of the app itself, or one that this table does not know. */

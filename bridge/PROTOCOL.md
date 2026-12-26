@@ -1,6 +1,6 @@
 # The protocol of the bridge (version 1)
 
-HTTP/1.1, one connection that stays open. Each call is `POST /v1/NAME` with the header `X-Bridge-Token`. The code is `server.py` (transport) and `core.py` (meaning).
+HTTP/1.1, one connection that stays open. Each call is `POST /v1/NAME` with the header `X-Bridge-Token` (two calls have no body and are `GET`: `health` and `options`). The code is `server.py` (transport) and `core.py` (meaning).
 
 ## The body
 
@@ -73,6 +73,43 @@ The service unpacks at most one frame, applies the base and compares the SHA-256
 
 After a move the board is new, so a difference saves little. `packed` without a base is almost as good there.
 
+### What the app sends (work order 147)
+
+Until work order 147 the app sent every frame whole: 1,895,400 bytes for each plan, each confirm and each result frame. Now `net/Packing.kt` packs each frame of the recorder (zlib, level 1), as a difference when the service surely has a base. The protocol did not change: the service of work order 122 reads these frames, and the service of today reads the whole frames of an older app.
+
+**The rule of the app for a base.** The service gives one ID to each frame that it tries to read, and `frame_ids` names them. The app takes a frame as a **sure** base only from an answer with the status 200 and without a refusal that names its ID (a refusal can come before or after the service read the frame). It uses the newest such frame, and only while fewer than 4 IDs came after it. A difference that is larger than 800 KB is compared with the frame packed alone, and the smaller one goes. A frame that is not `recorder` with 1,895,400 bytes goes as it is.
+
+**A request without an answer (round 2 of work order 147).** On a weak line this is the usual end of a Go: the request leaves the phone, and no answer comes in time (a timeout, a dead connection, Stop). The service read each frame of that request, or some, or none. The app does this:
+
+- The sure bases stay. Each frame of the request counts as one ID, which can only end a base early. So the plan after a Go without an answer is a difference to the planning frame of that Go, not 1.1 MB again.
+- The frames of the request are bases that are **not sure**, with the IDs that they have when the service read them. Only when the app knew the last ID of the service before that request: after a second request without an answer in a row it does not, and a base with a wrong ID is always refused.
+- A frame that is not sure is named only when no sure frame is left (the first plan of a session got no answer, or 4 IDs were counted). When the guess is wrong, the service answers `base_gone` (it never had the frame) or `bad_frame` (it gave that ID to another frame: the SHA-256 of the whole frame does not fit). No frame is read then. After these two codes nothing is a base, sure or not, and the next capture goes packed alone. The app sends no request again by itself, and never the same capture: the next frame is the next capture of `Turns`, at the next tap or at the next wish of the service.
+- **No guess where the answer says what happened.** A refused request gives no base, sure or not (also when the service kept the frame: the protocol does not say so). After an answer that is not usable (another status, also the 400 of a session that is gone; a text that is no answer) nothing is a base. A request that got no connection never left the phone: nothing changes.
+
+| After a request without an answer (`wire_table.py --lost`, `--lost-session`) | Next plan, round 1 | Next plan, now |
+|---|---|---|
+| a Go without an answer on the 27 moves of the app (2026-12-25), the confirm lost in four ways, through the real service: 27 of 27 next plans say the same with both rules | 1,085 KB median, 1,130 KB largest (packed alone) | 75 KB median, 142 KB largest (difference to the planning frame) |
+| the same on the 370 recorded sends of the PC tools (the bytes only, `--lost-sizes`) | 1,143 KB median, 1,293 KB largest | 151 KB median, 490 KB at 90 %, 779 KB largest |
+| the session of 18:26 (hotspot, relay) played again: 3 plans after a Go without an answer | 1,129, 1,124 and 1,130 KB | 107, 89 and 86 KB |
+| the hotspot part of the session of 16:58 played again: 3 plans after a plan or a Go without an answer | 1,130, 1,126 and 1,130 KB | 123, 67 and 121 KB |
+
+In these two sessions 8 requests got no answer at the app (7 confirms and 1 plan). The service had read the frame of 6 of them. One request never came whole, and one came behind the `not_sent` of the app in auto-wave and was refused before the service read its frame. A rule that names the newest frame first, sure or not, had 2 wrong guesses in 6 plans, each with a refusal and 1.1 MB after it; the rule above made no guess there, because a sure frame was left each time.
+
+The frames of several requests are never the base of each other inside one request: the service unpacks all frames of a request before it reads the first one.
+
+| Bytes of the body, order 147 (`wire_table.py --sends`; before: 1,895 KB for each frame) | Sends | Median | 90 % | Largest |
+|---|---|---|---|---|
+| planning frame, the first of a session (packed alone): the 27 moves of the app itself, 2026-12-25 | 27 | 1,085 KB | 1,128 KB | 1,130 KB |
+| live frame of a confirm (difference to the planning frame): the same 27 moves | 27 | 75 KB | 120 KB | 142 KB |
+| live frame of a confirm: the 370 recorded sends of the PC tools (other stages, 4 to 185 s between the two frames; the bytes only, `--sizes`) | 370 | 151 KB | 490 KB | 779 KB |
+| first frame after the move (difference to the live frame; the board is new) | 16 | 509 KB | 554 KB | 566 KB |
+| planning frame in preview after a judged move (difference to the last result frame; measured on the files, 5 moves) | 5 | 73 KB | - | 92 KB |
+| planning frame of the same board again (Plan tapped again; measured on the files) | 19 | 30 KB | 82 KB | 83 KB |
+
+The report of work order 147 has the other rows of the 370 recorded sends of the PC tools. All 27 moves of the app got the same answers with whole frames and with these frames (plan, confirm and result, field by field without IDs and times).
+
+**What packing costs.** On the JVM of the PC (busy at that time): 54 ms for a frame packed alone, 29 ms for a difference of 500 KB (the hash and the difference included). Level 6 makes a frame 6 % smaller and takes 94 ms. The phone is taken as two to three times slower (an assumption: not measured on the phone). So level 1 stays.
+
 `device` is what `drag.py` asks the phone before a capture. Read it on the phone each time: `{"awake": true, "game_foreground": true, "display": "1080x2340"}`.
 
 ## Answers
@@ -88,13 +125,26 @@ After a move the board is new, so a difference saves little. `packed` without a 
 
 A refusal is `{"refused": {"code", "phone", "text", "cells", "again"}}`. Show `phone` and mark `cells`. `text` is for the log: it comes from the tools and can name commands of the PC. `again` says what can help: `fresh_frame` (the same plan, a new ticket and a new live frame), `new_plan` (a new planning frame) or `look` (the user reads the text first).
 
+Three refusals carry more fields (work order 138). A client that does not know them reads the five fields as before.
+
+| Refusal | More fields |
+|---|---|
+| `enemy_rule` | `icon`: see "The enemy icon" |
+| `read_defender` | `icon`, and `choices`: the entries of the defender list that fit the icon |
+| `shield_decision` | `choices`: the shield rules that the flags permit |
+| `rules_refused` (work order 154) | `option`: the flag at fault. See "The options" |
+
+A code that an app does not know is a stop: show `phone`, start nothing. The codes are an open list (each reason of a tool is a code).
+
 `auto` is `null` in preview. In auto-wave it is `{"may_continue", "reason"}`, and after a stop also `code` and `phone`. The service decides it, never the app. After a stop, only a wave step starts auto-wave again (one exception: "Another capture", `confirm`). A 400 for a plan, a ticket, a confirm or a result stops it too.
 
-**The short texts.** Every refusal, every stop and every wish for another capture comes with `phone`: at most 90 characters, no command of the PC. Show this text and keep no table of your own. The tables are `core.PHONE`, `phone_texts.py` and `wave_look.AGAIN`; a test fails when a code has no text.
+**The short texts.** Every refusal, every stop and every wish for another capture comes with `phone`: at most 90 characters, no command of the PC. Show this text and keep no table of your own. The tables are `core.PHONE`, `phone_texts.py` and `wave_look.AGAIN`; a test fails when a code has no text. `core.PHONE` is the table that the app of work order 132 copied: it does not grow. A refusal that came later has its text in `phone_texts.LATER` (`hp_bar_ended`, `last_hit`, and the three of work order 154: `rules_refused`, `options_changed`, `rules_check`). `capture_too_old` says "Capturing again." only while the service asks for another capture in auto-wave (`again` beside the refusal) and the app takes it by itself. In every other case `refused.phone` (and `auto.phone`) says what to tap: Go again in preview while the plan is open, Plan after the last live frame of a plan, Auto after a stop of auto-wave. `auto.phone` after a refusal is the text of that refusal.
 
 **A first live kind stops auto-wave (work order 127 round 2).** A plan with `first_live_kind` comes in auto-wave with `may_continue: false` and the reason `first_live_kind: NAME: ...`, and its confirm is refused (`auto_stopped`). The tools play such a board in replay only. The user changes to preview with a wave step (`step: same`, `mode: preview`), looks at the path and taps Go. Each such turn is held again in auto-wave. The list of the kinds is `first_live.py`; a kind leaves it only after a supervised live wave.
 
 A refusal `text` that the tools wrote for the PC can name an option that the app cannot set (`--sticky`, `--shocked-series`). The service cuts such a sentence and ends the text with `In the app: ` and the `phone` text. The whole text is in `actions.log`.
+
+`line` (work order 147, in each answer to a request with frames) is what the service saw of the way of the request: `bytes` (the frames as they came), `upload_ms` (from the head of the request to the last byte of its body) and, for a `confirm` that came to the check, `to_request_ms` (from the ticket to the head of the request: the ticket answer on its way, the capture and the packing on the phone, the request on its way). No rule reads these numbers. A busy PC shows in `ms`, a slow line in `line`. The GO line of `actions.log` has the same three parts in words.
 
 `frame_ids` gives the ID of each frame of the request (`f1`, `f2`, ...). `ms` gives the time of each stage: `decode`, `read` (every reading before the search), `solve`, `check` (every cell of the plan against the frame), `gate` (the check before the touch, on the planning frame or on the live frame), `gate_ahead` (in a plan: the check of a live frame, done on the planning frame for `same_pixels`), `text` (the wait for the text reading).
 
@@ -119,6 +169,8 @@ A spark, a heart or a hit effect hides an enemy HP bar for 0.1 to 0.4 s, and som
 | `plan`, auto-wave | `need` with `code` and `phone`: 3 captures, 400 ms apart, once for each plan | send the captures in one request, as for GO and END marks. The first one that shows every bar is the planning frame |
 | `confirm`, auto-wave | a refusal `wave_not_same` or `capture_too_old` with `refused.again: fresh_frame`, and `again` beside `refused`; at most 5 live frames for one plan | wait `after_ms`, ask for a new ticket, capture, confirm again. **An app that does not do this stops, as before** |
 
+**Preview (work order 147).** A `confirm` that was refused only because its checks ended more than 3.0 s after the ticket has `again` with the code `too_old` in preview too. It changes nothing at the service: the plan stays open for the next live frame as before (at most 5 for one plan), and each one needs its own ticket and is judged from zero. An app can use it to capture again inside the same Go; the app of today shows the refusal and waits for another Go. A live frame from before its ticket gets no `again`.
+
 After such a `confirm`, `auto.may_continue` is false: auto-wave is stopped. Only the next live frame of the SAME plan can open it again, when it passes every check. Another call, another fault of that frame or an old ticket leaves it stopped.
 
 There is no wish when another capture cannot help: the bar was hidden before the move too, a bar was full before and after the move, the board did not change, or the count of the coins stepped. A live frame from before its ticket gives no wish either: the capture is at fault.
@@ -127,7 +179,7 @@ There is no wish when another capture cannot help: the bar was hidden before the
 
 ### `session/start`
 
-`{mode, team?, stage?, flags?, arena?, defender?, use_team_ignores?, hp_floor?, speed?}` gives `{session, wave, mode, speed, auto, limits}`. A new session ends the old one.
+`{mode, team?, stage?, flags?, arena?, defender?, use_team_ignores?, hp_floor?, speed?}` gives `{session, wave, mode, speed, auto, limits, rules, rules_now}`. A new session ends the old one. `rules` and `rules_now`: see "The options".
 
 - `mode`: `preview` or `auto-wave`.
 - `flags`: an object with the options of `spin.sh`, for example `{"--first-combos": "5+"}`. They are the rules of this wave. Options that name files are not accepted. In auto-wave, options that name cells are not accepted.
@@ -150,12 +202,14 @@ The answer:
 |---|---|
 | `plan` | the ID of the plan. A newer plan replaces it |
 | `board` | five rows of six letters (`w f g l d h`) as the solver got them |
-| `rules` | each option of the solver with its value and its source |
+| `rules` | each option of the solver with its value and its source (a list; the name is older than work order 154) |
+| `rules_now` | the rules of the wave that count, for the status line: `{line, open}`. See "The options". A refused plan has it too |
 | `path` | the cells `column,row` |
 | `touch` | `profile` (`fast-hold`), `ms`, `events` in screen pixels: `[0, "d", x, y]`, then `[ms after DOWN, "m", x, y]` for each move, and last `[ms after DOWN, "u", null, null]`. The UP always has four entries, and its x and y are `null` |
 | `first_batch`, `combos`, `moves`, `results` | what the solver expects |
-| `enemy_icon`, `enemy_hp`, `warnings` | what the user must see |
-| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell` (several: joined with `+`). The first line of `warnings` says it in words. Show it before Go |
+| `enemy_icon`, `enemy_hp`, `warnings` | what the user must see. The order of `warnings`: FIRST, when the rules of the wave are to check (`rules_now.open`), the sentence that says so (preview; auto-wave refuses the plan: `rules_check`; a client can read this one by its place: it is `warnings[0]` exactly when `rules_now.open` is true); then a first live kind; what a planning frame said that was judged as the frame after a move; the open question about the enemy icon; the text of the screen after the last move; and LAST, one time, the line about an HP bar that is still full (see "A bar that is full before and after the move") |
+| `icon` | how the service reads the skill icon beside the enemy, and what it must still hear about it: see "The enemy icon". `enemy_icon` is its label, as before |
+| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell` (several: joined with `+`). A line of `warnings` says it in words: the first one, or the second one behind the line about rules that are to check. Show it before Go |
 | `search` | `speed` of the session; `ran`: `full`, `fast` or `full after fast`; `ms`; `limit_ms`; `cut_by_time`. A refusal after a search has it too |
 
 `cut_by_time` is true when the solver log says that a search was ended by its time, or when the search took all of its time. The combo policy does not write this for each of its steps, so `false` is not a proof.
@@ -172,6 +226,7 @@ A plan is open for 180 s, as in `spin.sh`.
 1. `ticket {session, plan}` gives `{ticket}`. The answer waits until 0.8 s have passed since the planning frame.
 2. Capture the live frame **after** this answer.
 3. `confirm {session, plan, ticket, device, captured_ms_ago, frames}`. `captured_ms_ago` is the age of the picture at the send. Calculate it from the **time stamp of the picture itself** (the start of its capture, on the steady clock of the phone), not from the time of the call that reads the picture: a capture queue can give an old picture to a new call.
+   The app of work order 147 calculates it BEFORE it packs the picture (`Turns.permit`, then `Bridge.post`), so its number is smaller than the age at the send by the time of the packing (30 to 60 ms on a PC; not measured on the phone). The number can only refuse, so this never makes a GO: the 3.0 s of the service run from the ticket on its own clock and hold the packing, and the stopwatch of the app holds it too.
 
 With `go: true` the answer has `path`, `touch` (the finished event list) and `touch_within_ms`. The app plays exactly this list, once. `golden/touch-events.json` has 24 recorded plans with their event lists and the packets that `drag.py` writes for them (the format is in `golden_events.py`).
 
@@ -184,21 +239,31 @@ With `go: true` the answer has `path`, `touch` (the finished event list) and `to
 - The service cannot see the way back. Thus the app starts a stopwatch when it sends the ticket request, and it does not touch when this stopwatch is above 3,000 ms at the touch-down. It also does not touch later than `touch_within_ms` after the answer came. Both are durations on one clock, so a wrong time of day on the phone changes nothing.
 - An old picture with a wrong `captured_ms_ago` is found by its time stamp, or when the session has seen it before (`old_frame`). The board comparison refuses another board. What stays open: an old picture of the same board that the service never saw, with a new time stamp.
 
+**The limit is the same on every line (work order 147).** The 3.0 s guard the time in which nobody looks at the screen: from the start of the last capture to the touch-down. A slow line makes this time longer, so a slow line gets a refusal, not a longer limit. The service counts from the ticket because it is the last moment on its own clock that is surely before the capture. No field of a request and no measurement of the line (`line`) moves the limit; `limits.capture_age_ms` of `session/start` is 3000 for every session. The report of work order 147 has what else guards the same time, and what a phone session must record before the limit can be another number.
+
 One GO for each plan. If the answer does not arrive, do not touch and do not repeat the confirm: send `result` with `not_sent`, then plan again. A plan takes at most 5 live frames, and only after `again: fresh_frame`.
 
 ### `result`
 
-`{session, plan, touch, down_to_up_ms?, frames?}` with `touch`: `sent`, `not_sent` (no frame) or `uncertain`. Never send a move again.
+`{session, plan, touch, down_to_up_ms?, frames?}` with `touch`: `sent`, `not_sent` (no frame) or `uncertain`. Never send a move again. Each answer has `rules` and `rules_now` ("The options"): after a result that is a sign, `open` is true.
 
 - `down_to_up_ms`: the time from DOWN to UP that the phone measured. Auto-wave goes on only when it is not shorter than the event list and not longer than the move time less 150 ms (the limit of `drag.py`). Without it, auto-wave stops.
 - Send a frame when the board stands still. The first answer is `settled: false` with `again_ms`: send another frame after that time. `settled: false` with `again_ms` always means: not judged yet. `again` names the reason ("Another capture"). The screen is settled when two frames at least 1 s apart show the same board. After 30 s without that, the service decides with what it has.
 - `board_changed` (preview and auto-wave): `true` when the board is not the one of the plan any more, `false` when it is the same or nothing was played, `null` while the screen moves or when the board cannot be read. After a `sent` move, `false` means: no proof that the game took the move. Look at the game.
 - `wave`: `same`, `changed` or `unknown`. `sub_wave` (the HP bars): `same`, `ended` or `unknown`. Both come from ONE function of the tools (`wave_change.judge`, work order 126): it reads every HP bar of every enemy (one bar or two; the upper one is the active one). `changed` needs every bar full and readable. `ended`: one enemy less, the upper bar of a two-bar enemy gone, a bar empty, or a bar full again. `unknown`: a bar that cannot be read on one of the two frames (never `same`), bars at other places, a bar that rose.
+- **After an ended bar the wave is never `same` (work order 138).** When the HP-bar answer is `ended` and the rule says `the same wave`, `wave` is `unknown`: see "An HP bar that ended".
+- **In preview, `wave` is `same` exactly when the next plan needs no wave step (work order 138 round 2).** `changed` and `unknown` both hold the next plan, in preview and in auto-wave, until the user has made a wave step: see "A frame after a move that does not show the same enemy". In auto-wave EVERY stop needs a wave step, also a stop with `wave: same` (an HP bar that is full before and after the move, a board that did not change, a move time that is wrong): the plan is then refused with `auto_stopped` (review 138 round 2, R2-L1). With an HP bar that the service cannot read before or after the move (`?`, or no bar), `wave` is `unknown` also where the rule of a stage reads the same bar places and the same picture: the service cannot see a bar end there.
 - `auto.may_continue` is true only when the wave is `same`, the HP bars are `same`, the board changed, the touch was `sent`, its time was right and nothing was refused since the last wave step.
 - The text on the screen (team HP, a dialog, the end of the battle) takes seconds to read. When the pictures say `same`, this reading runs beside the next plan, and that plan is refused when the reading says stop. Otherwise the answer has it: `screen`, `battle_over`, `team_hp`. In the arena the answer always has it.
 - `signal` is the wave signal of `status.py` for this frame (`wave_changed=no wave_seen=1`; with `bar_changed=yes` and `sub_wave=ended` or `sub_wave=unknown` when the HP bars say so). In the arena, `read_defender` is true when the next move needs a read.
 
 An HP bar that was full before and after the move is `unknown`: a move without damage and a bar that ended with the next full bar behind it look the same. This is not only a thought: an enemy with THREE bars is recorded (`gods-night/b`, m43), and the tools read the two lower ones only.
+
+**A bar that is full before and after the move, and `wave: same` (review 138 round 2, R2-M1): a TEXT, no question.** A kill in ONE move from a full bar reads so too when the next enemy has its bar at the same place and a small picture (review 138 round 2 showed it with the recorded frames of the free stage of 2026-12-25: a picture share of 0.079, below the limit 0.15 of the rule). The service sets no `need_step` there (the owner decides if it must: 53 of 238 recorded stage moves with no change read so, and each of them would get a question). It says the two readings in three places, and it changes nothing that is played or asked:
+
+- `why` of that `result`: `HP bar unknown: an enemy HP bar was full before and after the move: no damage, or the next bar, or a NEW enemy with a full bar (a kill in one move looks the same)`. In auto-wave `auto.reason` has the same words.
+- **Preview: the first plan after that move has one more line, the LAST of `warnings`:** "The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave." It is never `warnings[0]` when the answer has another line. It comes one time: a second plan does not repeat it, a plan that is refused does not use it up, the wave step `same` keeps it for the path that follows, and the step `next`, a read and the next judged move end it. A planning frame that is judged as the frame after a move (no `result` was sent) has the line too, behind the words of the tools. A plan of auto-wave never has it.
+- **Auto-wave: the stop `no_damage`** has `auto.phone`: "The enemy HP bar is still full. No damage: tap Auto. A NEW enemy: tap Next wave." (it comes with the answer; the table `PHONE` has no text for it).
 
 **One better reading (work order 130).** The rule is the one of the tools (`wave_change.judge`). In a stage the service gives it the HP bars as the service reads them (`bar_ends.py`). A shield ring or a glow in front of a bar hides it from the reader of the tools for the whole wave, and an effect at one end makes them read a piece of the bar as a bar at another place. The service then reads the bar from its two gold ends. An edge of the fill that something hides, an end without its partner, or a third bar gives no reading. `enemy_hp` of a plan and of a result is this reading. With these bars the rule still needs the same enemy picture for `same`.
 
@@ -213,9 +278,205 @@ In the arena the service has the bars of the tools, so its wave answer is theirs
 
 ### `session/wave` and `session/stop`
 
-`session/wave {session, step, mode?, flags?, icon_read?, defender?, device?, frames?}`: the step that the user makes. `next` is another wave: its flags replace the old ones. `same` means that the user looked and it is still this wave: the flags stay unless new ones are given. `icon_read` is the label of an enemy icon that the user has read (auto-wave refuses an icon that the flags do not cover).
+`session/wave {session, step, mode?, flags?, icon_read?, defender?, device?, frames?}`: the step that the user makes. `next` is another wave: its flags replace the old ones. `same` means that the user looked and it is still this wave: the flags stay unless new ones are given. `flags` of a step replace the flags of the wave, also at `same`: to add a rule, send it together with the flags that the wave has. `icon_read` is the word of the user about an enemy icon that the PC cannot name: see "The enemy icon". It is the word of THIS step: a step that leaves the field out has no word, whatever an earlier step said.
+
+The answer (work order 138: one table):
+
+| Field | Content |
+|---|---|
+| `wave` | the number of the wave after the step (`next` adds 1) |
+| `mode` | `preview` or `auto-wave`, as the session has it now |
+| `flags` | the rules of this wave, as the service has them after the step. Compare them with what was sent |
+| `rules`, `rules_now` | the same rules for the status line, and if they are to check: `{line, open}`. See "The options". A step `same` without `flags` leaves `open` as it is |
+| `auto` | as in every answer: `null` in preview; in auto-wave `may_continue` is true after a step, because a step ends every stop |
+| `read` | only when the step recorded a read (see "The arena"): `defender` (the name that was sent), `signal`, `icon` (the LABEL of the icon on the frame, a text, as before work order 138), `lines` (the lines of the defender list for the log) |
+| `icon` | only with `read`: the field of "The enemy icon" for the frame of the read, judged with the rules that count after the step |
+| `choices` | only with `read`: the entries of the defender list that fit that icon (see "The enemy icon", "Choices") |
+
+A step without a read answers at once. **A read step takes 4.0 to 5.7 s** (measured on 18 recorded arena screens by work order 132; on the 415 recorded arena planning pictures, on a PC at 100 percent load, work order 138 measured a median of 5.2 s, 4.1 to 7.3 s for 8 of 10, and 13.8 s as the longest): the service reads the text of the whole screen to know that it is a settled battle screen. Give this call a time limit of 15 s.
 
 `session/stop {session}` ends the session.
+
+### The enemy icon (work order 138)
+
+The service reads the skill icon beside the enemy on each planning frame and on the frame of a read (`defender.py` of the tools). Each plan answer, the refusals `enemy_rule` and `read_defender`, and the answer of a read have the field `icon`:
+
+```
+"icon": {"label": "combo_floor:5", "flags": {"--total-combos": "5+"}, "stop": false, "code": "icon_uncovered", "phone": "The enemy icon has a rule that the settings do not have. Read it and set the rule."}
+```
+
+| Entry | Content |
+|---|---|
+| `label` | how the PC names the icon (`none`, `unknown`, `clear_all:f`, `time_cut+combo_floor:6@side` ...) |
+| `flags` | the solver flags that this icon asks for, in the form of every `flags` of this protocol. Empty: the icon gives no rule |
+| `stop` | true: a kind for which the tools always stop (`unknown`, a shape, a time cut, sticky, shock ...) |
+| `code`, `phone` | what the service must still hear about this icon with the rules of the wave, and its short text. Both `null`: nothing is open |
+
+| `code` | The open question | What answers it |
+|---|---|---|
+| `icon_unnamed` | the PC cannot name the icon | the word of the user: a wave step with `icon_read` and this `label`. In the arena the recorded read answers it |
+| `icon_uncovered` | the icon has a rule, and the flags of the wave do not hold it | the flags: a wave step with the flags of the wave and `icon.flags` |
+| `icon_stops` | the PC names an icon for which the tools always stop | no flag and no word. Auto-wave does not play this wave. Preview plans it, with the warning |
+
+- **Preview** gives the plan and says the open question in `warnings` (the English sentence of before, `the enemy icon reads ...`) and in `icon.code`.
+- **Auto-wave** refuses the plan with the code `enemy_rule`, as before, so that the app of work order 132 reads it. `refused.phone` is the text of the open question, `refused.text` begins with the sentence of before, and `refused.icon` has the fields.
+- **The icon is judged before the search.** In auto-wave the refusal comes when the tools start their first search, without that search: 0.4 s in the place of 8.8 s (medians of the 13 recorded pictures of the free stage, with the search of the running service). What the tools refuse before a search comes first, as before: `read_defender`, `shield_decision`, a glow that nobody named, a wish for more frames, and a board whose cells the reader refuses (then the search is left alone and the icon is judged after it). A fault that only the search or the check after it finds (no path, a rune that the check of the plan refuses) comes after the answer about the icon now: 25 of 934 recorded planning pictures.
+- **`icon_read` is the word about ONE enemy in ONE phase** (each HP bar is a phase): "I read the enemy text, and it has no rule beside the flags of this wave". It answers only `icon_unnamed`, and only for the label that it names. It opens no icon that the PC can name (before work order 138 it opened every label).
+- **The word is the word of ONE wave step (review 138, H1; as before work order 138).** A step that names `icon_read` sets the word. A step that leaves the field out has NO word, also a step `same` that changes nothing; `"icon_read": ""` is the same as no field. So leaving the field out is how a client takes its word away: the app of work order 137 drops its own word at signs that the service never sees (a Stop of the user, who can play by hand after it; an answer that was lost; a fault of the app) and then sends its next step without the field. The service NEVER keeps a word over a step that does not say it. A client says the word again at each step while its own rules say that the word still counts. (The first version of work order 138 kept the word over such a step: auto-wave then played on without a question after a Stop.)
+- **Between two steps the service only takes the word away, by its own signs:** every refusal and every stop of auto-wave, except the refusals that say nothing about the enemy or the game (`capture_too_old`, `old_frame`, `no_stamp`, `bad_frame`, `base_gone`, `format_refused`, `ticket`, `busy`, `plan_expired`, `plan_gone` except for a `result`, `frame_gone`, `solver_timeout`, `no_alternative`, `read_not_recorded`). So it drops the word after an HP-bar answer that is not `same`, after `wave_not_same`, after a bar that it cannot read, after each stop after a move (also in preview), after a request that is not valid, and when it asks about another label. In auto-wave each of these is also a stop, and the step that ends the stop must say the word. In preview the next plan has the question again in `warnings` and in `icon.code`.
+- **Three cases in which the word is NOT dropped at once** (review 138, L1). In each of them nothing was played. In cases 1 and 3 auto-wave has stopped, so no plan comes before a wave step (which must say the word). Case 2 is NO stop (review 138 round 2, R2-L1):
+  1. A refused `confirm` for which the service asks for another live frame (`again`: a hidden bar, a picture that moves). The word waits: the GO of that frame shows the enemy of the planning frame and keeps the word; every other answer to it, and a `plan` in its place (`auto_stopped`), drops the word.
+  2. A `plan` that answers `need` (more captures of a hidden enemy, `bar_hidden`): no refusal and no stop (`auto.may_continue` stays true). When one of the captures shows the bar, the plan and its GO come with the word; when none does, the refusal `enemy_bar_unreadable` drops it.
+  3. The stop `not_played` (a `result` with `not_sent`): the board is the one of the plan. The next `plan` without a step is refused (`auto_stopped`), and that drops the word.
+- An app that says the word again at each step, only while its own list says that the word counts (the app of work order 132), gets the answers of before: the list above is its list.
+
+**After a read with `unlisted` the service keeps its own reading.** `unlisted` says that the user read the text and that the list has no entry for it. It answers `icon_unnamed`, and nothing else: an icon with a rule still needs the flags, and an icon for which the tools stop stays closed in auto-wave. Before work order 138 every name opened every icon.
+
+**A named entry of the defender list** (a read with its key or one of its names) opens the question only with its rule: the flags of the wave must hold each demand of the entry (a demand with a placeholder, `--clear-all=X`: the option with any value) and each demand of the icon that the entry does not contradict (a combo floor of a side mark is an added demand). It opens an `icon_stops` only when the entry is about that kind of icon. A name without a recorded read is only a name.
+
+An entry speaks against a demand of the icon only when it is about the icon in the SLOT: one of its icon patterns fits the label, and the first part of that pattern fits the first part of the label (review 138, L2). The entry `tsukuyomi` (`first_no:*`, `--first-wave-no=d`) is about the icon `first_no:l`: its Dark stands in the place of the Light that the icon reads, as in the tools. It is not about the icon `five_colour`: after that read the five colours are still asked (`icon_uncovered`), as after `unlisted`. The entry `combo-side-mark` fits `clear_all:w+combo_floor:6@side` only by the mark beside the slot: Water is still asked. `choices` never offers an entry that speaks against the icon.
+
+#### Choices
+
+`choices` is a list of what a client can send with `session/wave`. A choice is never a new way in: the service checks the name, the frame and the flags as before.
+
+| Where | A choice | How to send it |
+|---|---|---|
+| `read_defender`, the answer of a read | `{"defender": KEY, "names": [...], "flags": {...}, "needs": [...], "route": "tool"}`: an entry of the defender list that fits the icon. `flags`: its rule as flags that the app can send (a placeholder of the list has the value that the icon gives). `needs`: the options that the user must still set (a placeholder without a value, cells of one board, an option that the app cannot set). `route`: `stop` and `hand` mean that the tools refuse a plan under this name | the read step with `defender: KEY`, a frame of the settled battle screen, and the flags of the wave with `flags` of the choice. `unlisted` is always possible and is not in the list |
+| `shield_decision` | `{"flags": {"--shield-rule": "keep_one"}, "phone": "Keep at least one shielded rune on the board."}`: a shield rule that the flags permit. `keep:N` is offered only below the number of shielded runes that the refusal marks | a wave step `same` with the flags of the wave and `flags` of the choice |
+
+### The options (work order 154)
+
+The service owns the list of what an app can offer as a choice. An app has no table of options: it draws what `GET /v1/options` gives, and it sends back values that the list gave. The one table is `options.py`: each option of `spin.sh` and each field of a session start has a class there (A: a choice of the app; B: later; C: never), and a test fails for an option without a class.
+
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
+
+#### `GET /v1/options`
+
+```
+{"service": "bridge", "protocol": 1,
+ "options": {
+  "version": "7ba9441e5ec8",
+  "session": [
+    {"id": "team", "title": "Team", "choices": [{"value": null, "label": "No profile"}, {"value": "1-28", "label": "1-28"}], "default": null},
+    {"id": "speed", "title": "Search", "choices": [{"value": "fast", "label": "Fast"}, {"value": "full", "label": "Full"}], "default": "full"},
+    {"id": "hp_floor", "title": "Auto stops below", "choices": [{"value": 35, "label": "35 %"}, {"value": 40, "label": "40 %"}], "default": 35}],
+  "wave": [
+    {"id": "--first-combos", "title": "Combos, first batch", "group": "enemy", "kind": "one",
+     "choices": [{"value": "5+", "label": "5", "part": "at least", "short": "first 5+"}, {"value": "5", "label": "5", "part": "exactly", "short": "first =5"}]},
+    {"id": "--first-wave-no", "title": "Never in 1st batch", "group": "enemy", "kind": "set", "join": ",", "short": "never",
+     "choices": [{"value": "w", "label": "Water"}, {"value": "f", "label": "Fire"}]},
+    {"id": "--max-moves", "title": "Shorter path", "group": "path", "kind": "one", "choices": [{"value": "16", "label": "16", "short": "path 16"}]}],
+  "not_together": [
+    {"ids": ["--first-wave-have", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'must clear' and 'never' in the first batch."},
+    {"ids": ["--clear-all", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'clear all' and 'never' in the first batch."}],
+  "presets": []}}
+```
+
+(The example is cut: the whole answer has about 4 KB.)
+
+- `version`: a hash of the list. It changes when a title, a choice, a rule of `not_together`, the default search or the team list changes. `session/rules` wants it back.
+- `session`: the choices of a session start, each with the `id` of its field (`team`, `speed`, `hp_floor`), its `choices` (`value` is what the field takes) and the `default` of the service. The team list has only the IDs that a session start accepts, and the label is the ID. It is read at each call.
+- `wave`: the rules of a wave, in the order of the panel. `id` is the flag. `kind`: `one` (one value of the choices, or not set) or `set` (one or more values, joined with `join` **in the order of the list**, each one time). `group`: `enemy` (the rule is the word of the user about ONE enemy) or `path` (it is about the path only).
+- The short texts: each choice of a row `one` has its `short`; a row `set` has one `short` for the row. `part` groups the choices of a row (`at least`, `exactly`); a choice can have none.
+- `not_together`: `same_value` (the two sets cannot share a value) or `both` (the two options cannot both be set; no such pair today). `spin.sh` and the calls of before take the two pairs above; only `session/rules` refuses them.
+- `presets`: empty. An app stores its own.
+
+| Rule of a wave | Choices |
+|---|---|
+| `--first-combos` | `4+` to `8+` (at least), `4` to `8` (exactly) |
+| `--total-combos` | `5+` to `10+`, `max` |
+| `--first-wave-have`, `--first-wave-no`, `--clear-all` | `w f g l d h` (Water, Fire, Wood, Light, Dark, Heart) |
+| `--shield-rule` | `clear_all`, `keep_one`, `keep:2`, `keep:3`, `clear_none` |
+| `--max-moves` | `12`, `16`, `24`, `32`, `48` (the one rule of the group `path`) |
+
+`hp_floor`: 35, 40, 50, 60, 70.
+
+#### `session/rules`
+
+```
+{"session": "...", "options": "7ba9441e5ec8", "flags": {"--first-wave-no": "f", "--shield-rule": "keep_one"}}
+```
+
+- `flags` is the WHOLE set of the rules of this wave, not a change. An empty object is the plain wave. A lost request cannot leave half a change.
+- Without `flags` the call changes nothing, is never refused and answers with the rules that count (`options` is not read then). An app uses it after a lost answer.
+- The answer: `{wave, mode, flags, rules, rules_now, auto}`.
+- It is the look of the user at the rules, and **never the word "it is still this wave"**. That word is a wave step `same`.
+
+| An accepted set changes | It does not change |
+|---|---|
+| the rules of this wave (every flag of before is replaced, also one that the list does not offer) | the wave number, the mode |
+| the open plan: void, also when the set is the one of before. A ticket for it gets `plan_gone` | `need_step`, an open move, the last judged frame: after a wave change the step is still necessary |
+| `icon_read`: dropped. The word was "no rule beside THESE rules" | a stop of auto-wave that is there |
+| `open`: false | the frames that the next plan can name (`frame`) |
+| in auto-wave: a stop with the code `rules_changed`. Only a wave step starts auto-wave again, as after each stop | |
+
+| Refusal (in this order; nothing of the table above changes) | When | `phone` |
+|---|---|---|
+| `options_changed` | `options` is not the version that the service has now, or it is missing | "The list of rules on the PC is new. Tap Rules again." |
+| `result_missing` | a move is open and no frame after it was judged | as in `plan` |
+| `wave_step` | the service waits for a wave step: the wave changed, or (work order 138) an HP bar ended, or the frame after the last move did not show surely the same enemy. The code is the same for each such state, so it does NOT say that the wave changed; `phone` is the text of the state. A `plan` request keeps its own codes (`wave_step` only for a wave that changed, `hp_bar_ended`, `wave_unsure`) | the text of the state |
+| `rules_refused` | a flag that is no class A rule of a wave, a value that is no choice of its row, a set in another order or with a repeat, a pair of `not_together`, or a set that the rules of `spin.sh` refuse. `option` names the flag (for a pair: its first `id`) | "The PC does not take this rule: TITLE. The rules did not change." (without a title: "The PC does not take this rule. The rules did not change.") |
+
+A refused `session/rules` stops auto-wave and takes the word about the icon away, as every refusal does that an app does not keep its word after. It changes no rule and no plan, and `rules_refused` and `options_changed` are no sign for the rules. A request that is not valid (`flags` that is no object of texts, a name above 40 or a text above 80 characters, an unknown field) gets status 400, as in every call.
+
+#### `rules` and `rules_now`: the rules that count
+
+```
+"rules_now": {"line": "never: Fire \u00b7 shield: keep 1", "open": false}
+```
+
+| Answer | Field |
+|---|---|
+| `session/start`, `session/wave`, `session/rules`, `result` (also a refusal) | `rules` and `rules_now`: the same object |
+| `plan` (a plan, a `need`, a refusal) | `rules_now`. `rules` stays the long list of a plan |
+| `confirm`, only a refusal | `rules_now` (a refused confirm can be the sign that opens the rules) |
+
+- `line`: the rules as the service has them, made from the short texts, in the order of the list, at most 40 characters; `plain` for no rule. The sign between two rules is a middle dot (U+00B7) with a space on each side. More rules than fit: the first ones and `+N`. The shield rule is never folded into `+N`: when it is set, the line names it (`first 8+ \u00b7 shield: keep 1 \u00b7 +2`). A colour set: up to three names, `5 colours` (the five without Heart), `all 6`, or `all but ...`. A flag that the list does not offer (another client set it with a call of before) is counted in a last part `other: N`: it is never left out. One exception: `--combo-policy=auto` is no rule (the service adds it by itself, as `spin.sh` did).
+- `open`: the rules are to check.
+
+**The rules are to check after a sign.** A rule of the group `enemy` is the word of the user about ONE enemy in ONE phase, as `icon_read` is. The service has ONE function for both words (`core._doubt`): each sign that takes the word about the icon away opens the rules too. The signs: each refusal that does not keep the word (see "The enemy icon"), each stop after a move (also in preview), the text reading after the last move when it says stop, a planning frame that is judged as the frame after a move, a result for a move that is not open, a fault, and a request that is not valid. So: an HP-bar answer that is not `same`, a wave that is not `same`, `wave_not_same`, a bar that cannot be read.
+
+Six refusals take the word away and are NO sign for the rules: `enemy_rule` (a question about the icon: the user answers it with a word or with flags), `read_defender` (the same question in the arena, also on the first wave of each battle: no plan comes before a read is recorded), `auto_stopped` and `rules_check` (the echo of a stop), and `rules_refused` and `options_changed` (they are about the request). The question about the icon in a preview plan is none either, and the hold of auto-wave for a first live kind is none (it is about the board of a frame whose enemy was just judged). A wave step and `session/rules` are acts of the user, not signs.
+
+- `open` is true only while the wave has a rule about the enemy. A plain wave and a wave with only `--max-moves` are never open. A flag that the list does not offer counts as a rule about the enemy (not `--combo-policy=auto`).
+- **The rules are never dropped.** After a sign they are not valid for auto-wave, and they are still the rules of the wave.
+- **Auto-wave refuses** each plan with `rules_check` ("The enemy may have changed. Check the rules of this wave, then tap Auto."), before the search, and a `confirm` too.
+- **Preview** plans, and the first line of `warnings` says it. The user sees the path and taps Go himself.
+- **What closes them:** an accepted `session/rules` (the same set, or another), or a wave step that names `flags` (`Use rule` of the app of work order 132). A step `next` starts a plain wave. A wave step `same` without `flags`, the question without `flags` and a refused set do NOT close them.
+- No rule goes to the next wave, and no call sets a rule by itself.
+
+After an ended HP bar on a wave with a rule, the taps of an app are: Auto (the wave step `same`; the plan is refused with `rules_check`), Rules, Use, Auto.
+
+#### Versions
+
+- The protocol number stays 1. No call of before changed its request. Each answer of before has its fields of before; `rules` and `rules_now` are new fields, and `rules` of a plan answer is the list of before.
+- **An app of before with this service** does not call `options` or `session/rules` and does not read the new fields. It can meet `rules_check`: it sets rules with `Use rule` (a wave step with `flags`), and after a sign auto-wave waits. It shows `phone` and stops. Its ways on: preview (Plan and Go, with the warning; `Use rule` again when a preview plan asks about a named icon closes the rules), or the next wave.
+- **A new app with a service of before:** `health` has no `features`, and `GET /v1/options` gets 404.
+- **The list changed** (the service was started again with another table, or a team profile changed): `options_changed`. Ask for the list again.
+- **A lost answer of `session/rules`:** do not send it again. Ask with the call without `flags`: the answer is the truth.
+- `bridge.jsonl` has each `session/rules` call, as every call. `actions.log` gets a line `bridge | rules | wave=N mode=... flags={...}` for each accepted set, and none for the question.
+
+### An HP bar that ended (work order 138)
+
+The first live session of the app (2026-12-25): a move killed the enemy of a stage with several battles, and the next enemy stood there with a full bar. The rule read `the same bars and the same picture` (a small enemy changes a small share of the picture), the answer was `wave: same`, `sub_wave: ended`, and preview offered the next plan with Go.
+
+- **`wave` is `unknown` when `sub_wave` is `ended` and the rule says `the same wave`.** After an ended bar the picture never decides alone: the same enemy with its next bar and a new enemy with a small picture look the same. `signal` stays the line of the tools. A clear change (`changed`) is as before. No stage screen shows a battle counter on a settled frame, so no second witness is used.
+- **No plan before the user has said which enemy stands there.** After a result with `sub_wave: ended` (and after a planning frame that is judged as the frame after a move), `plan` is refused in preview and in auto-wave with `hp_bar_ended` ("The HP bar ended. The same enemy: tap Plan, then Yes. A new enemy: tap Next wave."). Only a wave step opens it: `same` (the same enemy), `next` (a new one). `why` of the result says "the same enemy with its next bar, or a new enemy. The pictures cannot tell the two apart"; it does not repeat the reading of the rule.
+- **In the arena the question of the tools comes first.** When the tools ask for the read of the defender after such a frame (a bar that is full again, an upper bar that is gone), `plan` is refused with `read_defender` in preview and with `auto_stopped` in auto-wave (the stop after the move), not with `hp_bar_ended`. The read step is the wave step that opens both.
+- **The last hit.** An HP bar that stands at its place and reads 0 is a living enemy with a rest of HP below one percent. Auto-wave does not play it: `plan` is refused with `last_hit` ("The HP bar is empty and the enemy still stands: give the last hit with Go."), before the search, and a live frame that shows it is refused with the same code. The stop after the move that emptied the bar has `auto.code: last_hit` too. Preview plans it: the user gives the last hit with Go. Before work order 138 this was `wave_not_same` at each start of auto-wave.
+
+### A frame after a move that does not show the same enemy (work order 138 round 2)
+
+The fence of "An HP bar that ended" had a hole (review 138, M1). The screen after a kill is often no battle screen: the banner of the next battle, a dialog, the result screen. On such a frame the service does not believe the pictures (`wave: unknown`, `sub_wave: unknown`), and before this round it then asked for no wave step: preview gave the next plan and its GO, also when a bar had ended behind that screen.
+
+- **After a move, `plan` is refused in preview and in auto-wave until a wave step, whenever the answer of `result` was not `wave: same`.** `changed`: `wave_step`, as before. `sub_wave: ended`: `hp_bar_ended`. Every other `unknown`: **`wave_unsure`** ("The enemy is not clear. The same enemy: tap Plan, then Yes. A new enemy: tap Next wave."). The cases: a frame that is no battle screen (`screen` is `dialog`, `result`, `other` or `?`: a dialog, the result screen, the banner of a wave, a team HP that cannot be read), an enemy HP bar that the service cannot read before or after the move, no bar at all, bars at other places, an enemy picture between the two limits of the rule, a step of the chest or coin count.
+- The refusal opens nothing, and nothing counts down: every `plan` gets it again (with new frames, with more frames, by a frame ID: `frame_gone`). Only a wave step opens it: `same` (the user looked: the same enemy) or `next`.
+- **A frame that reads `wave: same` needs no step, as before.** That is the same bar places and the same picture with HP bars that the service can read. A bar that is full before and after the move is `sub_wave: unknown` and stops auto-wave (`no_damage`); preview plans on, and the plan says both readings in its last warning (`result`, "A bar that is full before and after the move").
+- A planning frame that is judged as the frame after a move (preview, no `result` was sent) follows the same rule: `wave_unsure` when the rule of the tools says `unsure` or a bar cannot be read. Before: a plan with a warning.
+- The text of the screen that is read BESIDE the next plan (the pictures said `same`, `same`) is as before: auto-wave refuses that plan (`auto_stopped`), preview gets the plan with the warning `after the last move: ...`.
+- In the arena the question of the tools comes first, as after an ended bar: `read_defender`, and the read step opens both.
+- The app of work order 137 does not meet `wave_unsure` on its normal way: at every `wave` that is not `same` it asks "Still wave N?" before its next plan, and Yes sends the step.
 
 ### The arena
 
@@ -230,4 +491,4 @@ The read is a step of its own. The user reads the text of the enemy and closes t
 
 A name without a frame, a name at `session/start` and a wave step inside `plan` record nothing. Never send the read without the user: the name says that a person read the text.
 
-`GET /v1/health` answers `{"service": "bridge", "protocol": 1}`. It needs the token too.
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options"]}`. It needs the token too. `features`: see "The options".

@@ -26,6 +26,7 @@
     "phone/test-ladder.js",
     "phone/test-relic-61.js",
     "phone/test-puzzle-mode.js",
+    "docs/shared-harness/test-remote-android.js",
     ".agents/skills/tos-phone-tour/scripts/test_ladder_frame.py",
     ".agents/skills/tos-phone-tour/scripts/test_ocr_real.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo63.py",
@@ -47,7 +48,11 @@
     ".agents/skills/tos-phone-tour/scripts/test_wo131_replay.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo133.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo133_commands.py",
-    "bridge/test_first_live.py"
+    "bridge/test_first_live.py",
+    "docs/shared-harness/test-remote-run.js",
+    "docs/shared-harness/test-remote-data.js",
+    "docs/shared-harness/test-per-test.js",
+    "docs/shared-harness/test-py-report-ab.js"
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"

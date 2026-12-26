@@ -31,9 +31,10 @@ data class Area(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 /**
  * The times of one touch that was injected completely, measured by the helper on its steady clock.
  * [plannedMs]: the time of the UP in the list. [realUs]: from directly before the DOWN to directly after the UP. [latestUs]: the largest time that one event went in after its planned time.
- * [shortestUs], [longestUs]: the times between two injections that follow each other.
+ * [shortestUs], [longestUs]: the times between two injections that follow each other. The shortest one is in practice the time before the UP: each list has its UP at the time of its last MOVE.
+ * [moveGapUs]: the shortest time before a MOVE (work order 137): the number that says how close two events came that the game reads as a move of the finger.
  */
-data class Timing(val downMs: Long, val upMs: Long, val plannedMs: Long, val realUs: Long, val latestUs: Long, val shortestUs: Long, val longestUs: Long) {
+data class Timing(val downMs: Long, val upMs: Long, val plannedMs: Long, val realUs: Long, val latestUs: Long, val shortestUs: Long, val longestUs: Long, val moveGapUs: Long = 0) {
     /** Why this touch does not count as played on time, or null. Both ends of the pipe ask this. */
     fun late(): String? = when {
         latestUs > Player.EVENT_LATE_MS * 1_000 -> "one event was ${ms(latestUs)} ms late (the limit is ${Player.EVENT_LATE_MS} ms)"
@@ -44,13 +45,13 @@ data class Timing(val downMs: Long, val upMs: Long, val plannedMs: Long, val rea
 
     private fun ms(us: Long) = "${us / 1_000}.${(us % 1_000).toString().padStart(3, '0')}"
 
-    fun words() = "$downMs $upMs $plannedMs $realUs $latestUs $shortestUs $longestUs"
+    fun words() = "$downMs $upMs $plannedMs $realUs $latestUs $shortestUs $longestUs $moveGapUs"
 
     companion object {
         /** The text of an uncertain result that is only late. [dev.autospinner.client.session.Played.Uncertain] has one text and no kinds: this first word is the name. */
         const val LATE = "late"
 
-        fun of(words: List<Long>) = if (words.size != 7 || words.any { it < 0 }) null else Timing(words[0], words[1], words[2], words[3], words[4], words[5], words[6])
+        fun of(words: List<Long>) = if (words.size != 8 || words.any { it < 0 }) null else Timing(words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7])
     }
 }
 
@@ -77,6 +78,7 @@ class Player(private val ticker: Ticker, private val injector: Injector, private
         var last = down
         var latest = 0L
         var shortest = Long.MAX_VALUE
+        var beforeMove = Long.MAX_VALUE
         var longest = 0L
         var at = events.first()
         var fault: String? = null
@@ -94,6 +96,7 @@ class Player(private val ticker: Ticker, private val injector: Injector, private
                 else {
                     latest = maxOf(latest, now - due)
                     shortest = minOf(shortest, now - last)
+                    if (next.kind == 'm') beforeMove = minOf(beforeMove, now - last)
                     longest = maxOf(longest, now - last)
                     last = now
                     if (next.kind == 'm') {
@@ -110,7 +113,7 @@ class Player(private val ticker: Ticker, private val injector: Injector, private
         if (!released) return Played.Uncertain("Android did not take the UP: the finger can still be down. ${fault.orEmpty()}")
         if (fault == null && up - last > LONGEST_GAP_NS) fault = "the UP took more than 1 s"
         if (fault != null) return Played.Uncertain("$fault. The finger is up")
-        val times = Timing(down / NS_IN_MS, up / NS_IN_MS, events.last().ms.toLong(), (up - down) / 1_000, latest / 1_000, shortest / 1_000, longest / 1_000)
+        val times = Timing(down / NS_IN_MS, up / NS_IN_MS, events.last().ms.toLong(), (up - down) / 1_000, latest / 1_000, shortest / 1_000, longest / 1_000, beforeMove / 1_000)
         timing = times
         return times.late()?.let { Played.Uncertain("${Timing.LATE}: $it. The whole list was played, and the finger is up") } ?: Played.Sent(times.downMs, times.upMs)
     }

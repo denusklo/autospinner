@@ -5,9 +5,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const logic = require('./logic.js');
+const { platformSkip } = require('../../../docs/shared-harness/platform.js');   // work order 135: the named tests that run on Windows only
 
 let count = 0;
-async function test(name, fn) { await fn(); count += 1; console.log('PASS ' + name); }
+async function test(name, fn) {
+  const skip = platformSkip(__filename, name);
+  if (skip) { console.log(`SKIP ${name} :: ${skip}`); return; }
+  await fn(); count += 1; console.log('PASS ' + name);
+}
 
 // Fake clock: sleep advances time and runs scheduled events (file writes, bash end).
 function world() {
@@ -285,7 +290,6 @@ const png = (extra = 0) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0
   });
 
   await test('Windows path forms with real path.win32 (only on Windows)', () => {
-    if (process.platform !== 'win32') return;
     const c = 'C:\\Projects\\autospinner';
     const abs = path.resolve(c, 'phone\\screenshots\\run17\\s4.png');
     assert.equal(logic.commandNames('adb > phone\\screenshots\\RUN17\\S4.png', abs, c, 'win32', true), true);

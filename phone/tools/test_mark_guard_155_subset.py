@@ -27,11 +27,10 @@ import numpy as np
 
 import judge_policy
 import judge_store
-import known_states as ks
 import mark_guard
 import review_queue as q
 from test_judge import env, ORDINARY
-from test_mark_guard import Board, INFO, MARKED, OUTLINED, PLAIN, board_answers, turn
+from test_mark_guard import Board, INFO, MARKED, OUTLINED, PLAIN, board_answers, read_once, turn
 import test_mark_guard_subset as base
 
 STATES = ('strict', 'shimmer', 'none')
@@ -168,10 +167,7 @@ class Subset155(Board):
         opened.start()
         self.addCleanup(opened.stop)
 
-        read, kept = ks.user_only, {}                    # the answers of the user do not change while a store is read: they are read once for each store
-        once = patch.object(ks, 'user_only', lambda review: kept[str(review)] if str(review) in kept else kept.setdefault(str(review), read(review)))
-        once.start()
-        self.addCleanup(once.stop)
+        read_once(self)
 
     def fresh(self, seed):
         self.review = self.tmp / f'review-{seed}'

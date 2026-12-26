@@ -410,6 +410,19 @@ def stand_in_reader(test):
     test.addCleanup(reader.stop)
 
 
+def read_once(test):
+    """The answers of the user do not change while TEST runs, so each store is read once. (mark_guard.Clean reads every answer of a store again for each reading of the gate.)"""
+    read, kept = ks.user_only, {}
+
+    def user_only(review):
+        if str(review) not in kept:
+            kept[str(review)] = read(review)
+        return kept[str(review)]
+    once = patch.object(ks, 'user_only', user_only)
+    once.start()
+    test.addCleanup(once.stop)
+
+
 # the board of the gate tests: (name of the fixture cell, what the test does with it); the other cells are filled with clean runes
 LAYOUT = {(0, 0): 'clean-water', (1, 0): 'weathered-water', (2, 0): 'plain-water', (3, 0): 'clean-fire', (4, 0): 'weathered-fire', (5, 0): 'plain-fire',
           (0, 1): 'clean-light', (1, 1): 'weathered-light', (2, 1): 'plain-light', (3, 1): 'noentry-light', (4, 1): 'glow-light', (5, 1): 'glow-fire',

@@ -22,7 +22,7 @@ import judge_store
 import known_states as ks
 import mark_guard
 from test_judge import env, silent, EMULATOR, PHONE
-from test_mark_guard import Board, CELL, MARKED, NO_FLAG, OPEN, OUTLINED, USER, dotted, solid, board_answers, turn
+from test_mark_guard import Board, CELL, MARKED, NO_FLAG, OPEN, OUTLINED, USER, dotted, read_once, solid, board_answers, turn
 from test_mark_guard_155 import rule_a, twin
 from test_mark_guard_lows import Recorded
 
@@ -58,6 +58,7 @@ class Sentence(Board):
 
     def setUp(self):
         super().setUp()
+        read_once(self)
         self.no_answer = self.review                                    # the store with the clean runes of the user and no provisional record
 
     def end(self, state, picture, unknown=()):

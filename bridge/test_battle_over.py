@@ -326,11 +326,11 @@ class Carried(base.Http):
 
     def test_the_same_enemy_a_picture_that_is_not_clear_and_a_wave_without_such_a_rule_say_nothing(self):
         for name, flags, pictures in (('the same enemy', RULE, [shot(100), shot(60), shot(60, other())]), ('a damaged bar with another picture is not clear', RULE, [shot(100), self.new(60)]),
-                                      ('a plain wave', {}, [shot(100), self.new()]), ('a rule about the path only', {'--max-moves': '32'}, [shot(100), self.new()]),
+                                      ('a plain wave', {}, [shot(100), self.new()]), ('a rule about the path only', {'--move-time-ms': '4000'}, [shot(100), self.new()]),
                                       ('as many combos as possible (work order 158: right for each enemy)', {'--total-combos': 'max'}, [shot(100), self.new()])):
             with self.subTest(name):
                 self.app.start()
-                self.app.rules(flags)
+                self.assertEqual(self.app.rules(flags)['flags'], flags)   # the set counts
                 for picture in pictures:
                     self.assertEqual(self.app.plan(picture)['rules_now']['open'], False)
                 self.assertIsNone(self.session.rules_sign)

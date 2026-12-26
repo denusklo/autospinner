@@ -60,7 +60,7 @@ class WithoutTheGuard(Board):
 
     def setUp(self):
         super().setUp()
-        for out in (patch.object(mark_guard, 'verdict', lambda review, record, clean_of: OPEN), patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None: OPEN)):
+        for out in (patch.object(mark_guard, 'verdict', lambda review, record, clean_of, edge=None: OPEN), patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None, edge=None, **_: OPEN)):
             out.start()
             self.addCleanup(out.stop)
         for col, row, colour in MARKED:

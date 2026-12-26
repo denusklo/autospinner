@@ -120,8 +120,8 @@ def same(one, other):
 def without_the_guard():
     """Master as this code gives it: the two functions of the guard that can refuse say yes."""
     stack = contextlib.ExitStack()
-    stack.enter_context(patch.object(mark_guard, 'verdict', lambda review, record, clean_of: OPEN))
-    stack.enter_context(patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None: OPEN))
+    stack.enter_context(patch.object(mark_guard, 'verdict', lambda review, record, clean_of, edge=None: OPEN))
+    stack.enter_context(patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None, edge=None, **_: OPEN))
     return stack
 
 

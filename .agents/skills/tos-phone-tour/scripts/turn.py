@@ -773,7 +773,8 @@ def atlas():
 #   b. the user answered THIS cell on THIS board (board_answers: validated answer, same cell, handling normal, state
 #      normal or enhanced, same colour as the recognizer, the cell passes the tolerant match against the saved crop, and
 #      all 30 cells pass it against the frame saved with the question: the board is unchanged, however long the user
-#      took; work order 57);
+#      took; work order 57; and the cell shows the picture of the question, with the strict edge line on every board: a
+#      mark that came after the answer is not hidden by it; work order 155 round 3, mark_guard.same_picture);
 #   c. enhanced rune with a confident base colour equal to the recognizer's colour (work order 48, enhanced.resolve).
 # Anything else stops (unknown_or_special_cell). Measured on phone/screenshots/arena-t1 (new install, 27 of 30
 # cells fail exact): worst strong pixels 29, patch 27, row/column 11. An enhanced Fire (arena-task/run7 t7, 3,1)
@@ -1081,6 +1082,13 @@ def spill_of(marked):
     return {route[0]: 'go', route[1]: 'end'} if route else {}
 
 
+def unused_answer(answers, cell):
+    """The words for a stop when rule b had a saved answer for CELL of this board and did not use it, '' when there is none: an answer of the user that was given for another picture (work order 155
+    round 3: board_answers.match), else a provisional answer that the mark guard refused (work order 148)."""
+    changed, guard = (getattr(answers, name, {}).get(cell) for name in ('changed', 'guard'))
+    return f'the answer of the user was not used: {changed}' if changed else f'a provisional answer was refused: {guard}' if guard else ''
+
+
 def reader_flags(framed, exempt, soft, spill=None, labels=None, notes=None):
     """The cells that autospin's reader flags, without the exempt cells; a soft iced cell is not flagged for the `+` that the reader reads from ice (`Fire+`),
     every other flag on a soft cell stays (thorn, curse, weathered ...).
@@ -1143,6 +1151,9 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     framed = embed_board(board)
     others = sum((i % 6, i // 6) not in owner for i in inexact)   # work order 160: the inexact cells that nobody set
     whole_board = others >= CELL_GLOBAL_MIN - len(set(exempt) - set(owner))   # the render changed everywhere: edge lines cannot tell an outline
+    # Work order 155 (issue #135): the edge form that rule a asks on THIS board, in words, for the mark guard of rule b (a provisional answer is asked the same form).
+    # It is read from the two values that rule a itself reads below (whole_board, and OTHERS: the inexact cells that nobody set, work order 160); rule a is not changed.
+    edge = 'none' if whole_board else 'shimmer' if others >= CELL_SHIMMER_MIN else 'strict'
     flagged = None   # cells that autospin's reader flags; read once, only when a cell passes the pixel limits
     notes, covered, enhanced_cells = [], set(), None
     skulls = None
@@ -1168,7 +1179,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         if answers is None:
             import board_answers
             try:
-                answers = board_answers.recent(review, now, board=cells, similar=answer_pixels, skip=set(exempt))
+                answers = board_answers.recent(review, now, board=cells, similar=answer_pixels, skip=set(exempt), edge=edge)
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []   # unusable answers count as none; rule c may still apply
         import board_answers
@@ -1183,7 +1194,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
                 except special_cells.Refused as e:
                     raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
             return cell in flagged
-        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4), flagged=reader_says)
+        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4), flagged=reader_says, edge=edge, mask=mask)
         if said:
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule b ({said[0]})')
@@ -1213,11 +1224,11 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
                 notes.append(f'cell {where} {label}: accepted by rule e ({why})')
                 continue
         # Work order 148 (issue #125): a provisional answer for this cell of this board that the mark guard refused counts nowhere; the stop names the guard.
-        guard = getattr(answers, 'guard', {}).get((col, row))
+        unused = unused_answer(answers, (col, row))
         if (col, row) in badges.refused or (col, row) in badges.unsure:
             names, why = badges.refused.get((col, row)) or badges.unsure[(col, row)]
-            raise Stop(f'unknown_or_special_cell:{where}: eye badge (race_badge), base colour not confident, candidates {names} ({why})' + (f'; a provisional answer was refused: {guard}' if guard else ''))
-        raise Stop(f'unknown_or_special_cell:{where}' + (f': a provisional answer was refused: {guard}' if guard else ''))
+            raise Stop(f'unknown_or_special_cell:{where}: eye badge (race_badge), base colour not confident, candidates {names} ({why})' + (f'; {unused}' if unused else ''))
+        raise Stop(f'unknown_or_special_cell:{where}' + (f': {unused}' if unused else ''))
     # A cell that the reader flags and no answer or enhanced rule explained keeps the stop (a flagged exact cell too).
     if flagged is None:   # every inexact cell was explained by an answer or the enhanced rule: the reader still must agree
         try:
@@ -1226,8 +1237,8 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             raise Stop(f'unknown_or_special_cell:{inexact[0]%6},{inexact[0]//6}: {e}') from e
     left = sorted(flagged - covered, key=lambda c: (c[1], c[0]))
     if left:
-        guard = getattr(answers, 'guard', {}).get(left[0])   # work order 148: named when the answers were read for this board
-        raise Stop(f'unknown_or_special_cell:{left[0][0]},{left[0][1]}' + (f': a provisional answer was refused: {guard}' if guard else ''))
+        unused = unused_answer(answers, left[0])   # work order 148: named when the answers were read for this board
+        raise Stop(f'unknown_or_special_cell:{left[0][0]},{left[0][1]}' + (f': {unused}' if unused else ''))
     return notes
 
 
@@ -1372,8 +1383,8 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
         if said:
             out[(x, y)] = LETTER[said[1]]
             lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, passed to the solver as {said[1]} (rule b: {said[0]})')
-        elif getattr(answers, 'guard', {}).get((x, y)):   # work order 148: a provisional answer that the mark guard refused counts nowhere; say why the cell stays unknown
-            lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, NOT passed to the solver, a provisional answer was refused: {answers.guard[(x, y)]}')
+        elif unused_answer(answers, (x, y)):   # work order 148: a saved answer that was not used; say why the cell stays unknown
+            lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, NOT passed to the solver, {unused_answer(answers, (x, y))}')
     return {**out, **spill}, lines + spill_lines
 
 

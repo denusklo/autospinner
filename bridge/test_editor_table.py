@@ -108,8 +108,8 @@ def seen_by_user(review, folder, looks, name='seen'):
 def no_guard():
     """The mark guard of work order 148 taken out in memory (both parts: the picture of the question and the live cell): what the same answers did before it."""
     stack = contextlib.ExitStack()
-    stack.enter_context(patch.object(mark_guard, 'verdict', lambda review, record, clean_of: (True, '')))
-    stack.enter_context(patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None: (True, '')))
+    stack.enter_context(patch.object(mark_guard, 'verdict', lambda review, record, clean_of, edge=None: (True, '')))
+    stack.enter_context(patch.object(mark_guard, 'live', lambda cell, question, bottom=False, flagged=None, edge=None, **_: (True, '')))
     return stack
 
 

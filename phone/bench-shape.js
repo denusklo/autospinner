@@ -566,7 +566,7 @@ async function main(argv) {
   const command = COMMANDS[argv[0]];
   if (!command) throw Error(`use one of: ${Object.keys(COMMANDS).join(', ')} (the head of phone/bench-shape.js has the options)`);
   const opt = options(argv.slice(1));
-  os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
+  try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* macOS: a process that has a lower priority already cannot set it */ }
   opt.shots = shotsOf(opt.shots);
   const row = printer(opt.json);
   if (argv[0] === 'keep') { const names = SHIELDED.map(b => b.name), other = (opt.board ?? []).filter(n => !names.includes(n)); if (other.length) throw Error(`no board ${other.join(', ')}; there are: ${names.join(', ')}`); await command([], opt, row); row.note(`complete: ${row.count} rows`); return; }

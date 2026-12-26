@@ -65,7 +65,8 @@ class Planned(tb.Http):
         cls.service.bridge.speeds['wide'] = (('--search-ms=0', '--search-states=100000'), None)   # the search of a shocked cell finds no plan in the 20,000 states of the other tests
 
     def kind(self, name):
-        """Preview: the plan has the mark and the user gets a GO. Auto-wave: the same board stops auto for this turn and no GO goes out."""
+        """Preview: the plan has the mark and the user gets a GO. Auto-wave: the same board stops auto for this turn and no GO goes out. Work order 159: with Enemy read OFF the hold is the same,
+        and no word about the icon is necessary to get there."""
         picture, flags = board(name), RECORDED[name][1]
         self.app.start(mode='preview', flags=flags)
         plan = self.app.plan(tb.frame(picture))
@@ -73,10 +74,15 @@ class Planned(tb.Http):
         self.assertEqual((plan['first_live_kind'], plan['auto']), (name, None), plan)
         self.assertTrue(plan['warnings'][0].startswith(f'first live use ({name}): '), plan['warnings'])
         self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.frame(picture))['go'])   # preview: the user tapped Go
+        self.app.start(mode='auto-wave', flags=flags, enemy_read=False)
+        off = self.app.plan(tb.frame(picture))
+        self.assertIn('plan', off, off)
+        self.assertEqual(self.app.confirm(off['plan'], lambda: tb.frame(picture))['refused']['code'], 'auto_stopped')
         self.app.start(mode='auto-wave', flags=flags)
         self.app.post('session/wave', dict(step='same', icon_read=plan['enemy_icon']))
         held = self.app.plan(tb.frame(picture))
         self.assertIn('plan', held, held)
+        self.assertEqual([(k, off[k]) for k in ('first_live_kind', 'auto', 'warnings', 'path')], [(k, held[k]) for k in ('first_live_kind', 'auto', 'warnings', 'path')])
         self.assertEqual(held['first_live_kind'], name)
         self.assertFalse(held['auto']['may_continue'])
         self.assertTrue(held['auto']['reason'].startswith(f'first_live_kind: {name}: '), held['auto'])
@@ -90,12 +96,7 @@ class Planned(tb.Http):
         return held
 
     def test_a_no_entry_sign_board(self):
-        held = self.kind('no_entry_sign')
-        self.app.start(mode='auto-wave', enemy_read=False)   # work order 159: Enemy read OFF says nothing about the board. The hold is the same, and no word about the icon was necessary to get here
-        picture = board('no_entry_sign')
-        off = self.app.plan(tb.frame(picture))
-        self.assertEqual({k: off[k] for k in ('first_live_kind', 'auto', 'warnings', 'path')}, {k: held[k] for k in ('first_live_kind', 'auto', 'warnings', 'path')})
-        self.assertEqual(self.app.confirm(off['plan'], lambda: tb.frame(picture))['refused']['code'], 'auto_stopped')
+        self.kind('no_entry_sign')
 
     def test_a_lock_glow_board(self):
         self.kind('lock_glow')

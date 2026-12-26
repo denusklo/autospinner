@@ -175,9 +175,9 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | OFF | Start, Fold, End | no session |
 | STARTING | Stop, End | `session/start`, always in preview |
 | IDLE | Start, Plan, Auto, Wave, Fold, End; Enemy read when `read` has an answer; Stop while `word` is set (the app has a "no rule" that counts); Rules when the service gave its list (`listed`) | a session, no plan. `look`: the user must look at the game first. `dropped`: "no rule" does not count any more |
-| UNSURE | Start, Plan, Auto, Wave, Fold, End; Rules when the service gave its list | a move was played and its result is not known, so nobody can say if the wave has changed. Auto is off, and `look` is set. Plan, Auto and Rules only ask "Still wave N?" |
-| CHANGED | Start, Wave (next only), Fold, End; Rules when the service gave its list | the service said that the wave has changed. Rules opens the panel for the next wave |
-| OVER | Start, Wave (next only), Fold, End; Rules when the service gave its list | the battle is over (work order 157, below). No tap that plans or plays counts. Rules opens the panel for the next wave |
+| UNSURE | Start, Plan, Auto, Wave, Fold, End; Rules when the service gave its list | a move was played and its result is not known, so nobody can say if the wave has changed. Auto is off, and `look` is set. Plan, Auto and Rules only ask "Still wave N?" (E `Strategy while nobody knows the wave - ...`) |
+| CHANGED | Start, Wave (next only), Fold, End; Rules when the service gave its list | the service said that the wave has changed. Rules opens the panel for the next wave (E `Strategy after the end of a battle and after a wave change - ...`) |
+| OVER | Start, Wave (next only), Fold, End; Rules when the service gave its list | the battle is over (work order 157, below). No tap that plans or plays counts. Rules opens the panel for the next wave (E `the battle is over - one clear state ...`) |
 | PLANNING | Stop, End | capture, `plan` |
 | READY | Go, Re-plan, Auto, Wave, Stop, End; Enemy read when `read` has an answer; Rules when the service gave its list | preview only: the path is on the screen |
 | CHECKING | Stop, End | the path is hidden; `ticket`, capture, `confirm`. Auto: again with a new ticket and a new picture while the service asks for another live frame (`said` says why) |
@@ -185,7 +185,7 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | WATCHING | Stop, End | capture and `result` until the service has judged |
 | ASKING | Yes, No, Stop, End | the question "Wave N+1?" before each step to the next wave, "Still wave N?" when nobody knows it, and the question about the enemy (`read` is what Yes sends) |
 | STEPPING | Stop, End | `session/wave`; after Plan or Auto the turns follow |
-| RULES | Mark (a value that the panel offers and that can go with the marked ones), Use (for the set that the bar shows), Clear, Back, End | the panel of the rules is on the screen, for this wave or for the next one (`View.ahead`). The worker waits: no picture, no call, no touch. No Stop, no Fold, no Auto |
+| RULES | Mark (a value that the panel offers and that can go with the marked ones), Use (for the set that the bar shows), Clear, Back, End | the panel of the rules is on the screen, for this wave or for the next one (`View.ahead`; E `Strategy after the end of a battle and after a wave change - ...`). The worker waits: no picture, no call, no touch. No Stop, no Fold, no Auto |
 | SENDING | Stop, End | `session/rules` (after Use, or the question after a lost answer), or the list of the service again. A Stop does not cut the call |
 | CLOSED | none | the end of `run` |
 
@@ -205,11 +205,11 @@ The first real battle with the panel (2026-12-26): the last move won it, and the
 
 **The key Strategy** (`Tap.Rules`; its label was "Rules") counts in each phase of a session at rest. It never starts a plan or a move:
 
-| Phase | What the tap does | Taps to a new strategy with one value |
-|---|---|---|
-| IDLE, READY | opens the panel with the rules of this wave | 3: Strategy, the value, Use |
-| CHANGED, OVER | opens the panel for the NEXT wave, with no mark. Nothing is sent. Use makes the step `next` and then sends the set | 3 (before: Next wave, Yes, Rules, the value, Use) |
-| UNSURE | nobody knows the wave: the tap only asks "Still wave N? Yes opens the strategy", as Plan and Auto ask there. Yes makes the step `same` and opens the panel. A new enemy: No, then Next wave | 4 |
+| Phase | What the tap does | Taps to a new strategy with one value | Test |
+|---|---|---|---|
+| IDLE, READY | opens the panel with the rules of this wave | 3: Strategy, the value, Use | R `Use sends the whole set one time, ...` |
+| CHANGED, OVER | opens the panel for the NEXT wave, with no mark. Nothing is sent. Use makes the step `next` and then sends the set | 3 (before: Next wave, Yes, Rules, the value, Use) | E `Strategy after the end of a battle and after a wave change - ...` |
+| UNSURE | nobody knows the wave: the tap only asks "Still wave N? Yes opens the strategy", as Plan and Auto ask there. Yes makes the step `same` and opens the panel. A new enemy: No, then Next wave | 4 | E `Strategy while nobody knows the wave - ...` |
 
 Two readings were possible in UNSURE (Use makes the step, or the question comes first). The question first is the stricter one: the panel is always the panel of ONE known wave, and Use never says a word about a wave that nobody named.
 

@@ -12,12 +12,14 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import seam  # noqa: E402, F401  (first: it sets the import path of the tools)
+import board_answers  # noqa: E402
 import clock as clocks  # noqa: E402
 import cv2  # noqa: E402
 import drag  # noqa: E402
 import phone_texts  # noqa: E402
 import replay_client  # noqa: E402
 import replay_session  # noqa: E402
+import special_cells  # noqa: E402
 
 replay_session.use_main_folder_data()
 SHOTS = replay_session.data_root()
@@ -81,6 +83,9 @@ class Session(unittest.TestCase):
 
     def test_the_first_battle_victory_and_then_a_black_screen(self):
         """12:32: before, the answer to the black picture was `bad_frame`, and `battle_over` came three minutes later with the first picture of the next stage, beside `wave: changed`."""
+        counts, reason = special_cells.blessed_answered(board_answers.review_dir())   # the call of turn.shield_marks: this board has a shielded rune
+        if not counts:   # the second machine of the tests refuses the saved answers whose evidence has the paths of this PC (work order 134, class D)
+            self.skipTest(f'the saved answer of the owner for a shielded rune does not count on this machine: {reason}')
         plan = self.played({'--first-wave-no': 'g', '--shield-rule': 'keep_one'}, 't001.ref.raw', FIRST)
         banner = cv2.cvtColor(cv2.imread(str(BANNER)), cv2.COLOR_BGR2RGB).tobytes()
         answer = self.after(plan, banner, 5)   # the last picture with a board. Nobody has read it yet

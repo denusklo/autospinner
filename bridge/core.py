@@ -814,10 +814,11 @@ class Bridge:
         """Work order 157: a rule about the enemy never goes into another battle in silence, also when the service did not see the battle end (the last move was played by hand, the overlay was folded:
         the owner stood in another stage with the rules of the battle before, 2026-12-26). When the planning FRAME surely shows another enemy than the newest frame of this wave (the `yes` of the ONE
         rule: other bar places or another picture, and every bar full), that is a sign as each other one: the rules are to check. They are not dropped: it can be the next wave of the same battle.
-        An `unsure` says nothing here. Only for a wave with a rule about the enemy: nothing changes for a plain wave."""
+        An `unsure` says nothing here. Only for a wave with a rule about the enemy: nothing changes for a plain wave. In auto-wave only while there is no judged frame of this wave (after the tap on
+        Auto): else `_still` compares with that one, more strictly, and its refusal (`wave_not_same`: the exact reason) is a sign too."""
         if not options.enemy(s.flags):
             return
-        if s.met is not None and s.rules_sign is None:
+        if s.met is not None and s.rules_sign is None and (s.mode != 'auto-wave' or s.last is None):
             verdict = wave_look.judge_frames(s.met, frame, arena=self._arena(s, frame), moved=False)
             if verdict.changed == 'yes':
                 self._doubt(s, f'the planning frame shows another enemy than the last frame of this wave: {verdict.reason}')

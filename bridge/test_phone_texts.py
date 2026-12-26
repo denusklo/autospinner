@@ -165,6 +165,12 @@ class Texts(unittest.TestCase):
         self.assertNotIn('no_damage', core.PHONE)
         self.assertFalse([code for code, text in core.PHONE.items() if 'still full' in text])
 
+    def test_the_text_of_a_bar_that_still_falls(self):
+        """Work order 167: a wish with the code `board_moves` and its own words, because the board stands still there. It is in no table (it has no code of its own)."""
+        self.assertRegex(phone_texts.BAR_MOVES, r'^An enemy HP bar [a-z ]+\. Looking again\.$')
+        self.assertLessEqual(len(phone_texts.BAR_MOVES), 90)
+        self.assertNotIn(phone_texts.BAR_MOVES, [text for table in TABLES.values() for text in table.values()])
+
     def test_a_reason_that_the_solver_has_proven(self):
         """Work order 158, from the owner's battle of 2026-12-26: `No path meets the rules of this wave.` came four times, and the solver had said that the board had 1 Dark rune. Each proof line of
         autospin.js, made by the real solver on a typed board (dry) and taken as the tools take it (turn.parse_plan, core.named), gives a text that names the rule and the reason."""

@@ -33,6 +33,12 @@ The HP bars have an answer of their own (work order 126; the rule of the owner f
 The tools do not stop on it (in the arena the next bar and an unreadable bar are `wave_changed=unsure`); the service of the phone app stops its automatic play on `ended` and `unknown`
 (bridge/core.py reads this same Verdict).
 
+The bar as a witness for the same enemy (work order 167, issue #146; `by_the_bar`). A new enemy and a new bar stand at 100 percent: 334 of the 334 recorded new enemies whose bar can be read on the
+first picture that shows them. So a bar that is lower at its place after ONE move, not empty and SURELY below full, is the bar of the same enemy, also when the picture moved by a share between the
+two limits or something moved behind the counter; and `full before and after` is only a bar that really reads full. This part of the rule needs two things that no tool gives: NEAR (the caller knows
+that nothing but this one move, or nothing at all, lies between the two frames; a frame of a run folder can come after several moves by hand) and the `limits` of every bar in both fingerprints (how
+far the fill goes at least and at most: bridge/bar_ends.py). Only the service of the phone app gives them, and never in the arena, so every answer of the tools is the one of before.
+
 The state file is not the only witness (work order 126, issue #83): `capture_check` compares the planning capture of every arena move with the last judged frame of the run folder, so
 that a wave that ended outside spin.sh and turn.py (a typed plan through drag.py, a hand move) stops the next tool move. Its text says exactly what is compared, the rule for a
 defender whose HP bar is found on neither frame (only a picture share of enemy.SAME_SHARE or less passes), and what the check does NOT see (another defender behind the same effect
@@ -58,6 +64,10 @@ import enemy
 
 STATE = 'wave-state.json'
 COUNTER = (slice(100, 135), slice(0, 190))   # rows and columns of the chest and coin counter in the 540x1170 frame
+# Work order 167: how far two readings of ONE bar can lie apart, in columns of the 540x1170 frame. Measured on 2,695 recorded pairs of captures of one untouched screen: 0 columns on each of the 350 bars
+# below full and the 2,528 full ones that both captures show. With 1 as the margin a bar is lower when it lost 2 columns or more: 0.6 percent of a wide bar, 2.4 percent of a narrow one.
+READ_COLUMNS = 1
+ROSE = 'an enemy HP bar rose'   # the reason of the HP-bar answer `unknown` for a bar that is higher and not full
 COUNTER_LEVEL = 40       # max channel change of a counter pixel
 COUNTER_SHARE = 0.02     # share of the counter pixels that changed: a digit stepped
 GRID = enemy.ART_GRID
@@ -94,9 +104,11 @@ def arena_seen(frame):
 
 class Verdict:
     """CODE names the rule that gave the answer (a caller that needs more than yes, no and unsure reads it, never the text). SUB_WAVE (work order 126): the answer of the HP bars, `same`,
-    `ended` or `unknown` (sub_wave), None when no two frames were compared; SUB_REASON says why."""
-    def __init__(self, changed, reason, bar_changed=False, share=None, code='', sub_wave=None, sub_reason=''):
+    `ended` or `unknown` (sub_wave), None when no two frames were compared; SUB_REASON says why. PROOF (work order 167): the words of `by_the_bar` that say why the bars are those of the same enemy, or ''.
+    BY_BAR: the wave or the HP-bar answer is `same` only because of that function."""
+    def __init__(self, changed, reason, bar_changed=False, share=None, code='', sub_wave=None, sub_reason='', proof='', by_bar=False):
         self.changed, self.reason, self.bar_changed, self.share, self.code, self.sub_wave, self.sub_reason = changed, reason, bar_changed, share, code, sub_wave, sub_reason
+        self.proof, self.by_bar, self.held = proof, by_bar, False   # HELD: the bars prove it, and only the counts could not be read (a book flies behind them): another capture can show them
 
     def text(self):
         """`wave_changed=..`, then `bar_changed=yes` (the next bar of the same enemy) and `sub_wave=ended|unknown` when they are so. A new wave says nothing about the bars of the old one."""
@@ -173,28 +185,101 @@ def sub_wave(old, now, moved=True):
         if is_ == 0:
             return 'ended', 'an enemy HP bar is empty'
         if is_ > was + 1:
-            return ('ended', 'an enemy HP bar is full again') if is_ >= enemy.FRESH_PCT else ('unknown', 'an enemy HP bar rose')
+            return ('ended', 'an enemy HP bar is full again') if is_ >= enemy.FRESH_PCT else ('unknown', ROSE)
         if moved and was >= enemy.FRESH_PCT and is_ >= enemy.FRESH_PCT:
             return 'unknown', 'an enemy HP bar was full before and after the move: no damage, or the next bar'
     return 'same', 'the same bars, none higher than before'
 
 
-def judge(before, after, banner=False, arena=False, moved=True):
+def show_bar(value, limits, width):
+    """The active bar of an enemy as text: its number (`91%`), else what its limits say (`58-66%`), else `?`. A bar that is surely below full never shows `100%` (333 of 334 columns is 99.7 percent)."""
+    if value == 100 and limits is not None and limits[1] < width:
+        return '99%'
+    if value != '?' or limits is None:
+        return '?' if value == '?' else f'{value}%'
+    return f'{min(100, 100 * limits[0] // width)}-{min(100, -(-100 * limits[1] // width))}%'
+
+
+def by_the_bar(before, after, moved, sub, why):
+    """Work order 167: what the bars prove when the two frames are NEAR (module text). SUB, WHY: the answer of `sub_wave`. Returns (sub, why, damaged, proof): the HP-bar answer, now with the limits of the
+    bars; DAMAGED, a bar is surely below full; PROOF, the words that say why this is the same enemy, or ''.
+
+    The proof needs every enemy at its place with its number of bars, the limits of every active bar on both frames, no bar that is empty and none that can be higher than before. `At its place` is stricter
+    here than _same_place: both ends within enemy.CAP_SHIFT (2) columns. The bar of one enemy had its ends within 1 column on all 285 recorded stage moves; of the 68 new enemies that _same_place takes for
+    the old one, 20 were 3 columns or more beside it. Then one bar that is SURELY below full is enough, because the bars of a new wave are all full: after a move it must also be surely LOWER than before
+    (READ_COLUMNS), and between two captures without a move it must stand where it stood.
+    HP bar `same`: every bar is surely below full, so none of them is a new one. A bar that was surely below full and is full now is `ended`: full again (99 to 100 percent too: a kill in one move of an
+    enemy that had lost a little; recorded one time, 2026-12-26: the next battle with the same enemy)."""
+    old, now, was, is_ = stack_of(before), stack_of(after), before.get('limits'), after.get('limits')
+    if sub == 'ended' or not was or not is_ or not len(old) == len(now) == len(was) == len(is_) or None in was or None in is_:
+        return sub, why, False, ''
+    fell, below, rose, unclear = [], [], False, False
+    for a, b, new, gone in zip(now, old, is_, was):
+        if max(abs(a[0] - b[0]), abs(a[1] - b[1])) > enemy.CAP_SHIFT or (a[3] is None) != (b[3] is None) or (a[3] is not None and ('?' in (a[2], b[2]) or a[2] < b[2] - 1)):
+            return sub, why, False, ''   # another place, one bar more or less, a lower bar that fell while the upper one is there
+        width, wide, one, two = b[1] - b[0], a[1] - a[0], enemy.active(*b[2:]), enemy.active(*a[2:])
+        first, last = (b[0] + gone[0], b[0] + gone[1]), (a[0] + new[0], a[0] + new[1])   # columns of the frame: the place of an end of the bar differs by a column or two between two readers
+        numbers, higher = '?' not in (one, two), last[0] > first[1] + READ_COLUMNS
+        if new[0] == 0 or two == 0 or (numbers and two > one + 1):
+            return sub, why, False, ''   # empty, or higher: `sub_wave` has said it
+        if higher and new[0] >= wide - READ_COLUMNS and gone[1] < width:
+            return 'ended', 'an enemy HP bar is full again', False, ''
+        rose = rose or higher
+        unclear = unclear or not (numbers or not moved or last[1] <= first[0] + READ_COLUMNS)   # a bar without a number after a move: its limits must say that it is not higher
+        below.append(new[1] < wide)
+        if below[-1] and last[1] < first[0] - READ_COLUMNS:
+            fell.append(f'{show_bar(one, gone, width)} to {show_bar(two, new, wide)}')
+    if rose and sub == 'unknown':
+        why = ROSE
+    if rose or unclear:
+        return sub, why, any(below), ''
+    if all(below) and sub == 'unknown':
+        sub, why = 'same', 'the same bars, none higher than before, and each one is below full'
+    proof = (f'a bar is lower at its place ({", ".join(fell)})' if moved and fell else 'a bar below full stands where it stood' if not moved and any(below) and not fell else '')
+    return sub, why, any(below), proof
+
+
+def bars_rest(first, now):
+    """True when every bar of two fingerprints with `limits` stands at the same place and at the same height (READ_COLUMNS). False also when a bar is not known on one of the two."""
+    one, two = first.get('limits'), now.get('limits')
+    if not one or not two or len(one) != len(two) or None in one or None in two:
+        return False
+    return all(max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= enemy.CAP_SHIFT and max(a[0] + u[0], b[0] + v[0]) - min(a[0] + u[1], b[0] + v[1]) <= READ_COLUMNS
+               for a, b, u, v in zip(first['bars'], now['bars'], one, two))
+
+
+def surely_damaged(fp):
+    """True when a bar of the fingerprint FP has limits that end before its right end: it is not the bar of a new enemy."""
+    return any(limits is not None and limits[1] < bar[1] - bar[0] for bar, limits in zip(fp['bars'], fp.get('limits') or ()))
+
+
+def judge(before, after, banner=False, arena=False, moved=True, near=False, digits=None):
     """Verdict of two fingerprints (BEFORE may be None: no state yet). ARENA: an arena battle (the next bar of the same enemy is `unsure`, and `no` needs readable bars). MOVED: a move
-    was sent between the two frames; False for two captures of a screen that no tool touched (the planning capture against the last judged frame). See the module text for the rules."""
+    was sent between the two frames; False for two captures of a screen that no tool touched (the planning capture against the last judged frame). See the module text for the rules.
+    NEAR (work order 167): the caller knows that nothing but this one move (MOVED) or nothing at all lies between the two frames: then the bars are a witness for the same enemy (`by_the_bar`;
+    no tool says it, and it counts for nothing in the arena). DIGITS: what the caller read of the two counts, True: the same digits, False: another one, None: not read. It only takes that witness
+    away: a count that really stepped (an enemy died), or a change at the counter that nobody could read."""
     if before is None:
         return Verdict('unsure', 'no state before this frame to compare with', code='no_state')
     old, now = stack_of(before), stack_of(after)
-    sub, sub_why = sub_wave(old, now, moved)
-    share = _share(before['art'], after['art'])
+    said = sub, sub_why = sub_wave(old, now, moved)
+    share, stepped = _share(before['art'], after['art']), _counter_stepped(before['counter'], after['counter'])
+    below, proof, held = False, '', False
+    if near and not arena:
+        sub, sub_why, below, proof = by_the_bar(before, after, moved, sub, sub_why)
+        if digits is False or (stepped and not digits):   # an enemy died, or nobody can say that none did: the bars are no witness. What they say against the same enemy stays
+            held, proof = bool(proof) and digits is None, ''
+            sub, sub_why = said if sub == 'same' else (sub, sub_why)
 
-    def verdict(changed, reason, code, bar_changed=False):
-        return Verdict(changed, reason, bar_changed, share, code, sub, sub_why)
+    def verdict(changed, reason, code, bar_changed=False, by_bar=False):
+        out = Verdict(changed, reason, bar_changed, share, code, sub, sub_why, proof, by_bar or (sub, said[0]) == ('same', 'unknown'))
+        out.held = held and changed == 'unsure'
+        return out
     if not old or not now:
         return verdict('unsure', 'an enemy HP bar is not readable ' + ('before' if not old else 'after') + (' the move' if moved else '') + ' (an effect over the bar, a banner or a dialog)', 'bars')
     unmatched = [b for b in now if not any(_same_place(b, o) for o in old)]
     values = [v for _, _, lower, upper in now for v in ((lower,) if upper is None else (lower, upper))]   # EVERY bar of the frame after: the upper bar of a two-bar enemy too (issue #80)
-    damaged = any(v != '?' and v < enemy.FRESH_PCT for v in values)
+    damaged = below or any(v != '?' and v < enemy.FRESH_PCT for v in values)
     hidden = any(v == '?' for v in values)
     full = not damaged and not hidden
     not_full = 'a bar is damaged' if damaged else 'a bar cannot be read (`?`)'
@@ -215,8 +300,13 @@ def judge(before, after, banner=False, arena=False, moved=True):
         if damaged:
             return verdict('unsure', f'the picture changed (share {share:.2f}) but a bar is damaged: an effect or a hit flash', 'picture')
         return verdict('unsure', f'the picture changed (share {share:.2f}) and {not_full}: not a clear new wave', 'picture')
+    if banner and proof:
+        proof = ''
+    if proof and (stepped or share > enemy.SAME_SHARE):   # work order 167: without the bars this is `counter` or `between`
+        moves = [f'the picture moved by {share:.2f}'] * (share > enemy.SAME_SHARE) + ['something moved behind the counter, its digits are the same'] * stepped
+        return verdict('no', f'{proof}: the same enemy, a new one has a full bar ({", ".join(moves)})', 'bar', by_bar=True)
     if share <= enemy.SAME_SHARE:
-        if _counter_stepped(before['counter'], after['counter']):
+        if stepped:
             return verdict('unsure', 'the chest or coin counter stepped but the bars and the picture did not change', 'counter')
         if banner:
             return verdict('unsure', 'a banner or loading screen is on the frame', 'banner')

@@ -102,8 +102,11 @@ class Ends(unittest.TestCase):
                 self.assertTrue(abs(x0 - a) <= 1 and abs(x1 - b) <= 1 and abs(lower - wanted) <= 1 and upper is None, (strength, percent, lower))
                 tools = [bar[2] for bar in enemy.hp_stack(hidden) if abs(bar[0] - a) <= enemy.CAP_SHIFT and abs(bar[1] - b) <= enemy.CAP_SHIFT and bar[2] != '?']
                 self.assertEqual([bar[2] for bar in bar_ends.read(hidden)], ['?' if tools and abs(tools[0] - lower) > 1 else tools[0] if tools else lower], (strength, percent, tools))
-        self.assertEqual([bar[2] for bar in enemy.hp_stack(veil(shot(50), strength=0.1))], [100])   # the fault of the tools that this rule catches
-        self.assertEqual([bar[2] for bar in bar_ends.read(veil(shot(50), strength=0.1))], ['?'])
+        ring = shot(50)
+        x0, x1, _ = enemy.hp_bars(ring)[0]
+        ring[447:451, x1:x1 + 4] = ring[447:451, x0:x0 + 4]   # coloured columns behind the end of the empty track, and a thin ring
+        self.assertEqual([bar[2] for bar in enemy.hp_stack(veil(ring, strength=0.1))], [100])   # the fault of the tools that this rule catches
+        self.assertEqual([bar[2] for bar in bar_ends.read(veil(ring, strength=0.1))], ['?'])
 
     def test_two_readers_and_one_bar(self):
         for said, own, wanted in ((80, 80, 80), (80, 79, 80), (80, 78, '?'), ('?', 80, 80), ('?', '?', '?'), (80, '?', '?'), (None, None, None), (None, 100, '?'), (100, None, '?'), ('?', None, None)):
@@ -188,7 +191,7 @@ class Judge(unittest.TestCase):
         def once(real):
             known = {}
             return lambda frame, *a: known[(id(frame), *a)] if (id(frame), *a) in known else known.setdefault((id(frame), *a), real(frame, *a))
-        for module, name in ((wave_change, 'fingerprint'), (bar_ends, 'read')):
+        for module, name in ((wave_change, 'fingerprint'), (bar_ends, 'seen')):
             self.enterContext(patch.object(module, name, once(getattr(module, name))))
 
     def between(self, percent, **look):

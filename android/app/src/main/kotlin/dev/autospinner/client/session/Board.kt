@@ -1,6 +1,7 @@
 package dev.autospinner.client.session
 
 import dev.autospinner.client.net.Cell
+import dev.autospinner.client.net.Fault
 import dev.autospinner.client.net.Reading
 import dev.autospinner.client.net.SetCell
 
@@ -143,9 +144,13 @@ internal class BoardMemory {
         }
     }
 
-    /** The bar rests with a refusal that names [cells]: the pane then opens at the first of them. */
-    fun refused(cells: List<Cell>) {
-        if (cells.isNotEmpty()) named = cells
+    /**
+     * The bar rests with a refusal. When it names cells, the pane opens at the first of them. When a live picture showed another board than the planning picture, the reading of that picture is no
+     * reading of this board any more: the next plan brings one, and it decides about the last set too ([answered]).
+     */
+    fun refused(why: Fault) {
+        if (why.code == "board_changed") reading = null
+        if (why.cells.isNotEmpty()) named = why.cells
     }
 
     fun open(): BoardDraft = BoardDraft.of(reading!!, named, last).also { draft = it }

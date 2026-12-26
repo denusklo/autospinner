@@ -78,7 +78,7 @@ object Runes {
     /** The first words of the line about the runes that a plan counts. */
     const val YOURS = "Your runes: "
     const val TO_SET = "Tap Board to set it."
-    const val TO_SET_BEHIND = "Tap Rules, then Board, to set it."
+    const val TO_SET_BEHIND = "Tap ${Presenter.RULES}, then Board, to set it."
 
     /**
      * The runes of the owner that the PLAN counts, for the first words of the status line: "Your runes: 3,1 Heart; 0,4 Water (not touched)". Longer than [room]: how many they are, and how many of
@@ -98,7 +98,8 @@ object Runes {
     fun first(v: View, text: String, most: Int): String {
         val plan = v.plan?.takeIf { v.path != null && it.runes.isNotEmpty() } ?: return text
         val least = text.indexOf(plan.brief).let { if (it < 0) text.length else it + plan.brief.length }
-        return "${line(plan.runes, most - least - 2)}. $text"
+        val mark = if (text.length > least) 1 else 0 // what stands behind the combos can be cut, and the mark of a cut takes one place
+        return "${line(plan.runes, most - least - mark - 2)}. $text"
     }
 
     /**

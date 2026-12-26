@@ -857,7 +857,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         question = null
         draft = null
         if (unsure || changed) board.forget() // another wave, or nobody knows which one
-        if (why?.kind == Fault.Kind.REFUSED) board.refused(why.cells)
+        if (why?.kind == Fault.Kind.REFUSED) board.refused(why)
         if (unsure || changed || doubtful) doubt()
         doubtful = false
         show(if (!session) Phase.OFF else if (changed) Phase.CHANGED else if (unsure) Phase.UNSURE else Phase.IDLE, text, why, look || unsure)

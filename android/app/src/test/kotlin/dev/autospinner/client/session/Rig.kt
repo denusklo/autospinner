@@ -31,7 +31,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
             val tap = tapped
             if (views.lastOrNull()?.phase != Phase.SENDING) wrong += "session/rules in ${views.lastOrNull()?.phase}"
             if (set != null && !(tap is Tap.Use && tap.flags == set)) wrong += "session/rules with $set, and the last tap was ${tap?.button}"
-            if (set == null && tap != Tap.Rules && tap != Tap.Plan && tap != Tap.Auto) wrong += "session/rules that only asks, after ${tap?.button}"
+            if (set == null && tap != Tap.Rules && tap != Tap.Plan && tap != Tap.Auto && tap !is BoardTap.Use) wrong += "session/rules that only asks, after ${tap?.button}"
             if (sent) wrong += "a second session/rules for one tap"
             sent = true
         } else if (r.call != "session/stop" && views.lastOrNull()?.phase in setOf(Phase.RULES, Phase.SENDING, Phase.BOARD)) wrong += "${r.call} in ${views.last().phase}" // End closes the session from each phase
@@ -143,7 +143,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     private var failure: Throwable? = null
 
     private fun turnsTap(tap: Tap) {
-        word = tap == Tap.Yes || (views.last().phase != Phase.UNSURE && (tap == Tap.Auto || (tap == Tap.Plan && (auto || held))))
+        word = tap == Tap.Yes || (views.last().phase != Phase.UNSURE && (tap == Tap.Auto || ((tap == Tap.Plan || tap is BoardTap.Use) && (auto || held)))) // Use of the pane goes the way of Plan (work order 162)
         answer = if (tap == Tap.Yes) views.last().read else null
         asked = tap == Tap.Yes && views.last().read == null
         tapped = tap

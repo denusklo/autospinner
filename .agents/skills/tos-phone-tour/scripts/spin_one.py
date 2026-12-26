@@ -417,6 +417,13 @@ def skulls_of(raw):
     return set(marks.analyse(raw).skulls)
 
 
+def keep_pictures(name, accepted, dead):
+    """Issue #160 (review 166, L2): no recording has an enhanced Light or Dark rune with a Pandora skull, and the tools play it as its colour. The run folder keeps both pictures of each move; this line of the log
+    (and of the output) names them for the first real case. ACCEPTED: the lines of turn.ordinary. DEAD: the cells with a skull. [] when the board has no such rune."""
+    cells = [m[1] for m in (re.match(r'cell (\d,\d) (?:Light|Dark): .*\benhanced\b', line) for line in accepted) if m and tuple(map(int, m[1].split(','))) in dead]
+    return [f'KEEP_PICTURES {" ".join(cells)}: an enhanced Light or Dark rune with a Pandora skull was never recorded: keep {name}.ref.raw and the drag-gate-*.raw of this move (issue #160)'] if cells else []
+
+
 def grid_doubt(raw):
     """[(x, y, label)]: the cells of RAW, a capture under the green grid, that the cell reader flags although the rune without the grid IS a saved plain one of that colour (the limits of rule a). The haze does not
     come off to the last level, so a number of the reader that lies near its limit can cross it at ONE phase of the pulse (review 166, M1: `Light$`, a fire share of 0.1803, limit 0.18, on one of the 36 pictures of the
@@ -762,6 +769,10 @@ def _run(folder, name, flags):
     accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **sticky, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
                              spill=turn.spill_of(route_marked['marked']), dead=dead, owner=owner_plain)   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
     grid_rule = grid_cells(grid, frame, raw, labels, accepted) if grid else None
+    keep_lines = keep_pictures(name, accepted, dead)
+    for line in keep_lines:
+        print(line, flush=True)
+    accepted = accepted + keep_lines
     if grid:
         accepted = [f'GRID {grid_board.TEXT}: taken out of the picture (phase {grid.phase:.2f}, it explains {grid.share:.0%} of the wood between the runes); all 30 cells read by hue and symbol as the plan has them'] + accepted
     with (folder/'actions.log').open('a', encoding='utf-8') as out:

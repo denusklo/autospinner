@@ -212,7 +212,7 @@ enum class Phase(val buttons: Set<Button>) {
  * [folded]: the bar is folded to its handle (work order 150). Everything else of the view is what the bar had when it was folded and what it shows again after [Tap.Unfold]; the overlay draws
  * only the handle, and nothing above the board.
  *
- * The rules of a wave (work order 153). [listed]: the service of this session gave its list of options, so the bar has the key Rules. [rules]: which rules count, in the words of the LAST
+ * The rules of a wave (work order 153). [listed]: the service of this session gave its list of options, so the bar has the key Strategy. [rules]: which rules count, in the words of the LAST
  * answer of the service that said it; null without a list. [unknown]: an answer of `session/rules` was lost, so nobody on the phone knows which rules count; [rules] is then what counted
  * before, and the bar does not show it. [panel]: the marks of the panel, in [Phase.RULES] only. They are no rules: the bar never shows them as rules.
  *

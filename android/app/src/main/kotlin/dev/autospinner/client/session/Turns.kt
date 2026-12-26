@@ -91,7 +91,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var gone = false // the word was dropped, and no view at rest has said it yet
     private var doubtful = false // auto: a live picture of this plan was refused with a code that doubts the enemy, and the service asked for one more. Only a GO for a later picture takes this doubt away
     private var flags = emptyMap<String, String>() // the rules of this wave, as the service has them
-    private var options: Options? = null // the list of the service for this session; null: the service has none, and the app has no key Rules
+    private var options: Options? = null // the list of the service for this session; null: the service has none, and the app has no key Strategy
     private var renew = false // the service said that its list is another one now (`options_changed`): the next tap on Rules asks for it first
     private var rules: Rules? = null // which rules count, in the words of the last answer of the service that said it
     private var known = true // false: an answer of `session/rules` with rules was lost, so the service has the old rules or the new ones
@@ -371,7 +371,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             show(Phase.SENDING, "$STRATEGY: asking the PC for its list")
             options = bridge.options { ended() }
             renew = false
-            if (options == null) { // the service has no list any more: no key Rules, as with a service from before the list
+            if (options == null) { // the service has no list any more: no key Strategy, as with a service from before the list
                 rules = null
                 known = true
                 return rest("The PC has no list of rules any more")

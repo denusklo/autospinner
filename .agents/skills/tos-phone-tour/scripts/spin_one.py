@@ -465,7 +465,13 @@ def first_batch_search(solve, floor):
     """The plan with the most first-batch combos that a climb finds. SOLVE(options) runs the solver once with more options and returns the finished process (its output as bytes). FLOOR: the floor of the
     user (never undercut), or 0. It starts at 5+ (4+, 3+, then no floor, when no path meets it) and asks for one more than it got, until no path meets the floor, every rune that can form a group is used, or
     CLIMB_S is over. A refusal that is about the board and not about the floor (an unknown rune) ends it at once. (`--first-combos=max` of the solver found 4 combos on two of three grid boards where this climb found 6 and 9.) Returns (the process of the best plan, or of the last try; one line)."""
-    began, best, said = time.monotonic(), None, []
+    began, best, worth, said = time.monotonic(), None, -1, []
+
+    def keep_best(done, got, text):   # work order 170: with a wish (--prefer) a plan with fewer combos and more of the wished runes can be the better one. Without it the last plan of the climb, as before
+        nonlocal best, worth
+        now = got + plan_replay.wish_worth(text)
+        if best is None or now >= worth:
+            best, worth = done, now
 
     def ask(least):
         done = solve([f'--first-combos={least}+'] if least else [])
@@ -481,7 +487,7 @@ def first_batch_search(solve, floor):
     for least in [floor] if floor else FIRST_FLOORS:
         done, got, text = ask(least)
         if got is not None:
-            best = done
+            keep_best(done, got, text)
         if got is not None or not re.search(FLOOR_MISSED, text):
             break
     while best is not None and time.monotonic() - began < CLIMB_S:
@@ -492,7 +498,8 @@ def first_batch_search(solve, floor):
         done, more, text = ask(got + 1)
         if more is None:
             break
-        best, got = done, more
+        keep_best(done, more, text)
+        got = more
     return best or done, 'Grid: the most first-batch combos: ' + ', '.join(said)
 
 
@@ -536,6 +543,23 @@ def keep_counted(keep, options, text, only_first=False):
         raise turn.Stop('solver_refused:[TOS] ABORT=keep' + ('-too-few beside the kept runes no type has runes enough for a combo of the first batch' if proven else ' nothing clears in this move') + ' (no touch sent)')
     if problem:
         raise turn.Stop(f'keep_count: the wave keeps {",".join(keep) or "no colour"}, and the second count of the plan does not: {problem}')
+
+
+def prefer_first_batch(options):
+    """Work order 170 (`--prefer`): under the green grid only the runes of the first batch count for the wish."""
+    return options + ['--prefer-when=first'] if any(o.startswith('--prefer=') for o in options) else options
+
+
+def prefer_counted(options, text):
+    """Work order 170 (`--prefer`): the numbers of the line PREFER_RESULT of the plan log TEXT, counted again by code that is not the solver (plan_replay.prefers). A difference is a Stop before any touch: the owner
+    reads them. What the plan clears is never a reason to refuse it: a wish. Without the option nothing is asked."""
+    types = plan_replay.letters(','.join(o.partition('=')[2] for o in options if o.startswith('--prefer=')))
+    if not types and plan_replay.wished(text) is None:
+        return
+    two, when = ([o.partition('=')[2] for o in options if o.startswith(name)] for name in ('--2-match=', '--2-match-when='))
+    problem = plan_replay.prefers(text, types, plan_replay.letters(','.join(two)), *(when or ['all']), first_only='--prefer-when=first' in options)
+    if problem:
+        raise turn.Stop(f'prefer_count: the runes that the plan clears are counted in two ways, and they differ: {problem}')
 
 
 def _run(folder, name, flags):
@@ -616,7 +640,7 @@ def _run(folder, name, flags):
             raise turn.Stop('sticky_under_mark: ' + _cells_text(set(sticky) & set(info)) + ' is also an iced rune or inside position brackets: not covered by any evidence. HAND')
         grid_lines, floor, keep = [], None, kept_colours(options)
         if only_first:   # work order 164: a later batch clears nothing
-            options, floor, grid_lines = first_batch_options(keep_first_batch(options))
+            options, floor, grid_lines = first_batch_options(prefer_first_batch(keep_first_batch(options)))
             grid_lines += [TWOS_LATER_LINE] if '--2-match-when=later' in options else []
             grid_lines += [] if grid else [GRID_UNSEEN_LINE]
         under_marks = turn.shield_under_marks(shielded, route_marked['exempt'])   # work order 127 (issue #79): a glass rune under GO or END keeps its shield mark (`g@`): the plan then lists it in SHIELD_CELLS
@@ -649,6 +673,7 @@ def _run(folder, name, flags):
     path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'), frozen=frozen, shielded=shielded)
     two_match_counted(options, plan.read_text(encoding='utf-8-sig'))   # work order 168: a plan with 2消 is counted again before it goes on
     keep_counted(keep, options, plan.read_text(encoding='utf-8-sig'), only_first)   # work order 170: so is a plan of a wave that keeps rune types
+    prefer_counted(options, plan.read_text(encoding='utf-8-sig'))   # and one of a wave that wants many runes of some types
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:

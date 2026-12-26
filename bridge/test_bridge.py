@@ -1589,6 +1589,35 @@ class WaveRules(Http):
         self.assertEqual((plan.get('first_live_kind'), plan['auto']['may_continue']), (None, True), plan)
         self.assertEqual(self.app.post('session/wave', dict(step='next', mode='preview'))['flags'], {})   # at Next wave it goes, as every rule does
 
+    def test_many_runes_of_a_colour(self):
+        """Work order 170 (issue #158, `most` of the row `Clear a colour`): a wish. The solver gets `--prefer`, the answer says how many runes of the colours the route clears (the count of plan_replay.py on the board
+        and the route), and the line for the status stands behind the other warnings. No hold, no doubt, no refusal: without `most` the same colours can end with `No path`."""
+        import plan_replay
+        for flags, types, line in (({'--clear-all': 'w,d,most'}, 'wd', 'most: \u6c34\u6697'), ({'--clear-all': 'w,f,g,l,d,h,most'}, 'wfgldh', 'most: all 6'), ({'--clear-all': 'f,most', '--keep': 'l'}, 'f', 'keep: \u5149 \u00b7 most: \u706b')):
+            with self.subTest(flags):
+                self.app.start()
+                self.assertEqual(self.app.rules(flags)['flags'], flags)   # as it was sent: the app compares the two
+                plan = self.app.plan(self.shot())
+                self.assertEqual((plan['rules_now']['line'], {r['rule']: r['value'] for r in plan['rules'] if r['source'] == 'the user, this wave'}), (line, rules.typed(flags)), plan)
+                board = plan_replay.moved({(x, y): c for y, row in enumerate(plan['board']) for x, c in enumerate(row)}, [tuple(map(int, c.split(','))) for c in plan['path']])
+                cleared, left = [], dict(board)
+                for batch in plan_replay.batches(board):
+                    cleared.append(sum(left[cell] in types for cell in batch.cells))
+                    left = plan_replay.fallen(left, batch.cells)
+                want = dict(types=types, cleared=sum(cleared), of=sum(row.count(c) for row in plan['board'] for c in types), first_batch=cleared[0])
+                self.assertEqual((plan['preferred'], 'first_live_kind' in plan), (want, False), plan)
+                lines = [f'{options.signs(types)} {want["cleared"]}/{want["of"]}'] + ([f'\u5149 stays {plan["kept"]["stays"]}%'] if '--keep' in flags else [])
+                self.assertEqual(plan['warnings'][-len(lines):], lines, plan)
+                self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
+        with patch.object(seam.spin_one.plan_replay, 'prefers', return_value='3 of 8 runes clear by the second count'):   # numbers that are not true, before any touch
+            refused = self.app.plan(self.shot())['refused']
+        self.assertEqual((refused['code'], refused['phone']), ('prefer_count', phone_texts.TOOLS['prefer_count']), refused)
+        self.ruled({'--clear-all': 'w,d,most'})
+        self.assertEqual(self.app.plan(*(frame(bars=None) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable')   # a sign that the enemy may be another one: a wish is no word about him
+        self.assertEqual(self.word()['rules'], dict(line='most: \u6c34\u6697', open=False))
+        plan = self.app.plan(self.shot())
+        self.assertEqual((plan.get('first_live_kind'), plan['auto']['may_continue']), (None, True), plan)
+
     def test_as_many_combos_as_possible_is_never_to_check(self):
         """Work order 158, the owner's battle of 2026-12-26: `total most` alone, a sign (the HP bar ended), and Auto goes on after the wave step, as with a plain wave. With one more rule: `rules_check`."""
         for flags, line, open_ in (({'--total-combos': 'max'}, 'total most', False), ({'--total-combos': 'max', '--keep': 'f'}, 'total most \u00b7 keep: \u706b', True)):

@@ -98,7 +98,7 @@ test('parallel.js is the one file that starts a worker, and each place hands the
   // For the next place: BoardSimulator.shieldRule, BoardSimulator.twoMatchWhen and BoardSimulator.keepTypes (work order 170) belong into its workerData, and nothing but the numbers of a plan says so when one is not there.
   const places = fs.readdirSync(__dirname).filter(file => file.endsWith('.js') && !file.startsWith('test-')).flatMap(file => fs.readFileSync(path.join(__dirname, file), 'utf8').split('new Worker(').slice(1).map(text => [file, text.slice(0, 400)]));
   assert.deepStrictEqual(places.map(([file]) => file), ['parallel.js', 'parallel.js'], 'the shards (runWorker) and the lanes of the conversion search');
-  for (const [, text] of places) for (const name of ['shieldRule', 'twoMatchWhen', 'keepTypes']) assert.ok(text.includes(`${name}: BoardSimulator.${name}`), `${name} is not in: new Worker(${text}`);
+  for (const [, text] of places) for (const name of ['shieldRule', 'twoMatchWhen', 'keepTypes', 'keepPrice', 'fallChances', 'prefer', 'preferPrice']) assert.ok(text.includes(`${name}: BoardSimulator.${name}`), `${name} is not in: new Worker(${text}`);
 });
 
 // ---- the targets that count by three ---------------------------------------------------------------------------------------------------------------------------------------------------------------

@@ -358,7 +358,7 @@ class Choices(unittest.TestCase):
             'a mechanic': [{'--squares': '3,w'}, {'--colour-runes': 'w,5'}],
             'an option that the service does not take': [{name: ''} for name in (*rules.NOT_HERE, *rules.ALWAYS)],
             'a search internal': [{'--beam': '800'}, {'--max-path': '22'}],
-            'class B': [{'--max-moves': '32'}, {'--2-match-when': 'first'}, {'--first-wave-no': 'f'}, {'--first-runes': '9+'}, {'--combo-policy': 'off'}, {'--stop-rows': '0'}, {'--first-wave-have-enhanced': 'l'}],
+            'class B': [{'--max-moves': '32'}, {'--2-match-when': 'first'}, {'--first-wave-no': 'f'}, {'--prefer': 'f'}, {'--first-runes': '9+'}, {'--combo-policy': 'off'}, {'--stop-rows': '0'}, {'--first-wave-have-enhanced': 'l'}],
             'a field of a session': [{'--team': '1-28'}, {'team': '1-28'}, {'speed': 'fast'}, {'hp_floor': '50'}, {'--use-team-ignores': ''}, {'--defender': 'unlisted'}, {'--arena': ''}],
             'no option at all': [{'first-combos': '5+'}, {'--first-combos ': '5+'}, {'': '5+'}, {'--search-ms': '9'}],
             'a value outside the choices': [{'--first-combos': v} for v in ('11+', '3+', '2+', '2', '11', '05+', '5 +', '')] + [{'--first-attr-combos': v} for v in ('max', '3+', '8+', '3', '8')]
@@ -425,6 +425,27 @@ class Choices(unittest.TestCase):
         for wrong in ({'--keep': 'first'}, {'--keep': ''}, {'--keep': 'f,later'}, {'--keep': 'x'}, {'--keep': 'f', '--l-groups': '2'}):
             with self.subTest(wrong), self.assertRaises(ValueError):
                 rules.check_flags(wrong)
+
+    def test_the_row_clear_a_colour(self):
+        """Work order 170 (issue #158): six colours and `most`. Without the key ALL runes of the colours clear in the first batch (`--clear-all`, the rule of before), with it as many as possible (`--prefer`, a wish)."""
+        row = next(r for r in options.listing('full', [])['wave'] if r['id'] == '--clear-all')
+        self.assertEqual((row['title'], row['group'], row['kind'], row['short'], [c['value'] for c in row['choices']], row['choices'][-1]['label']), ('Clear a colour', 'enemy', 'set', 'every', [*'wfgldh', 'most'], 'most'))
+        six = 'w,f,g,l,d,h'
+        for flags, typed in (({'--clear-all': 'w,f'}, {'--clear-all': 'w,f'}), ({'--clear-all': 'w,f,most'}, {'--prefer': 'w,f'}), ({'--clear-all': f'{six},most'}, {'--prefer': six}),
+                             ({'--clear-all': 'w,most', '--keep': 'f', '--first-combos': '5+'}, {'--prefer': 'w', '--keep': 'f', '--first-combos': '5+'}), ({'--clear-all': 'w,most', '--first-wave-have': 'w,f'}, {'--prefer': 'w', '--first-wave-have': 'w,f'})):
+            self.assertEqual(options.check(flags), flags)
+            self.assertEqual(rules.typed(flags), typed)
+        self.assertEqual(rules.check_flags({'--prefer': 'dark'}), {'--prefer': 'dark'})   # a call with the option of spin.sh: as it was sent
+        self.assertEqual(rules.typed({'--prefer': 'w', '--clear-all': 'f,most'}), {'--prefer': 'w,f'})
+        self.assertEqual(rules.offer({'--prefer': 'w,f', '--clear-all': 'd'})['--clear-all'], 'd')
+        self.assertFalse(rules.covers({'--clear-all': 'f,most'}, ['--clear-all=f']))   # a wish does not hold the demand of an enemy
+        self.assertTrue(rules.covers({'--clear-all': 'f'}, ['--clear-all=f']))
+        for wrong, phone in (({'--clear-all': 'most'}, "Mark the colours too: 'most' says only how many runes of them."), ({'--clear-all': 'w,f,most', '--keep': 'f'}, "One colour cannot be in 'Clear a colour' and in 'Never clear'."),
+                             ({'--clear-all': 'w,f', '--keep': 'f,first'}, "One colour cannot be in 'Clear a colour' and in 'Never clear'.")):
+            with self.subTest(wrong), self.assertRaises(options.NotTaken) as refused:
+                options.check(wrong)
+            self.assertEqual((refused.exception.option, phone_texts.own('rules_refused', f'{refused.exception.text}. Nothing changed')), ('--clear-all', phone))
+        self.assertEqual([options.line(f) for f in ({'--clear-all': 'w,f'}, {'--clear-all': 'w,f,most'}, {'--prefer': 'f'}, {'--clear-all': f'{six},most'})], ['every: \u6c34\u706b', 'most: \u6c34\u706b', 'most: \u706b', 'most: all 6'])
 
     def test_a_set_that_the_rules_of_spin_sh_refuse_is_not_taken(self):
         with patch.object(rules, 'check_flags', side_effect=ValueError('flags: --2-match cannot go with the weather')):
@@ -533,18 +554,23 @@ class Line(unittest.TestCase):
         self.assertFalse(options.enemy({'--max-moves': '32'}))
         self.assertFalse(options.enemy({'--max-moves': '32', '--move-time-ms': '1500'}))
         for name in rules.FLAGS:
-            if name not in ('--2-match', '--2-match-when', '--max-moves', '--move-time-ms'):
+            if name not in ('--2-match', '--2-match-when', '--max-moves', '--move-time-ms', '--prefer'):
                 self.assertTrue(options.enemy({name: 'x', '--max-moves': '32'}), name)   # every flag that the list does not offer counts as a rule about the enemy
         self.assertFalse(options.enemy({'--combo-policy': 'auto', '--max-moves': '32'}))   # but not the default of spin.sh
         for value in values(WAVE['--2-match']):   # work order 168: a word about the TEAM: a new enemy does not make it wrong
             self.assertFalse(options.enemy({'--2-match': value, '--move-time-ms': '1500', '--total-combos': 'max'}))
             self.assertTrue(options.enemy({'--2-match': value, '--total-combos': '10+'}))   # the number for the enemy beside it is to check
+        for wish in ({'--clear-all': 'w,f,most'}, {'--prefer': 'w,f'}):   # work order 170: a wish is no demand that another enemy could break. The strict rule of the same row is one, and so is a kept colour
+            self.assertFalse(options.enemy({**wish, '--move-time-ms': '1500', '--total-combos': 'max'}))
+            self.assertTrue(options.enemy({**wish, '--keep': 'd'}))
+        self.assertTrue(options.enemy({'--clear-all': 'w,f'}))
+        self.assertTrue(options.enemy({'--keep': 'w,first'}))
 
     def test_as_many_combos_as_possible_is_no_word_about_an_enemy(self):
         """The owner's battle of 2026-12-26: with `total most` alone Auto refused four plans (`rules_check`) for rules that no new enemy can break. `max` of the two rows of combos counts as the plain
-        wave does. The subset proof: with any other rule beside it the answer is the one of before, and no other value of these rows changed."""
-        most = {('--first-combos', 'max'), ('--total-combos', 'max')}
-        self.assertEqual({(r['id'], value) for r in options.TABLE for value in r.get('no_word', ())}, most)
+        wave does. The subset proof: with any other rule beside it the answer is the one of before, and no other value of these rows changed. Work order 170: `most` of the row `Clear a colour` is the third one."""
+        self.assertEqual({(r['id'], r['no_word']) for r in options.TABLE if 'no_word' in r}, {('--first-combos', ('max',)), ('--total-combos', ('max',)), ('--clear-all', ('most',)), ('--prefer', True)})
+        most = {('--first-combos', 'max'), ('--total-combos', 'max'), ('--prefer', 'x')} | {('--clear-all', value) for value in values(WAVE['--clear-all']) if value.endswith(',most')}
         before = lambda flags: any((options.row(name) or {}).get('group') not in ('path', 'team') for name in options._said(flags))   # noqa: E731  (work order 154: every value of a row of the group `enemy`)
         every = [(name, value) for name, r in WAVE.items() for value in values(r)] + [(name, 'x') for name in rules.FLAGS if name not in WAVE] + [('--combo-policy', 'auto')]
         changed = set()
@@ -556,8 +582,8 @@ class Line(unittest.TestCase):
                         self.assertFalse(options.enemy(flags), flags)
                         changed.add(frozenset(some))
         path = [(name, value) for name, r in WAVE.items() if r['group'] != 'enemy' for value in values(r)] + [('--max-moves', 'x'), ('--2-match-when', 'x'), ('--combo-policy', 'auto')]
-        self.assertEqual(changed, {frozenset(some) for m in most for some in ((m,), *((m, p) for p in path))} | {frozenset(most)})   # `max` alone, beside a rule about the path, and the two together
-        for m in most:   # three rules, of the owner's battle: his `Clear ALL Dark` beside it is a word about ONE enemy
+        self.assertEqual(changed, {frozenset(some) for m in most for some in ((m,), *((m, p) for p in (*path, *most) if p[0] != m[0]))})   # `max` or `most` alone, beside a rule about the path, and beside each other
+        for m in (('--first-combos', 'max'), ('--total-combos', 'max')):   # three rules, of the owner's battle: his `Clear ALL Dark` beside it is a word about ONE enemy
             self.assertTrue(options.enemy(dict([m, ('--clear-all', 'd'), ('--max-moves', '32')])))
 
 
@@ -671,7 +697,7 @@ class Recorded(unittest.TestCase):
     def test_which_typed_options_the_app_covers(self):
         with patch.object(options, 'teams', lambda: ['1-28']):
             for option in ('--first-combos=5+', '--first-combos=6', '--first-combos=max', '--first-combos=9+', '--first-combos=10+', '--first-attr-combos=6', '--total-combos=max', '--first-wave-have=d,l', '--clear-all=wood', '--shield-rule=clear_none',
-                           '--2-match=h', '--2-match=heart,water', '--2-match-when=first', '--first-wave-no=f', '--first-wave-no=dark,light', '--keep=f', '--move-time-ms=1500', '--move-time-ms=5000', '--team=1-28', '--dry', '--no-final', '--combo-policy=auto'):
+                           '--2-match=h', '--2-match=heart,water', '--2-match-when=first', '--first-wave-no=f', '--first-wave-no=dark,light', '--keep=f', '--prefer=f,w', '--move-time-ms=1500', '--move-time-ms=5000', '--team=1-28', '--dry', '--no-final', '--combo-policy=auto'):
                 self.assertTrue(options.covered(option), option)
             for option in ('--first-combos=3+', '--first-combos=11+', '--max-moves=32', '--2-match=x', '--2-match-when=x', '--first-wave-no=x', '--keep=x', '--move-time-ms=1600', '--move-time-ms=6000', '--team=1-29', '--combo-policy=off', '--use-team-ignores', '--defender=unlisted', '--arena', '--beam=800',
                            '--first-runes=5+', '--start=0,0', '--clear-all=', '--sticky'):
@@ -684,6 +710,7 @@ class Recorded(unittest.TestCase):
             self.assertEqual(options.panel(['--2-match=h,w', '--2-match-when=later', '--dry']), ({}, {'--2-match': 'w,h,later'}))   # work order 168
             self.assertEqual(options.panel(['--first-wave-no=light,fire', '--dry']), ({}, {'--keep': 'f,l,first'}))   # work order 170: the key `1st only` of `Never clear`
             self.assertEqual(options.panel(['--keep=l,f']), ({}, {'--keep': 'f,l'}))
+            self.assertEqual(options.panel(['--prefer=f,w']), ({}, {'--clear-all': 'w,f,most'}))
             self.assertIsNone(options.panel(['--first-combos=5+', '--start=0,0']))
             self.assertEqual(options.panel(['--first-combos=5+', '--start=0,0', '--arena'], options.READ), ({}, {'--first-combos': '5+'}))
             self.assertIsNone(options.panel(['--first-combos=5+', '--use-team-ignores', '--team=1-28'], options.READ))

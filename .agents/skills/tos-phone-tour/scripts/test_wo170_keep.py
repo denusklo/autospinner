@@ -1,9 +1,10 @@
-"""Work order 170 (issue #157, "Never clear"): `--keep`: the rune types that no batch of the move clears.
+"""Work order 170 (issue #157, "Never clear"): `--keep`: the rune types that no batch of the move clears. And issue #158 (class Prefer): `--prefer`: the wish to clear many runes of some types.
 
 Rule: plan_replay.keeps on logs that are written by hand, and its count of what clears in each batch against a slow count of its own on random boards, and against the solver (keepOk of algorithm.js).
 Check: real plans of the solver on the board of the owner's battle of 2026-12-26 and on boards with other marks; each lie of a log is named. Places: the second count before a touch (spin_one.py), the green
 grid (only the first batch clears there), the replay of a session, the fake phone, an overlay. Options: spin.sh. The searches themselves: phone/test-keep-170.js. No device, no recording.
 """
+import functools
 import json
 import os
 from pathlib import Path
@@ -136,19 +137,24 @@ class Rule(unittest.TestCase):
         self.assertGreater(later, 15)   # boards on which only a later batch clears a kept type
 
 
+@functools.cache
+def solved():
+    """(plans of the solver with kept types, {types: (log, colours in twos, their batches)}; the log of one without). One solve for each, for all tests of this file."""
+    with tempfile.TemporaryDirectory() as tmp:
+        def run(rows, *more):
+            file = Path(tmp) / 'board.txt'
+            file.write_text('\n'.join(' '.join(row.split(',') if ',' in row else row) for row in rows.split('/')) + '\n', encoding='utf-8')
+            return node(PHONE / 'autospin.js', '--board', file, '--dry', '--raw-board-log', '--workers=2', '--search-ms=0', '--search-states=100000', *more).stdout
+        return {
+            'l': (run(OWNER, '--keep=l', '--combo-policy=auto'), '', 'all'), 'lh': (run(OWNER, '--keep=light,heart'), '', 'all'), 'w': (run(OWNER, '--keep=w', '--total-combos=5+'), '', 'all'),
+            'd': (run(OWNER, '--keep=d', '--2-match=h,d'), 'hd', 'all'), 'f': (run(OWNER, '--keep=f', '--2-match=f,h', '--2-match-when=later'), 'fh', 'later'),
+            'h': (run('l+,l,d,h+,h,l/l,g,h,l,w,g/w+,l,l,w,w,g/d,w#2,w,l,f,l/d,f,h,f,h,l', '--keep=h', '--shield-rule=keep_one'), '', 'all')}, run(OWNER, '--first-combos=4+')   # (the last board: shielded runes and a frozen one)
+
+
 class Check(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        with tempfile.TemporaryDirectory() as tmp:
-            def run(rows, *more):
-                file = Path(tmp) / 'board.txt'
-                file.write_text('\n'.join(' '.join(row.split(',') if ',' in row else row) for row in rows.split('/')) + '\n', encoding='utf-8')
-                return node(PHONE / 'autospin.js', '--board', file, '--dry', '--raw-board-log', '--workers=2', '--search-ms=0', '--search-states=150000', *more).stdout
-            cls.plans = {
-                'l': (run(OWNER, '--keep=l', '--combo-policy=auto'), '', 'all'), 'lh': (run(OWNER, '--keep=light,heart'), '', 'all'), 'w': (run(OWNER, '--keep=w', '--total-combos=5+'), '', 'all'),
-                'd': (run(OWNER, '--keep=d', '--2-match=h,d'), 'hd', 'all'), 'f': (run(OWNER, '--keep=f', '--2-match=f,h', '--2-match-when=later'), 'fh', 'later'),
-                'h': (run('l+,l,d,h+,h,l/l,g,h,l,w,g/w+,l,l,w,w,g/d,w#2,w,l,f,l/d,f,h,f,h,l', '--keep=h', '--shield-rule=keep_one'), '', 'all')}   # shielded runes and a frozen one
-            cls.without = run(OWNER, '--first-combos=4+')
+        cls.plans, cls.without = solved()
 
     def test_the_plans_of_the_solver(self):
         for keep, (text, two, when) in self.plans.items():
@@ -201,6 +207,98 @@ class Check(unittest.TestCase):
         self.assertEqual((need(second, '--keep=h'), need(second, '--keep=h', '--overlay=grid')), (['--keep=h but the move clears h'], []))
 
 
+class Falls(unittest.TestCase):
+    """天降: the share of the line KEEP_RISK of a plan against falls that are played here, by another program with other runes."""
+    @staticmethod
+    def stays(rows, keep, falls=800, seed=5):
+        chance, stay = random.Random(seed), 0
+        for _ in range(falls):
+            board, old, lost = dict(rows), set(rows), False
+            while not lost:
+                gone = plan_replay.in_line(board)
+                if not gone:
+                    break
+                lost = any(cell in old and board[cell] in keep for cell in gone)
+                for x in range(6):
+                    stay_here = [(board[x, y], (x, y) in old) for y in range(4, -1, -1) if (x, y) not in gone]
+                    for n in range(5):
+                        rune, was = stay_here[n] if n < len(stay_here) else (chance.choice('wfgldh'), False)
+                        board[x, 4 - n] = rune
+                        old.discard((x, 4 - n))
+                        if was:
+                            old.add((x, 4 - n))
+            stay += not lost
+        return stay / falls
+
+    def test_the_share_of_the_line(self):
+        for keep in ('l', 'lh', 'w'):
+            text = solved()[0][keep][0]
+            types, percent, falls = plan_replay.stays(text)
+            rows = {(x, y): plan_replay.LETTER[name] for y in range(5) for x, name in enumerate(re.search(rf'BOARD_AFTER_ROW{y}=(.*)', text)[1].split(','))}
+            with self.subTest(keep, percent=percent):
+                self.assertEqual((set(types), falls), (set(keep), 400))
+                self.assertAlmostEqual(percent / 100, self.stays(rows, keep), delta=0.13)   # (four standard deviations of 400 and of 800 falls)
+        self.assertIsNone(plan_replay.stays('[TOS] KEEP_RESULT=kept l ok'))
+
+
+class Prefer(unittest.TestCase):
+    """`--prefer`: the numbers of the line PREFER_RESULT, counted again before a touch. A wish refuses no plan for what it clears."""
+    def text(self, rows, types, said, two='', when='all'):
+        return log(rows, two=two, when=when).replace('[TOS] DRY_RUN', f'[TOS] PREFER_RESULT={",".join(types)} {said} ok\n[TOS] DRY_RUN')
+
+    def test_the_numbers_of_the_line(self):
+        for rows, types, two, said in ((FIRST, 'g', '', '3 of 3 (first batch 3)'), (SECOND, 'h', '', '3 of 4 (first batch 0)'), (SECOND, 'gh', '', '6 of 7 (first batch 3)'), (SECOND, 'w', '', '0 of 7 (first batch 0)'),
+                                       (PAIR, 'h', 'h', '2 of 2 (first batch 2)'), (QUIET, 'h', '', '0 of 0 (first batch 0)')):
+            there = sum(rows.count(c) for c in types)
+            said = re.sub('of \\d+', f'of {there}', said)
+            with self.subTest(rows, types=types):
+                self.assertIsNone(plan_replay.prefers(self.text(rows, types, said, two), types, two))
+                more = re.sub(r'^\d+', lambda m: str(int(m[0]) + 1), said)
+                self.assertIn('runes clear by the second count', plan_replay.prefers(self.text(rows, types, more, two), types, two))
+                self.assertIn('the solver was asked to clear many of', plan_replay.prefers(self.text(rows, types, said, two), types + 'l', two))
+        self.assertIn('the solver was asked', plan_replay.prefers(log(FIRST), 'g'))
+        self.assertIsNone(plan_replay.prefers(self.text(SECOND, 'h', f'0 of {SECOND.count("h")} (first batch 0)'), 'h', first_only=True))   # the green grid: the first batch alone
+        self.assertEqual(plan_replay.wished(self.text(SECOND, 'gh', '6 of 7 (first batch 3)')), ('gh', 6, 7, 3))
+
+    def test_a_plan_of_the_solver_and_the_count_before_a_touch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / 'board.txt'
+            file.write_text('\n'.join(' '.join(row) for row in OWNER.split('/')) + '\n', encoding='utf-8')
+            text = node(PHONE / 'autospin.js', '--board', file, '--dry', '--raw-board-log', '--workers=2', '--search-ms=0', '--search-states=100000', '--prefer=d,h', '--keep=l', '--2-match=w', '--first-combos=3+').stdout
+        types, cleared, there, first = plan_replay.wished(text)
+        self.assertEqual((types, there, first <= cleared <= there), ('dh', 8, True), text)
+        options = ['--prefer=d,h', '--2-match=w', '--first-combos=3+']
+        spin_one.prefer_counted(options, text)
+        spin_one.keep_counted('l', [*options, '--keep=l'], text)
+        spin_one.prefer_counted(['--first-combos=3+'], text.replace('PREFER_RESULT=', 'X='))   # without the option nobody counts
+        self.assertAlmostEqual(plan_replay.wish_worth(text), cleared * float(re.search(r'one of them is worth ([\d.]+)', text)[1]))
+        for lie, asked in ((text.replace(f'PREFER_RESULT=d,h {cleared} of', f'PREFER_RESULT=d,h {cleared + 1} of'), options), (text, ['--prefer=d', '--2-match=w']), (text, ['--2-match=w']), (text.replace(' combos=', ' combos=1'), options)):
+            with self.assertRaisesRegex(turn.Stop, '^prefer_count: '):
+                spin_one.prefer_counted(asked, lie)
+        source = (HERE / 'spin_one.py').read_text(encoding='utf-8')
+        self.assertLess(source.index('    prefer_counted(options, plan'), source.index('drag.execute_plan(adb'))   # before any touch
+
+    def test_the_green_grid(self):
+        self.assertEqual(spin_one.prefer_first_batch(['--prefer=w', '--keep=f']), ['--prefer=w', '--keep=f', '--prefer-when=first'])
+        self.assertEqual(spin_one.prefer_first_batch(['--keep=f']), ['--keep=f'])
+        self.assertIn('first_batch_options(prefer_first_batch(keep_first_batch(options)))', (HERE / 'spin_one.py').read_text(encoding='utf-8'))
+
+        def climb(plans):   # {floor: (combos of the first batch, wished runes)}
+            board = '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(NAME[c] for c in row) for y, row in enumerate(OWNER.split('/')))
+
+            def solve(options):
+                least = int(re.search(r'\d+', options[0])[0]) if options else 0
+                got = plans.get(least)
+                if got is None:
+                    return subprocess.CompletedProcess([], 0, b'[TOS] ABORT=first-combos first=1\n')
+                wish = f'\n[TOS] PREFER=Light (a wish; one of them is worth 0.5 of a combo, and no plan is refused for it)\n[TOS] PREFER_RESULT=l {got[1]} of 10 (first batch {got[1]}) ok' if got[1] is not None else ''
+                return subprocess.CompletedProcess([], 0, f'{board}{wish}\n[TOS] SOLVE ms=1 first={got[0]} combos=9\n[TOS] PATH=0,0 1,0\n[TOS] DRY_RUN=1 (no touch sent)\n'.encode())
+            return int(re.search(rb'first=(\d)', spin_one.first_batch_search(solve, 0)[0].stdout)[1])
+        self.assertEqual(climb({5: (5, None), 6: (6, None)}), 6)          # without a wish: the most combos, as before
+        self.assertEqual(climb({5: (5, 9), 6: (6, 3)}), 5)                # six more Lights are worth more than one combo
+        self.assertEqual(climb({5: (5, 4), 6: (6, 3)}), 6)
+
+
 class Places(unittest.TestCase):
     def test_the_options_of_a_wave_under_the_green_grid(self):
         turned = spin_one.keep_first_batch
@@ -210,7 +308,7 @@ class Places(unittest.TestCase):
         for same in (['--first-wave-no=d'], ['--keep=w,f,g,l,d,h', '--max-moves=9'], []):   # all six types: no rune can clear, and the solver says it at once
             self.assertEqual(turned(same), same)
         source = (HERE / 'spin_one.py').read_text(encoding='utf-8')
-        self.assertIn('first_batch_options(keep_first_batch(options))', source)
+        self.assertIn('first_batch_options(prefer_first_batch(keep_first_batch(options)))', source)
 
     def test_a_path_that_clears_nothing_under_the_grid_is_no_path(self):
         """The solver was asked for a first batch without the kept types, and a path of one step that clears nothing is such a one. It is refused with the words of the solver, and it is a proof only by count."""
@@ -253,7 +351,13 @@ class Places(unittest.TestCase):
             self.assertIn('Invalid value for --keep', run(f'--keep={value}'), value)
         self.assertIn('Duplicate option: --keep', run('--keep=h', '--keep=w'))
         self.assertIn('A mechanic target is solved alone: remove --keep.', run('--l-groups=3', '--keep=h'))
-        self.assertIn('--keep', (HERE / 'help' / 'spin.txt').read_text(encoding='utf-8'))
+        for value in ('h', 'fire,water', 'w,f,g,l,d,h'):
+            self.assertNotRegex(run(f'--prefer={value}', '--keep=l'), 'Unsupported spin option|Invalid value|solved alone')
+        for value in ('', 'x', 'f,most'):
+            self.assertIn('Invalid value for --prefer', run(f'--prefer={value}'), value)
+        self.assertIn('A mechanic target is solved alone: remove --prefer.', run('--l-groups=3', '--prefer=h'))
+        for option in ('--keep', '--prefer'):
+            self.assertIn(option, (HERE / 'help' / 'spin.txt').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

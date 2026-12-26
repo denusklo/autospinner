@@ -21,7 +21,7 @@ TYPES = rf'({LETTERS}|{COLOUR}(,{COLOUR})*)'
 # --defender and --use-team-ignores (fields of the session), --shocked-series (it names files; a series over HTTP is not built).
 FLAGS = {
     '--first-combos': rf'({TARGET}|max)', '--first-attr-combos': TARGET, '--first-runes': TARGET, '--total-combos': r'(0?[1-9]|[1-9][0-9])[+]|max',
-    '--combo-policy': r'(auto|off)', '--2-match': rf'{TYPES}(,(first|later))?', '--2-match-when': r'(all|first|later)', '--keep': rf'{TYPES}(,first)?', '--first-wave-no': TYPES, '--first-wave-have': TYPES, '--first-wave-have-enhanced': TYPES, '--clear-all': TYPES,
+    '--combo-policy': r'(auto|off)', '--2-match': rf'{TYPES}(,(first|later))?', '--2-match-when': r'(all|first|later)', '--keep': rf'{TYPES}(,first)?', '--first-wave-no': TYPES, '--first-wave-have': TYPES, '--first-wave-have-enhanced': TYPES, '--clear-all': rf'{TYPES}(,most)?', '--prefer': TYPES,
     '--shield-rule': r'(clear_all|keep_one|keep:[1-9]|clear_none)', '--stop-rows': r'[0-4](,[0-4]){0,4}', '--stop-cell': rf'{CELL}(\+{CELL}){{0,29}}',
     '--enhanced-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--no-end-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--dissolve-later': rf'{CELL}(\+{CELL}){{0,5}}',
     '--start': CELL, '--end': CELL, '--beam': r'[0-9]{2,4}', '--move-time-ms': r'[1-9][0-9]{3,4}', '--max-path': r'[0-9]{1,2}',
@@ -32,7 +32,8 @@ FLAGS = {
 # keeps this one form, `typed` makes the two options of spin.sh of it.
 # Work order 170: `--keep` can end with `first` in the same way. The row `Never clear` keeps its colours in the whole move, and with the key `1st only` in the first batch only: that is `--first-wave-no` of
 # spin.sh. A call of before can still send `--first-wave-no`: it comes back as it was sent, because the app compares the flags of an answer with the ones that it sent. What the service itself OFFERS as flags
-# has the form of the row: `offer`.)
+# has the form of the row: `offer`. And `--clear-all` can end with `most`: the row `Clear a colour` clears ALL runes of its colours in the first batch, and with the key `most` as many of them as possible in
+# the whole move: that is the wish `--prefer` of spin.sh.)
 ONE_BOARD = ('--stop-cell', '--enhanced-cell', '--no-end-cell', '--dissolve-later', '--start', '--end')   # they name cells: true for one board only
 MECHANIC = ('--l-groups', '--squares', '--colour-runes')
 PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--beam', '--max-path', *MECHANIC)
@@ -81,9 +82,9 @@ def app_text(text, code, phone):
 
 
 def twos(value):
-    """(the colours, in which batches) of a value of `--2-match` or `--keep`: `w,h,first` is ('w,h', 'first'), `w,h` is ('w,h', 'all')."""
+    """(the colours, the key behind them) of a value of `--2-match`, `--keep` or `--clear-all`: `w,h,first` is ('w,h', 'first'), `w,h,most` is ('w,h', 'most'), `w,h` is ('w,h', 'all')."""
     colours, _, last = value.rpartition(',')
-    return (colours, last) if last in ('first', 'later') else (value, 'all')
+    return (colours, last) if last in ('first', 'later', 'most') else (value, 'all')
 
 
 def members(value):
@@ -94,13 +95,15 @@ def members(value):
 def typed(flags):
     """FLAGS (as `check_flags` gives them) as options of spin.sh: `--2-match=w,h,first` is `--2-match=w,h` and `--2-match-when=first` there, and `--keep=f,first` is `--first-wave-no=f` (work order 170; with
     a `--first-wave-no` of a call of before beside it: the colours of both). ALL SIX colours that stay out of the first batch are `--keep` too: without a first batch no batch comes after it, so no rune
-    clears in the whole move, and the solver says that at once."""
+    clears in the whole move, and the solver says that at once. `--clear-all=w,f,most` is `--prefer=w,f`."""
     out = {}
     for name, value in flags.items():
-        colours, when = twos(value) if name in ('--2-match', '--keep') else (value, 'all')
+        colours, when = twos(value) if name in ('--2-match', '--keep', '--clear-all') else (value, 'all')
         if name == '--keep' and when == 'first' and len(set(members(colours))) < 6:
             name = '--first-wave-no'
-        if name == '--first-wave-no' and name in out:
+        if name == '--clear-all' and when == 'most':
+            name = '--prefer'
+        if name in ('--first-wave-no', '--prefer') and name in out:
             colours = ','.join(dict.fromkeys(members(out[name]) + members(colours)))
         out[name] = colours
         if name == '--2-match' and when != 'all':
@@ -117,8 +120,10 @@ def demands(flags):
 
 
 def offer(flags):
-    """FLAGS ({name: text}) as the service offers them to a client: the form of the rows of the panel (`--first-wave-no=d` is `--keep=d,first` there), so that the panel can show a rule that the client took over."""
-    return {('--keep' if name == '--first-wave-no' else name): (f'{value},first' if name == '--first-wave-no' else value) for name, value in flags.items()}
+    """FLAGS ({name: text}) as the service offers them to a client: the form of the rows of the panel (`--first-wave-no=d` is `--keep=d,first` there, `--prefer=w` is `--clear-all=w,most`), so that the panel
+    can show a rule that the client took over."""
+    rows = {'--first-wave-no': ('--keep', 'first'), '--prefer': ('--clear-all', 'most')}
+    return {rows[name][0] if name in rows else name: f'{value},{rows[name][1]}' if name in rows else value for name, value in flags.items()}
 
 
 def check_flags(flags):

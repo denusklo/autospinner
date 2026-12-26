@@ -238,6 +238,16 @@ class FirstBatch(Grid):
         plan = self.planned(0.4, flags={'--keep': 'w,f,g,l,d,h'})
         self.assertEqual((plan['refused']['code'], plan['refused']['phone']), ('no_plan', 'No path: you keep all six types, so no rune can clear. Tap Rules.'), plan)
 
+    def test_many_runes_of_a_colour(self):
+        """Work order 170 (`--prefer`): under the grid the wish counts the first batch alone."""
+        import plan_replay
+        plan = self.planned(0.4, flags={'--clear-all': 'w,h,most'})
+        self.assertIn('plan', plan, plan)
+        board = plan_replay.moved({(x, y): c for y, row in enumerate(plan['board']) for x, c in enumerate(row)}, [tuple(map(int, c.split(','))) for c in plan['path']])
+        first = sum(board[cell] in 'wh' for cell in plan_replay.batches(board)[0].cells)
+        self.assertEqual(plan['preferred'], dict(types='wh', cleared=first, of=sum(c in 'wh' for c in board.values()), first_batch=first), plan)
+        self.assertEqual([r['value'] for r in plan['rules'] if r['rule'] == '--prefer-when'], ['first'])
+
     def test_the_word_of_the_user_without_a_grid_on_the_picture(self):
         plan = self.planned(None, flags={'--overlay': 'grid'})
         self.assertIn('plan', plan, plan)

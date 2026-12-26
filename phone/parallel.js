@@ -33,6 +33,7 @@ if (!isMainThread && workerData && workerData.shieldRule !== undefined) BoardSim
 if (!isMainThread && workerData && workerData.twoMatchWhen !== undefined) BoardSimulator.twoMatchWhen = workerData.twoMatchWhen;   // work order 168 (2消): the same for the batches in which two runes are enough
 if (!isMainThread && workerData && workerData.keepTypes !== undefined) BoardSimulator.keepTypes = workerData.keepTypes;   // work order 170 (--keep): the same for the colours that may clear in no batch
 if (!isMainThread && workerData && workerData.keepPrice !== undefined) { BoardSimulator.keepPrice = workerData.keepPrice; BoardSimulator.fallChances = workerData.fallChances; }   // and for the runes that fall in (part 2)
+if (!isMainThread && workerData && workerData.prefer !== undefined) { BoardSimulator.prefer = workerData.prefer; BoardSimulator.preferPrice = workerData.preferPrice; }   // work order 170 (--prefer): and for the wish
 
 /**
  * Work order 134 (issue #85): the SPLIT and the THREADS are two numbers.
@@ -76,7 +77,7 @@ function threadsFor(shards) {
 // ties, matching the sequential search's first-found-wins behavior.
 function betterSol(a, b) {
   if (b === null) return true;
-  if (a.worth !== undefined && b.worth !== undefined && a.worth !== b.worth) return a.worth > b.worth;   // work order 170: beside --keep (algorithm.js, planWorth); without it no plan has a worth
+  if (BoardSimulator.keepTypes.length > 0 && a.worth !== undefined && b.worth !== undefined && a.worth !== b.worth) return a.worth > b.worth;   // work order 170: beside --keep, as `better` of DoraSolver.solve (a wish alone is in the weight)
   if (a.score !== b.score) return a.score > b.score;
   if (a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
   return a.moves.length < b.moves.length;
@@ -210,7 +211,7 @@ function runWorker(payload) {
     // Bigger young generation: the beam allocates hard (children/paths/key
     // strings) and default scavenger sizing cost ~15% (measured with
     // --max-semi-space-size=64; workers only expose the resourceLimits knob).
-    const w = new Worker(__filename, { workerData: { ...payload, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes, keepPrice: BoardSimulator.keepPrice, fallChances: BoardSimulator.fallChances }, resourceLimits: { maxYoungGenerationSizeMb: 128 } });
+    const w = new Worker(__filename, { workerData: { ...payload, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes, keepPrice: BoardSimulator.keepPrice, fallChances: BoardSimulator.fallChances, prefer: BoardSimulator.prefer, preferPrice: BoardSimulator.preferPrice }, resourceLimits: { maxYoungGenerationSizeMb: 128 } });
     w.once('message', resolve);
     w.once('error', reject);
     w.once('exit', code => { if (code !== 0) reject(new Error(`solver worker exited with code ${code}`)); });
@@ -539,7 +540,7 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
   const K = Math.min(workers, remaining.length);   // the split: only the label of the engine line (work order 134)
   const threads = threadsFor(K);
   const pool = lanePool(threads, () => new Worker(__filename, {
-    workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes, keepPrice: BoardSimulator.keepPrice, fallChances: BoardSimulator.fallChances },
+    workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes, keepPrice: BoardSimulator.keepPrice, fallChances: BoardSimulator.fallChances, prefer: BoardSimulator.prefer, preferPrice: BoardSimulator.preferPrice },
     resourceLimits: { maxYoungGenerationSizeMb: 128 },
   }));
   const stop = pool.stop;

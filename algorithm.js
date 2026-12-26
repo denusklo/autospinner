@@ -271,10 +271,15 @@ function fallSign(after, lines) {
 }
 
 /**
- * What a plan is worth beside its demands, in combos: its combos, less KEEP_PRICE for the risk that a kept rune clears by what falls in. RISK: a share from 0 to 1. In steps of 0.02, so that a difference
- * that says nothing does not decide against a shorter route. Without --keep: the combos.
+ * What a plan is worth beside its demands, in combos: its combos, less keepPrice for the risk that a kept rune clears by what falls in (RISK: a share from 0 to 1), plus preferPrice for each rune of the
+ * preferred types that clears (WISHED: how many; --prefer). In steps of 0.02, so that a difference that says nothing does not decide against a shorter route. Without --keep and --prefer: the combos.
  */
-const planWorth = (combos, risk) => Math.round((combos - BoardSimulator.keepPrice * risk) * 50) / 50;
+const planWorth = (combos, risk, wished = 0) => Math.round((combos - BoardSimulator.keepPrice * risk + BoardSimulator.preferPrice * wished) * 50) / 50;
+
+/** Work order 170 (--prefer): how many runes of the wished types a plan clears, by the simulation SIM of its board: in the whole move, or in the first batch only (WISH.first: the green grid). */
+const wishedOf = (sim, wish) => wish === null ? 0 : wish.types.reduce((n, t) => n + (wish.first ? sim.firstClearedByType : sim.totalClearedByType)[t], 0);
+/** The combos that count beside them: of the whole move, or of the first batch when nothing clears after it. */
+const combosFor = (sim, wish) => wish !== null && wish.first ? sim.firstCombos : sim.totalCombos;
 
 // --first-wave-have: the mirror image of firstWaveNoOk — every listed
 // type must clear AT LEAST ONE rune in wave 1 (not necessarily all of it,
@@ -1481,6 +1486,13 @@ BoardSimulator.keepTypes = [];
  * report of the order). fallChances: how often each type falls in (Water, Fire, Wood, Light, Dark, Heart): all equal, because nobody knows it; a team can have a 天降 of its own (--fall-chances).
  */
 BoardSimulator.keepPrice = 5;
+
+/**
+ * Work order 170 (--prefer, issue #158): the wish to clear many runes of some types: null, or {types, first} (first: only the first batch counts). A wish and no rule: no plan is refused for it. It steers a
+ * search and ranks its plans while it is set: autospin.js plans without it first, so no wave loses its path to the wish. preferPrice: what one such rune is worth, in combos (measured: the report).
+ */
+BoardSimulator.prefer = null;
+BoardSimulator.preferPrice = 0.2;
 BoardSimulator.fallChances = [1, 1, 1, 1, 1, 1];
 
 /** `clear_all`, `keep_one`, `keep:N`, `clear_none` -> the rule object, or null for an invalid text. */
@@ -1645,6 +1657,8 @@ class DoraSolver {
     this._noProgress = [...this.noSolvableTypes, ...this.keepTypes];   // two of them side by side are no progress toward a combo (pairPotential)
     // Part 2 of it (天降): the plans are ranked by their worth (planWorth) with fallSign as the risk, and the last choice is made with played falls (leastRisk). null: no kept type, nothing of this.
     this._keptLines = this.keepTypes.length > 0 ? keptLines(board, this.keepTypes, this) : null;
+    // Work order 170 (--prefer): the wish of this search, or null.
+    this.prefer = options.prefer !== undefined ? options.prefer : BoardSimulator.prefer;
     // Rune types that must EACH clear at least one rune in the FIRST wave
     // (`--first-wave-have`) — mirror image of firstWaveNoTypes. Callers
     // (autospin.js) are expected to have already dropped any type that's
@@ -1862,7 +1876,11 @@ class DoraSolver {
         if (firstWave.has(pc.x * 10 + pc.y)) weight += t.priorityClearBonus;
       }
     }
-    return {weight, sim, worth: this._keptLines === null ? undefined : planWorth(sim.totalCombos, fallSign(sim.boardAfter, this._keptLines))};   // work order 170, part 2
+    if (this._keptLines === null && this.prefer === null) return {weight, sim};
+    // Work order 170: beside --keep and --prefer a plan has a worth (planWorth). A wished rune counts in the weight as well: there a combo is worth 5 points.
+    const wished = wishedOf(sim, this.prefer);
+    weight += wished * BoardSimulator.preferPrice * (t.comboBonus + 1);
+    return {weight, sim, worth: planWorth(combosFor(sim, this.prefer), this._keptLines === null ? 0 : fallSign(sim.boardAfter, this._keptLines), wished)};
   }
 
   /**
@@ -1873,7 +1891,7 @@ class DoraSolver {
     let best = null;
     for (const child of children.sort((a, b) => b.worth - a.worth || a.moves.length - b.moves.length).slice(0, POOL)) {
       const played = playFalls(child.board, this.keepTypes, {falls: SEARCH_FALLS, sealedColumns: this.sealedColumns, flags: this.flags, twoMatch: this.twoMatch, noSolvableTypes: this.noSolvableTypes});
-      const worth = planWorth(child.comboCount, 1 - played.stay / played.falls);
+      const worth = planWorth(this.prefer !== null && this.prefer.first ? child.firstCombos : child.comboCount, 1 - played.stay / played.falls, child.wished);
       if (best === null || worth > best.worth || (worth === best.worth && child.moves.length < best.moves.length)) best = {...child, worth};
     }
     return best;
@@ -2080,9 +2098,11 @@ class DoraSolver {
     let best = null, bestQualified = null, bestHardOnly = null;
     const better = (a, b) => {
       if (b === null) return true;
-      if (this._keptLines !== null && a.worth !== b.worth) return a.worth > b.worth;   // work order 170: beside --keep, in both orders
+      // Work order 170: beside --keep the worth decides in both orders. A wish alone (--prefer) is in the weight already; in the order of the combos the worth stands in their place.
+      const byWorth = this._keptLines !== null || (this.rankCombosFirst && a.worth !== undefined);
+      if (byWorth && a.worth !== b.worth) return a.worth > b.worth;
       if (this.rankCombosFirst) {
-        if (a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
+        if (!byWorth && a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
         if (a.moves.length !== b.moves.length) return a.moves.length < b.moves.length;
         return a.weight > b.weight;
       }
@@ -2139,7 +2159,10 @@ class DoraSolver {
             const {weight, sim, worth} = this.calculateWeight(childBoard);
             const steered = this.steerFor(childBoard, sim);
             sc = {weight, ...steered};
-            if (worth !== undefined) { sc.worth = worth; sc.steer += (worth - sim.totalCombos) * (this.tunable.comboBonus + 1) * FALL_STEER; }   // (a combo is worth 5 points of weight)
+            if (worth !== undefined) {
+              sc.worth = worth; sc.wished = wishedOf(sim, this.prefer);
+              if (this._keptLines !== null) sc.steer += (worth - planWorth(combosFor(sim, this.prefer), 0, sc.wished)) * (this.tunable.comboBonus + 1) * FALL_STEER;   // the risk
+            }
             if (scoreCache.size >= 1000000) scoreCache.clear();
             scoreCache.set(gridKey, sc);
           }
@@ -2155,7 +2178,7 @@ class DoraSolver {
             firstEnhancedByType: sc.firstEnhancedByType,
             chains: sc.chains,
           };
-          if (sc.worth !== undefined) child.worth = sc.worth;
+          if (sc.worth !== undefined) { child.worth = sc.worth; child.wished = sc.wished; }
           // Work order 61: entering a TOUCH_ENDS cell ends the move there. The child is still an answer (the swap counts), but it
           // is never expanded: the route may end on such a cell and may not pass through it.
           if ((f(nx, ny) & CELL_FLAGS.TOUCH_ENDS) === 0) children.push(child);
@@ -2337,6 +2360,7 @@ class TargetPlanner {
     this.firstWaveNoTypes = [...new Set(options.firstWaveNoTypes ?? [])];
     // Work order 170 (--keep): no line of these types is laid, a route ends only on a board that keeps them, and each plan is verified with the simulator.
     this.keepTypes = options.keepTypes ?? BoardSimulator.keepTypes;
+    this.prefer = options.prefer !== undefined ? options.prefer : BoardSimulator.prefer;   // (--prefer: it lays no line; it only ranks the routed plans)
     // --first-wave-have and its reserve-floor fallback — VERIFICATION-
     // ONLY here (same reasoning as firstWaveNoTypes/hazardPositions): a
     // routed target that doesn't satisfy the demand, or that drains a
@@ -2487,9 +2511,9 @@ class TargetPlanner {
 
   /** Work order 170, part 2: what a routed plan is worth beside --keep, with played falls (planWorth). Without the option its combos, as before. */
   worthOf(board, sim) {
-    if (this.keepTypes.length === 0) return sim.totalCombos;
+    if (this.keepTypes.length === 0) return this.prefer === null ? sim.totalCombos : planWorth(combosFor(sim, this.prefer), 0, wishedOf(sim, this.prefer));
     const played = playFalls(board, this.keepTypes, {falls: SEARCH_FALLS, sealedColumns: this.sealedColumns, flags: this.flags, twoMatch: this.twoMatch, noSolvableTypes: this.noSolvableTypes});
-    return planWorth(sim.totalCombos, 1 - played.stay / played.falls);
+    return planWorth(combosFor(sim, this.prefer), 1 - played.stay / played.falls, wishedOf(sim, this.prefer));
   }
 
   /** Work order 170: does the board that the drag leaves keep the runes of --keep? Without the option always true, and nothing is simulated. */
@@ -2741,7 +2765,7 @@ class TargetPlanner {
           score: sim.totalCombos * 4, comboCount: sim.totalCombos,
           firstCombos: sim.firstCombos, firstAttrCombos: sim.firstAttrCombos,
           firstRunes: sim.firstRunes,
-          firstClearedByType: sim.firstClearedByType, chains: sim.chains, ...(this.keepTypes.length > 0 ? {worth} : {}),
+          firstClearedByType: sim.firstClearedByType, chains: sim.chains, ...(this.keepTypes.length > 0 || this.prefer !== null ? {worth} : {}),
         };
         if (this.verbose) console.log(`[TargetPlanner] clear-all target #${tried}: combos=${sim.totalCombos}`);
       }
@@ -2827,7 +2851,7 @@ class TargetPlanner {
           score: sim.totalCombos * 4, comboCount: sim.totalCombos,
           firstCombos: sim.firstCombos, firstAttrCombos: sim.firstAttrCombos,
           firstRunes: sim.firstRunes,
-          firstClearedByType: sim.firstClearedByType, chains: sim.chains, ...(this.keepTypes.length > 0 ? {worth} : {}),
+          firstClearedByType: sim.firstClearedByType, chains: sim.chains, ...(this.keepTypes.length > 0 || this.prefer !== null ? {worth} : {}),
         };
         if (this.verbose) console.log(`[TargetPlanner] have target #${tried}: combos=${sim.totalCombos}`);
       }
@@ -4595,5 +4619,5 @@ class ExactRunesSearch {
 
 // Export for use in content script
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, computeMaxTotalCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, keepOk, playFalls, fallSign, keptLines, planWorth, applyDragSwap};
+  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, computeMaxTotalCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, keepOk, playFalls, fallSign, keptLines, planWorth, wishedOf, applyDragSwap};
 }

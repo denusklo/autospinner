@@ -715,10 +715,11 @@ class Bridge:
 
     @staticmethod
     def _rune_lines(answer):
-        """Work order 170 (天降): the line of `warnings` about the rune types that the wave keeps: in how many of the falls that the PC played they all stay (`火 stays 93%`). It is a chance and no promise. Behind every
-        other line but the one about a full HP bar: the status line of the app is cut at its end, and the caution and the combos stand in front of `warnings`."""
-        kept = answer.get('kept')
-        return [f'{options.signs(kept["types"])} stay{"s" if len(kept["types"]) == 1 else ""} {kept["stays"]}%'] if kept else []
+        """Work order 170: the lines of `warnings` about the rune types of the wave: how many runes of the wished types the path clears (`水火 14/16`), and in how many of the falls that the PC played the kept types
+        all stay (天降: `火 stays 93%`, a chance and no promise). Behind every other line but the one about a full HP bar: the status line of the app is cut at its end, and the caution and the combos stand in
+        front of `warnings`."""
+        wished, kept = answer.get('preferred'), answer.get('kept')
+        return ([f'{options.signs(wished["types"])} {wished["cleared"]}/{wished["of"]}'] if wished else []) + ([f'{options.signs(kept["types"])} stay{"s" if len(kept["types"]) == 1 else ""} {kept["stays"]}%'] if kept else [])
 
     @staticmethod
     def _grid_lines(call, merged):
@@ -958,6 +959,7 @@ class Bridge:
             first_batch=dict(combos=int(solve.get('first', 0)), cells=[f'{x},{y}' for x, y in facts['cleared'] or []]), combos=int(solve.get('combos', 0)), moves=len(call['path']) - 1,
             results={**facts['results'], **({'CLEAR_ALL': facts['clear_all']} if facts['clear_all'] else {})},
             **({'kept': dict(zip(('types', 'stays', 'falls'), stays, strict=True))} if (stays := plan_replay.stays(text)) else {}),   # work order 170: the kept rune types against what falls in
+            **({'preferred': dict(zip(('types', 'cleared', 'of', 'first_batch'), wished, strict=True))} if (wished := plan_replay.wished(text)) else {}),   # and how many of the wished ones clear
             enemy_hp=rules.hp_text(rules.bars(frame, s.plan['arena'])), **({'first_live_kind': first_live.label(held)} if held else {}), auto=self._auto(s))
 
     @staticmethod

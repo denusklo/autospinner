@@ -47,6 +47,18 @@ def stays(text):
     return (letters(said[1]), int(said[2]), int(said[3])) if said else None
 
 
+def wished(text):
+    """(colours, cleared, of, first batch) of the line PREFER_RESULT= of the plan log TEXT (work order 170, `--prefer`): how many runes of the wished colours the plan clears. None without that line."""
+    said = re.search(r'^\[TOS\] PREFER_RESULT=([a-z,]+) (\d+) of (\d+) \(first batch (\d+)\)', text or '', re.M)
+    return (letters(said[1]), *map(int, said.groups()[1:])) if said else None
+
+
+def wish_worth(text):
+    """What the wished runes of the plan log TEXT are worth beside its combos (`--prefer`: PREFER_RESULT, at the price of the line PREFER=); 0 without a wish."""
+    found, price = wished(text), re.search(r'^\[TOS\] PREFER=.* one of them is worth ([\d.]+) of a combo', text or '', re.M)
+    return found[1] * float(price[1]) if found and price else 0
+
+
 def twos_in(batch, two, when='all'):
     """The colours of TWO that clear in twos in batch number BATCH (1 is the first), for the kind WHEN."""
     if when not in KINDS:
@@ -95,12 +107,16 @@ def batches(board, two='', still=(), when='all'):
         if not cells:
             return out
         out.append(Batch(combos(board, cells), cells, ''.join(sorted({board[cell] for cell in cells}))))
-        for x in range(6):
-            stay = [board[x, y] for y in range(4, -1, -1) if (x, y) in board and (x, y) not in cells]
-            for y in range(5):
-                board.pop((x, 4 - y), None)
-                if y < len(stay):
-                    board[x, 4 - y] = stay[y]
+        board = fallen(board, cells)
+
+
+def fallen(board, cells):
+    """BOARD after the runes of CELLS are gone and the runes above them fell. Nothing new falls in."""
+    out = {}
+    for x in range(6):
+        stay = [board[x, y] for y in range(4, -1, -1) if (x, y) in board and (x, y) not in cells]
+        out.update({(x, 4 - n): rune for n, rune in enumerate(stay)})
+    return out
 
 
 def moved(board, path):
@@ -185,6 +201,24 @@ def keeps(text, keep, want='', when='all', first_only=False):
         if lost:
             return f'batch {number} clears runes that must stay: {_name("".join(lost), "all")}'
     return None if found else NOTHING
+
+
+def prefers(text, types, want='', when='all', first_only=False):
+    """Work order 170 (`--prefer`): None when the numbers of the line PREFER_RESULT of the log TEXT are the ones of this count, for the wished colours TYPES (letters), else one line. A wish is never a reason to
+    refuse a plan for what it clears: only numbers that are not true are. FIRST_ONLY: the green grid, where the first batch alone counts."""
+    said, start = wished(text), _rows(text, 'BOARD_ROW')
+    if said is None or set(said[0]) != set(types):
+        return f'the solver was asked to clear many of {_name(said[0] if said else "", "all")}, and the wave wants {_name(types, "all")}'
+    problem = check(text, want, when)
+    if problem:
+        return problem
+    after = {cell: _letter(token) for cell, token in _rows(text, 'BOARD_AFTER_ROW').items()}
+    found, runes = _counted(text, want, when)[1], []
+    for batch in found:
+        runes.append(sum(after[cell] in types for cell in batch.cells))
+        after = fallen(after, batch.cells)
+    mine = (runes[0] if first_only and runes else sum(runes), sum(_letter(token) in types for token in start.values()), runes[0] if runes else 0)
+    return None if mine == said[1:] else f'{mine[0]} of {mine[1]} runes clear by the second count ({mine[2]} in the first batch), {said[1]} of {said[2]} ({said[3]}) in the plan'
 
 
 def left_to_clear(text, blocked, want='', when='all'):

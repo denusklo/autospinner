@@ -6,7 +6,7 @@ Usage: spin.sh RUN_DIR NAME [--dry] [--no-final] [--first-combos N|N+|max] [--fi
        [--first-wave-no X] [--first-wave-have X] [--clear-all X] [--start c,r] [--end c,r] [--beam N] [--max-path N]
        [--shock-bases X] [--move-time-ms N] [--stop-rows R,R] [--stop-cell C,R+C,R] [--no-end-cell C,R+C,R] [--first-wave-have-enhanced X] [--enhanced-cell C,R+C,R]
        [--shield-rule clear_all|keep_one|keep:N|clear_none] [--dissolve-later C,R+C,R] [--sticky]
-       [--overlay grid] [--2-match X [--2-match-when all|first|later]] [--keep X]
+       [--overlay grid] [--2-match X [--2-match-when all|first|later]] [--keep X] [--prefer X]
        [--arena] [--defender NAME|unlisted] [--use-team-ignores] [--team ID [--team-incomplete-ok]]
 Plays ONE approved ordinary turn: saves NAME.ref.raw, runs the dry solver on it, then sends the route once through
 the guarded executor (drag.py). --dry stops before touch. Requires TOS_SERIAL. Exit 3 = uncertain: never repeat the
@@ -27,6 +27,7 @@ MATCH THE SKILL TO THE SOLVER SETTING
 |---|---|
 | 反首消X符石盾 / 連擊零化【X】 | `--first-wave-no X` prevents a first-batch match of X. |
 | Runes of a type must stay on the board (for the next turn, or for a card) | `--keep X` (`f` or `f,w`): NO batch of the move clears an X. See KEEP below. |
+| Many runes of a type should clear (a card that counts them), but not at any price | `--prefer X`: a wish. See PREFER below. |
 | 電擊 + 首消X零化 (shocked rune, arena defenders 波羅斯 Light, 琳叩斯 Dark) | `--dissolve-later=C,R --first-wave-no=X` (the colour of the marked rune must be in `--first-wave-no`, else ABORT): the shocked rune must dissolve in batch 2 or later, batch 1 has no X; the route never enters the cell; no skyfall assumed. Result line `DISSOLVE_LATER_RESULT=5,0:batch2 ... ok` (MISS = ABORT). Fewer than 3 runes of the colour: `DISSOLVE_LATER_STALL` + ABORT, then play a stall move without the flag but with `--stop-cell C,R`. On a real frame the shocked cell is refused by the frame gate: plan with `autospin.js --board FILE --dry` and send with `drag.py --animated C,R`. See docs/game/enemy-skills.md. |
 | 2消 (the TEAM clears a colour in twos: a skill of a card, not of the enemy) | `--2-match X` (`h` or `h,w`): a line of TWO runes of X is a combo, for every rule and every count. In the first batch only (首消 2消): `--2-match-when first`; in every batch but the first: `--2-match-when later`. See 2消 below. |
 | 三屬盾 / 五屬盾 | `--first-wave-have=w,f,g` or `=w,f,g,l,d`: match those colors in the same first batch. |
@@ -79,6 +80,13 @@ What counting proves before any search: `ABORT=keep-all` (all six types: no rune
 other types cannot make). Every other "no plan" is a search that found nothing and no proof. A type cannot be kept and be in `--clear-all`, `--first-wave-have` or under `--shield-rule=clear_all`
 (`ABORT=keep-conflict`). A mechanic target (`--l-groups`, `--squares`, `--colour-runes`) and a shape are solved alone. Under the green grid (`--overlay grid`) only the first batch clears, so `--keep X` asks the
 solver for `--first-wave-no X`. `turn.py` and the stage plans do not take the option.
+
+PREFER, MANY RUNES OF A TYPE (work order 170; replay-proven, NOT phone-proven)
+----------------------------------------------------------------------------
+`--prefer X` is a wish and no rule: among the plans that meet every demand (`--first-combos`, `--clear-all`, `--keep` of another type, a shield rule ...) the search takes one that clears many runes of X in the whole
+move and still makes good combos. No plan is refused for it: the search of before runs first, without the wish, and when nothing helps its plan is played. `--clear-all X` is the strict rule (ALL of them, in the
+first batch). The log says `PREFER=Water,Fire (...)` and ends `PREFER_RESULT=w,f 14 of 16 (first batch 9) ok`; `spin_one.py` counts these numbers again (`prefer_count`). A type cannot be kept and wished for. Under the
+green grid the first batch alone counts.
 
 2消, RUNES THAT CLEAR IN TWOS (work order 168; replay-proven, NOT phone-proven)
 ------------------------------------------------------------------------------

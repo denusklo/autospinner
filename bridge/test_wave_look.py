@@ -372,8 +372,13 @@ class Another(unittest.TestCase):
         return out
 
     def test_the_table(self):
-        boss, moved = dict(art=200), shot(100)
-        moved[150:212] = 230   # a share between the two limits
+        boss = dict(art=200)
+
+        def moved(percent, rows):
+            """The same enemy with something in front of him: ROWS of the 14 rows of his picture are other ones (3: a share of 0.21, 5: 0.36)."""
+            out = shot(percent)
+            out[150:150 + 21 * rows] = 230
+            return out
         for name, before, after, answer in (
                 ('the same enemy with less HP', shot(80), shot(60), False), ('the same with counts', shot(80, count=COUNT), shot(60, count=COUNT), False),
                 ('another picture with a full bar, and no counts', shot(80), shot(100, **boss), True), ('two battles of one wave', shot(80, count=self.ZERO), shot(100, count=self.ZERO, **boss), True),
@@ -381,7 +386,8 @@ class Another(unittest.TestCase):
                 ('the same number of coins in another battle: other places and another picture', self.pair(count=COUNT), shot(100, count=COUNT, **boss), True),
                 ('an enemy that looks the same, and one died since', shot(80, count=COUNT), shot(100, count=(1, 375)), True), ('the same enemy at the start of another battle', shot(80, count=COUNT), shot(100, count=self.ZERO), True),
                 ('another enemy that was hit already, and one died since', shot(80, count=COUNT), shot(70, count=(1, 375), **boss), True),
-                ('the same without counts: an effect, or another enemy', shot(80), shot(70, **boss), None), ('a picture between the limits', shot(100), moved, None),
+                ('the same without counts: his picture is another one, so the bar needs not be full', shot(80), shot(70, **boss), True), ('and in two battles of one wave', shot(80, count=self.ZERO), shot(70, count=self.ZERO, **boss), True),
+                ('a third of the picture moved, and the bar is not full: an effect, or another enemy', shot(80), moved(70, 5), None), ('the same with a full bar', shot(80), moved(100, 5), True), ('a picture between the limits', shot(100), moved(100, 3), None),
                 ('one of two enemies died', self.pair(count=COUNT), self.one_left(count=(1, 375)), None), ('and the other one is hit', self.pair(count=COUNT), self.one_left(40, count=(1, 375)), False)):
             with self.subTest(name):
                 said, why = wave_look.another_enemy(before, after)

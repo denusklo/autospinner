@@ -34,6 +34,7 @@ import wave_change
 # 0.4 s (gods-night videos, 10 pictures a second: REPORT, work order 130), so 0.4 s later is another picture. `board_moves` has no number of tries: 30 s after the move the service decides. `too_old` is about
 # the time (core.py, confirm): the live frame was more than 3.0 s old when its checks ended; the number of its tries is the one of the live frames of a plan (core.TRIES).
 WAIT_MS, LOOKS = 400, 3
+OTHER_SHARE = 0.5   # `another_enemy`: from this share of the enemy picture on it is another enemy, whatever his HP bar says. The largest share inside one wave that the counts do not explain: 0.378 (7,098 recorded pairs)
 AGAIN = {
     'board_moves': (1050, None, 'The board still moves.'),
     'bar_hidden': (WAIT_MS, LOOKS, 'Something is in front of an enemy HP bar. Looking again.'),
@@ -107,8 +108,8 @@ def another_enemy(before, after):
       * other digits: an enemy died since, or another battle has begun. Another enemy, but for a frame with one bar less (one of several enemies died: the same wave);
       * the same digits, coins above 0, and each bar at its old place: the same battle, and nobody died. The same enemy, also when its picture is another one (its next bar, a sign that turns in front of it).
         The FIRST enemy of another battle never has this: its count says 0;
-      * 0 and 0 (two battles of one wave each), or no counts (a practice stage): the pictures alone: a `yes` of the rule with another enemy PICTURE. (A sign in front of the end of a bar makes a `yes` by
-        the place alone, with the same picture.)
+      * 0 and 0 (two battles of one wave each), or no counts (a practice stage): the pictures alone. A `yes` of the rule with another enemy PICTURE (a sign in front of the end of a bar makes a `yes` by the
+        place alone, with the same picture), or a share of OTHER_SHARE, also when a bar is not full: the user has hit the new enemy by hand before he tapped Auto.
     Measured on the recorded planning frames of stages, each with the next one, 525 pairs in 221 waves (REPORT, work order 162 round 2): True on 198 of 206 changes, and on 0 of 319 pairs of one wave. The
     `yes` of the rule alone: on 197, and on 21 of the 319 (15 of them the next bar of a boss)."""
     verdict, digits = judge_frames(before, after, moved=False), counter.same(before, after)
@@ -119,7 +120,7 @@ def another_enemy(before, after):
         return True, f'the chest or the coin count is another one ({verdict.reason})'
     if digits and counter.collected(after) and _stand(before, after):
         return False, 'the same bar places, and the chest and coin counts did not change'
-    if verdict.changed == 'yes' and verdict.share >= enemy.NEW_SHARE:
+    if verdict.share >= (enemy.NEW_SHARE if verdict.changed == 'yes' else OTHER_SHARE):
         return True, verdict.reason
     return unclear, verdict.reason
 

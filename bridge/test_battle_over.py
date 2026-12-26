@@ -503,6 +503,14 @@ class AnotherBattle(Moves):
         self.tap(flags={})
         self.assertEqual(self.quick(self.new(art=120)), 'no_plan')
 
+    def test_he_has_hit_the_new_enemy_by_hand_before_the_tap_on_auto(self):
+        """Both battles have one wave, so both show 0 coins (as the battles of the owner of 2026-12-26). The bar of the new enemy is not full any more: the rule of the tools says `unsure`, and the picture says it."""
+        for look in ({}, dict(count=(0, 0))):
+            self.begin()
+            self.assertEqual(self.quick(shot(100, **look)), 'no_plan')
+            self.tap()
+            self.assertEqual(self.quick(self.new(70, **look)), 'another_enemy')
+
     def test_a_bar_that_is_hidden_on_the_first_picture(self):
         """An effect in front of the bar: the service asks for more pictures, and the one that is planned is the one that counts."""
         self.another_stage(True, {})

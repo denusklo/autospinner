@@ -1521,9 +1521,9 @@ class WaveRules(Http):
                 self.app.start()
                 self.assertEqual(self.app.rules(flags)['flags'], flags)
                 plan = self.app.plan(self.shot())
-                self.assertEqual((plan.get('first_live_kind'), {r['rule']: r['value'] for r in plan['rules'] if r['source'] == 'the user, this wave'}), ('two_match', rules.typed(flags)), plan)
+                self.assertEqual((plan.get('first_live_kind'), {r['rule']: r['value'] for r in plan['rules'] if r['source'] == 'the user, this wave'}), ({'all': 'two_match'}.get(when, f'two_match_{when}'), rules.typed(flags)), plan)
                 self.assertEqual([r['value'] for r in plan['rules'] if r['rule'] == '--2-match-when'], [] if when == 'all' else [when])   # what the solver got
-                self.assertIn('first live use (two_match)', plan['warnings'][0])
+                self.assertIn(f'first live use ({plan["first_live_kind"]})', plan['warnings'][0])
                 board = plan_replay.moved({(x, y): c for y, row in enumerate(plan['board']) for x, c in enumerate(row)}, [tuple(map(int, c.split(','))) for c in plan['path']])
                 found = plan_replay.batches(board, two, when=when)
                 self.assertEqual((found[0].combos, found[0].cells, sum(b.combos for b in found)), (plan['first_batch']['combos'], cells(plan['first_batch']['cells']), plan['combos']), plan)

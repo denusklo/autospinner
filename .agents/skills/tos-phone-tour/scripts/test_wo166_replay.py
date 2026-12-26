@@ -1,0 +1,92 @@
+"""Work order 166 (issue #145): the recorded pictures of the first live battle under the green grid 結界地型 (2026-12-26, 15:43 to 16:12): 36 pictures of the recorder of ten boards over the whole pulse of the grid
+(make_wo164_grid.BATTLE; the letters were compared by eye with each picture). Read only in the main folder; every test skips without the recordings (the core tests are test_wo166_grid_skull.py). No device.
+"""
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import grid_board
+import make_wo164_grid as made
+import marks
+import spin_one
+import turn
+
+HERE_ARE = made.SHOTS is not None and all((made.SHOTS / name).is_file() for _, _, names in made.BATTLE.values() for name in names)
+SKULLS = {'A': {(0, 0), (5, 0)}, 'B': {(0, 0), (5, 0)}, 'C': {(5, 0), (0, 4)}, 'D': {(0, 0), (5, 0)}, 'E': {(5, 0), (0, 3)}, 'F': {(5, 3)}, 'G': {(0, 2)}, 'H': {(0, 2)}, 'I': {(0, 3)}, 'J': {(5, 0), (0, 3)}}   # by eye
+NOT_THE_GRID = ('gods-night/b/m39.ref.png', 'commander/look-20261226/3-dialog.png', 'commander/look-20261226/4-title1.png', 'commander/look-20261226/5-title2.png')   # the green beam of 連環光牢, and dialogs over the grid
+_kept = {}
+
+
+def picture(name):
+    if name not in _kept:
+        _kept[name] = made.frame_of(name)
+    return _kept[name].copy()
+
+
+def names(board):
+    return [turn.NAMES[c] for c in made.BATTLE[board][0].replace(' ', '')]
+
+
+@unittest.skipUnless(HERE_ARE, 'the recordings of the battle of 2026-12-26 are not here')
+class Battle(unittest.TestCase):
+    def test_the_grid_is_seen_on_every_picture(self):
+        phases, bright = [], 0
+        for board, (_, _, files) in made.BATTLE.items():
+            for name in files:
+                with self.subTest(name):
+                    raw = picture(name)
+                    self.assertEqual(marks.find_overlays(raw), {'grid'})
+                    look = grid_board.look(raw)
+                    phases.append(look.phase)
+                    bright += marks.overlay_scores(raw)['grid_value'] > marks.GRID_VALUE
+                    skulls = spin_one.skulls_of(raw)
+                    self.assertLessEqual(skulls, SKULLS[board])
+                    self.assertIsNone(grid_board.unread(look.frame, names(board), own=set(made.BATTLE[board][1]), skulls=skulls))   # all 30 letters at every phase
+        self.assertEqual((len(phases), bright), (36, 4))   # four were not seen: two refused Go, two boards read with the haze
+        self.assertLess(min(phases), -0.7)
+        self.assertGreater(max(phases), 1.7)
+
+    def test_what_is_no_grid(self):
+        for name in NOT_THE_GRID:
+            if (made.SHOTS / name).is_file():
+                with self.subTest(name):
+                    self.assertNotIn('grid', marks.find_overlays(picture(name)))
+
+    def test_every_two_pictures_of_one_board(self):
+        most, pairs = 0, 0
+        for board, (_, _, files) in made.BATTLE.items():
+            for first in files:
+                for second in files:
+                    if first != second:
+                        pairs += 1
+                        with patch.object(grid_board, 'PULSE_OFF', 30):   # 28.5 levels outside at most: the limit of 40 has room (43.5 before the light was measured over the whole pulse)
+                            self.assertIsNone(grid_board.check(picture(first), picture(second)), (first, second))
+                        most = max(most, int(np.abs(marks.board(picture(first)).astype(int) - marks.board(picture(second))).max()))
+        self.assertGreater(pairs, 100)
+        self.assertGreater(most, 60)   # the pulse from its darkest to its brightest moment: more than the limit of the comparison (PULSE_OFF)
+
+    def test_two_runes_that_changed_places_on_every_picture(self):
+        least = 10 ** 9
+        for board, (text, _, files) in made.BATTLE.items():
+            letters = text.replace(' ', '')
+            pairs = [((x, y), (x + 1, y)) for y in range(5) for x in range(5)] + [((x, y), (x, y + 1)) for y in range(4) for x in range(6)]
+            pairs = [(a, b) for a, b in pairs if letters[a[1] * 6 + a[0]] != letters[b[1] * 6 + b[0]]]
+            for n, name in enumerate(files):
+                look = grid_board.look(picture(name))
+                for a, b in pairs[n::len(files) * 3]:
+                    moved = look.frame.copy()
+                    one, two = (marks.cell_of(moved[620:1070], *c) for c in (a, b))
+                    one[:], two[:] = two.copy(), one.copy()
+                    said = grid_board.check(picture(files[n - 1]), grid_board.lay(moved, look.phase))
+                    self.assertRegex(said or '', 'pixels changed by more than the pulse', (name, a, b))
+                    least = min(least, int(said.split()[0]))
+        self.assertGreater(least, 4000)
+
+
+if __name__ == '__main__':
+    unittest.main()

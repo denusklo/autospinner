@@ -3,6 +3,7 @@ The boards are fixtures of the tools with the measured picture of the grid laid 
 
   Preview    a grid board plans, says its two lines, and another picture of the pulse gets the GO; auto-wave holds it (first live kind `grid`)
   Live       a live picture of another board, without the grid, with a new mark or with two runes that changed places gets none
+  Look       work order 166: the user said that the grid is there and a picture does not show it: one more look before the plan, one more live picture before the plan is closed
   Marked     a real mark under the grid stops the plan
   Recorded   the owner's two boards of 2026-12-26, the board of 2026-12-16 and one of 2026-12-01 as they were recorded: a path, and a GO for another picture of the same board (they skip without the
              recordings)
@@ -112,6 +113,66 @@ class Live(Grid):
         self.assertEqual((answer['go'], answer['refused']['code']), (False, 'board_changed'), answer)
 
 
+class Look(Grid):
+    RULE = {'--overlay': 'grid'}
+
+    def test_a_planning_picture_without_the_grid_asks_for_another_look(self):
+        for name, first in (('no grid', None), ('a grid that fades in', -1.15)):
+            with self.subTest(name):
+                need = self.planned(first, flags=self.RULE)
+                self.assertEqual({k: need['need'][k] for k in ('frames', 'gap_ms', 'code', 'phone')}, dict(frames=2, gap_ms=400, code='grid_hidden', phone='The picture does not show the green grid. Looking again.'), need)
+                self.assertNotIn('refused', need)
+                self.assertFalse(list(self.session.folder.glob('t*.log')))   # nothing was searched on it
+                self.assertRegex(self.log(), r'bridge \| plan looks again: grid_hidden: ')
+                plan = self.app.plan(tb.again(picture(first), 2), picture(0.4))   # the first of them is hidden too: the second one is the planning picture
+                self.assertEqual((''.join(plan['board']), plan.get('first_live_kind')), (LETTERS, 'grid'), plan)
+                self.assertIn(FIRST, plan['warnings'])
+                self.assertNotIn(UNSEEN, plan['warnings'])
+                self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(1.7))['go'])
+                self.assertEqual(self.app.plan(picture(first), exclude=None).get('need', {}).get('code'), None if self.session.move else 'grid_hidden')
+
+    def test_it_asks_once_and_then_the_tools_judge_the_picture(self):
+        self.assertIn('need', self.planned(None, flags=self.RULE))
+        plan = self.app.plan(tb.again(picture(None), 2), tb.again(picture(None), 3))
+        self.assertEqual(plan['warnings'][:2], [FIRST, UNSEEN], plan)   # as before this order: an ordinary board, planned by the stricter rule
+        self.assertIn('need', self.app.plan(tb.again(picture(None), 4)))   # the next plan looks again
+        self.assertEqual(self.app.plan(tb.again(picture(None), 5))['warnings'][:2], [FIRST, UNSEEN])   # one picture in the place of two: no second question
+
+    def test_it_never_asks_where_the_app_cannot_answer(self):
+        self.app.start(flags=self.RULE)
+        self.app.plan(picture(None))
+        plan = self.app.plan(tb.again(picture(None), 2), tb.again(picture(None), 3))
+        other = self.app.plan(frame=plan['frame_ids'][0], exclude=[plan['plan']])   # another plan for the same picture: the app takes no `need` there
+        self.assertNotIn('need', other)
+        go = cv2.imread(str(FIX / 'marks' / 'w5-board.png'))   # a GO tag: the tools ask for their own five pictures
+        self.app.start(flags=self.RULE)
+        self.assertNotEqual((self.app.plan(picture(None, go)).get('need') or {}).get('code'), 'grid_hidden')
+        for flags in ({}, {'--first-combos': '3+'}):   # without the word of the user the tools look for the grid by themselves
+            self.assertIn('plan', self.planned(None, flags=flags))
+
+    def test_a_live_picture_without_the_grid_leaves_the_plan_open_once(self):
+        plan = self.planned(0.1, flags=self.RULE)
+        answer = self.app.confirm(plan['plan'], lambda: picture(None))
+        self.assertEqual((answer['go'], answer['refused']['again'], answer['refused']['phone']), (False, 'fresh_frame', 'The picture did not show the green grid. Tap Go again.'), answer)
+        self.assertEqual({k: answer['again'][k] for k in ('code', 'after_ms')}, dict(code='grid_hidden', after_ms=400))
+        self.assertFalse(answer['rules_now']['open'])
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(1.8))['go'])   # judged from zero
+        plan = self.planned(0.1, flags=self.RULE)
+        self.app.confirm(plan['plan'], lambda: picture(None))
+        answer = self.app.confirm(plan['plan'], lambda: tb.again(picture(None), 7))
+        self.assertEqual((answer['refused']['code'], answer['refused']['again'], 'again' in answer), ('board_changed', 'new_plan', False), answer)
+        self.assertEqual(self.app.confirm(plan['plan'], lambda: picture(0.3))['refused']['code'], 'plan_gone')
+
+    def test_a_live_picture_with_another_board_closes_the_plan_at_once(self):
+        plan = self.planned(0.1, flags=self.RULE)
+        other = cv2.imread(str(FIX / 'turn-native.png'))[:450]   # (a real board: the rows of tb.other_board lie on the wood of other places, and no grid is seen there)
+        answer = self.app.confirm(plan['plan'], lambda: picture(0.8, other))
+        self.assertEqual((answer['refused']['code'], answer['refused']['again']), ('board_changed', 'new_plan'), answer)
+        plan = self.planned(0.1)   # the grid was seen, and the user did not say it: as before this order
+        answer = self.app.confirm(plan['plan'], lambda: picture(None))
+        self.assertEqual((answer['refused']['code'], answer['refused']['again']), ('board_changed', 'new_plan'), answer)
+
+
 class Marked(Grid):
     def test_a_real_mark_under_the_grid_stops_the_plan(self):
         cases = {'glass shield': (cv2.imread(str(KINDS / 'blessed-w4b-12.png')), (5, 1)), 'full ice crystal': (cv2.imread(str(KINDS / 'frozen-full1.png')), (2, 2)),
@@ -208,7 +269,8 @@ class FirstBatch(Grid):
         self.assertIn('exactly 6 combos in it cannot meet the floor of 8', plan['refused']['text'])
 
     def test_the_word_of_the_user_without_a_grid_on_the_picture(self):
-        plan = self.planned(None, flags={'--overlay': 'grid'})
+        self.assertIn('need', self.planned(None, flags={'--overlay': 'grid'}))   # (class Look)
+        plan = self.app.plan(tb.again(picture(None), 2), tb.again(picture(None), 3))
         self.assertIn('plan', plan, plan)
         self.assertEqual(plan['warnings'][:2], [FIRST, UNSEEN])
         self.assertNotIn('first_live_kind', plan)   # an ordinary board, planned by the stricter rule
@@ -225,6 +287,7 @@ class FirstBatch(Grid):
         for phase, flags in ((0.4, {'--l-groups': '1'}), (None, {'--l-groups': '1', '--overlay': 'grid'}), (0.4, {'--l-groups': '1', '--overlay': 'grid'})):
             self.app.start(flags=flags, speed='states')
             plan = self.app.plan(picture(phase))
+            plan = self.app.plan(tb.again(picture(phase), 2), tb.again(picture(phase), 3)) if 'need' in plan else plan
             self.assertIn('plan', plan, plan)
             self.assertEqual([(r['rule'], r['value']) for r in plan['rules'] if r['rule'] not in ('--max-moves', '--search-states')], [('--l-groups', '1')])
             self.assertIn(FIRST, plan['warnings'])

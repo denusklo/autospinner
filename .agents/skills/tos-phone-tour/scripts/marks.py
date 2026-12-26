@@ -622,6 +622,10 @@ def find_bloodbath(frame):
 #   grid   the green frame of 結界地型 on the board edge: the share of green pixels (H 45-90, S >= 90, V >= 60) in the 8 px strips at the right, top and bottom edge is 0.36 to 0.56 on the
 #          grid frames; any other frame at most 0.04. GRID_EDGE = 0.2 on all three. The grid is dim (median V of the green pixels 90 to 119 on the 5 frames);
 #          a green beam of 連環光牢 over the board (gods-night/b/m39) has the same green strips (0.20 to 0.37) but is bright (median V 145 to 152): GRID_VALUE = 130 refuses it.
+#          Work order 166 (the owner's battle of 2026-12-26): the grid PULSES, and at the top of its pulse it is nearly as bright as that beam: median V 82 to 140 over the 135 still pictures of that
+#          battle (21 more for each step of the phase). 15 of them are above GRID_VALUE, and there the grid was not seen: a refused Go, a board read WITH the haze. Above GRID_VALUE the green edge
+#          alone tells nothing, so the wood between the runes must show the picture of the grid too (grid_board.on_wood): 0.95 to 0.98 of it does on these 15 pictures, and 0.20 at most on each of
+#          the 59 recorded pictures with that beam (30,410 recorded pictures; no other green light had such an edge).
 FROST_EDGE = 0.06
 BURN_FLAME = 0.25
 BURN_GRAD = 0.20
@@ -666,9 +670,14 @@ def find_overlays(frame):
         found.add('frost')
     if scores['burn'][0] >= BURN_CELLS and scores['burn'][1] <= BURN_OTHER:
         found.add('burn')
-    if min(scores['grid']) >= GRID_EDGE and scores['grid_value'] <= GRID_VALUE:
+    if min(scores['grid']) >= GRID_EDGE and (scores['grid_value'] <= GRID_VALUE or _grid_on_wood(frame)):
         found.add('grid')
     return found
+
+
+def _grid_on_wood(frame):
+    import grid_board   # it imports this module
+    return grid_board.on_wood(frame)
 
 
 # Work order 93 (item 2): a cell reader that SAYS when it cannot read. Under frost or burn the reader of the solver (phone/autospin.js) read Light as Water (frost, 2026-12-16) because

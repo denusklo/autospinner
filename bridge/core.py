@@ -160,7 +160,8 @@ class Session:
         self.stop = None           # why auto-wave stopped (auto mode only; a phone_texts.Why)
         self.need_step = None      # the wave changed: no plan before the wave step (a Why)
         self.still_full = False    # review 138 round 2 (R2-M1): the last judged move read `the same wave` with an HP bar that was full before and after it. A TEXT only: one line with the next preview plan
-        self.looks = 0             # how often the next plan has asked for more captures of a hidden enemy
+        self.looks = 0             # how often the next plan has asked for more captures of a hidden enemy (or of a hidden green grid)
+        self.said = []             # work order 166: the warnings of a planning picture that asked for more captures; they go with the plan
         self.plan = self.move = None
         self.frames = 0            # frames that came in this session: their IDs are f1, f2, ...
         self.kept = {}             # ID -> (shots, time) of the frames that the next plan can name: the last planning frame, the last settled frame after a move
@@ -447,7 +448,7 @@ class Bridge:
         if s.move:
             self._exit_line(s, 3, 'no judged frame after the move: the user made a wave step')
         s.stop = s.need_step = s.plan = s.move = s.last = s.played = s.text = None
-        s.looks = 0
+        s.looks, s.said = 0, []
         if step == 'next' or read:   # the user said that a new enemy stands there, or read it: the line about a bar that is still full is answered
             s.still_full = False
         if read:   # as with spin.sh, the next move has its own capture after the read; auto-wave compares it with the frame that was read
@@ -640,9 +641,13 @@ class Bridge:
             self._log(s, f'bridge | plan looks again: {refusal.look}: {refusal.text}')
             wait, most, phone = wave_look.AGAIN[refusal.look]
             return dict(need=dict(frames=most, gap_ms=wait, code=refusal.look, phone=phone, why=refusal.text), auto=self._auto(s))
+        merged = rules.check_flags({**s.flags, **flags})
+        shots, hidden = self._grid_first(s, shots, merged)
+        if hidden and self._may_look(s, body, shots):
+            return self._look_for_grid(s, hidden, warnings)
+        warnings, s.said = s.said + warnings, []
         s.looks, frame = 0, shots[0].frame
         s.kept = {name: (shots, received) for name in s.kept}
-        merged = rules.check_flags({**s.flags, **flags})
         try:
             ends = self._ends(s, body.get('exclude'), merged, frame)
         except Refusal as refusal:
@@ -711,6 +716,52 @@ class Bridge:
             shielded = re.search(r'shielded runes at ((?:[0-5],[0-4][ .])+)', refusal.text)
             refusal.more.update(choices=rules.shield_choices(len(shielded[1].split()) if shielded else 0))
         return refusal
+
+    # ---- work order 166: the user said that the green grid is there (`--overlay=grid`), and a picture does not show it ---------------------
+    @staticmethod
+    def _grid_hidden(frame, merged):
+        """None, or why FRAME does not show the green grid although the user said that it is there: grid_board.look cannot take the grid out of it (no grid on the picture, a grid that fades in or out,
+        an effect over the wood). Without the rule of the user always None: the tools look for the grid by themselves."""
+        if '--overlay' not in merged:
+            return None
+        try:
+            spin_one.grid_board.look(frame)
+        except spin_one.grid_board.Unexplained as error:
+            return str(error)
+        return None
+
+    def _grid_first(self, s, shots, merged):
+        """(SHOTS with the first one that shows the grid in front, None), or (SHOTS, why) when none does. Auto-wave keeps its order: its first picture is the one that shows every enemy HP bar."""
+        hidden = self._grid_hidden(shots[0].frame, merged)
+        if hidden and s.mode == 'preview':
+            for n, shot in enumerate(shots[1:], 1):
+                if self._grid_hidden(shot.frame, merged) is None:
+                    return [shot, *shots[:n], *shots[n + 1:]], None
+        return shots, hidden
+
+    @staticmethod
+    def _may_look(s, body, shots):
+        """Once for each plan, and never where the app of today cannot answer `need`: a second one for the same plan (a hidden HP bar, the GO and END marks), and another plan for the same picture."""
+        return len(shots) == 1 and not s.looks and body.get('exclude') is None and turn.marks.find_go(shots[0].frame) is None
+
+    def _look_for_grid(self, s, hidden, warnings):
+        """The answer `need`: more pictures of the same screen in one request, as for a hidden HP bar. When they show no grid either, the tools judge the first one as before this order (an ordinary
+        board, with the line GRID_UNSEEN_LINE, or a refusal). WARNINGS: what this picture said about the last move; it goes with the plan."""
+        s.looks, s.said = s.looks + 1, s.said + warnings
+        self._log(s, f'bridge | plan looks again: grid_hidden: {hidden}')
+        wait, most, phone = wave_look.AGAIN['grid_hidden']
+        return dict(need=dict(frames=most, gap_ms=wait, code='grid_hidden', phone=phone, why=hidden), auto=self._auto(s))
+
+    def _grid_go(self, s, p, frame, refusal):
+        """A live picture that does not show the grid of the plan, and a REFUSAL about its board: it asks for ONE more live picture of the same plan before the plan is closed. That one is judged from
+        zero, with its own ticket."""
+        if refusal.code not in ('board_changed', 'gate_refused') or p['call'].get('overlay') != 'grid' or not p['grid_left'] or p['tries'] >= TRIES:
+            return
+        hidden = self._grid_hidden(frame, {'--overlay': 'grid'})
+        if hidden:
+            p['grid_left'] -= 1
+            refusal.again, refusal.look, refusal.why = 'fresh_frame', 'grid_hidden', Why('grid_go', refusal.text)
+            self._log(s, f'{p["name"]} | the live picture does not show the grid ({hidden}): one more live picture of this plan')
 
     @staticmethod
     def _grid_lines(call, merged):
@@ -935,7 +986,8 @@ class Bridge:
     def _planned(self, s, name, text, call, search, merged, own, shots, received):
         facts, frame = replay_session.plan_facts(text), shots[0].frame
         solve = facts['solve']
-        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=max(shot.stamp for shot in shots), received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, held=None, moves=len(call['path']) - 1)
+        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=max(shot.stamp for shot in shots), received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, held=None, moves=len(call['path']) - 1,
+                      grid_left=int('--overlay' in merged))   # work order 166: the live pictures without the grid after which the plan stays open (`_grid_go`)
         # Work order 127 round 2 (review 127, Medium 2): a plan that rests on a kind of board that no live wave has proven (first_live.HELD) says so, and auto-wave stops for this turn: the
         # confirm of an auto-wave session with a stop is refused (`auto_stopped`), so no GO goes out for it. In preview the user sees the path and taps Go himself.
         held = s.plan['first_live'] = first_live.kinds(call, self.seam.pool.last_search or (), text)
@@ -1064,6 +1116,8 @@ class Bridge:
             if refusal.code == 'capture_too_old':   # the checks ended more than 3.0 s after the ticket (a busy PC, a slow network): this says nothing about the game
                 refusal.look = 'too_old'           # work order 147: in preview too. There it changes no state: it is only the wish `again` in the answer
                 self._log(s, f'{gate.name} | too old: {way}')
+            else:
+                self._grid_go(s, p, frame, refusal)   # work order 166
             raise refusal
         s.plan = None
         s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=self.clock.monotonic(), seen=None, seen_stamp=None, looks=0, plan=p, arena=p['arena'])

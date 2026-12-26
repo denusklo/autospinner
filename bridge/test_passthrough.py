@@ -489,6 +489,9 @@ class Judge:
         self.calls.append(name)
         return dict(name=name, body=body, frames=[[len(f.data), f.stamp, sha256(f.data).hexdigest()] for f in frames])
 
+    def afterwards(self):
+        """server.py calls it when an answer has left (work order 161)."""
+
     def not_valid(self, name, error):
         self.calls.append(f'{name}: {type(error).__name__}')
 

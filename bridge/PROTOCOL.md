@@ -146,7 +146,7 @@ A refusal `text` that the tools wrote for the PC can name an option that the app
 
 `line` (work order 147, in each answer to a request with frames) is what the service saw of the way of the request: `bytes` (the frames as they came), `upload_ms` (from the head of the request to the last byte of its body) and, for a `confirm` that came to the check, `to_request_ms` (from the ticket to the head of the request: the ticket answer on its way, the capture and the packing on the phone, the request on its way). No rule reads these numbers. A busy PC shows in `ms`, a slow line in `line`. The GO line of `actions.log` has the same three parts in words.
 
-`frame_ids` gives the ID of each frame of the request (`f1`, `f2`, ...). `ms` gives the time of each stage: `decode`, `read` (every reading before the search), `solve`, `check` (every cell of the plan against the frame), `gate` (the check before the touch, on the planning frame or on the live frame), `gate_ahead` (in a plan: the check of a live frame, done on the planning frame for `same_pixels`), `text` (the wait for the text reading).
+`frame_ids` gives the ID of each frame of the request (`f1`, `f2`, ...). `ms` gives the time of each stage: `decode`, `read` (every reading before the search), `solve`, `check` (every cell of the plan against the frame), `gate` (the check before the touch, on the planning frame or on the live frame), `gate_ahead` (in a plan: the check of a live frame, done on the planning frame for `same_pixels`), `text` (the wait for the text reading), `reading` (in a plan: the field `reading`, see "The board pane").
 
 ## Another capture (work order 130)
 
@@ -191,26 +191,28 @@ There is no wish when another capture cannot help: the bar was hidden before the
 
 ### `plan`
 
-`{session, device, frames | frame, flags?, wave_step?, exclude?}`
+`{session, device, frames | frame, flags?, wave_step?, exclude?, cells?}`
 
 - `frames`: 1 frame. For GO and END marks the answer can be `{"need": {"frames": 5, "gap_ms": 150}}`: send 5 captures of the same board in one request. In auto-wave `need` can have a `code`: see "Another capture".
 - `frame`: the ID of a frame that the service has, in place of a frame: the last settled result frame, or the last planning frame, for 180 s. No second upload is necessary.
 - `flags`: for this turn only (preview). `wave_step`: `step`, `mode`, `flags` and `icon_read` of `session/wave`, done before the plan. A `defender` is not permitted here.
+- `cells`: the runes that the owner set on the picture `frame` (preview): see "The board pane".
 
 The answer:
 
 | Field | Content |
 |---|---|
 | `plan` | the ID of the plan. A newer plan replaces it |
-| `board` | five rows of six letters (`w f g l d h`) as the solver got them |
+| `board` | five rows of six letters (`w f g l d h`) as the solver got them (with `cells`: the colours of the owner) |
+| `reading` | what the PC reads on this picture by itself, and the runes that the owner set. A refusal has it too: see "The board pane" |
 | `rules` | each option of the solver with its value and its source (a list; the name is older than work order 154) |
 | `rules_now` | the rules of the wave that count, for the status line: `{line, open}`. See "The options". A refused plan has it too |
 | `path` | the cells `column,row` |
 | `touch` | `profile` (`fast-hold`), `ms`, `events` in screen pixels: `[0, "d", x, y]`, then `[ms after DOWN, "m", x, y]` for each move, and last `[ms after DOWN, "u", null, null]`. The UP always has four entries, and its x and y are `null` |
 | `first_batch`, `combos`, `moves`, `results` | what the solver expects |
-| `enemy_icon`, `enemy_hp`, `warnings` | what the user must see. The order of `warnings`: FIRST, when the rules of the wave are to check (`rules_now.open`), the sentence that says so (preview; auto-wave refuses the plan: `rules_check`; a client can read this one by its place: it is `warnings[0]` exactly when `rules_now.open` is true); then a first live kind; the lines about the green grid (`Grid: only the first batch clears.`, and `The PC sees no green grid on this board.` when the user set `--overlay=grid` and the picture shows none); what a planning frame said that was judged as the frame after a move; the open question about the enemy icon; the text of the screen after the last move; and LAST, one time, the line about an HP bar that is still full (see "A bar that is full before and after the move") |
+| `enemy_icon`, `enemy_hp`, `warnings` | what the user must see. The order of `warnings`: FIRST, when the rules of the wave are to check (`rules_now.open`), the sentence that says so (preview; auto-wave refuses the plan: `rules_check`; a client can read this one by its place: it is `warnings[0]` exactly when `rules_now.open` is true); then a first live kind; the lines about the green grid (`Grid: only the first batch clears.`, and `The PC sees no green grid on this board.` when the user set `--overlay=grid` and the picture shows none); the line about the runes that the owner set ("The board pane"); what a planning frame said that was judged as the frame after a move; the open question about the enemy icon; the text of the screen after the last move; and LAST, one time, the line about an HP bar that is still full (see "A bar that is full before and after the move") |
 | `icon` | how the service reads the skill icon beside the enemy, and what it must still hear about it: see "The enemy icon". `enemy_icon` is its label, as before |
-| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell`, `l_shield` (the rule `--l-groups`), `two_match`, `two_match_first`, `two_match_later` (the rule `--2-match`, 2消, in its three kinds), `grid` (the green grid on the picture) (several: joined with `+`). A line of `warnings` says it in words: the first one, or the second one behind the line about rules that are to check. Show it before Go |
+| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell`, `l_shield` (the rule `--l-groups`), `two_match`, `two_match_first`, `two_match_later` (the rule `--2-match`, 2消, in its three kinds), `grid` (the green grid on the picture), `owner_cells` (runes that the owner set) (several: joined with `+`). A line of `warnings` says it in words: the first one, or the second one behind the line about rules that are to check. Show it before Go |
 | `search` | `speed` of the session; `ran`: `full`, `fast` or `full after fast`; `ms`; `limit_ms`; `cut_by_time`. A refusal after a search has it too |
 
 `cut_by_time` is true when the solver log says that a search was ended by its time, or when the search took all of its time. The combo policy does not write this for each of its steps, so `false` is not a proof.
@@ -388,7 +390,7 @@ OFF is for each of the three questions: `icon_unnamed`, `icon_uncovered` (an ico
 
 The service owns the list of what an app can offer as a choice. An app has no table of options: it draws what `GET /v1/options` gives, and it sends back values that the list gave. The one table is `options.py`: each option of `spin.sh` and each field of a session start has a class there (A: a choice of the app; B: later; C: never), and a test fails for an option without a class.
 
-`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
 
 #### `GET /v1/options`
 
@@ -507,6 +509,78 @@ After an ended HP bar on a wave with a rule, the taps of the app are: Auto (the 
 - **A lost answer of `session/rules`:** do not send it again. Ask with the call without `flags`: the answer is the truth.
 - `bridge.jsonl` has each `session/rules` call, as every call. `actions.log` gets a line `bridge | rules | wave=N mode=... flags={...}` for each accepted set, and none for the question.
 
+### The board pane (work order 161)
+
+The owner sees what the PC reads on the board. He sets a rune that the PC does not know, and the plan uses it. The word `board` in `features` of `GET /v1/health` says that the service has this section. An app that does not find the word has no key Board and sends no `cells`.
+
+- **The word of the owner in the pane is a part of ONE plan request for ONE picture.** It counts for that plan and its Go, in preview only. It is no answer in the store and no rule of the wave.
+- `reading` opens nothing at the check before the touch. The records and the memory change no plan.
+
+#### `reading` (in each answer of `plan`: a plan, and each refusal after the PC could read the 30 cells of the picture)
+
+```
+"reading": {"frame": "f7",
+            "rows": ["wfgldh", "fhw?ll", "gdfwhl", "wwgfdl", "hldgfw"],
+            "marks": {"3,1": "?", "0,4": "frozen"},
+            "cells": [{"cell": "3,1", "base": "h", "touch": true}],
+            "known": [{"cell": "5,2", "base": "d"}]}
+```
+
+| Entry | Content |
+|---|---|
+| `frame` | the ID of the planning frame. A `plan` with `cells` names it |
+| `rows` | five rows of six letters: what the PC reads by itself (`w f g l d h`), or `?` for a cell for which it gives no colour. `cells` never changes it |
+| `marks` | the cells with something that is not a plain rune, each with one short word for the screen (12 characters at most), or `?` when the PC cannot name it. A cell can have a letter in `rows` and a mark |
+| `cells` | the cells that the owner set, as this answer counted them, in the order of the board. `[]`: none. Show the rings from this list, and no path when it is not the list that was sent |
+| `known` | what the PC remembers for cells without a colour of its own, from earlier words of the owner: a PROPOSAL. It changes no plan. `[]`: none |
+
+- **No `reading`:** a `need`; a picture that was refused before the reading (a read of the defender, a selection prompt, a wave step, the square of the pane, a green grid that the PC cannot take out or a rune under it that it cannot read); the outline of a shape; a board that is darkened by a dialog or a fade.
+- A letter is the colour of a plain rune, or the colour that the tools read under a mark that they know (a shield, ice, GO, END, a sign, a lock, brackets, an enhanced rune). The reader of the board gives every other rune a name too, for example `Water^` for a glowing rune of ANY colour: such a name is no colour, so the cell is `?`. A frozen rune has no colour.
+- The words are one table, `board_pane.WORDS`, each with the label of the tools that it stands for. The marks have the names of `owner_cells.MARKS`: `GO`, `END`, `frozen`, `iced`, `ice`, `shield`, `sticky`, `shot`, `shocked`, `glow`, `no-entry`, `lock`, `thorn`, `curse`, `fire`, `briar`, `hurricane`, `dimmed` (a Light rune under the orange no-entry sign), `unclear` (the picture of the rune is none of the looks that are known as harmless: plain, enhanced, weathered. A frozen Heart under the pink crystal is one: no reader names it), `skull`, `brackets`. With the same name the tools decide about a set cell, so a rune with one of these words is refused with `owner_cell_mark` when it is set with `touch: true` (`dimmed`: when it is set as Light). With `touch: false` only `skull` and `brackets` are taken. **An answer with the stop `owner_cell_mark` has the name of the stop on each refused cell**, also on a rune that had `?` before: `dimmed` is seen only when somebody says that the rune is Light. The next answer has the words of the PC alone again. Two words are about a cell that shows no rune: `fog`, `purify`. Two are about the whole board and stand on each cell: `black-white`, and `dragon` (each rune has the dragon badge, and the PC cannot read one of them). The tools take no set cell on such a board, and none on a board with the outline of a shape that the team ignores or under the green grid (`outline`, `grid`: only in the answer with such a stop). Two are no mark: `badge` (an eye badge whose colour the PC is not sure of) and `enhanced`. A client shows a word that it does not know as it is.
+- After `unknown_rune` the refused cell has a mark in each case, also when the PC reads a plain colour there: then the check of the cells sees something on the rune that it cannot name. `?` is a rune with a harmless look that the PC does not know (a weathered rune, for example): the owner can set it. This check stops at the first such cell.
+- The reading costs no run of a reader: the service keeps what the tools read for this plan.
+
+#### `cells` of `plan`
+
+```
+{"session": "...", "device": {...}, "frame": "f7", "cells": [{"cell": "3,1", "base": "h", "touch": true}]}
+```
+
+- The WHOLE set each time, not a change. A request without `cells`, or with `[]`, has no set cell. The service keeps no set cell for the next request: another plan (`exclude`) sends `cells` again.
+- Only together with `frame`. With `frames` (a new picture): status 400. 0 to 30 entries, each with exactly `cell` (`column,row`), `base` (one of `w f g l d h`) and `touch` (true or false), each cell one time. Anything else: status 400.
+- The owner can set ANY cell, also one that the PC reads. The set replaces what the PC reads there.
+- `touch: false` = the box "Don't touch": the route never starts on this cell, never passes it and never ends on it. The rune can still clear in a group.
+- The set is the word of the owner about the COLOUR of a rune on this picture. It changes no rule of the wave and no check of another cell.
+
+| Refusal | When | `phone` | `again` |
+|---|---|---|---|
+| `preview_only` | the session is in auto-wave | "Another path is possible in preview only." | `look` |
+| `frame_gone` | the service does not have this picture any more (180 s, another plan, a result) | "The PC does not have this picture any more. Plan again." | `new_plan` |
+| `owner_cell_mark` | a set cell with `touch: true` carries a mark that a reader of the tools names. `cells`: these cells | "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand." | `look` |
+| `owner_cell_mark` | the same for cells that all have `touch: false`, and the mark is not `skull` or `brackets` (or the whole board is closed: `black-white`, `dragon`, the outline of a shape) | "The PC cannot play a rune with this mark. Play this turn by hand." | `look` |
+| `grid_with_mark` | set cells on a board under the green grid 結界地型, with and without `touch`. `cells`: the set cells | "Under the green grid the PC takes no rune that you set. Play this turn by hand." | `look` |
+| `overlay_on_frame` | the square of the pane is on a picture of `plan`, `confirm`, `result` or `session/wave` | "The board pane is on the picture. Close it, then tap Plan." | `fresh_frame` |
+| every other stop of the tools | as without `cells` | as before | as before |
+
+A plan with `cells` that meets another unknown rune is refused with `unknown_rune`, and the set stays in `reading.cells`.
+
+**A board under the green grid (work order 164) takes no set cell.** The word of the owner is about the pixels of one picture, and the grid pulses: no two pictures of such a board are equal, and no board with both was recorded. The tools say it before they read a rune, so a set cell never gets a path there and then no Go. `reading` of such a board is what the PC reads with the grid taken out of the picture (the marks and the letters as on any board), and `known` is empty. No call takes the set there, so no record comes from such a board. A wave with the rule `--overlay=grid` and a picture WITHOUT the grid is an ordinary board: it takes set cells.
+
+**The plan answer with set cells** has `first_live_kind` with the name `owner_cells` and one line in `warnings`: `Your runes: 3,1 Heart; 0,4 Water (not touched).` Go is as for every plan: a ticket, a live picture after it, the board of the live picture is the board of the planning frame, each other cell passes its own check, 3.0 s. The check of the live picture knows the set cells, also when an answer file changed since the plan. **Auto-wave never plays such a plan:** it refuses the request, a wave step makes an open plan void, and the last check refuses it too.
+
+#### The square of the pane
+
+The pane has no veil, so a picture of it would read as a board. The app looks for its square on each picture, and the service looks for it too: four points of the square at 8,1204 (24 x 24 pixels of the screen, colour FF00FF), each inside 60 levels in each channel (`python bridge/board_pane.py --square` makes the table of the recorded frames). The panel of the rules has the same square.
+
+#### What the PC remembers
+
+- **When:** a plan with set cells got `go: true`. Then the board on the phone was the board of the picture, pixel for pixel, after the owner looked at it. A set that was never played leaves no record. The record is written after the answer has left.
+- **What:** one provisional record of the source `app` (`normal`, the normal handling) for each set cell where the PC had no colour, a mark that it cannot name, or another colour, with the picture of the planning frame in the review data. A rune with a mark that the tools name gets none: it is not `normal`. It trains nothing and opens nothing (the entry `app` of `judge-policy.json` is closed) until the owner confirms it on the PC: in the pane, on the review page or in the terminal ([judge.md](../docs/game/judge.md), "The source `app`").
+- A record that the store refuses (the owner has answered this rune on the PC, or called this answer wrong) is a line in `actions.log`, never a stop.
+- **`known`:** for each cell without a colour of the PC the service compares the pixels with the saved crops of the records of the app that are not `wrong`, and of the owner's own answers with the normal handling. The comparison is the one that the check of the cells uses for an answer of the owner (`turn.answer_pixels`). When every crop that looks like the cell has the same colour, that is the proposal. A saved crop whose own pixels read as another colour than its answer is left out. On a board that takes no set cell (the green grid, `black-white`, `dragon`) there is no proposal. The app shows the proposal, and it counts only when the owner sends it in `cells`.
+
+`golden/board-answers.json` has a real answer of the service for each case of this section.
+
 ### An HP bar that ended (work order 138)
 
 The first live session of the app (2026-12-25): a move killed the enemy of a stage with several battles, and the next enemy stood there with a full bar. The rule read `the same bars and the same picture` (a small enemy changes a small share of the picture), the answer was `wave: same`, `sub_wave: ended`, and preview offered the next plan with Go.
@@ -559,4 +633,4 @@ The read is a step of its own. The user reads the text of the enemy and closes t
 
 A name without a frame, a name at `session/start` and a wave step inside `plan` record nothing. Never send the read without the user: the name says that a person read the text.
 
-`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options"]}`. It needs the token too. `features`: see "The options".
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board"]}`. It needs the token too. `features`: see "The options" and "The board pane".

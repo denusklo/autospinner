@@ -170,6 +170,12 @@ class Http(unittest.TestCase):
         type(self).screen = {}
         self.app = self.service.app()
         self.addCleanup(self.app.http.close)
+        # Work order 161: a fault inside the code of the board pane stops no plan (core._look, core._with_reading). It is a line of the log, and the answer has no `reading`: the app then has no key Board.
+        # So every test of a service fails on such a line, whatever it is about. A test that makes the fault itself empties this list.
+        self.pane_faults, log = [], type(self.bridge)._log.__get__(self.bridge)
+        self.bridge._log = lambda s, text: (self.pane_faults.append(text) if 'no reading for the board pane' in text else None, log(s, text))[1]
+        self.addCleanup(lambda: self.assertEqual(self.pane_faults, []))
+        self.addCleanup(vars(self.bridge).pop, '_log')
 
     @property
     def bridge(self):
@@ -1223,7 +1229,7 @@ class WaveRules(Http):
 
     def test_the_list_and_the_feature(self):
         health = self.app.get('health')
-        self.assertEqual(health, dict(service='bridge', protocol=1, features=['options']))
+        self.assertEqual(health, dict(service='bridge', protocol=1, features=['options', 'board']))
         self.assertLess(len(json.dumps(health)), 1000)   # the limit of `Test connection` in the app
         found = self.app.get('options')
         self.assertEqual((found['service'], found['protocol'], found['options']), ('bridge', 1, options.listing('full')))

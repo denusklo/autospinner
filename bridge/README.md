@@ -6,6 +6,8 @@ Replay-proven only. No phone has used it.
 
 **The rules of a wave (work order 154).** The owner chooses the rules in the app from a list that this service gives (`GET /v1/options`), and the app sends the whole set with `session/rules`. A rule is the word of the owner about one enemy: after each sign that the enemy can be another one (an HP bar that ended, a wave that is not surely the same, a stop after a move) auto-wave does not play before he has looked at the rules again, and preview says so in the first line of its warnings. The rules are never dropped in silence. [PROTOCOL.md](PROTOCOL.md), "The options".
 
+**The board pane (work order 161).** Each answer of a plan says what the PC reads on the board (`reading`), and the owner can set a rune that the PC does not know (`cells`, preview only). After a played move the service stores what he said, for the confirm on the PC. [PROTOCOL.md](PROTOCOL.md), "The board pane".
+
 ## Start
 
 ```
@@ -90,6 +92,7 @@ When the Go fails again and again, play this turn by hand, or go to a network wi
 | `rules.py` | the flags that the app can set, the HP bars as sub-waves, the text of a refusal without options that the app cannot set; the enemy icon against the rules of a wave, the choices of an answer, and the refusals after which the word of the user about the icon still counts (work order 138) |
 | `options.py` | work order 154: the ONE table of the options: the class of each option of `spin.sh` and of each field of a session start (A: a choice of the app, B: later, C: never), and for class A the title, the choices, the short texts, the group and the pairs that cannot go together. `GET /v1/options` gives its class A part; `session/rules` takes only that. `python bridge/options.py --recorded` counts the recorded commands by class; `--by-rules` plans the recorded commands that the panel can make on both ways (the typed options, the set of the panel); `--left-out` plans the recorded commands with and without six options that the tools set by themselves today |
 | [OPTIONS-TABLE.md](OPTIONS-TABLE.md), `golden/typed-options.json` | work order 158: the page for the owner: every option, what it does, if the Rules panel has it, and why not. `python bridge/options.py --page` makes it from the table and from the kept options of the recorded commands (`--recorded --keep`) |
+| `board_pane.py`, `golden/board-answers.json` | work order 161: the board pane: what the PC reads (`reading`) with the ONE table of the words for the marks, the set of the owner (`cells`), the square of the pane on a picture, the records of a played set, and the memory (`known`). `--square` makes the table of the square. The JSON file has a real answer for each case (`python bridge/test_board_service.py --record`) |
 | `clock.py` | the ONE clock of every age and time rule, and the list of what stays on the real clock |
 | `wave_look.py`, `bar_ends.py`, `counter.py` | the wave answer of the service: the rule of the tools with the HP bars as the service reads them (a bar behind a shield ring), and when another capture can help. No second reading decides: the digits of the two counts are a note in the log (review 130) |
 | `phone_texts.py` | the short texts for the phone, by code (with `PHONE` in `core.py`). `PHONE` is the copy of the app and does not grow: a later refusal has its text in `LATER`, the questions about the enemy icon in `ICONS` |
@@ -104,6 +107,10 @@ When the Go fails again and again, play this turn by hand, or go to a network wi
 | `wire_table.py`, `golden/base-rule.json` | work order 147: the bytes of each call as the app sends them (packed, differences), each recorded send through the service on both ways, and the time table of a session from its logs. Round 2: what a call without an answer costs (`--lost`, `--lost-session`). The JSON file has the rule of the app for a base as steps; the Kotlin code and its Python copy (`Phone`) both play it |
 | [PROTOCOL.md](PROTOCOL.md) | the calls |
 
+## The pictures of the runes that you set
+
+`phone/datasets/review/app-frames/` holds the picture of each planning frame with a rune that you set in the app and played. **Do not delete it.** The confirm on the PC (`ask_user` cell `confirm`, the review page, the terminal) shows the rune from these pictures, and an answer whose picture is gone counts nowhere. It is not a run folder: nothing deletes it. One picture has about 0.7 MB. Pictures show the account: never publish this folder.
+
 ## The run folder
 
 Each session writes `phone/screenshots/bridge/DATE-TIME-ID/` in the form of a `spin.sh` run: `tNNN.ref.raw`, `tNNN.log`, `drag-gate-*.raw`, `drag-gate-*.post.raw`, `tNNN.png`, `actions.log`. `bridge.jsonl` has every request and answer, without the token and with a hash in place of each frame. `replay_session.py FOLDER` and `replay_client.py --session FOLDER` replay it. Frames show the account: never publish this folder.
@@ -112,7 +119,7 @@ A plan with its confirm and its result frames needs 4 to 8 MB. Nothing deletes o
 
 ## Tests
 
-`test_bridge.py`, `test_bridge_frames.py`, `test_gate_area.py`, `test_first_live.py`, `test_wave_look.py`, `test_clock.py`, `test_phone_texts.py`, `test_icon_rules.py`, `test_options.py` (it runs the solver on typed boards) and `test_golden.py` need no recordings and no text reader (one test of `test_golden.py` skips without them; three tests of `test_first_live.py` skip without the local cell model). `test_bridge_replay.py` uses the recorded sends of the main folder and skips without them.
+`test_bridge.py`, `test_bridge_frames.py`, `test_gate_area.py`, `test_first_live.py`, `test_wave_look.py`, `test_clock.py`, `test_phone_texts.py`, `test_icon_rules.py`, `test_options.py` (it runs the solver on typed boards), `test_board_pane.py`, `test_board_service.py` and `test_golden.py` need no recordings and no text reader (one test of `test_golden.py` skips without them; three tests of `test_first_live.py` skip without the local cell model). `test_bridge_replay.py` uses the recorded sends of the main folder and skips without them.
 
 **The clock.** The tests and `auto_stops.py` give the service a clock that they move (`clock.Hand`). A test never waits and never moves a time inside a session. In `test_bridge.py` the real clock jumps one hour at each look: a rule that asks it fails at once. `test_clock.py` reads the source: a call of the real clock that `clock.REAL` does not name fails.
 

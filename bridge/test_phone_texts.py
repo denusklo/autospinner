@@ -59,6 +59,8 @@ def tools():
 
 
 class Service(unittest.TestCase):
+    OF_A_TOOL = {'owner_cell_mark'}   # work order 161: the tool gives this code (`owner_cells` of spin_one.run); its text is in LATER, because the frozen interface names it there
+
     def codes(self, name):
         """The first argument of every call of NAME(...) in core.py."""
         return {node.args[0].value for node in ast.walk(CORE) if isinstance(node, ast.Call) and called(node) == name and node.args and isinstance(node.args[0], ast.Constant)}
@@ -67,7 +69,7 @@ class Service(unittest.TestCase):
         codes = self.codes('Refusal') | {code for _, code, _ in core.TEXTS} | {'gate_refused'}
         self.assertGreaterEqual(len(codes), 30)
         self.assertEqual({c for c in codes if c not in core.PHONE and c not in phone_texts.LATER}, set())
-        self.assertEqual(set(phone_texts.LATER) - self.codes('Refusal') - self.codes('Why'), set(), 'a text that no refusal has')   # work order 138: core.PHONE is the copy of the app and does not grow; a later refusal has its text in LATER
+        self.assertEqual(set(phone_texts.LATER) - self.codes('Refusal') - self.codes('Why'), self.OF_A_TOOL, 'a text that no refusal has')   # work order 138: core.PHONE is the copy of the app and does not grow; a later refusal has its text in LATER
         self.assertEqual(len(core.PHONE), 40, 'core.PHONE changed: Words.TABLE of the app must change with it (bridge/README.md)')
         # every other way to make a Refusal names its code by a variable: only `named` does
         dynamic = [ast.unparse(node.args[0]) for node in ast.walk(CORE) if isinstance(node, ast.Call) and called(node) == 'Refusal' and node.args and not isinstance(node.args[0], ast.Constant)]
@@ -129,10 +131,11 @@ class Tools(unittest.TestCase):
         """Reasons that come from another function as a text: the stop of the defender list, a refused prompt, an answer of the user that is not there, the reasons of the cell reader and the solver."""
         for text, code in (('plan_handoff:defender_list:sticky: the route of this defender is hand', 'defender_list'), ('selection_prompt: the game waits', 'selection_prompt'),
                            ('selection_prompt_maybe: the game may wait', 'selection_prompt_maybe'), ('iced_answer_missing:0,0: x', 'answer_missing'), ('ABORT=unknown-or-special 1,1', 'unknown_rune'),
+                           ('owner_cell_board:3,1 the route enters a rune that the owner set as not to be touched', 'owner_cell_board'), ('owner_cell_mark:3,1 frozen: the readers see a mark', 'owner_cell_mark'),
                            ('solver_refused:[TOS] ABORT=first-combos first=1', 'no_plan'), ('ABORT=puzzle_outline', 'shape_outline'), ('GuardRefusal: Capture age 3.2 s exceeds 3.0 s. No touch.', 'capture_too_old'),
                            ('Rune state frozen at 1,1', 'gate_refused')):
             self.assertEqual(core.named(text).code, code)
-            self.assertIn(code, core.PHONE)
+            self.assertTrue(code in core.PHONE or code in phone_texts.LATER or code in phone_texts.TOOLS, code)
 
 
 class Texts(unittest.TestCase):

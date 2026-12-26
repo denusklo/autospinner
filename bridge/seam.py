@@ -28,6 +28,7 @@ for _p in (ROOT / 'phone' / 'tools', SCRIPTS, Path(__file__).resolve().parent):
 import adb_seam  # noqa: E402
 import answers  # noqa: E402
 import board_answers  # noqa: E402
+import board_pane  # noqa: E402
 import clock as clocks  # noqa: E402
 import cv2  # noqa: E402
 import drag  # noqa: E402
@@ -169,6 +170,7 @@ class Seam:
         self.frames, self.gate, self.clock = [], None, None
         self.answers = answers.Store()
         self.memory = memory.Memory()           # a reader is asked once for the same pixels
+        self.notes = board_pane.Notes()         # work order 161: what the tools read of the planning frame, for the field `reading`
         self.kept, self.reused = None, False    # of the last `execute`
         self.version = None                     # of the layout: the tools read its file for every point of a route, here once for each `plan` and `execute`
         self.undo = []
@@ -217,6 +219,7 @@ class Seam:
         self._set(drag, 'maatouch_stream', lambda _adb, _attempt: _Stream())
         self._set(drag, 'write_packet', go)
         self.memory.install(self._set)
+        self.notes.install(self._set)
         read_version = layout.current_version
 
         def current_version():
@@ -260,10 +263,12 @@ class Seam:
                 call()
 
     # ---- the two uses of the tools -------------------------------------------------------------------------------------------------
-    def plan(self, folder, name, options, frames, on_plan):
+    def plan(self, folder, name, options, frames, on_plan, owner_cells=None):
         """spin_one.run on FRAMES (raw bytes; the first is the reference, the others are further captures of the same board). ON_PLAN(call) runs in the place of
-        drag.execute_plan and returns its code. Returns (exit code, printed text). turn.Stop, ValueError and FramesNeeded go to the caller."""
+        drag.execute_plan and returns its code. Returns (exit code, printed text). turn.Stop, ValueError and FramesNeeded go to the caller.
+        OWNER_CELLS (work order 161): the runes that the owner set in the app, {(column, row): (letter, touch)}, for this one plan. Without them the call is the one of before."""
         self.frames, self.gate, self.version = list(frames), None, None
+        self.notes.clear()
         out, before = io.StringIO(), (drag.execute_plan, spin_one.time, drag.time)
 
         def execute_plan(adb, run, ref, plan, path, reference, **kw):
@@ -273,7 +278,7 @@ class Seam:
         self.pool.beside = lambda: self._beside(drag.raw_frame(frames[0]))
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-                code = spin_one.run(folder, name, list(options))
+                code = spin_one.run(folder, name, list(options), **(dict(owner_cells=dict(owner_cells)) if owner_cells else {}))
         finally:
             drag.execute_plan, spin_one.time, drag.time = before
             self.pool.beside = None
@@ -297,6 +302,9 @@ class Seam:
         # Work order 138, point 8 (review 127 round 2): the declared sticky cells of the move, {cell: colour}. spin_one.run sets special_cells.STICKY_DECLARED for its move and clears it at its end,
         # and PreTouch reads it when it is made. A confirm makes a new PreTouch when an answer file changed since the plan: without the cells it judged a sticky board as one without them.
         sticky = call.pop('sticky', None)
+        # Work order 161: the runes that the owner set for this plan, in the same way: spin_one.run holds them in special_cells.OWNER_CELLS for the time of its move, and PreTouch reads them when it is made
+        # (the early check, and a confirm after a change of an answer file).
+        owner = call.pop('owner_cells', None)
         early, kept = raw is None, call.pop('kept', None)
         if run is not None:
             call['run'] = run
@@ -314,16 +322,17 @@ class Seam:
             pre = make(*a, **kw)
             self.kept = dict(made=(a, kw), pre=pre, files=files)
             return pre
-        drag.time, special_cells.PreTouch, declared = self.clock, pre_touch, special_cells.STICKY_DECLARED
+        drag.time, special_cells.PreTouch, declared, owned = self.clock, pre_touch, special_cells.STICKY_DECLARED, special_cells.OWNER_CELLS
         if sticky is not None:
             special_cells.STICKY_DECLARED = dict(sticky)
+        special_cells.OWNER_CELLS = dict(owner) if owner else None   # always set: a live frame of a plan without set cells is judged without them, whatever stood there
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), special_cells.outline_scope(outline):
                 self.execute_plan(*args, **call)
         except (Go, GateReached):
             return 'go', self.service_clock.monotonic() - start
         finally:
-            drag.time, special_cells.PreTouch, self.gate, special_cells.STICKY_DECLARED = before, make, None, declared
+            drag.time, special_cells.PreTouch, self.gate, special_cells.STICKY_DECLARED, special_cells.OWNER_CELLS = before, make, None, declared, owned
         text = out.getvalue().strip()
         return 'refused', text.removeprefix('Refused before touch. ').split(' Inspect the phone.')[0] or 'the gate refused without a text'
 

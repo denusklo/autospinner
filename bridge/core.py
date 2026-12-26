@@ -16,6 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 import time
 
 import seam  # first: it sets the import path of the tools
+import board_answers
+import board_pane
 import clock as clocks
 import cv2
 import defender
@@ -174,20 +176,25 @@ class Session:
         self.met = None            # work order 157: the newest frame of this wave on which the enemy of its rules stood (a planning frame, a judged frame, the frame of a read): `_met_another`
         self.enemy_read = True     # work order 159: the switch Enemy read of the session start. False (OFF): the service asks nothing about the enemy icon (`_icon_open`, the one place that reads it for the icon)
         self.asked = None          # work order 162: the planning frame for which auto-wave asked `another enemy?` with OFF (`_other_enemy`), until the user has said which enemy it is
+        self.read_as = None        # work order 161: (frame ID, board_pane.Look) of the last planning frame that the tools read: the field `reading`
 
 
 class Bridge:
-    def __init__(self, runs, *, warm=True, speed=SPEED, speeds=None, clock=None):
+    def __init__(self, runs, *, warm=True, speed=SPEED, speeds=None, clock=None, records=None):
         """RUNS: the folder of the run folders. SPEED: the search of a session that names none. SPEEDS: other solver budgets in the place of SPEEDS (tests and replays: a fixed number of states).
-        CLOCK: the clock of every age and time rule (clock.py): the steady clock of this PC, or a clock that a test moves."""
+        CLOCK: the clock of every age and time rule (clock.py): the steady clock of this PC, or a clock that a test moves.
+        RECORDS (work order 161): the review folder that gets a provisional record for a rune that the owner set and played. Only server.py names one: without it (a test, a replay) nothing is written."""
         self.runs, self.speeds, self.speed, self.clock = Path(runs), dict(SPEEDS, **speeds or {}), speed, clock or clocks.Steady()
         self.seam = seam.Seam(warm=warm, clock=self.clock).install()
         self.reader = seam.warm_up() if warm else None
         self.lock, self.session = threading.Lock(), None
         self.background = ThreadPoolExecutor(max_workers=2)
         self.stages, self.ids, self.searched = {}, [], None
+        self.records, self.later, self.known = records, [], board_pane.Known()
+        self.cells, self.look = {}, None   # of the plan request that runs now: the runes that the owner set, and what the tools read on its frame
 
     def close(self):
+        self._do_later()
         self.background.shutdown(cancel_futures=True)
         self.seam.close()
 
@@ -202,7 +209,8 @@ class Bridge:
             return dict(refused=Refusal('busy', 'another request of this service is still running', 'fresh_frame').answer())
         try:
             began = time.perf_counter()
-            self.stages, self.ids, self.searched = {}, [], None
+            self._do_later()
+            self.stages, self.ids, self.searched, self.cells, self.look = {}, [], None, {}, None
             self._came(received, whole, frames)
             session = None
             if name != 'session/start':
@@ -218,6 +226,8 @@ class Bridge:
                 raise
             session = session or self.session
             self._with_rules(session, name, answer)
+            if name == 'plan':
+                self._with_reading(session, body, answer)
             if self.ids:
                 answer['frame_ids'] = self.ids
             if self.searched:
@@ -260,6 +270,61 @@ class Bridge:
                 self._failed(self.session, name, error)
             elif self.session and not self.session.ended:
                 self._doubt(self.session, f'{name} was not valid')
+
+    # ---- work order 161: the board pane (board_pane.py; PROTOCOL.md, "The board pane") ----------------------------------------------
+    def _with_reading(self, s, body, answer):
+        """`reading` in the answer of a plan: a plan, and each refusal of a frame whose cells the tools have read (in this request or in an earlier one that named the same frame). It changes no
+        plan and opens nothing: a fault here is a line in the log, and the answer goes without it."""
+        frame_id, refused = next(iter(s.kept), None), answer.get('refused') or {}
+        if 'need' in answer or frame_id is None or (self.look is None and body.get('frame') != frame_id):   # (the last one: a new picture that was refused before anybody read it)
+            return
+        began = time.perf_counter()
+        try:
+            before = s.read_as[1] if s.read_as and s.read_as[0] == frame_id else None
+            unknown = [tuple(map(int, cell.split(','))) for cell in refused.get('cells', ())] if refused.get('code') == 'unknown_rune' else ()
+            seen = board_pane.together(before, self.look, self.cells, unknown)
+            if seen is not None:
+                known = self.known.proposals(s.kept[frame_id][0][0].frame, seen, board_answers.review_dir(), self.seam.answers)
+                s.read_as = frame_id, seen
+                named_now = board_pane.said(refused['text']) if refused.get('code') == 'owner_cell_mark' else {}   # the pane shows the name that the stop has, for this answer
+                answer['reading'] = board_pane.field(frame_id, seen._replace(marks={**seen.marks, **named_now}), self.cells, known)
+        except Exception as error:
+            self._log(s, f'bridge | no reading for the board pane: {type(error).__name__}: {error}')
+        self._stage('reading', began)
+
+    def _learn(self, s, p):
+        """After a GO for a plan with runes that the owner set: the records for the confirm on the PC (board_pane.write). They wait until the answer has left (`afterwards`): the 3.0 s of the GO run."""
+        frame_id, seen = s.read_as or (None, None)
+        new = board_pane.to_learn(seen, p['cells']) if seen else {}
+        why = ('nobody knows what the PC read there' if not seen else 'every rune that the owner set is what the PC reads itself, or has a mark that the tools name' if not new else
+               'this service writes no records' if self.records is None else None)
+        if why:
+            return self._log(s, f'{p["name"]} | app record | none: {why}')
+
+        def write():
+            for cell, letter, why in board_pane.write(self.records, s.folder.name, frame_id, p['frame'], new):
+                self._log(s, f'{p["name"]} | app record | {board_pane.text_of(cell)} {letter} | ' + (f'the store did not take it: {why}' if why else 'stored: it waits for the confirm on the PC'))
+            for review, serial in list(self.seam.answers.known):   # the store has changed: its answers are read again now, while the move runs on the phone, and not inside the next plan (1 to 5 s)
+                self.seam.answers.KnownStates(review, serial=serial)
+        self.later.append((s, write))
+
+    def _do_later(self):
+        """What waited for the end of an answer. A fault is a line in the log: a record never stops a move, a call or the service."""
+        while self.later:
+            s, work = self.later.pop(0)
+            try:
+                work()
+            except Exception as error:
+                self._log(s, f'bridge | after the answer: {type(error).__name__}: {error}')
+
+    def afterwards(self):
+        """server.py calls this when an answer has left. The next request of the phone waits behind it on the same connection, so nothing of the tools runs beside it. Without this call the work is done
+        at the start of the next request."""
+        if self.later and self.lock.acquire(timeout=1.0):
+            try:
+                self._do_later()
+            finally:
+                self.lock.release()
 
     def _doubt(self, s, why, sign=True):
         """Work order 138, point 5: the word of the user about the enemy icon (`icon_read`) does not count any more. It was the word about ONE enemy in ONE phase, and WHY says that the enemy, its
@@ -635,6 +700,8 @@ class Bridge:
             s.bases[self.ids[-1]] = arrived.data
             while len(s.bases) > BASES:
                 s.bases.popitem(last=False)
+            if board_pane.square(frame):   # work order 161: the pane has no veil, so a picture of it would read as a board. Each frame of plan, confirm, result and session/wave comes here
+                raise Refusal('overlay_on_frame', 'the square of a window of the app (the board pane or the panel of the rules) is on the picture: it is no picture of the game alone. No touch.', 'fresh_frame', cells=[])
             return Shot(raw, frame, said if said == 'reduced' else kind, said, arrived.sent.stamp)
         except (seam.BadFrame, ValueError, cv2.error) as error:
             raise Refusal('bad_frame', f'Frame refused: {error}. No touch.', 'fresh_frame') from error
@@ -642,6 +709,7 @@ class Bridge:
             self._stage('decode', began)
 
     def make_plan(self, s, body, frames, received):
+        cells = board_pane.cells_of(body)   # work order 161: the runes that the owner set on the picture `frame`. A field that is not valid: ValueError, status 400
         earlier, s.plan = s.plan, None
         if body.get('wave_step') is not None:
             if not isinstance(body['wave_step'], dict):
@@ -652,6 +720,9 @@ class Bridge:
         flags = rules.check_flags(body.get('flags', {}))
         if s.mode == 'auto-wave' and flags:
             raise Refusal('auto_flags', 'auto-wave plays every turn with the flags of the wave: set them with a wave step')
+        if s.mode == 'auto-wave' and cells:
+            raise Refusal('preview_only', 'a rune that the owner sets is his word about one picture, and he looks at its path before Go: preview only', cells=[])
+        self.cells = cells
         self._device(body)
         known = body.get('frame')
         if known is None:
@@ -710,6 +781,10 @@ class Bridge:
                 self._log(s, f'{name} | guarded spin {" ".join(options)} | {name}.log')
                 answer = self._run_plan(s, name, options, second, f'full after {s.speed}', merged, flags, shots, received, icon)
         except Refusal as refusal:
+            if refusal.code == 'owner_cell_mark' and not any(cells.get(cell, ('', False))[1] for cell in refusal.cells):   # work order 161: `Tap Don't touch` is not true for a cell that has it already
+                refusal.why = Why('owner_cell_closed', refusal.text)
+            elif refusal.code == 'grid_with_mark' and cells:   # with set cells this stop is always about them (spin_one.take_grid, before any reader): the text of the tool speaks of a mark
+                refusal.why, refusal.cells = Why('owner_cell_grid', refusal.text), list(cells)
             if ends and refusal.code == 'no_plan':
                 s.plan = earlier   # the plan that the user saw is still open
                 raise Refusal('no_alternative', 'no other plan with another end cell meets the rules of this wave: ' + refusal.text, cells=ends) from refusal
@@ -722,7 +797,8 @@ class Bridge:
                 about, answer['icon'] = self._icon(s, icon.result(), merged)
                 if s.plan['first_live'] and s.mode == 'auto-wave':   # work order 138, point 5: every stop of auto-wave takes the word about the icon away, this one too (after the icon was judged with it)
                     self._doubt(s, 'auto-wave stopped for a kind of board without a live proof', sign=False)   # (work order 154: no sign for the rules: the stop is about the board of this frame, whose enemy was just judged)
-                answer['warnings'] = ([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + self._grid_lines(s.plan['call'], merged) + warnings + about + self._join_text(s)
+                answer['warnings'] = (([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + self._grid_lines(s.plan['call'], merged) + board_pane.warning(cells)
+                                      + warnings + about + self._join_text(s))
                 # Review 138 round 2 (R2-M1), a TEXT only: the last judged move read `the same wave` with an HP bar that was full before and after it. A kill in ONE move with a next enemy
                 # behind it (the same bar place, a small picture) reads so too, and this path is then a path for the NEW enemy. One more line, the LAST one (the first line can belong to
                 # another sentence that a client reads by its place), one time: with the first plan after that move, in preview. It changes nothing that is played or asked.
@@ -972,7 +1048,8 @@ class Bridge:
             # work order 138, point 8: the declared sticky cells of this move go with the call, as the outline decision does: spin_one.run forgets both when it ends, and a confirm that judges the
             # planning frame again (a changed answer file) must know them
             declared = seam.special_cells.STICKY_DECLARED
-            checked, call = time.perf_counter(), dict(call, outline=seam.special_cells.OUTLINE_IGNORED, sticky=dict(declared) if declared else None)
+            # work order 161: the runes that the owner set go with the call in the same way (seam.execute)
+            checked, call = time.perf_counter(), dict(call, outline=seam.special_cells.OUTLINE_IGNORED, sticky=dict(declared) if declared else None, owner_cells=dict(self.cells) or None)
             early = s.folder / 'early'
             early.mkdir(exist_ok=True)
             verdict, text = self.seam.execute(call, None, self.clock.monotonic(), time.time_ns(), run=early)
@@ -988,7 +1065,7 @@ class Bridge:
             return 1   # nothing was touched: spin_one takes back its mark that a touch is open (arena)
 
         try:
-            code, printed = self.seam.plan(s.folder, name, options + search, [shot.raw for shot in shots], on_plan)
+            code, printed = self.seam.plan(s.folder, name, options + search, [shot.raw for shot in shots], on_plan, self.cells)
         except seam.FramesNeeded:
             return dict(need=dict(frames=5, gap_ms=int(turn.MORE_GAP_S * 1000), why='GO and END marks: the tools read them over several captures of the same board'), auto=self._auto(s))
         except _IconFirst as first:
@@ -1001,6 +1078,7 @@ class Bridge:
             else:
                 vars(pool).pop('run', None)
             calls = pool.take_calls()
+            self._look(s, shots[0].frame)
             found = next(((a, b) for what, a, b, _ in calls if what == 'solve'), None)
             if found:   # read: every reading and picture test before the search; check: every cell of the plan against the frame after it
                 self.searched = dict(speed=s.speed, ran=ran, **self._cut(self._log_text(s, name), search, found[1] - found[0]))
@@ -1016,6 +1094,16 @@ class Bridge:
         if s.played == (self._rows(text), tuple(kept['path'])):
             raise Refusal('same_move', 'the same route on the same board as the last move that was sent: never send a move again. Look at the phone, then make a wave step')
         return self._planned(s, name, text, kept, search, merged, own, shots, received)
+
+    def _look(self, s, frame):
+        """Work order 161: what the tools read of the planning FRAME in this plan (also when it was refused), for `_with_reading`."""
+        began = time.perf_counter()
+        try:
+            self.look = board_pane.look(self.seam.notes, frame, self.cells)
+        except Exception as error:   # never a reason to refuse a plan
+            self.look = None
+            self._log(s, f'bridge | no reading for the board pane: {type(error).__name__}: {error}')
+        self._stage('reading', began)
 
     @staticmethod
     def _log_text(s, name):
@@ -1037,7 +1125,7 @@ class Bridge:
     def _planned(self, s, name, text, call, search, merged, own, shots, received):
         facts, frame = replay_session.plan_facts(text), shots[0].frame
         solve = facts['solve']
-        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=max(shot.stamp for shot in shots), received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, held=None, moves=len(call['path']) - 1)
+        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=max(shot.stamp for shot in shots), received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, held=None, moves=len(call['path']) - 1, cells=self.cells)
         # Work order 127 round 2 (review 127, Medium 2): a plan that rests on a kind of board that no live wave has proven (first_live.HELD) says so, and auto-wave stops for this turn: the
         # confirm of an auto-wave session with a stop is refused (`auto_stopped`), so no GO goes out for it. In preview the user sees the path and taps Go himself.
         held = s.plan['first_live'] = first_live.kinds(call, self.seam.pool.last_search or (), text)
@@ -1135,6 +1223,8 @@ class Bridge:
     def _gate(self, s, p, since, shot):
         raw, frame, kind, _, stamp = shot
         self._planable(shot)
+        if s.mode == 'auto-wave' and p['cells']:   # work order 161: no way leads here (auto-wave refuses the plan, and a wave step makes it void). If one ever does: no GO
+            raise Refusal('preview_only', 'a plan with runes that the owner set is played in preview only. No touch.', cells=[])
         if (kind in NATIVE) != (p['kind'] in NATIVE):   # the phone and the PC make a native picture smaller in different ways
             raise Refusal('bad_frame', f'The live frame is {kind}, the planning frame was {p["kind"]}: use one size. No touch.', 'fresh_frame')
         if (stamp - p['stamp']) / 1e9 < since - p['received'] - CLOCKS_S:
@@ -1173,6 +1263,8 @@ class Bridge:
                       unread=None, reading=None, gone=False)   # work order 157: `_watch_text`
         if p['arena']:   # spin_one: until a frame after it is judged, the next arena move is refused
             wave_change.mark_touch(s.folder)
+        if p['cells']:
+            self._learn(s, p)
         left = int(drag.MAX_CAPTURE_AGE * 1000 - value * 1000)
         self._log(s, f'{gate.name} | GO given to the app, {value:.3f} s after the ticket; the app touches within {left} ms or not at all ({way})')
         return dict(go=True, plan=p['id'], same_pixels=self.seam.reused, path=[f'{x},{y}' for x, y in p['path']], touch=p['touch'], touch_within_ms=left, age_ms=round(value * 1000), auto=self._auto(s))

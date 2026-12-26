@@ -136,7 +136,7 @@ class ClientTest {
         var shown = 0
         val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else off[i].answer) }) { bar, _ ->
             when {
-                ++shown > 30 -> close() // the app does another thing: the test must not go on for ever
+                ++shown > 30 || (shown > 1 && bar.keys[0].tap is Tap.Start) -> close() // the app does another thing, or the start failed: the test must not go on for ever
                 bar.keys[0].tap == Tap.Plan -> assertTrue(key(bar, "Plan")) // the first rest of the session
                 bar.keys[1].tap is Tap.Go -> close()
             }

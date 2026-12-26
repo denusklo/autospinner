@@ -675,6 +675,13 @@ def find_overlays(frame):
     return found
 
 
+def typed_overlays(frame):
+    """find_overlays for a TYPED plan (`drag.py --overlay NAME`, work orders 93 and 104). Its rules for what the haze hides were measured on the grid up to GRID_VALUE, so a brighter grid is not in this set:
+    there a real mark off the route passed (review 166, M3: 126 of 198 painted ones). A plan of spin_one.py (grid_board.PLANNED) takes the grid out of the picture and does not ask this."""
+    found = find_overlays(frame)
+    return found - {'grid'} if 'grid' in found and overlay_scores(frame)['grid_value'] > GRID_VALUE else found
+
+
 def _grid_on_wood(frame):
     import grid_board   # it imports this module
     return grid_board.on_wood(frame)

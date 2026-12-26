@@ -169,6 +169,26 @@ class Pulse(Once):
                         with self.assertRaisesRegex(Stop, '^grid_unreadable: '):
                             spin_one.take_grid(shown)
 
+    def test_a_typed_plan_takes_the_dim_grid_only(self):
+        """Review 166, M3: the rules of `drag.py --overlay grid` for what the haze hides were measured on the grid up to GRID_VALUE. Off the route a real mark passed on a brighter one."""
+        board, letters = core.BOARDS['plain']
+        path, text = [(0, 0), (1, 0)], core.plan_text(letters)
+        for phase, typed in ((0.2, True), (1.7, False)):
+            shown = grid_board.lay(frame(board), phase)
+            with self.subTest(phase=phase):
+                self.assertEqual((marks.overlay_scores(shown)['grid_value'] > marks.GRID_VALUE, 'grid' in marks.find_overlays(shown)), (not typed, True))
+                self.assertEqual('grid' in marks.typed_overlays(shown), typed)
+                ignored, line = drag.overlay_ignored(shown, 'grid', text, path)
+                self.assertEqual((bool(ignored), 'the board comparison stays on all cells' in line), (typed, not typed), line)
+                gate = special_cells.PreTouch.__new__(special_cells.PreTouch)   # only what _overlay_cells reads: no picture test of the gate stands before it for a bright grid
+                gate.overlay, gate.overlay_keep, gate.replaced, gate.letters, gate._flagged, gate.notes = 'grid', {(0, 0), (1, 0), (2, 0)}, set(), special_cells.plan_letters(text), [], []
+                nothing = type('Found', (), dict(go=None, end=None, cells={}))()
+                if typed:
+                    self.assertEqual(gate._overlay_cells(shown, set(), nothing, nothing), set())
+                else:
+                    with self.assertRaisesRegex(special_cells.Refused, 'the green grid is at the bright part of its pulse .*Capture again'):
+                        gate._overlay_cells(shown, set(), nothing, nothing)
+
     def test_the_grid_is_there_also_when_a_part_of_the_wood_is_hidden(self):
         """A bright grid behind falling runes: it IS the grid (never a board read with the haze), and the board is not read."""
         shown = grid_board.lay(frame(core.BOARDS['two'][0]), 1.7)

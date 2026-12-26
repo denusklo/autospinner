@@ -546,10 +546,19 @@ class BoardTurnsTest {
     }
 
     @Test
-    fun `the path after a Use says so, for the longer rest of the key Go - and no other path does`() {
+    fun `the path after a Use or a Yes says so, for the longer rest of the key Go - and no other path does`() {
         script("session/start" to START, "plan" to path(), "plan" to counted(listOf(heart)), "plan" to counted(listOf(heart), id = "p3"), "plan" to counted(emptyList(), id = "p4"), "session/stop" to "{}") {
             run(start, plan, open, pick(at31), type('h'), use, open, back, replan, open, { Tap.Clear }, use)
             assertEquals("Plan, Use, Back from the pane, Re-plan, Use with an empty pane", listOf(false, true, false, false, true), views.filter { it.phase == Phase.READY }.map { it.used })
+            assertTrue(views.none { it.used && it.phase != Phase.READY })
+        }
+        // Yes has the place of Go too, and this one makes a plan (review 162 round 2, R2-L1). The step of Auto was lost, so Plan asks
+        script("session/start" to START, "session/wave" to "!", "session/wave" to step(), "plan" to path(), "plan" to path(), "session/stop" to "{}") {
+            run(start, auto, plan, { v ->
+                assertEquals(listOf(Phase.ASKING, "Still wave 1? Yes makes a plan"), listOf(v.phase, v.text))
+                Tap.Yes
+            }, replan)
+            assertEquals("Yes, Re-plan", listOf(true, false), views.filter { it.phase == Phase.READY }.map { it.used })
             assertTrue(views.none { it.used && it.phase != Phase.READY })
         }
     }

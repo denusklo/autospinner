@@ -229,7 +229,8 @@ enum class Phase(val buttons: Set<Button>) {
  * battle that ended counts.
  *
  * The board (work order 162). [board]: the service of this session takes the runes of the owner, so the bar has the key Board; null: it does not, and there is no key.
- * [used]: this path is the answer to a tap on Use of the pane. Use and Go have the same place on the bar, so Go waits longer there (review 162, L6: `Presenter.AFTER_USE_MS`).
+ * [used]: this path is the answer to a tap on Use of the pane, or on Yes ("Still wave 2? Yes makes a plan"). Use, Yes and Go have the same place on the bar, so Go waits longer there (review 162, L6,
+ * and round 2, R2-L1: `Presenter.AFTER_USE_MS`).
  */
 class View(
     val phase: Phase, val text: String, val code: String?, val cells: List<Cell>, val look: Boolean, val wave: Int, val auto: Boolean, val plan: Plan?,

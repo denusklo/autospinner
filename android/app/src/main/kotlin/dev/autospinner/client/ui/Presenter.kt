@@ -231,7 +231,7 @@ class Presenter(private val clock: Clock) {
             if (v.phase == Phase.OFF) key("Start", Tap.Start(form.settings())) else key("Plan", Tap.Plan),
             // Yes and No are not in the places of Plan, Auto and Next wave: a second tap there must not answer the question.
             // In the question about the enemy they have other names, so that nobody answers it as one of the usual questions.
-            // Go waits longer when the path is the answer to Use of the pane "Board": Use has the same place, and a second tap for it ("did it count?") must never be a Go (review 162, L6)
+            // Go waits longer when the path is the answer to Use of the pane "Board" or to Yes: both have the same place, and a second tap for them ("did it count?") must never be a Go (review 162, L6; R2-L1)
             if (asking) key(v.read?.word ?: "Yes", Tap.Yes) else key("Go", v.path?.let { Tap.Go(v.plan!!.id) }, if (v.used) AFTER_USE_MS else KeyRest.DEAD_MS),
             if (asking) key(if (v.read == null) "No" else "Back", Tap.No) else key("Re-plan", v.path?.let { Tap.Replan(v.plan!!.id) }),
             // The question "Another enemy?" comes after a tap on Auto, and the next tap on Auto is the answer "the same enemy": a second tap for "did it count?" must not be it (review 159 round 2, R2-L3)
@@ -287,7 +287,7 @@ class Presenter(private val clock: Clock) {
         /** In front of the status line while Enemy read is OFF: the PC does not ask about the enemy icon, and the user sets the rules. */
         const val NO_ER = "no ER"
 
-        /** So long takes the key Go no tap after a path came that is the answer to Use of the pane "Board" ([View.used]), and the key Auto after the question "Another enemy?" came. */
+        /** So long takes the key Go no tap after a path came that is the answer to Use of the pane "Board" or to Yes ([View.used]), and the key Auto after the question "Another enemy?" came. */
         const val AFTER_USE_MS = 1_500L
         private const val ANOTHER = "another_enemy" // the one question of auto with Enemy read OFF (bridge/PROTOCOL.md, "Enemy read OFF")
 

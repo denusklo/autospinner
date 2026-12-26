@@ -133,8 +133,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val first: Next = Next(null),
     )
 
-    /** Go on with a plan: on the frame that the service has, or (null) on a new one. [cells]: the runes that the owner set on that frame, after Use only; null: this plan is not the one of a Use. */
-    private class Next(val frame: String?, val cells: List<SetCell>? = null)
+    /** Go on with a plan: on the frame that the service has, or (null) on a new one. [cells]: the runes that the owner set on that frame, after Use only; null: this plan is not the one of a Use. [yes]: the user said Yes to "Still wave N? Yes makes a plan". */
+    private class Next(val frame: String?, val cells: List<SetCell>? = null, val yes: Boolean = false)
 
     /**
      * True when the tap counts. A tap that is not for this phase or not for this plan is dropped, never kept for later.
@@ -333,8 +333,9 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      * The tap says nothing about the enemy: [step] says again the word that the user gave with "Enemy read", only while it still counts. [first]: as in [begin].
      */
     private fun thisWave(mode: String, first: Next = Next(null)) {
-        val q = Question(WaveStep(next = false), mode, turns = true, first = first)
-        if (!unsure && serviceMode != null) return step(q)
+        val asks = unsure || serviceMode == null
+        val q = Question(WaveStep(next = false), mode, turns = true, first = Next(first.frame, first.cells, yes = asks))
+        if (!asks) return step(q)
         question = q
         show(Phase.ASKING, "Still wave $wave? " + if (mode == AUTO) "Yes starts auto" else "Yes makes a plan", look = true)
     }
@@ -595,7 +596,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         while (next != null) {
             plan = ask(next)
             refused = emptyList()
-            if (!auto) return ready(used = next.cells != null)
+            if (!auto) return ready(used = next.cells != null || next.yes)
             next = move()
         }
     }
@@ -655,7 +656,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      */
     private fun named(p: Plan): String? = if (!asksIcon || !textRead || p.enemyIcon in OPEN_ICONS) null else "The enemy icon reads `${p.enemyIcon}`"
 
-    /** The path on the screen. [used]: it is the answer to a tap on Use of the pane ([View.used]). */
+    /** The path on the screen. [used]: it is the answer to a tap in the place of Go: Use of the pane, or Yes ([View.used]). */
     private fun ready(note: Fault? = null, used: Boolean = false) {
         val p = plan!!
         // The service says "read the enemy text and set the flags". The bar has a key for that, and little room.

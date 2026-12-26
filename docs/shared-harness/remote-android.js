@@ -698,6 +698,7 @@ function parse(argv) {
   const numbers = { '--wait': 'waitMin', '--limit': 'limitMin', '--beat': 'beatSec', '--silence': 'silenceSec', '--look': 'lookMs', '--most': 'most', '--quiet': 'quietSec' };   // the last five: tests only
   for (let n = 0; n < argv.length; n++) {
     const arg = argv[n];
+    if (Object.keys(numbers).indexOf(arg) > 1 && !process.env.REMOTE_TEST_OPTIONS) throw new Refused(`${arg} is an option for the tests of this program only`);   // a slow look makes the guard of the ports slow (issue #133)
     if (arg === '--build') o.build = true;
     else if (arg === '--direct') o.direct = true;
     else if (arg === '--owner-plays') o.sign = argv[++n] || 'nothing';

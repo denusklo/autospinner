@@ -25,6 +25,7 @@ const remote = require('./remote-run.js');
 const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'remote-run-')));
 process.on('exit', () => { try { fs.rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js goes with the run */ } });
 const NODE = process.execPath;
+process.env.REMOTE_TEST_OPTIONS = '1';   // this file and each program that it starts can use the options for tests
 const tests = [];
 const test = (name, fn, skip = '') => tests.push([name, fn, skip]);   // skip: why the test cannot run on this platform (it prints SKIP, never ok)
 const WINDOWS = process.platform === 'win32';
@@ -869,6 +870,8 @@ test('the settings: an address, a name or a folder only from the local file, and
 test('the command line and the name: wrong use is refused before anything is sent', async () => {
   assert.deepStrictEqual(remote.parse(['abc', '--changed', 'main', '--jobs', '4', '--limit', '2.5']), { ...remote.parse([]), commit: 'abc', tier: 'changed', ref: 'main', jobs: '4', limitMin: 2.5 });
   for (const bad of [['--only'], ['--jobs', 'x'], ['--nonsense'], ['a', 'b'], ['--out', '--full'], ['-x']]) assert.throws(() => remote.parse(bad), remote.Refused, bad.join(' '));
+  delete process.env.REMOTE_TEST_OPTIONS;
+  try { for (const flag of ['--beat', '--silence', '--look', '--most']) assert.throws(() => remote.parse([flag, '5']), /is an option for the tests of this program only/, `${flag}: issue #133`); } finally { process.env.REMOTE_TEST_OPTIONS = '1'; }
   assert.strictEqual(remote.nameOf({ commit: 'wo/135', name: '' }), '135');
   assert.strictEqual(remote.nameOf({ commit: 'refs/heads/wo/135b', name: '' }), '135b');
   assert.strictEqual(remote.nameOf({ commit: 'a'.repeat(40), name: '' }), 'run');

@@ -526,6 +526,7 @@ function parse(argv) {
   const number = flag => { const v = value(flag); if (!/^\d+(\.\d+)?$/.test(v)) throw new Refused(`${flag} needs a number`); return Number(v); };
   while (args.length) {
     const arg = args.shift();
+    if (['--beat', '--silence', '--look', '--most'].includes(arg) && !process.env.REMOTE_TEST_OPTIONS) throw new Refused(`${arg} is an option for the tests of this program only`);   // a slow look makes the guard of the ports slow (issue #133)
     if (arg === '--full') o.tier = 'full';
     else if (arg === '--fast') o.tier = 'fast';
     else if (arg === '--changed') { o.tier = 'changed'; if (args.length && !args[0].startsWith('--')) o.ref = args.shift(); }
@@ -536,10 +537,10 @@ function parse(argv) {
     else if (arg === '--config') o.config = value(arg);
     else if (arg === '--wait') o.waitMin = number(arg);
     else if (arg === '--limit') o.limitMin = number(arg);
-    else if (arg === '--beat') o.beatSec = number(arg);         // tests only
-    else if (arg === '--silence') o.silenceSec = number(arg);   // tests only
-    else if (arg === '--look') o.lookMs = number(arg);          // tests only
-    else if (arg === '--most') { o.most = number(arg); if (o.most > MOST) throw new Refused(`--most: ${MOST} at most`); }   // tests only: nobody can raise the bound
+    else if (arg === '--beat') o.beatSec = number(arg);
+    else if (arg === '--silence') o.silenceSec = number(arg);
+    else if (arg === '--look') o.lookMs = number(arg);
+    else if (arg === '--most') { o.most = number(arg); if (o.most > MOST) throw new Refused(`--most: ${MOST} at most`); }   // nobody can raise the bound
     else if (arg === '--direct') o.direct = true;
     else if (arg.startsWith('-') || o.commit) throw new Refused(`unknown argument ${arg}`);
     else o.commit = arg;

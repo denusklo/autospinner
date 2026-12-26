@@ -14,7 +14,7 @@ const SCRATCH = require('fs').mkdtempSync(require('path').join(os.tmpdir(), 'scr
 process.on('exit', () => { try { require('fs').rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js is removed by the runner */ } });
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { runJob, jobsDir, watchdogNotice, NAME } = require('./watch-job.js');
+const { runJob, jobsDir, watchdogNotice, writeState, NAME } = require('./watch-job.js');
 
 const SCRIPT = path.join(__dirname, 'watch-job.js');
 const tests = [];
@@ -157,6 +157,63 @@ test('a job with a fresh heartbeat of the watchdog prints no notice', () => {
   const r = cli(env, 'withdog', '--', process.execPath, '-e', '0');
   assert.strictEqual(r.status, 0);
   assert.ok(!r.stderr.includes('WATCHDOG'), r.stderr);
+});
+
+// work order 156 (issue #133): the wrapper died two times on 2026-12-25 when the rename of its state file failed. On Windows a rename fails while another process has the file open.
+const denied = () => { throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' }); };
+const jobFiles = dir => fs.readdirSync(path.join(dir, 'jobs')).sort();
+
+test('work order 156: a rename of the state file that fails never ends the wrapper: the heartbeat is left out with ONE warning, the job goes on, and its end is in the file', async () => {
+  const { dir, env } = tmpEnv({ WATCH_JOB_BEAT_S: '0.01' });
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  const warnings = [];
+  let [held, tries] = [false, 0];   // held: another process has the file open
+  const rename = (from, to) => { tries += 1; if (held) denied(); fs.renameSync(from, to); };
+  const done = runJob('held', ['x'], { env, spawn: () => child, rename, waitMs: [40, 80], warn: line => warnings.push(line) });
+  assert.strictEqual(state(dir, 'held').status, 'running');
+  held = true;
+  const from = tries;
+  for (let i = 0; i < 1000 && (tries < from + 6 || !warnings.length); i += 1) await new Promise(r => setTimeout(r, 10));   // until some heartbeats met the rename that fails (a condition, not a time)
+  assert.ok(tries >= from + 6, 'the heartbeat tried the rename again and again');
+  assert.match(warnings[0], /^WATCH_JOB WARNING: the state file .*held\.json could not be written \(EPERM: .*\); this heartbeat is left out, the job goes on$/);
+  assert.deepStrictEqual([state(dir, 'held').status, jobFiles(dir)], ['running', ['held.json', 'held.log']], 'the file still holds a whole state, and no temporary file stays');
+  child.stdout.emit('data', Buffer.from('the last line\n'));
+  child.emit('close', 3, null);   // the job ends while the file is still held
+  const final = await done;
+  assert.deepStrictEqual([final.status, final.exit, final.last_line], ['ended', 3, 'the last line']);
+  const saved = state(dir, 'held');
+  assert.deepStrictEqual([saved.status, saved.exit, saved.last_line], ['ended', 3, 'the last line'], 'the end of the job is in the file (written into the file itself)');
+  assert.deepStrictEqual([warnings.length, jobFiles(dir)], [1, ['held.json', 'held.log']], 'one warning for the whole job');
+});
+
+test('work order 156: writeState never throws: a rename that works at the second try, one that never works, a folder that is gone', () => {
+  const { dir } = tmpEnv();
+  const file = path.join(dir, 'state.json');
+  assert.strictEqual(writeState(file, { n: 1 }), '');
+  let fails = 2;
+  const twice = (from, to) => { if (fails-- > 0) denied(); fs.renameSync(from, to); };
+  assert.strictEqual(writeState(file, { n: 2 }, { rename: twice }), '');
+  assert.deepStrictEqual([JSON.parse(fs.readFileSync(file, 'utf8')), fails], [{ n: 2 }, -1], 'the third try wrote it');
+  assert.match(writeState(file, { n: 3 }, { rename: denied, waitMs: 60 }), /^EPERM: /);
+  assert.deepStrictEqual([JSON.parse(fs.readFileSync(file, 'utf8')), fs.readdirSync(dir)], [{ n: 2 }, ['state.json']], 'a heartbeat that could not be written leaves the old whole state, and no temporary file');
+  assert.strictEqual(writeState(file, { n: 4 }, { rename: denied, waitMs: 60, last: true }), '');
+  assert.deepStrictEqual([JSON.parse(fs.readFileSync(file, 'utf8')), fs.readdirSync(dir)], [{ n: 4 }, ['state.json']], 'the last state goes into the file itself');
+  const gone = path.join(dir, 'no-such-folder', 'state.json');
+  for (const last of [false, true]) assert.match(writeState(gone, { n: 5 }, { waitMs: 0, last }), /^ENOENT: /);
+});
+
+test('work order 156: the whole wrapper with a state file that can never be written: the job runs, its exit code stays, and the warning says that the end is not in the file', () => {
+  const { dir, env } = tmpEnv();
+  fs.mkdirSync(path.join(dir, 'jobs', 'blocked.json'), { recursive: true });   // a folder where the state file belongs: no rename and no write can put a file there
+  const r = cli(env, 'blocked', '--', process.execPath, '-e', "console.log('it ran'); process.exit(4)");
+  assert.strictEqual(r.status, 4, r.stderr);
+  assert.ok(r.stdout.includes('it ran'));
+  assert.match(r.stderr, /^WATCH_JOB WARNING: the state file .*blocked\.json could not be written \(\w+: .*\); this heartbeat is left out, the job goes on$/m);
+  assert.match(r.stderr, /^WATCH_JOB WARNING: the state file .*blocked\.json could not be written \(\w+: .*\); the END of this job is NOT in it: the watchdog cannot report it$/m);
+  assert.doesNotMatch(r.stderr, /at .*watch-job\.js:\d+/, 'no stack of an exception');
+  assert.deepStrictEqual(jobFiles(dir), ['blocked.json', 'blocked.log']);
 });
 
 (async () => {

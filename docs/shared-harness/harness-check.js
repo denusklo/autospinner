@@ -5,7 +5,8 @@ Usage: node docs/shared-harness/harness-check.js            harness validators, 
        node docs/shared-harness/harness-check.js --full     the same, then the full tier (slow files and `verify.js --full`; about 3 minutes)
        node docs/shared-harness/harness-check.js --app      syntax checks of the application JS, then the fast tier only (no validators)
        node docs/shared-harness/harness-check.js --android  the phone app in android/ only: its Gradle unit tests and the debug APK (work order 121, issue #82)
-       node docs/shared-harness/harness-check.js --preflight  verify repository root, print branch and status (no writes)
+       node docs/shared-harness/harness-check.js --preflight  verify repository root, print branch and status (no writes). It passes in the main folder and in a builder's copy (a linked
+                                                              worktree of the main folder, work order 156); every other mode runs in the main folder only
 Work order 109: a PASS of the test step still prints the `TEMP:` line of the runner and every `WARNING` line (also from the other steps); tests of this file: test-harness-check.js.
 Option --android: a separate step. No other option runs it, so the fast tier, the full tier and the merge check need no Android SDK and no Gradle cache. It works in a builder worktree too, because it writes
 ignored files below android/ only. It runs Gradle with --offline: the first build on a machine needs the internet (android/README.md). It needs JAVA_HOME (JDK 17). A run without a test result is a failure.
@@ -52,15 +53,39 @@ function rootOk() {
   return rootState(ROOT).ok;
 }
 
-function preflight() {
-  const state = rootState(ROOT);
-  if (!state.ok) {
+/**
+ * Work order 156: the main folder of which `root` is a builder's copy, '' when it is none. AGENTS.md sends every builder into a linked worktree and tells him to run --preflight
+ * first; before this, the preflight failed in each of them (`wrong repository root`), so the first command of every work order was a guard that everybody had to ignore.
+ * A builder's copy is a linked worktree of the ONE fixed root of the PC, and git itself must say so: `root` is the top folder of a worktree whose common git folder is the `.git`
+ * of a folder that rootState accepts WITHOUT a declaration, and `root` is not inside that folder. Another clone, a worktree of another repository, a folder inside a worktree and
+ * a declared root of another machine stay refused. Only --preflight asks this: the steps of this file, the validators and the merge check still run in the main folder only.
+ * `ask(args)`: git in `root`. `state`: rootState (tests only).
+ */
+function builderCopy(root, ask, state = rootState) {
+  const same = folder => path.win32.normalize(String(folder)).toLowerCase().replace(/\\+$/, '');
+  const said = ask(['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']);
+  const [top, common, ...more] = said.status === 0 ? String(said.stdout).trim().split(/\r?\n/) : [];
+  if (!top || !common || more.length || same(top) !== same(root) || path.win32.basename(same(common)) !== '.git') return '';
+  const main = path.win32.dirname(path.win32.normalize(common));
+  const there = state(main);
+  if (!there.ok || there.declared || same(main) === same(root) || same(root).startsWith(`${same(main)}\\`)) return '';
+  return main;
+}
+
+/** deps (tests only): {root, state: rootState, git(args) -> {status, stdout}}. */
+function preflight(deps = {}) {
+  const root = deps.root || ROOT;
+  const ask = deps.git || (args => spawnSync('git', [...GIT, '-C', root, ...args], { encoding: 'utf8' }));
+  const state = (deps.state || rootState)(root);
+  const main = state.ok ? '' : builderCopy(root, ask, deps.state);
+  if (!state.ok && !main) {
     console.error(`PREFLIGHT FAIL ${state.why}`);
     return 1;
   }
-  const branch = run('git', [...GIT, 'branch', '--show-current']);
-  const status = run('git', [...GIT, 'status', '--short']);
-  console.log(`root: ${ROOT}${state.declared ? ' (declared on this machine: early checks only)' : ''}\nbranch: ${(branch.stdout || '').trim()}\nstatus:\n${status.stdout || '(clean)'}`);
+  const branch = ask(['branch', '--show-current']);
+  const status = ask(['status', '--short']);
+  const kind = state.declared ? ' (declared on this machine: early checks only)' : main ? ` (a builder's copy: a linked worktree of ${main}. Only this preflight passes here: the other modes of harness-check.js, the validators and the merge check run in the main folder)` : '';
+  console.log(`root: ${root}${kind}\nbranch: ${(branch.stdout || '').trim()}\nstatus:\n${status.stdout || '(clean)'}`);
   return branch.status === 0 && status.status === 0 ? 0 : 1;
 }
 
@@ -159,4 +184,4 @@ if (require.main === module) {
   else code = all([...VALIDATORS, ...SYNTAX, FAST_TESTS], { mode: 'fast' });
   process.exit(code);
 }
-module.exports = { VALIDATORS, rootOk, all, android, androidStep, countAndroidTests, summaryLines, TEST_SUMMARY };
+module.exports = { VALIDATORS, rootOk, all, preflight, builderCopy, android, androidStep, countAndroidTests, summaryLines, TEST_SUMMARY };

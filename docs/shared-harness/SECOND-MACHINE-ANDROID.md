@@ -25,7 +25,7 @@ node docs/shared-harness/remote-android.js [COMMIT] [--build]
 - One call at a time runs there. A second call waits (`--wait`). A test tier of `run-tests.js` can run beside it. The output names the load.
 - A run has 5 minutes from its start there (`--limit`). A usual run takes 45 to 50 s. The longest one took 99 s, beside a full test tier. The first one after an empty Gradle cache took 71 s.
 - A run ends itself when that machine has more than 2,000 TCP connections. A usual run comes to 1,327 at most (673 below it). Section 9 tells why.
-- The number is of the whole machine. Beside a test tier of `remote-run.js` (878 connections at most) a run can come above the bound: then it ends `INCOMPLETE`. Run it again alone.
+- The number is of the whole machine: a test tier of `remote-run.js` (878 connections at most) beside an Android run would come above the bound, and both would end. So ONE test run at a time is on that machine (work order 156): `remote-android.js` and `remote-run.js` take the same lock, `~/.autospinner-android/lock`. A call waits for it (`--wait`: 10 minutes for an Android call, 30 for a tier) and then ends `INCOMPLETE` with `busy: process N holds the lock of that machine`. A copy of one of the two programs from before work order 156 does not take this lock: beside it a run can still come above the bound and end `INCOMPLETE`. Then run it again alone.
 - When a run ends itself, the last line is `INCOMPLETE` with the reason. For the time and for the connections it also names the test that ran, and the lines `STACK` show where this test was.
 - The line has the number of connections at the start of the run too. The named test ran at that time. It is the cause only when the number went up during the run: another program can hold the connections.
 - The line `THE END there` has each step of the end with its time and the number of connections.
@@ -132,7 +132,7 @@ cd ~/.autospinner-android && git -C repo.git worktree remove ../runs/first
 - `runs/ID` stays when a run changed the tree (the last line names it). Look at it, then `git -C ~/.autospinner-android/repo.git worktree remove --force ~/.autospinner-android/runs/ID`.
 - `owner-plays` stays until the commander removes it (section 9).
 - If somebody ends the program of a run from outside in the second in which it ends its own run, Gradle processes can stay there that stand still (state `T` in `ps`). `--owner-plays on` then says `NOT FREE` with their process IDs. End each one by its process ID, after you read its command line.
-- `lock` holds the process ID of the call that runs. The next call takes it when this process has ended. If another program has this number now, delete the file.
+- `lock` holds the process ID of the call that runs: an Android run, or a test tier of `remote-run.js` (work order 156: ONE lock for both, always `~/.autospinner-android/lock`, also for a call whose settings name another folder of tools). The next call takes it when this process has ended. If another program has this number now, delete the file.
 - `repo.git` keeps one ref for each different COMMIT text, `refs/remote-android/NAME`. A ref does no harm. To delete one: `git -C ~/.autospinner-android/repo.git update-ref -d refs/remote-android/NAME`.
 
 ## 8. An emulator there (not installed, a later order)
@@ -165,8 +165,8 @@ The command takes 20 s or more: it looks at that machine until no test run was t
 
 The two lines in front of the last line say what the look could see and what not:
 
-- `LOOKED AT there`: the sign (read in two ways: the file, and a shell); the process list of the whole machine (each Gradle process, each test tier of `run-tests.js`, each call of `remote-android.js` or `remote-run.js`, also one that waits for its lock or checks its commit out, each checkout of git); the lock of the Android runs; the lock of `remote-run.js` in its clone (`repo` of the settings file).
-- `NOT SEEN`: a test run that starts AFTER the look with a program that does not look at the sign. Today this is `remote-run.js` (until it has its patch, see below) and each test that somebody starts by hand there. So while the sign is there: no call of `remote-run.js`. Tell this to each pane.
+- `LOOKED AT there`: the sign (read in two ways: the file, and a shell); the process list of the whole machine (each Gradle process, each test tier of `run-tests.js`, each call of `remote-android.js` or `remote-run.js`, also one that waits for its lock or checks its commit out, each checkout of git); the ONE lock of the test runs there (an Android run or a tier of `remote-run.js` holds it); the lock of `remote-run.js` in its clone (`repo` of the settings file).
+- `NOT SEEN`: a test run that starts AFTER the look with a program that does not look at the sign. This is each test that somebody starts by hand there, and a `remote-run.js` from before work order 156 (an older worktree: it does not look at the sign). So while the sign is there: no call of such a copy. Tell this to each pane.
 
 What the sign does:
 
@@ -175,7 +175,9 @@ What the sign does:
 - An Android run that is under way ends itself with the same words. On the real machine this took 2 s.
 - An older copy of `remote-android.js` cannot start a run: `env.sh` stops it (section 5). If a run of an older copy is under way, it does not end itself. Then the command says `NOT FREE`.
 - A call whose settings name another folder of tools also makes a copy of the sign in that folder with `on`, and removes it with `off`. A copy alone is a sign for the calls with these settings (`status` with them names it).
-- `remote-run.js` (the Python and Node tests) does NOT look at this file before it has its patch (the commander has it: `remote-run-owner-r2.patch` of work order 151). Until then a tier there starts and goes on with the sign. The command sees such a run only while it looks.
+- `remote-run.js` (the Python and Node tests) looks at this file too (work order 156). A call ends `INCOMPLETE` with the same words: nothing of the commit is sent, and no tier starts. A tier that is under way ends itself: its runner gets SIGTERM and ends its test processes.
+- `remote-run.js` also has the bound of 2,000 TCP connections (below): it starts no tier above it or without the number, and a tier ends itself above it. Its test processes then stand still at once and end, by process ID. It does not ask which test ran: the line names the test FILES that ran.
+- A `remote-run.js` from before work order 156 (an older worktree) does NOT look at the sign and has no bound. Use the one of the main folder, or merge master first. The command `--owner-plays` sees a run of such a copy only while it looks.
 - It does not touch the program that sends the calls of the owner to the PC, and not its port. That program can stay on all the time.
 
 Two guards work without the sign, for the day when nobody made it:

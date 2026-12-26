@@ -5,6 +5,7 @@
              the cover, the 10-minute window and a caller with no state keep both forms; the reader, the live part and the witness rule hold on every board.
 The rule on pictures is in test_mark_guard_155.py (the outlines and the helper `rule_a` come from there). No phone, no model call, no recordings.
 """
+import inspect
 import unittest
 from unittest.mock import patch
 
@@ -14,7 +15,7 @@ import judge_policy
 import judge_store
 import mark_guard
 from test_judge import env, silent, EMULATOR, FAKE, PHONE
-from test_mark_guard import Board, MARKED, NO_FLAG, OPEN, OUTLINED, PLAIN, dotted, board_answers, turn
+from test_mark_guard import Board, INFO, MARKED, NO_FLAG, OPEN, OUTLINED, PLAIN, dotted, board_answers, turn
 from test_mark_guard_155 import OUTLINES, STATES, Spy, rule_a, twin
 
 
@@ -45,6 +46,49 @@ class Handover(Board):
                 notes, _ = self.ordinary(unknown=[(2, 0)], live=self.changed(count), exempt=exempt)
                 self.assertIn('cell 2,0 Water: accepted by rule b (PROVISIONAL judge answer', '\n'.join(notes))
                 self.assertEqual((spy.verdict, spy.live), ([expected], [expected]))
+
+    def asked_forms(self, count, exempt=(), owner=()):
+        """(the edge form that RULE A asks for a cell, the state that turn.ordinary gives to RULE B) on the board of the tests with COUNT exact cells changed: 11 + COUNT inexact cells. The first one
+        is read from the call of rule a itself: turn.edge_line_ok with its argument `shimmer`, or no call at all. OWNER: cells that the owner set (work order 160)."""
+        small = list(self.SMALL)
+        for (col, row), picture in self.changed(count).items():
+            small[6 * row + col] = picture
+        board = np.vstack([np.hstack(small[6 * r:6 * r + 6]) for r in range(5)])
+        labels = [INFO[name]['colour'].capitalize() for name in self.NAMES]
+        named = lambda cells_: {(col, row): labels[6 * row + col] for col, row in cells_}   # noqa: E731
+        asked, given = [], []
+
+        def edge_line_ok(cell, label, gallery, bottom=False, shimmer=False, mask=None):
+            asked.append('shimmer' if shimmer else 'strict')
+            raise turn.Stop('rule a asked')
+
+        def match(answers, cell, col, row, colour, similar, edge=None, **more):
+            given.append(edge)
+            raise turn.Stop('rule b asked')
+        more = dict(owner=named(owner)) if owner else {}
+        with patch.object(turn, 'edge_line_ok', edge_line_ok), patch.object(board_answers, 'match', match), patch.object(turn, 'reader_flags', lambda *a, **k: set()):
+            for pixels in (True, False):       # the pixel limits say yes: rule a asks its edge form (or takes the cell without one); they say no: rule b is asked
+                with patch.object(turn, 'tolerant_cell_match', lambda *a, **k: pixels):
+                    try:
+                        turn.ordinary(board, labels, self.gallery(0), named(exempt), answers=[], **more)
+                    except turn.Stop:
+                        pass
+        return (asked or ['none'])[0], given[0]
+
+    def test_rule_b_gets_the_edge_form_that_rule_a_asks(self):
+        for count, exempt, expected in ((0, (), 'strict'), (1, (), 'shimmer'), (9, (), 'shimmer'), (10, (), 'none'), (19, (), 'none'), (0, self.EXACT[:9], 'strict'), (0, self.EXACT[:10], 'none'),
+                                        (4, self.EXACT[10:14], 'shimmer')):
+            with self.subTest(inexact=11 + count, exempt=len(exempt)):
+                self.assertEqual(self.asked_forms(count, exempt), (expected, expected))
+
+    @unittest.skipUnless('owner' in inspect.signature(turn.ordinary).parameters, 'turn.ordinary knows no cells that the owner set (work order 160 is not merged)')
+    def test_a_cell_that_the_owner_set_makes_no_edge_form_softer(self):
+        """Work order 160: a set cell counts on no side of the limits of rule a. 11 cells are inexact here and 1 to 19 more are set (each of them is inexact): rule a asks the strict form, and so must the
+        guard for a provisional answer about ANOTHER rune. With `len(inexact)` in the line `edge = ...` of turn.ordinary the guard gets `shimmer` from the first set cell on."""
+        for count in (1, 9, 12, 19):
+            with self.subTest(set_cells=count):
+                self.assertEqual(self.asked_forms(count, owner=self.EXACT[:count]), ('strict', 'strict'))
+        self.assertEqual(self.asked_forms(3, owner=self.EXACT[:2]), ('shimmer', 'shimmer'))            # one changed cell that nobody set: 12 inexact cells
 
     def test_an_outline_ends_with_a_provisional_answer_as_it_ends_with_no_answer_on_each_board(self):
         """THE sentence of this order at the gate, on the real path of both sides. The same outline cells, the same boards. First: rule a alone, no answer (the gallery has

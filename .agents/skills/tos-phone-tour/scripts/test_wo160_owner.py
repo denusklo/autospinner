@@ -262,19 +262,24 @@ class Names(unittest.TestCase):
         none = SimpleNamespace(go=None, end=None, skulls=set(), noentry={}, locked={}, position={})
         quiet = SimpleNamespace(cells={})
         kind = lambda state, confident=True: SimpleNamespace(cells={(1, 1): [SimpleNamespace(state=state, confident=confident)]})   # noqa: E731
-        name = lambda label='', found=none, seen=quiet, rim=0.1, look=(0.0, 'plain', 'w'), **more: rules.named((1, 1), label, found=found, seen=seen, rim=rim, look=look, **more)   # noqa: E731
+        shown = lambda core=0.0, look='plain', corner=0.0, rest=0.0: rules.Shown(core, look, 'w', corner, rest)   # noqa: E731
+        name = lambda label='', found=none, seen=quiet, rim=0.1, look=shown(), **more: rules.named((1, 1), label, found=found, seen=seen, rim=rim, look=look, **more)   # noqa: E731
         for label, mark in (('Water*', 'thorn'), ('Dark&', 'curse'), ('Wood%$', 'no-entry'), ('Fire$', 'fire'), ('Fire#', 'ice'), ('Heart~', 'ice'), ('Wood!', 'briar'), ('Water^', 'glow'), ('Hurricane', 'hurricane'), ('Shock?', 'shocked')):
             self.assertIn(mark, name(label), label)
         for field, value, mark in (('go', (1, 1), 'GO'), ('end', (1, 1), 'END'), ('skulls', {(1, 1)}, 'skull'), ('noentry', {(1, 1): 'Water'}, 'no-entry'), ('locked', {(1, 1): 'Wood'}, 'lock'), ('position', {(1, 1): 'Dark'}, 'brackets')):
             self.assertEqual(name(found=SimpleNamespace(**{**vars(none), field: value})), (mark,))
         for state, mark in (('frozen', 'frozen'), ('iced', 'iced'), ('unclear_ice', 'ice'), ('blessed', 'shield'), ('sticky', 'sticky'), ('shot', 'shot')):
             self.assertEqual((name(seen=kind(state)), name(seen=kind(state, False))), ((mark,), ('glow',)))   # not sure: no name of its own, and never `no mark`
-        weathered, strange = (0.0, 'weathered', 'd'), (0.44, 'weathered', 'd')   # the smallest distance of a recorded frozen rune
+        weathered, strange = shown(look='weathered'), shown(0.56, 'weathered')   # the smallest distance of a recorded frozen rune
         self.assertEqual((name('Heart+', rim=0.32, look=weathered), name('Heart+', rim=0.36, look=weathered), name(rim=0.58), name(rim=0.35)), ((), ('shield',), ('shield',), ()))
-        self.assertEqual((name('Dark+'), name('Dark+', look=(0.0, 'enhanced', 'd')), name('Dark+', look=strange)), (('unclear',),) * 3)   # a `+` that nothing explains; a frozen Heart
-        self.assertEqual((name(look=strange), name('Badge?Heart/Fire', look=strange), name('Fire?', look=strange), name(look=(0.101, 'plain', 'w')), name(look=(0.10, 'plain', 'w'))), (('unclear',),) * 4 + ((),))
+        self.assertEqual((name('Dark+'), name('Dark+', look=shown(look='enhanced')), name('Dark+', look=strange)), (('unclear',),) * 3)   # a `+` that nothing explains; a frozen Heart
+        self.assertEqual((name(look=strange), name('Badge?Heart/Fire', look=strange), name('Fire?', look=strange), name(look=shown(0.031)), name(look=shown(0.03))), (('unclear',),) * 4 + ((),))
+        self.assertEqual([name(look=shown(corner=corner, rest=rest)) for corner, rest in ((0.121, 0), (0, 0.061), (0.12, 0.06))], [('unclear',), ('unclear',), ()])
         skull, brackets = SimpleNamespace(**{**vars(none), 'skulls': {(1, 1)}}), SimpleNamespace(**{**vars(none), 'position': {(1, 1): 'Dark'}})
         self.assertEqual((name('Heart+', found=skull), name('Heart+', found=skull, look=strange), name(found=brackets, look=strange)), (('skull',), ('unclear', 'skull'), ('unclear', 'brackets')))   # no excuse for the rune itself
+        around = (shown(rest=0.7), shown(corner=0.24), shown(corner=0.25), shown(0.031), shown(0.09), shown(0.091))      # only the room that a skull and the brackets need
+        self.assertEqual([name(found=skull, look=look) == ('skull',) for look in around], [True, True, False, False, False, False])
+        self.assertEqual([name(found=brackets, look=look) == ('brackets',) for look in around], [True, True, True, True, True, False])
         self.assertEqual((name('Water*', look=strange), name(look=strange, dim={(1, 1)}), name(seen=kind('frozen'), look=strange)), (('thorn',), ('dimmed',), ('frozen',)))   # one name is enough
         with self.assertRaises(TypeError):
             rules.named((1, 1), '', found=none, seen=quiet, rim=0.1)   # no caller can forget the picture
@@ -334,15 +339,36 @@ class Frozen(unittest.TestCase):
         looks = cv2.imread(str(FX / 'wo160' / 'looks.png'))
         for row, look in enumerate(rules.LOOKS):
             for column, name in enumerate('wfgldh'):
-                self.assertEqual(rules.look_of(looks[90 * row:90 * row + 90, 90 * column:90 * column + 90]), (0.0, look, name))
+                self.assertEqual(rules.look_of(looks[90 * row:90 * row + 90, 90 * column:90 * column + 90]), (0.0, look, name, 0.0, 0.0))
         shares = {name: rules.look_of(CELL[name]) for name in ('weathered-water', 'weathered-wood', 'weathered-dark', 'weathered-heart', 'skull-water', 'skull-heart', 'badge-heart', 'dragon-water')}
-        self.assertLess(max(share for share, *_ in shares.values()), rules.LOOK_MAX / 2, shares)
-        self.assertEqual({name: (look, colour) for name, (_, look, colour) in shares.items() if look == 'weathered'},
+        self.assertLess(max(shown.core for shown in shares.values()), rules.CORE_MAX, shares)
+        self.assertLess(max(shown.corner for shown in shares.values()), 2 * rules.CORNER_MAX, shares)      # (two of them with a race badge, two with a skull)
+        self.assertEqual({name for name, shown in shares.items() if shown.rest > rules.REST_MAX}, {'skull-water', 'skull-heart'})
+        self.assertEqual({name: (shown.look, shown.letter) for name, shown in shares.items() if shown.look == 'weathered'},
                          {'weathered-water': ('weathered', 'w'), 'weathered-wood': ('weathered', 'g'), 'weathered-dark': ('weathered', 'd'), 'weathered-heart': ('weathered', 'h')})
-        self.assertGreater(min(rules.look_of(picture)[0] for picture in self.picture), 5 * rules.LOOK_MAX)
-        self.assertGreater(rules.look_of(CELL['glow-light'])[0], rules.LOOK_MAX)   # the nearest look that is not harmless
+        self.assertGreater(min(rules.look_of(picture).core for picture in self.picture), 0.55)
+        self.assertGreater(rules.look_of(CELL['glow-light']).core, 4 * rules.CORE_MAX)
         with self.assertRaises(ValueError):
             rules.look_of(looks[:45, :45])
+
+    def test_a_mark_beside_the_core_is_seen(self):
+        """The medallion of the curse lies in the corner of the badge: the core is a clean rune. The node reader knows it by the mean colour of the corner; a medallion of another colour has no name there."""
+        looks = cv2.imread(str(FX / 'wo160' / 'looks.png'))
+        plain = lambda letter: looks[:90, 90 * 'wfgldh'.index(letter):][:, :90].copy()   # noqa: E731
+        corner, fire, green, sign = np.hypot(np.mgrid[:90, :90][0] - 22, np.mgrid[:90, :90][1] - 73) <= 23, plain('f'), plain('w'), plain('g')
+        fire[corner] = CELL['curse-dark'][corner]
+        green[corner] = CELL['curse-dark'][:, :, [0, 2, 1]][corner]      # the same medallion with two channels changed: nobody knows it
+        cv2.circle(sign, (66, 66), 13, (240, 240, 240), -1)
+        badge = plain('l')
+        badge[corner] = CELL['badge-heart'][corner]                      # a race badge on any rune is harmless
+        self.assertLess(max(rules.look_of(p).core for p in (fire, green, sign, badge)), 0.01)
+        board = frame()
+        for cell, picture in (((0, 0), fire), ((2, 0), green), ((4, 0), sign), ((0, 2), badge)):
+            put(board, cell, picture)
+        given = {(0, 0): 'f', (2, 0): 'w', (4, 0): 'g', (0, 2): 'l'}
+        with owner({cell: (c, False) for cell, c in given.items()}), self.assertRaises(special_cells.Refused) as refused:
+            special_cells.owner_look(board)
+        self.assertRegex(str(refused.exception), '^owner_cell_mark:0,0 curse; 2,0 unclear; 4,0 unclear: ')
 
     def test_three_frozen_hearts_in_a_row_give_no_plan(self):
         board = frame()

@@ -81,6 +81,10 @@ CHANNEL_DELTA = 60
 MAX_CHANGED_PIXELS = PATCH * PATCH // 4
 RAW_COMMAND = (f'screenrecord --size {RAW_WIDTH}x{RAW_HEIGHT} --output-format=raw-frames '
                f'--time-limit 1 - 2>/dev/null | head -c {RAW_BYTES}')
+# Issue #98: the recorder sees only at its next frame that nobody reads any more. On a still screen the line above took 0.5 to 6 s for one picture, and that time counted in the age rule. FRAME_COMMAND
+# gives its reader the process ID of the recorder (`exec` keeps the ID of the shell), and the reader stops exactly that recorder when it has the bytes (SIGINT: what Ctrl+C is for screenrecord).
+# NOT proven on the phone. RAW_COMMAND stays: recorder_sample uses it, and a test of the app reads it here (HelperTest.kt).
+FRAME_COMMAND = "sh -c 'echo $$; exec {}' | {{ read -r recorder; {}; kill -INT $recorder; }} 2>/dev/null".format(*RAW_COMMAND.split(' | '))
 
 
 class GuardRefusal(ValueError):
@@ -138,8 +142,31 @@ def raw_frame(raw):
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 
+def take_frame(command, timeout):
+    """The bytes of one frame from the output of COMMAND, as soon as the last one is there. sp.check_output also waited for the end of the line on the phone (issue #98). The child that was started here
+    (the adb client, by its handle) is ended on every way out; FRAME_COMMAND stops the recorder on the phone. As before: fewer bytes come back as they are (raw_frame refuses them), a line that ends with an
+    error raises CalledProcessError, and TimeoutExpired after TIMEOUT seconds."""
+    with sp.Popen(command, stdout=sp.PIPE) as child:
+        got = []
+        reader = Thread(target=lambda: got.append(child.stdout.read(RAW_BYTES)), daemon=True)
+        reader.start()
+        try:
+            reader.join(timeout)
+            if not got:
+                raise sp.TimeoutExpired(command, timeout)
+            if len(got[0]) < RAW_BYTES and child.wait(timeout):
+                raise sp.CalledProcessError(child.returncode, command, got[0])
+            return got[0]
+        finally:
+            child.kill()
+            reader.join()   # the end of the child ends its output: nothing reads the pipe when it is closed
+
+
 def capture_raw(adb, deadline=None):
-    return sp.check_output(adb + ['exec-out', RAW_COMMAND], timeout=timeout_for(30, deadline))
+    limit = timeout_for(30, deadline)
+    if adb_seam.active():   # the launcher of the fake phone ends by itself, and it writes its state after the frame
+        return sp.check_output(adb + ['exec-out', FRAME_COMMAND], timeout=limit)
+    return take_frame(adb + ['exec-out', FRAME_COMMAND], limit)
 
 
 def post_observer(adb):

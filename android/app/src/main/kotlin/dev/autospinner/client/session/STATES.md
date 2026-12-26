@@ -370,10 +370,12 @@ With OFF the service asks nothing about the enemy icon (`bridge/PROTOCOL.md`, "E
 - **The next tap on Auto is the answer "the same enemy".** Its step `same` names the rules of the wave (`flags`): "they are for this enemy". `Turns.strange` is true from the view with the question until that step, and only then a step of Auto names them.
 - **A question that the bar never had is not answered.** The answer of the service is lost, or a Stop cuts the call: the next step of Auto names nothing, and the service asks again.
 - Plan, a fold and a Stop at rest are no answer. Next wave closes the question (another battle, no rule), and so does Use in the panel of the strategy (a strategy for the enemy that stands there now).
+- **The key Auto waits one second and a half in front of this question** (review 159 round 2, R2-L3), as Go does after a Use (`Presenter.AFTER_USE_MS`). The question comes 0.7 to 2.6 s after a tap on the same key, so a second tap for "did it count?" is no answer.
 
 | Rule | Test |
 |---|---|
 | "Another enemy?": one question for each such enemy, no picture and no touch before the answer, and the next tap on Auto plays; the two ways of review 159 with the real service | F `another enemy - two battles that end where the PC does not see it, ...`; the bar and each way on: E `another enemy - the bar has the question once, ...` |
+| A double tap on Auto is no answer to "Another enemy?": the key waits one second and a half there, and half a second in front of each other text | `PresenterTest`, `the key Auto waits one second and a half in front of the question ...` |
 | a question that nobody has read is asked again; the answer whose step was lost is said again behind "Still wave N?"; a new session knows none | E `another enemy - a question that nobody has read is no question - ...` |
 | the start says OFF to the service, and only OFF; the service says it back. An answer that names the other mode is no session (`broken_answer`) | F `the service must say OFF back, ...`, `a new start takes the switch of its own settings - ...`; B `every recorded answer is read` |
 | a service from before the switch refuses the start (status 400): no session, and the bar says "This PC service has no switch Enemy read: switch it ON on the settings screen, or start the new service" (`no_enemy_read`). Each other refusal of the start stays as it is | F `a service from before the switch refuses the start with OFF - ...` |

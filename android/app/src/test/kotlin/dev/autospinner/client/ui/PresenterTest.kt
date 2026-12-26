@@ -527,6 +527,29 @@ class PresenterTest {
     }
 
     @Test
+    fun `the key Auto waits one second and a half in front of the question "Another enemy" - a double tap on Auto is no answer`() {
+        // Review 159 round 2, R2-L3. The question comes 0.7 to 2.6 s after the tap on Auto, and the next tap on the same key says "the same enemy": then auto plays.
+        val rest = KeyRest(object : Clock {
+            override fun now() = now
+            override fun sleep(ms: Long) = Unit
+        })
+        fun show(phase: Phase, code: String? = null) = bar(view(phase, "a text of the tools", code, look = code != null, said = "A text.", listed = true, rules = plain)).places.also(rest::set)
+        fun long(code: String?) = show(Phase.IDLE, code).filter { it.restMs != KeyRest.DEAD_MS }.map { it.label to it.restMs }
+        assertEquals(listOf("Auto" to 1_500L), long("another_enemy"))
+        for (code in listOf(null, "enemy_rule", "rules_check", "battle_over", "wave_unsure", "wave_not_same")) assertEquals("each other text: half a second, as before ($code)", emptyList<Any>(), long(code))
+        val auto = show(Phase.IDLE).indexOfFirst { it.label == "Auto" }
+        now += 60_000
+        assertTrue("the first tap", rest.takes(auto))
+        show(Phase.PLANNING)
+        now += 700
+        show(Phase.IDLE, "another_enemy")
+        assertEquals("the second tap, and taps 0.5 s, 1.0 s and 1.499 s after the question came", List(4) { false }, listOf(0L, 500L, 500L, 499L).map { now += it; rest.takes(auto) })
+        show(Phase.IDLE, "another_enemy") // the same bar again does not begin the time again
+        now += 1
+        assertTrue("a tap after one second and a half is his answer", rest.takes(auto))
+    }
+
+    @Test
     fun `the panel draws each entry of the list of the service and nothing else - a list of 0, of 1 and of 12 rows that is made for the test`() {
         for (n in listOf(0, 1, 12)) {
             val made = options(ByHand.made(n))

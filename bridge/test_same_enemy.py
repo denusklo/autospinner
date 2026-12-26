@@ -59,11 +59,11 @@ def beside(frame, columns):
     return out
 
 
-def two(first, second):
-    """A frame with two enemies: the ends of the real bar with 120 columns between them, at FIRST and SECOND percent."""
+def two(first, second=None):
+    """A frame with two enemies: the ends of the real bar with 120 columns between them, at FIRST and SECOND percent. Without SECOND: one enemy with a small bar inside the place of the wide ones."""
     out, bar = drag.raw_frame(base.frame(bars=None)).copy(), cv2.imread(str(base.FIX / 'wo117' / 'bars-one_a100.png'))
     x0, x1, _ = enemy.hp_bars(shot(100))[0]
-    for left, percent in ((60, first), (300, second)):
+    for left, percent in ((60, first), (300, second)) if second is not None else ((200, first),):
         piece = np.hstack([bar[:, :x0 - 88 + 60], bar[:, x1 - 88 - 60:]])
         piece[23:27, x0 - 88 + round(120 * percent / 100):x0 - 88 + 120 + 4 * (percent < 100)] = (12, 13, 12)
         out[424:458, left - 40:left - 40 + piece.shape[1]] = piece
@@ -207,6 +207,8 @@ class Rule(unittest.TestCase):
         self.assertEqual((verdict.changed, verdict.sub_wave, wave_look.is_same(verdict)), ('no', 'unknown', False))
         self.assertEqual(self.said(shot(99), shot(97, art=200)), (('unsure', 'same'), ('yes', 'unknown')))   # a bar at 97 percent is no bar of a new enemy: not `another wave`
         self.assertEqual(self.said(shot(99), shot(100, art=200))[0][0], 'yes')
+        verdict = self.judge(strip('foot'), two(100))   # a smaller bar inside the place of the old one, whose edge was hidden: another enemy, and nothing to look at again
+        self.assertEqual((verdict.changed, verdict.known, wave_look.again(verdict.before, rules.stack(rules.bars(two(100))), verdict)), ('yes', True, None))
 
     def test_a_count_that_nobody_can_read(self):
         """Something moved at the place of the counts and the digits cannot be read: no proof. With counts on the frame before, another capture can show them; a stage without counts has none to show."""

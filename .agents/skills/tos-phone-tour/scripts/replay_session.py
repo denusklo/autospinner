@@ -29,7 +29,8 @@ SESSIONS = ['arena-1209', 'arena-task/run7', 'arena-task/run8', 'arena-task/run9
             'arena-task/run12', 'arena-task/run13', 'relic-run', 'arena-t1',
             'sat-1212/b1', 'sat-1212/b2', 'sat-1212/b3', 'sat-1212/b4', 'sat-1212/b5']   # sat-1212: the five arena battles of 2026-12-12/13 (work order 80)
 BETTER, WORSE, SAME, CANNOT = 'better', 'WORSE', 'same', 'cannot-replay'
-LATER = 'with-more-work'   # found only with more solver work than the live tool's 8 s cap allows (review 65 round 2, H1)
+LATER = 'with-more-work'   # found only with more solver work than the time cap of the live tool allows (review 65 round 2, H1): LIVE_CAP
+LIVE_CAP = {False: '8 s cap', True: '13 s cap (8 s of the ladder and 5 s of the wide rungs)'}   # issue #78: key = the wide rungs ran. DEFAULT_SEARCH_MS and WIDE_EXTRA_MS of phone/autospin.js
 PASSES = 'passes-check'   # turn mode: a saved live loop that stopped at a check; today's turn.py passes it on those frames
 STOP = 'UNEXPECTED-STOP'   # turn mode only: turn.py stopped where the live move was sent, for a reason a plan does not expect
 
@@ -771,9 +772,10 @@ def replay_turn(t, folder, turns, index, ctx):
     if more_work and row.verdict in (SAME, BETTER):
         row.verdict = LATER
         used = work_now['states'] if work_now else '?'
-        detail.append(f'found only with more work than the live tool does in its 8 s cap: {more_work["states"]} states ran out the work budget of '
+        cap = LIVE_CAP[bool(facts_now and facts_now['wide'])]
+        detail.append(f'found only with more work than the live tool does in its {cap}: {more_work["states"]} states ran out the work budget of '
                       f'{more_work["budget"]}, the full run needed {used} states and {work_now["ms"] if work_now else "?"} ms here (not '
-                      'counted as better). The live tool finds it if its 8 s cap allows that much work on its machine; add --search-ms=0 to the spin options to be sure')
+                      'counted as better). The live tool finds it if this cap allows that much work on its machine; add --search-ms=0 to the spin options to be sure')
     row.seconds = round(time.time() - started, 1)
     return row
 

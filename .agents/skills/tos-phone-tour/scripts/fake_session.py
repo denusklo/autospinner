@@ -21,6 +21,7 @@ sys.path.insert(0, str(HERE.parents[3] / 'phone' / 'tools'))
 import adb_seam
 import fake_adb
 import helptext
+import plan_replay
 
 TAP_LINE = re.compile(r'^(\S+) \| (\S+)-before\.png \| tap (\d+),(\d+) \| (.*)$')
 ENTER_MARK = re.compile(r'\| (?:confirm-enter|tap to enter)\b|enter battle')
@@ -324,7 +325,7 @@ def letters(value):
 
 
 def first_batch(rows, path, twos=''):
-    """The board after the swaps of PATH, the cells of the first batch, and its combo count (replay_session.simulate_first_batch). TWOS: the colours that clear in twos (work order 168)."""
+    """The board after the swaps of PATH, the cells of the first batch, and its combo count (replay_session.simulate_first_batch). TWOS: the colours that clear in twos in the first batch (work order 168)."""
     import replay_session as rs
     grid = [[rs.LETTER.get(c) for c in row] for row in rows]
     for (x, y), (u, v) in zip(path, path[1:]):
@@ -347,7 +348,7 @@ def needs_check(options, facts, cells):
     sim = grid = None
     if rows:
         try:
-            grid, sim = first_batch(rows, cells, ''.join(letters(flags['2-match'])) if '2-match' in flags else '')
+            grid, sim = first_batch(rows, cells, plan_replay.twos_in(1, plan_replay.letters(flags.get('2-match')), flags.get('2-match-when', 'all')))
         except (KeyError, IndexError, TypeError):
             sim = None
     if sim is None:

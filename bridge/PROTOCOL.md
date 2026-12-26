@@ -382,7 +382,7 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 - The short texts: each choice of a row `one` has its `short`; a row `set` has one `short` for the row. `part` groups the choices of a row (`at least`, `exactly`); a choice can have none. The choices of one `part` stand in one line of keys.
 - **The room of the app (work order 158).** The panel of the app has at most 12 lines of keys and 8 keys in a line, a title of 60 and a label of 40 characters (`Options.kt`). The app ENDS EACH START with a list above that, with another `kind`, or with another rule in `not_together`. The list of today has 12 lines.
 - `not_together`: `same_value` (the two sets cannot share a value) or `both` (the two options cannot both be set: `--l-groups` beside each rule but `--overlay` and `--move-time-ms`). `spin.sh` and the calls of before take these pairs, and the solver then refuses each board; `session/rules` refuses them at once. An app makes the keys that would break a pair grey.
-- One pair the list cannot say: `--first-combos` `max` beside `--total-combos`. An app lets the user mark it, and `session/rules` refuses it with its own words.
+- What the list cannot say: `--first-combos` `max` beside `--total-combos`, and in the row `--2-match` the choices `first` and `later` together, or one of them without a colour (work order 168). An app lets the user mark it, and `session/rules` refuses it with its own words.
 - `presets`: empty. An app stores its own.
 
 | Rule of a wave | Choices |
@@ -391,7 +391,7 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 | `--first-attr-combos` | `4+` to `7+`, `4` to `7`: combos that are not Heart (all five colours together, not one colour) |
 | `--total-combos` | `5+` to `10+`, `max` |
 | `--first-wave-have`, `--first-wave-no`, `--clear-all` | `w f g l d h` (Water, Fire, Wood, Light, Dark, Heart) |
-| `--2-match` | `w f g l d h` (group `team`): 2消, the colours that the team clears in twos: a line of two runes is a combo, in every batch (work order 168). Not beside `--l-groups`. A plan with it has `first_live_kind: two_match`, so auto-wave holds. The service counts such a plan again with code of its own; a difference is the refusal `two_match_count` |
+| `--2-match` | `w f g l d h`, and then `first` or `later` (group `team`): 2消, the colours that the team clears in twos: a line of two runes is a combo (work order 168). `w,h`: in every batch; `w,h,first`: in the first batch only; `w,h,later`: in every batch but the first. The two words are two keys of the same row; both of them, or one without a colour, is refused with its own words. A call of before can also send `--2-match-when` (`all`, `first`, `later`) beside the colours: the service keeps the one form of the row. Not beside `--l-groups`. A plan with it has `first_live_kind: two_match`, so auto-wave holds. The service counts such a plan again with code of its own; a difference is the refusal `two_match_count` |
 | `--shield-rule` | `clear_all`, `keep_one`, `keep:2` to `keep:6`, `clear_none` |
 | `--l-groups` | `1`, `2`, `3`: L shapes in the first batch. It goes alone; only `--move-time-ms` and `--overlay` can stand beside it (and `--max-moves` of a call of before). A plan with it has `first_live_kind: l_shield`, so auto-wave holds |
 | `--overlay` | `grid`: the enemy text names 結界地型, so only the first batch clears (work order 164). The PC sees the grid on the picture by itself; it goes with every other rule |

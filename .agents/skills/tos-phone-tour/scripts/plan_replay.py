@@ -3,6 +3,7 @@
 The rule: runes of one colour that stand in a line of three or more, in a row or in a column, clear. For a colour of 2消 (the team clears it in twos: `--2-match`) a line of TWO is enough. Lines of one
 colour that touch are ONE combo. All of them clear at once: that is a batch. Then the runes above fall, and what stands in a line now is the next batch, until nothing does. Runes that fall in from
 above are not counted: nobody knows them before the move. A frozen rune moves and falls as every rune and never clears. A colour under the no-entry sign never clears, and nothing in a thorn column does.
+2消 has three kinds (`--2-match-when`): in every batch (`all`), in the first batch only (`first`), or in every batch but the first (`later`). In the other batches the colour needs three, as each colour.
 
 `check` holds a plan log against this count: spin_one.py asks it before a plan with 2消 goes on, because what the solver counts as a clear decides what is played.
 """
@@ -11,6 +12,7 @@ import re
 
 LETTER = {'Water': 'w', 'Fire': 'f', 'Wood': 'g', 'Light': 'l', 'Dark': 'd', 'Heart': 'h'}
 FROZEN = '#'   # a rune without a colour: it can stand in no line
+KINDS = ('all', 'first', 'later')
 Batch = namedtuple('Batch', 'combos cells')
 
 
@@ -25,13 +27,26 @@ def twos(text):
     return letters(said[1]) if said else ''
 
 
+def kind(text):
+    """In which batches the colours of `twos` clear in twos, by the plan log TEXT (its line TWO_MATCH_WHEN=; without it: in all)."""
+    said = re.search(r'^\[TOS\] TWO_MATCH_WHEN=(\w+)', text or '', re.M)
+    return said[1] if said else 'all'
+
+
+def twos_in(batch, two, when='all'):
+    """The colours of TWO that clear in twos in batch number BATCH (1 is the first), for the kind WHEN."""
+    if when not in KINDS:
+        raise ValueError(f'no kind of 2消: {when!r}')
+    return two if when == 'all' or (when == 'first') == (batch == 1) else ''
+
+
 def need(colour, two=''):
-    """How many runes of COLOUR in a line clear."""
+    """How many runes of COLOUR in a line clear. TWO: the colours that clear in twos in this batch."""
     return 2 if colour in two else 3
 
 
 def in_line(board, two='', still=()):
-    """The cells that clear now. BOARD: {(x, y): letter}; a cell that is not there is empty. STILL: the columns in which nothing clears."""
+    """The cells that clear now. BOARD: {(x, y): letter}; a cell that is not there is empty. TWO: the colours that clear in twos in this batch. STILL: the columns in which nothing clears."""
     out = set()
     for (x, y), colour in board.items():
         if colour == FROZEN:
@@ -58,11 +73,11 @@ def combos(board, cells):
     return count
 
 
-def batches(board, two='', still=()):
-    """[Batch] of BOARD: the combos and the cells of each batch, until nothing stands in a line."""
+def batches(board, two='', still=(), when='all'):
+    """[Batch] of BOARD: the combos and the cells of each batch, until nothing stands in a line. WHEN: in which batches the colours of TWO clear in twos."""
     board, out = dict(board), []
     while True:
-        cells = in_line(board, two, still)
+        cells = in_line(board, twos_in(len(out) + 1, two, when), still)
         if not cells:
             return out
         out.append(Batch(combos(board, cells), cells))
@@ -96,15 +111,15 @@ def _letter(token):
     return LETTER.get(token.removesuffix('+'))
 
 
-def _name(two):
-    return ', '.join(name for name, letter in LETTER.items() if letter in two) or 'no colour'
+def _name(two, when):
+    return (', '.join(name for name, letter in LETTER.items() if letter in two) or 'no colour') + {'all': '', 'first': ' in the first batch only', 'later': ' in each batch but the first'}.get(when, f' ({when})')
 
 
-def check(text, want):
-    """None when the plan of the log TEXT is what this count says too, else one line that names the first thing that differs: the colours of 2消 (WANT: those that the wave asked for), the board that the
+def check(text, want, when='all'):
+    """None when the plan of the log TEXT is what this count says too, else one line that names the first thing that differs: the colours of 2消 and their batches (WANT and WHEN: those that the wave asked for), the board that the
     finger leaves, the cells and the combos of the first batch, the combos of all batches. A line that is missing, or a rune that this count does not know, is a difference as well."""
-    if set(twos(text)) != set(want):
-        return f'the solver counted with 2消 for {_name(twos(text))}, and the wave asks for {_name(want)}'
+    if (set(twos(text)), kind(text)) != (set(want), when):
+        return f'the solver counted with 2消 for {_name(twos(text), kind(text))}, and the wave asks for {_name(want, when)}'
     start, after = _rows(text, 'BOARD_ROW'), _rows(text, 'BOARD_AFTER_ROW')
     path, first, solve = (re.search(rf'^\[TOS\] {name}(.*)$', text, re.M) for name in ('PATH=', 'FIRST_WAVE_CLEARED=', 'SOLVE '))
     if None in (start, after, path, first, solve):
@@ -125,7 +140,7 @@ def check(text, want):
     here = moved(boards[0], cells(path[1]))
     if here != boards[1]:
         return 'the path leaves another board than the plan says: ' + ' '.join(f'{x},{y}' for x, y in sorted(here) if here[x, y] != boards[1][x, y])
-    found = batches({cell: FROZEN if letter in dead else letter for cell, letter in here.items()}, want, still)
+    found = batches({cell: FROZEN if letter in dead else letter for cell, letter in here.items()}, want, still, when)
     mine = found[0].cells if found else set()
     if mine != set(cells(first[1])):
         return 'the first batch clears other cells: ' + ' '.join(f'{x},{y}' for x, y in sorted(mine ^ set(cells(first[1]))))

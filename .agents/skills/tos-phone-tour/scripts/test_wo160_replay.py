@@ -10,12 +10,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import replay160  # noqa: E402
+import replay93  # noqa: E402
+import special_cells  # noqa: E402
 
 CASES = {c['name']: c for c in replay160.frames()}
 # a board with GO and END that the tools play by themselves (30 plain runes; the burst of GO at 5,0 reaches the rune at 4,0): the capture for the plan and the one before the touch
 CASES['go'] = dict(name='go', file='gods-night/b/m137.ref.png', live='gods-night/b/drag-gate-1797329206351100200.raw', options=[], rules=True)
+GRID, FROZEN = 'gods-night/b/m368', 'pandora-20261204-002729/box1-plan'
 WEATHERED, SKULL, CURSE, BADGE = 'probe-stage-20261204-1416/w5-plan', 'relic-run/w4plan', 'gods-night/b/m303b', 'gods-night/b/w1h'   # (no enhanced rune on the first one: the local cell model is not needed)
-HAVE = replay160.shots() is not None and all(name in CASES and all((replay160.shots() / CASES[name][key]).is_file() for key in ('file', 'live')) for name in (WEATHERED, SKULL, CURSE, BADGE, 'go'))
+HAVE = replay160.shots() is not None and all(name in CASES and all((replay160.shots() / (CASES[name][key] or CASES[name]['file'])).is_file() for key in ('file', 'live'))
+                                             for name in (WEATHERED, SKULL, CURSE, BADGE, GRID, FROZEN, 'go')) and (replay93.REVIEW.parent / 'cells').is_dir()
 
 
 class Table(unittest.TestCase):
@@ -47,6 +51,19 @@ class Table(unittest.TestCase):
 
 @unittest.skipUnless(HAVE, 'the recordings of the main folder are not on this machine')
 class Recorded(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        """The cell model of the main folder and more time for the node reader, as the replay tests of order 107 have them: a worktree has no model, and then a glowing rune of the GO board is asked about."""
+        cls.before = os.environ.get('TOS_CELLS_DATA'), special_cells.inspect
+        replay93.use_main_classifier()
+
+    @classmethod
+    def tearDownClass(cls):
+        model, special_cells.inspect = cls.before
+        os.environ.pop('TOS_CELLS_DATA', None)
+        if model is not None:
+            os.environ['TOS_CELLS_DATA'] = model
+
     def play(self, name, owner=None, rules=None):
         case, root = CASES[name], replay160.shots()
         return replay160.play(root / case['file'], root / (case['live'] or case['file']), case['options'] if case['rules'] else ['--shield-rule=keep_one'], owner)
@@ -76,6 +93,16 @@ class Recorded(unittest.TestCase):
     def test_a_curse_stays_closed(self):
         for touch in (True, False):
             self.assertRegex(self.play(CURSE, {(2, 0): ('d', touch)}).text, '^owner_cell_mark:2,0 curse: ')
+
+    def test_a_board_under_the_green_grid_takes_no_set_rune(self):
+        """3,3 shows a clean Water: the grid is faint there (review 161: no marked cell may pass)."""
+        for cells in ({(3, 3): ('w', True)}, {(3, 3): ('w', False)}):
+            self.assertRegex(self.play(GRID, cells).text, '^owner_cell_mark:3,3 grid: ')
+
+    def test_a_frozen_heart_of_the_recording_is_refused(self):
+        """Review 161, High: pandora box1 1,2 (`Dark+`): the word `Heart` was taken, with a touch and without one."""
+        for touch in (True, False):
+            self.assertRegex(self.play(FROZEN, {(1, 2): ('h', touch)}).text, '^owner_cell_mark:1,2 unclear: ')
 
     def test_next_to_the_go_mark_the_capture_before_the_touch_is_another_picture(self):
         """The burst of GO reaches the rune at 4,0 and moves. The comparison of a GO/END board allows that (marked_board.check: the twin without a set cell goes out); the word of the owner is about the

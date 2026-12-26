@@ -157,9 +157,9 @@ def allowed(review, board, state):
 
 
 class Subset155(Board):
-    # Each store has records of the app and 2 to 4 outlines; 52 has no other record that the guard has a reason to refuse, and 46 has no clean Fire. In each one a mark opens
-    # without the comparison of round 2: on a board that differs as a whole (46, 49, 52), on a shimmering board (49), and on every board (25: a patch that gets brighter).
-    SEEDS = (25, 46, 49, 52)
+    # Each store has records of the app and 2 to 4 outlines; 88 has no other record that the guard has a reason to refuse, and 46 has no clean Fire. Without the comparison of round
+    # 2 a mark opens on a board that differs as a whole (46, 49), on a shimmering board (49, 88) and on every board (25: a patch that gets brighter).
+    SEEDS = (25, 46, 49, 88)
 
     def setUp(self):
         super().setUp()

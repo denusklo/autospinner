@@ -227,8 +227,31 @@ class LiveForms(unittest.TestCase):
                 self.assertIn('the user has confirmed no clean normal water rune', mark_guard.live(WATER, WATER, flagged=NO_FLAG, edge=state, rune=rune('water', clean))[1])
             self.assertIn('no clean enhanced water rune', mark_guard.live(WATER, WATER, flagged=NO_FLAG, edge=state, rune=rune('water', [], 'enhanced'))[1])
 
-    def test_one_picture_of_the_nearest_rune_must_hold_every_limit(self):
-        """A clean rune of a half-size capture has two pictures (Clean.live). The cell passes when ONE of them holds every limit at once. The pictures of a farther rune do not help."""
+    def test_what_judge_cell_takes_passes_the_pixel_tests_of_rule_a_with_the_clean_runes_as_the_gallery(self):
+        """The sentence as a property, for a clean rune with two pictures (a half-size capture) beside another clean rune: outlines of contrast -24 to 24 on four plain cells, on each kind of board. The
+        plain Water with a line of contrast -16 is the case that the proof on made stores found: the farther picture holds the edge form for a shimmering board, the nearer one does not."""
+        soft = lambda cell: cv2.resize(cv2.resize(cell, (180, 180), interpolation=cv2.INTER_CUBIC), (90, 90), interpolation=cv2.INTER_AREA)   # noqa: E731
+        opened = found = 0
+        for name in ('plain-water', 'plain-fire', 'plain-light', 'plain-dark'):
+            colour = INFO[name]['colour']
+            own = CELL[f'clean-{colour}']
+            runes = [(colour, (np.clip(own.astype(np.int16) + 24, 0, 255).astype(np.uint8),)), (colour, (soft(own), own))]
+            gallery = [(colour, picture) for _, pictures in runes for picture in pictures]
+            for contrast in range(-24, 25, 4):
+                for shape in (solid, dotted):
+                    cell = shape(CELL[name], contrast)
+                    for state in STATES:
+                        ok, _ = mark_guard.judge_cell(cell, colour, 'normal', runes, edge=state)
+                        taken = rule_a(cell, colour, state, clean=gallery) and (state != 'strict' or rule_a(cell, colour, 'shimmer', clean=gallery))     # strict: both edge forms
+                        self.assertLessEqual(ok, taken, (name, shape.__name__, contrast, state))
+                        opened += ok
+                    alone = [mark_guard.judge(cell, colour, 'normal', [(colour, picture)], edge='shimmer')[0] for picture in (soft(own), own)]
+                    found += any(alone) and not mark_guard.judge_cell(cell, colour, 'normal', runes, edge='shimmer')[0]
+        self.assertGreaterEqual(opened, 60)
+        self.assertGreaterEqual(found, 1)                                    # one picture alone takes the cell, and the two together do not
+
+    def test_the_pictures_of_the_nearest_rune_are_the_gallery(self):
+        """A clean rune of a half-size capture has two pictures (Clean.live). The pictures of a farther rune do not help."""
         soft = cv2.resize(cv2.resize(CELL['clean-dark'], (180, 180), interpolation=cv2.INTER_CUBIC), (90, 90), interpolation=cv2.INTER_AREA)
         dark = CELL['clean-dark']
         judged = lambda *runes: mark_guard.judge_cell(dark, 'dark', 'normal', [('dark', pictures) for pictures in runes])   # noqa: E731

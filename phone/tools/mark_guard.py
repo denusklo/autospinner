@@ -238,21 +238,17 @@ def judge(cell, colour, state, clean, bottom=False, mask=None, edge=None, shown=
 def judge_cell(cell, colour, state, runes, bottom=False, mask=None, edge=None, shown='the cell'):
     """(True, '') when the 90x90 CELL of a BOARD looks like the NEAREST of the clean RUNES of COLOUR; else (False, reason). Work order 155 round 2 (review 155, H1), for the live
     cell (live) and for the cell of a question (asked). RUNES: [(colour, pictures)], each clean rune of the user with its one or two pictures (Clean.live). The nearest rune is
-    the one with the fewest weak pixels (weak_pixels: the count by which turn.edge_line_ok selects its exemplar). One of its pictures must hold every limit of `judge` at once,
-    with the edge form EDGE and the MASK of rule a. A farther rune does not count, because it can hide a mark: a clean rune from the other tone of the board is brighter along
-    its whole edge, and against it a line of contrast 88 stays under the strong threshold of 80."""
+    the one with the fewest weak pixels (weak_pixels: the count by which turn.edge_line_ok selects its exemplar). Its pictures are the gallery for `judge`, with the edge form
+    EDGE and the MASK of rule a. So a cell that passes also passes the pixel tests that rule a asks on such a board with the clean runes of the user as its gallery. A farther
+    rune does not count, because it can hide a mark: a clean rune from the other tone of the board is brighter along its whole edge, and against it a line of contrast 88 stays
+    under the strong threshold of 80."""
     mine = [pictures for base, pictures in runes or () if str(base).lower() == str(colour).lower() and len(pictures)]
     if not mine:
         return judge(cell, colour, state, [], shown=shown)
     if cell is None or getattr(cell, 'shape', None) != (90, 90, 3) or cell.dtype != np.uint8:
         return False, f'{NAME}: {shown} cannot be read'
     pictures = min(mine, key=lambda pictures: min(weak_pixels(cell, picture, bottom, mask) for picture in pictures))
-    fine, why = False, ''
-    for picture in pictures:
-        fine, why = judge(cell, colour, state, [(colour, picture)], bottom, mask, edge, shown, f'the nearest of {len(mine)} clean runes that the user confirmed')
-        if fine:
-            break
-    return fine, why
+    return judge(cell, colour, state, [(colour, picture) for picture in pictures], bottom, mask, edge, shown, f'the nearest of {len(mine)} clean runes that the user confirmed')
 
 
 def question_cell(path, col, row):

@@ -20,6 +20,7 @@ ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / 'phone/tools'))
 import marks
 import special_cells
+from test_wo89_position import P01, empty_store, fill_store
 
 
 def main_shots():
@@ -81,13 +82,11 @@ class Bloodbath(unittest.TestCase):
                 self.assertNotIn('血浴地型', str(refusal))
 
 
-@unittest.skipIf(B is None or not (B / 'drag-gate-1797320399235565500.raw').is_file() or not (SHOTS.parent / 'datasets' / 'review' / 'labels.csv').is_file(),
-                 'the recordings of 2026-12-15 and the review store are not on this machine')
+@unittest.skipIf(B is None or not (B / 'drag-gate-1797320399235565500.raw').is_file() or not P01.is_file(), 'the recordings of 2026-12-12 and 2026-12-15 are not on this machine')
 class ReaderStopped(unittest.TestCase):
     def test_the_dim_capture_is_read_now_where_it_used_to_stop_the_reader(self):
-        review = SHOTS.parent / 'datasets' / 'review'
         old = os.environ.get('TOS_CELLS_DATA')
-        os.environ['TOS_CELLS_DATA'] = str(review.parent / 'cells')
+        os.environ['TOS_CELLS_DATA'] = str(SHOTS.parent / 'datasets' / 'cells')
         real = special_cells._REAL_INSPECT
         patched = special_cells.inspect
         special_cells.inspect = lambda frame, timeout=120, detail=False: real(frame, timeout=max(timeout, 120), detail=detail)
@@ -96,6 +95,8 @@ class ReaderStopped(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 ref = Path(tmp) / 'ref.raw'
                 ref.write_bytes(cv2.cvtColor(raw_frame(B / 'cd90b.ref.raw'), cv2.COLOR_BGR2RGB).tobytes())
+                review = empty_store(tmp)
+                fill_store(review, P01)
                 pre = special_cells.PreTouch(ref, review=review, inspector=special_cells.inspect, badger=special_cells.badges_of, plan_text=text)
                 pre.preflight()
                 # Work order 93 (item 5): the reader sees both bracket cells on this dim capture now (phone/puzzle-outline.js dim rule), so it no longer stops with

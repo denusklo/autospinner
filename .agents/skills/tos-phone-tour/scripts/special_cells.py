@@ -434,7 +434,7 @@ class PreTouch:
         self.badger = badger if badger is not None else (badges_of if inspector is _REAL_INSPECT else (lambda frame: _no_badges()))
         self.badge_cells = None     # (accepted, refused) cells of the first capture of this gate: they must not change
         self.badge_last = None
-        self.go_end_cells = set()   # work order 89: the GO cell and the cells around the END mark seen in any capture of this gate (kept out of the badge comparison)
+        self.go_end_cells = set()   # work order 89: the GO cell and the END cell seen in any capture of this gate, never their neighbours (kept out of the badge comparison)
         self.shocked = tuple(tuple(c) for c in shocked)   # work order 89: the cells that the plan names as shocked (電擊); each must look shocked, the route enters none
         # Work order 96 (item 1): extra captures (one after the other, `drag.py --shocked-series`) of the same board. A named cell that passes the picture test on at least half of them (and two)
         # is proven shocked although a single capture may hide the lightning or the wash; it still may not be entered and the other checks of _shocked stay.
@@ -688,8 +688,9 @@ class PreTouch:
         seen_now = ({c: v for c, v in raw_now[0].items() if outside(c)}, {c for c in raw_now[1] if outside(c)})
         first = ({c: v for c, v in self.badge_cells[0].items() if outside(c)}, {c for c in self.badge_cells[1] if outside(c)})
         stopped = _ABORTS.get(_frame_key(frame))
-        if stopped == 'puzzle_outline_uncertain' and not badges.accepted and not badges.refused and not unsure and (self.position_cells or (earlier is not None and earlier[0])):
+        if stopped and not badges.accepted and not badges.refused and not unsure and (self.position_cells or (earlier is not None and earlier[0])):
             # review 89 round 2 (M1): this holds for the REFERENCE capture too (nothing was compared with it, so the old test did not see it): no cell was read, the badge rule looked at nothing
+            # round 3 (L1): a sure outline (ABORT=puzzle_outline) reads no cell either
             raise Refused(f'The cell reader stopped on this capture (ABORT={stopped}: a puzzle outline on the board, or the dim end of a pulsing bracket or glow that looks like one); '
                           'no cell was read, so the badge cells cannot be judged. No touch. Capture again; if it stops again the state is a puzzle outline on a badge board: HAND.')
         if first != seen_now:

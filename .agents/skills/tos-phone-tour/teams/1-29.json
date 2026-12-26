@@ -289,7 +289,7 @@
     "note": "one confirm"
    },
    "answers": [
-    "W6 of 地獄級: ATK x3 and a sleep turn; first and only use"
+    "W6 of 地獄級: ATK x3 for 2 turns; in these turns the team RCV is 0 (card text: no heal); the sleep turn of the card text was not seen; first and only use"
    ],
    "never_cast_live": false,
    "note": "Phone-proven m98 (地獄級 W6). After the cast SLv 2: CD 16."
@@ -506,7 +506,7 @@
     ],
     "fails_under": [],
     "does_not_remove": [],
-    "note": "Used once per run on 地獄級 W6. The sleep turn of the card text was NOT seen: W6 did not attack after m98 and no sleep icon was visible (reason unknown).",
+    "note": "Used once per run on 地獄級 W6. The sleep turn of the card text was NOT seen: W6 did not attack after m98 and no sleep icon was visible (reason unknown). Card text, not tested on the phone: the team RCV is 0 for the same 2 turns, so Hearts heal nothing.",
     "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
    },
    {

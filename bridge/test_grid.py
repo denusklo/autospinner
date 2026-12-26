@@ -4,6 +4,7 @@ The boards are fixtures of the tools with the measured picture of the grid laid 
   Preview    a grid board plans, says its two lines, and another picture of the pulse gets the GO; auto-wave holds it (first live kind `grid`)
   Live       a live picture of another board, without the grid, with a new mark or with two runes that changed places gets none
   Look       work order 166: the user said that the grid is there and a picture does not show it: one more look before the plan, one more live picture before the plan is closed
+  Glowing    work order 166: an enhanced rune with a Pandora skull, which the reader flags (`Heart+`): a path and a GO, with and without the grid
   Marked     a real mark under the grid stops the plan
   Recorded   the owner's two boards of 2026-12-26, the board of 2026-12-16 and one of 2026-12-01 as they were recorded: a path, and a GO for another picture of the same board (they skip without the
              recordings)
@@ -24,6 +25,7 @@ import numpy as np  # noqa: E402
 import seam  # noqa: E402
 import spin_one  # noqa: E402
 import make_wo164_grid as made  # noqa: E402
+import make_wo166_fixtures as made166  # noqa: E402
 import turn  # noqa: E402
 
 grid = spin_one.grid_board
@@ -171,6 +173,32 @@ class Look(Grid):
         plan = self.planned(0.1)   # the grid was seen, and the user did not say it: as before this order
         answer = self.app.confirm(plan['plan'], lambda: picture(None))
         self.assertEqual((answer['refused']['code'], answer['refused']['again']), ('board_changed', 'new_plan'), answer)
+
+
+class Glowing(Grid):
+    """The crops are from the battle of 2026-12-26 (make_wo166_fixtures.py): at 0,0 an enhanced Heart with a skull, for which each plan ended with `ABORT=unknown-or-special 0,0:Heart+`."""
+    def board(self, name, x, y):
+        names = [row[0] for row in made166.SKULLS]
+        strip = cv2.imread(str(FIX / 'wo166' / 'skull-runes.png'))
+        return put(tb.PLAIN, x, y, strip[:, 90 * names.index(name):90 * names.index(name) + 90])
+
+    def test_a_path_and_a_go(self):
+        for name, letter, at in (('heart', 'h', (0, 0)), ('water', 'w', (0, 2)), ('fire', 'f', (0, 3)), ('wood', 'g', (4, 1))):
+            for first, live in ((None, None), (0.1, 1.7)) if name == 'heart' else ((None, None),):
+                with self.subTest(name, phase=first):
+                    board = self.board(name, *at)
+                    plan = self.planned(first, board=board)
+                    self.assertIn('plan', plan, plan)
+                    self.assertEqual(plan['board'][at[1]][at[0]], letter)
+                    self.assertRegex(self.log(), rf'cell {at[0]},{at[1]} \w+: accepted by rule e \(a Pandora skull on an enhanced rune')
+                    self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(live, board) if first is not None else tb.again(picture(None, board)))['go'])
+
+    def test_a_skull_rune_with_another_mark_gets_none(self):
+        for name in ('glass shield', 'ice', 'weathered Light', 'lock glow'):
+            with self.subTest(name):
+                plan = self.planned(None, board=self.board(name, 0, 0))
+                self.assertIn('refused', plan, plan)
+                self.assertIn('0,0', plan['refused']['text'])
 
 
 class Marked(Grid):

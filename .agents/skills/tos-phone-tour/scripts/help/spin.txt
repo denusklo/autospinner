@@ -129,7 +129,7 @@ is judged by the first batch; without a combo option, and with `--total-combos m
 `--first-combos` and `--l-groups` stay as typed. `--overlay grid` says that the enemy text names the grid although the picture does not show it (`The PC sees no green grid on this board.`): the same rule, an
 ordinary picture. Stops: `grid_unreadable` (it fades in or out, or something else lies over the board: capture again), `grid_cell_unread` (a rune is not read by hue and symbol; the cells are named),
 `grid_with_mark` (a GO tag, a sign, ice, a glass shield, a shock ... under the grid: no such board was recorded, HAND), `grid_first_batch` (two combo rules that cannot both hold). A Pandora skull, an
-enhanced rune and an eye badge play as their colour.
+enhanced rune and an eye badge play as their colour, also a skull ON an enhanced rune (work order 166: the reader says `Heart+`; the part that the skull leaves free must be the saved enhanced rune).
 The grid is seen at every phase of its pulse, 135 pictures of the battle of 2026-12-26 (work order 166). A typed plan with `drag.py --overlay grid` keeps its own, stricter rules (`drag.py --help`).
 
 OUTLINE OF A SHAPE SHIELD THAT THE TEAM IGNORES (work order 90)

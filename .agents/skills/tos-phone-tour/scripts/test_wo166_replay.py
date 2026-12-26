@@ -1,6 +1,7 @@
 """Work order 166 (issue #145): the recorded pictures of the first live battle under the green grid 結界地型 (2026-12-26, 15:43 to 16:12): 36 pictures of the recorder of ten boards over the whole pulse of the grid
 (make_wo164_grid.BATTLE; the letters were compared by eye with each picture). Read only in the main folder; every test skips without the recordings (the core tests are test_wo166_grid_skull.py). No device.
 """
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -10,14 +11,18 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import drag
 import grid_board
 import make_wo164_grid as made
 import marks
+import special_cells
 import spin_one
 import turn
 
 HERE_ARE = made.SHOTS is not None and all((made.SHOTS / name).is_file() for _, _, names in made.BATTLE.values() for name in names)
+MODEL = Path(os.environ.get('TOS_CELLS_DATA') or HERE.parents[3] / 'phone' / 'datasets' / 'cells')
 SKULLS = {'A': {(0, 0), (5, 0)}, 'B': {(0, 0), (5, 0)}, 'C': {(5, 0), (0, 4)}, 'D': {(0, 0), (5, 0)}, 'E': {(5, 0), (0, 3)}, 'F': {(5, 3)}, 'G': {(0, 2)}, 'H': {(0, 2)}, 'I': {(0, 3)}, 'J': {(5, 0), (0, 3)}}   # by eye
+GLOWING = {'D': (0, 0), 'H': (0, 2), 'I': (0, 3)}   # an enhanced rune with a skull: the planning side refused each picture of these boards
 NOT_THE_GRID = ('gods-night/b/m39.ref.png', 'commander/look-20261226/3-dialog.png', 'commander/look-20261226/4-title1.png', 'commander/look-20261226/5-title2.png')   # the green beam of 連環光牢, and dialogs over the grid
 _kept = {}
 
@@ -56,6 +61,23 @@ class Battle(unittest.TestCase):
             if (made.SHOTS / name).is_file():
                 with self.subTest(name):
                     self.assertNotIn('grid', marks.find_overlays(picture(name)))
+
+    @unittest.skipUnless((MODEL / 'models/ACTIVE').is_file() or (MODEL / 'model.npz').is_file(), 'no cell model (set TOS_CELLS_DATA): the boards have enhanced runes without a skull')
+    def test_each_board_is_an_ordinary_board_with_its_skulls(self):
+        gallery = turn.atlas()
+        for board, (_, _, files) in made.BATTLE.items():
+            raw = picture(files[-1])
+            with self.subTest(board):
+                clean, grid = spin_one.take_grid(raw)
+                dead = spin_one.skulls_of(raw)
+                flagged = {(x, y) for x, y, _ in special_cells.inspect(clean) or []}
+                given = turn.skull_marks(clean, dead)[0]
+                self.assertEqual(given, {(0, 0): 'h'} if board == 'D' else {})   # `Heart+`: only this one is flagged
+                self.assertEqual(flagged & dead, set(given))
+                notes = turn.ordinary(drag.board(clean), names(board), gallery, dead=dead)
+                spin_one.grid_cells(grid, clean, raw, names(board), notes)
+                glows = [note for note in notes if 'a Pandora skull on an enhanced rune' in note]
+                self.assertEqual([note[5:8] for note in glows], ['%d,%d' % GLOWING[board]] if board in GLOWING else [])
 
     def test_every_two_pictures_of_one_board(self):
         most, pairs = 0, 0

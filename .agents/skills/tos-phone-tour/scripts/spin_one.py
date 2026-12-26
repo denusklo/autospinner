@@ -534,6 +534,9 @@ def _run(folder, name, flags):
         # Work order 52: an enhanced rune that the one-frame reader calls X^ (confirmed by turn.enhanced_marks) is passed as
         # its base colour; a real shock or any other special cell is not, and the solver stops as before.
         enhanced, enhanced_lines = turn.enhanced_marks(frame)
+        dead = skulls_of(raw)
+        glowing, glow_lines = turn.skull_marks(frame, dead)   # work order 166: an enhanced rune with a Pandora skull that the reader flags (`Heart+`)
+        enhanced, enhanced_lines = {**glowing, **enhanced}, enhanced_lines + glow_lines
         frozen, frozen_lines = turn.frozen_marks(frame)   # work order 73: frozen runes (look + the user's answer) go to the solver as `w#`
         shielded, shield_lines = turn.shield_marks(frame)   # work order 74: glass-shield runes (look + the user's answer) go to the solver as `d@`
         grid_alone(grid, frozen_runes=frozen, shielded_runes=shielded, a_shape_outline=outline)
@@ -615,7 +618,7 @@ def _run(folder, name, flags):
     turn.sticky_plan_check(sticky, labels, path)   # work order 127: the second guard behind --stop-cell and --no-end-cell
     before = drag.board(frame)
     accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **sticky, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
-                             spill=turn.spill_of(route_marked['marked']), dead=skulls_of(raw))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
+                             spill=turn.spill_of(route_marked['marked']), dead=dead)   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
     grid_rule = grid_cells(grid, frame, raw, labels, accepted) if grid else None
     if grid:
         accepted = [f'GRID {grid_board.TEXT}: taken out of the picture (phase {grid.phase:.2f}, it explains {grid.share:.0%} of the wood between the runes); all 30 cells read by hue and symbol as the plan has them'] + accepted

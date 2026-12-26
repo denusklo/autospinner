@@ -1,20 +1,26 @@
 """Work order 166 (issue #145): what the first live battle under the green grid 結界地型 showed, without a recording. The boards are the fixtures of the tools (450x540, no HUD) with the grid laid over them by
-grid_board.lay. No device. The recorded battle itself is in test_wo166_replay.py, the way through the service in bridge/test_grid.py.
+grid_board.lay; the runes with a skull are real crops of 90x90 pixels (make_wo166_fixtures.py). No device. The recorded battle itself is in test_wo166_replay.py, the way through the service in bridge/test_grid.py.
 
   Pulse    the grid is seen at every phase of its pulse (-0.73 to 1.82 in the battle), also where it is as bright as a green beam; the beam is no grid; a moved rune is refused at every phase
+  Skull    rule e of turn.ordinary: a rune with a Pandora skull plays as its colour when the rest of the rune is a saved plain or enhanced one, with or without an eye badge; a skull rune with another
+           mark (a shield, ice, a shock, a sign, a lock, thorn, the weathered look, a dark screen) stops, recorded or painted; what the solver gets for a glowing rune that the reader flags
 """
+from functools import lru_cache
 from hashlib import sha256
+import inspect
 from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
 
+import cv2
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import drag
 import grid_board
+import make_wo166_fixtures as made
 import marks
 import special_cells
 import spin_one
@@ -23,11 +29,17 @@ import turn
 from turn import Stop
 
 sys.path.insert(0, str(HERE.parents[3] / 'phone' / 'tools'))
+import state_kinds  # noqa: E402
+
 import scratch  # noqa: E402
 setUpModule, tearDownModule = scratch.module_fixtures()
 
-GALLERY = core.GALLERY
+GALLERY, NAME = core.GALLERY, turn.NAMES
 PHASES = [round(-0.75 + 0.2 * n, 2) for n in range(14)]   # -0.75 to 1.85: a little more than the recorded pulse
+RUNES = dict(zip((name for name, *_ in made.SKULLS), np.hsplit(cv2.imread(str(HERE / 'fixtures' / 'wo166' / 'skull-runes.png')), len(made.SKULLS))))
+LETTER = {name: letter for name, letter, *_ in made.SKULLS}
+PLAYS = [name for name, _, look, *_ in made.SKULLS if look in ('enhanced', 'badge')]
+OTHER_MARK = [name for name in RUNES if name not in PLAYS]
 _real, _read = special_cells.inspect, {}
 
 
@@ -49,6 +61,49 @@ def inspect_once(frame, timeout=10, detail=False):
 
 def frame(board):
     return turn.embed_board(board)   # the frame that turn.ordinary makes of a board: one reading for both
+
+
+def with_rune(board, at, crop):
+    shown = frame(board)
+    core.cell(shown, *at)[:] = crop
+    return shown
+
+
+@lru_cache(maxsize=1)
+def skull_layer():
+    """(keep, add): what a Pandora skull does to the rune under it, seen = rune * keep + add. From the six saved runes with a skull and the plain ones (turn.atlas): 18 equations for 4 numbers a pixel."""
+    plain, marked = GALLERY[:-6], GALLERY[-6:]
+    pairs = [(min((g for k, g in plain if k == name), key=lambda g: int((turn.cell_difference(cell, g)[:40, :40] > 24).sum())), cell) for name, cell in marked]
+    rune, seen = (np.stack([p[i] for p in pairs]).astype(float) for i in (0, 1))
+    middle, middle_seen = rune.mean(0), seen.mean(0)
+    keep = np.clip(((rune - middle) * (seen - middle_seen)).sum((0, 3)) / np.maximum(((rune - middle) ** 2).sum((0, 3)), 1), 0, 1)[..., None]
+    return keep, middle_seen - middle * keep
+
+
+def with_skull(crop):
+    keep, add = skull_layer()
+    return np.clip(crop * keep + add, 0, 255).round().astype(np.uint8)
+
+
+def taken(shown, letters, at, among='wfgldh'):
+    """The letters (of AMONG) with which the planning side takes the rune at the cell AT of SHOWN (a frame), as spin_one._run goes: what the reader flags goes to the solver as a mark or the solver
+    stops, and then turn.ordinary judges the solver's letters. '' = it stops."""
+    dead, i, out, where = spin_one.skulls_of(shown), at[1] * 6 + at[0], '', f'{at[0]},{at[1]}'
+    try:
+        clean, _ = spin_one.take_grid(shown)
+    except Stop as stop:   # neither the hue nor the symbol reads the cell: it stops before the search
+        assert f': {where} (' in str(stop), stop
+        return ''
+    flags = {(x, y): label for x, y, label in special_cells.inspect(clean) or []}
+    given = {**turn.skull_marks(clean, dead)[0], **turn.enhanced_marks(clean)[0]}
+    for letter in among if at not in flags else given.get(at, ''):
+        try:
+            turn.ordinary(drag.board(clean), core.names(letters[:i] + letter + letters[i + 1:]), GALLERY, dead=dead)
+        except Stop as stop:
+            assert where in str(stop), stop
+        else:
+            out += letter
+    return out
 
 
 class Once(unittest.TestCase):
@@ -137,6 +192,135 @@ class Pulse(Once):
                     said = grid_board.check(first, grid_board.lay(moved, live)) or ''
                     self.assertRegex(said, 'pixels changed by more than the pulse', (name, planning, live, a, b))
                     self.assertGreater(int(said.split()[0]), 2000, (name, planning, live, a, b))
+
+
+class Skull(Once):
+    def test_the_layer_of_the_skull_is_the_one_of_the_game(self):
+        """The painted cases below stand on it: laid over the saved plain and enhanced runes it gives the saved and the recorded runes with a skull."""
+        keep, add = skull_layer()
+        for name, cell in GALLERY[-6:]:
+            best = min(turn.cell_strong_stats(with_skull(g), cell) for k, g in GALLERY[:-6] if k == name)
+            self.assertLessEqual(best[0], 45, (name, best))
+        enhanced = dict(turn.enhanced_atlas())
+        self.assertTrue(turn.within_limits(turn.cell_strong_stats(with_skull(enhanced['Wood']), RUNES['wood'])))   # (the three others lie under the grid that was taken out: the skull lies above it)
+
+    def test_the_mask_covers_the_skull_and_nothing_else(self):
+        mask, (keep, add) = turn.skull_mask(), skull_layer()
+        self.assertTrue(0.38 < mask.mean() < 0.48, mask.mean())
+        self.assertFalse(mask[:45, :45].any())   # the upper left quarter shows the rune
+        opaque = (keep[..., 0] < 0.5) & (np.abs(add).max(axis=2) > 40)
+        self.assertGreater(float(mask[opaque].mean()), 0.97)
+
+    def test_the_saved_enhanced_runes_are_the_six_colours(self):
+        saved = turn.enhanced_atlas()
+        self.assertEqual([name for name, _ in saved], [NAME[c] for c in 'wfgldh'])
+        for name, cell in saved:
+            shown = with_rune(core.BOARDS['plain'][0], (2, 2), cell)
+            self.assertIn(name, (grid_board.overlay_read.marks.read_cell(shown, 2, 2)[0], grid_board.overlay_read.read_cell(shown, 2, 2).letter and NAME[grid_board.overlay_read.read_cell(shown, 2, 2).letter]))
+            others = [turn.cell_strong_stats(cell, g, mask=turn.skull_mask())[0] for k, g in [*saved, *GALLERY[:-6]] if not (k == name and g is cell) and not np.array_equal(g, cell)]
+            self.assertGreater(min(others), 100, name)   # another colour, and the plain rune of the same colour, is far from it: also in the part that a skull leaves free
+
+    def test_the_recorded_runes_with_a_skull(self):
+        """At a corner, in the middle and in the bottom row; without the grid and under it, where the skull lies above the grid."""
+        board, letters = core.BOARDS['one']
+        for name in RUNES:
+            for at, phase in (((0, 0), None), ((3, 2), 1.8), *([((5, 4), None)] if name in PLAYS else ())):
+                shown = with_rune(board, at, RUNES[name])
+                if phase is not None:
+                    hazed = grid_board.lay(shown, phase)
+                    core.cell(hazed, *at)[turn.skull_mask()] = RUNES[name][turn.skull_mask()]
+                    shown = hazed
+                with self.subTest(name, at=at, phase=phase):
+                    if name in PLAYS:
+                        self.assertIn(at, spin_one.skulls_of(shown))
+                    self.assertEqual(taken(shown, letters, at, 'wfgldh' if phase is None else LETTER[name]), LETTER[name] if name in PLAYS else '')   # under the grid: its own colour only (30 cells to compare each time)
+
+    def test_a_skull_over_every_enhanced_rune(self):
+        """Light, Dark and Wood too: the battle showed Heart, Water and Fire, an older recording Wood. Light and Dark with a skull were never recorded: painted only."""
+        board, letters = core.BOARDS['two']
+        for name, cell in turn.enhanced_atlas():
+            shown = with_rune(board, (1, 3), with_skull(cell))
+            with self.subTest(name):
+                self.assertEqual(taken(shown, letters, (1, 3)), turn.LETTER[name])
+
+    def test_a_skull_rune_with_another_mark_stops(self):
+        """The marks of the core tests (a shield, ice, a shock, a sign, a sticky glow) under a painted skull. No recording has a shock, a sign or a sticky glow with a skull."""
+        board, letters = core.BOARDS['two']
+        for mark, (crop, _) in core.MARKS.items():
+            for at in ((2, 1), (4, 4)):
+                with self.subTest(mark, at=at):
+                    self.assertEqual(taken(with_rune(board, at, with_skull(crop)), letters, at), '')
+        rim = state_kinds.rim_template()[1]   # and the rim of a real glass shield on each enhanced rune
+        for name, cell in turn.enhanced_atlas():
+            glass = cell.copy()
+            glass[rim] = core.MARKS['glass shield'][0][rim]
+            with self.subTest('a shield on an enhanced rune', name=name):
+                self.assertEqual(taken(with_rune(board, (2, 1), with_skull(glass)), letters, (2, 1)), '')
+
+    def test_each_mark_on_each_enhanced_rune_with_a_skull(self):
+        """Rule e itself, whatever the reader says: the pixels that a mark changes, on each of the six enhanced runes under a painted skull. The marks are those of the core tests (without a skull) and the
+        recorded ones with a skull (weathered, a lock glow, thorn ...), of which the part counts that the skull leaves free."""
+        board, plain, enhanced, free, least = core.BOARDS['two'][0], GALLERY[:-6], turn.enhanced_atlas(), ~turn.skull_mask(), 10 ** 9
+        marks_ = [(mark, crop, np.ones((90, 90), bool), 'wfgldh') for mark, (crop, _) in core.MARKS.items()] + [(name, RUNES[name], free, LETTER[name]) for name in OTHER_MARK]
+        for mark, crop, where, letters in marks_:
+            changed = min(((turn.cell_difference(crop, cell) > 24) & where for name, cell in [*plain, *enhanced] if turn.LETTER[name] in letters), key=lambda diff: int(diff.sum()))
+            for name, cell in enhanced:
+                marked = with_skull(cell)
+                marked[changed] = with_skull(crop)[changed] if where is not free else crop[changed]
+                shown = with_rune(board, (2, 1), marked)
+                strong = min(turn.cell_strong_stats(marked, saved, mask=turn.skull_mask())[0] for colour, saved in enhanced if colour == name)
+                least = min(least, strong)
+                for flag in (None, name + '+', name + '^'):
+                    with self.subTest(mark, name=name, flag=flag, strong=strong):
+                        self.assertIsNone(turn.skull_rule(shown, (2, 1), name, marked, GALLERY, special_cells._no_badges(), flag))
+        self.assertGreater(least, 200)   # 283: the weathered look on a Fire (the limit of rule a is 45 strong pixels)
+
+    def test_a_mark_that_no_reader_names_on_an_eye_badge_rune_with_a_skull(self):
+        """Review 164, L1: the white burst of a recorded weathered rune on the free part of a rune with an eye badge AND a skull. No reader flags it; the picture of the rest stops it."""
+        board, letters = core.BOARDS['one']
+        weathered, plain = RUNES['weathered Light'], next(g for k, g in GALLERY[-1:])
+        burst = (turn.cell_difference(weathered, plain) > 40) & ~turn.skull_mask()
+        self.assertGreater(int(burst.sum()), 300)
+        for name in ('badge on an enhanced Water', 'badge on a plain Dark'):
+            clean = with_rune(board, (0, 0), RUNES[name])
+            self.assertEqual(taken(clean, letters, (0, 0)), LETTER[name])
+            cell = RUNES[name].copy()
+            cell[burst] = weathered[burst]
+            with self.subTest(name):
+                self.assertEqual(taken(with_rune(board, (0, 0), cell), letters, (0, 0)), '')
+
+    def test_what_goes_to_the_solver(self):
+        """Only a rune with a skull that the reader flags because it glows (Heart+); a rune that the reader names by itself stays its reading, and a cell without a skull is not looked at."""
+        board, letters = core.BOARDS['one']
+        shown = with_rune(board, (0, 0), RUNES['heart'])
+        core.cell(shown, 4, 2)[:] = RUNES['water']
+        self.assertEqual(special_cells.inspect(shown), [(0, 0, 'Heart+')])
+        out, lines = turn.skull_marks(shown, {(0, 0), (4, 2)})
+        self.assertEqual(out, {(0, 0): 'h'})
+        self.assertRegex(lines[0], r'^cell 0,0: read as Heart\+, passed to the solver as Heart \(rule e: a Pandora skull on an enhanced rune: .*the reader flag Heart\+ is its glow')
+        self.assertEqual(turn.skull_marks(shown, set()), ({}, []))   # nobody saw a skull: the solver stops as before
+        self.assertEqual(turn.skull_marks(with_rune(board, (0, 0), RUNES['glass shield']), {(0, 0)}), ({}, []))
+        i = 4 + 2 * 6
+        names = core.names('h' + letters[1:i] + 'w' + letters[i + 1:])
+        notes = turn.ordinary(drag.board(shown), names, GALLERY, dead={(0, 0), (4, 2)})
+        self.assertEqual([line.partition(':')[0] for line in notes if 'rule e' in line], ['cell 0,0 Heart', 'cell 4,2 Water'])
+        with self.assertRaisesRegex(Stop, 'unknown_or_special_cell:0,0'):
+            turn.ordinary(drag.board(shown), names, GALLERY)
+
+    def test_a_flag_that_a_glow_does_not_make(self):
+        """The same picture with another flag of the reader: rule e does not take it, whatever the rest looks like."""
+        shown = with_rune(core.BOARDS['one'][0], (0, 0), RUNES['heart'])
+        rule = lambda flag: turn.skull_rule(shown, (0, 0), 'Heart', core.cell(shown, 0, 0).copy(), GALLERY, special_cells._no_badges(), flag)   # noqa: E731
+        for flag in (None, 'Heart+', 'Water^'):
+            self.assertIn('enhanced', rule(flag), flag)
+        for flag in ('Heart*', 'Heart#', 'Heart%', 'Heart$', 'Heart&', 'Heart!', 'Heart~', 'Heart+&', 'Heart*+', 'Hurricane', 'Badge?Heart/Fire', 'Fog', ''):
+            self.assertIsNone(rule(flag), flag)
+
+    def test_the_caller_of_the_run(self):
+        """spin_one._run looks for the skulls on the capture as it came and gives the glowing ones to the solver together with the enhanced runes."""
+        source = inspect.getsource(spin_one._run)
+        self.assertRegex(source, r'dead = skulls_of\(raw\)\n\s+glowing, glow_lines = turn\.skull_marks\(frame, dead\)')
+        self.assertRegex(source, r'\{\*\*glowing, \*\*enhanced\}')
 
 
 if __name__ == '__main__':

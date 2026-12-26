@@ -41,7 +41,7 @@ def kinds(call, options, log):
     found = {
         'no_entry_sign': '--no-solvable' in names,
         'lock_glow': bool(names & {'--avoid-clear', '--avoid-clear-penalty'}),
-        'sticky': bool({tuple(c) for c in call.get('animated') or ()} - shocked - {tuple(c) for c in call.get('owner_cells') or ()}),
+        'sticky': bool({tuple(c) for c in call.get('animated') or ()} - shocked),
         'glass_under_go_end': bool(shields and ends & set(shields[1].split())),
         'shocked_series': bool(call.get('shocked_series')),
         'shocked_cell': bool(shocked) and not call.get('shocked_series'),

@@ -3,6 +3,7 @@ pane"; the parts without a service are in test_board_pane.py. No recordings, no 
 temporary folder, and the planner, the reader, the cell check and the gate are the real ones."""
 import ast
 import contextlib
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -97,6 +98,19 @@ def cell(at, base, touch=True):
     return dict(cell=at, base=base, touch=touch)
 
 
+class Pool(tb.nodepool.Pool):
+    """The node processes of the service. The same search for the same picture is asked once: a fixed number of states gives the same path each time, and these tests plan a few boards again and again."""
+    SEARCHES = {}
+
+    def _once(self, cmd, data, timeout, take):
+        key = sha256(data).digest()
+        if not take:
+            return super()._once(cmd, data, timeout, take)
+        if key not in self.SEARCHES:
+            self.SEARCHES[key] = super()._once(cmd, data, timeout, take)
+        return self.SEARCHES[key]
+
+
 class Pane(tb.Http):
     """A service that writes its records into a made-up store. The enhanced rune of GLOW stays a glow that the tools cannot name."""
     @classmethod
@@ -106,6 +120,9 @@ class Pane(tb.Http):
         cls.stack.enter_context(stand_in())
         super().setUpClass()
         cls.service.bridge.speeds['full'] = (('--search-ms=0', '--search-states=5000'), None)   # what a path is worth is no matter here
+        cls.service.bridge.seam.pool.close()
+        cls.service.bridge.seam.pool = Pool()
+        cls.stack.enter_context(patch.object(tb.nodepool, 'MEMORY', 40))
         cls.review = te.store(Path(cls.tmp.name) / 'answers')
         cls.stack.enter_context(editor_table.answers_from(cls.review.parent))
         cls.stack.enter_context(patch.object(enhanced, 'resolve', lambda *a, **kw: {}))
@@ -342,8 +359,8 @@ class Cells(Pane):
 
     def test_the_kind_is_held_until_a_live_proof(self):
         self.assertEqual(first_live.HELD['owner_cells'][1], 'runes that you set')
-        self.assertEqual(first_live.kinds(dict(owner_cells={(1, 1): ('w', False)}, animated=((1, 1),)), [], ''), ['owner_cells'])   # a cell that is not touched is no sticky rune
-        self.assertEqual(first_live.kinds(dict(owner_cells={(1, 1): ('w', False)}, animated=((1, 1), (2, 2))), [], ''), ['sticky', 'owner_cells'])
+        self.assertEqual(first_live.kinds(dict(owner_cells={(1, 1): ('w', False)}), [], ''), ['owner_cells'])
+        self.assertEqual(first_live.kinds(dict(owner_cells={(1, 1): ('w', False)}, animated=((2, 2),)), [], ''), ['sticky', 'owner_cells'])   # beside another kind
         self.assertEqual(first_live.kinds(dict(owner_cells=None), [], ''), [])
 
 

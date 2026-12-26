@@ -297,6 +297,8 @@ class Bridge:
         def write():
             for cell, letter, why in board_pane.write(self.records, s.folder.name, frame_id, p['frame'], new):
                 self._log(s, f'{p["name"]} | app record | {board_pane.text_of(cell)} {letter} | ' + (f'the store did not take it: {why}' if why else 'stored: it waits for the confirm on the PC'))
+            for review, serial in list(self.seam.answers.known):   # the store has changed: its answers are read again now, while the move runs on the phone, and not inside the next plan (1 to 5 s)
+                self.seam.answers.KnownStates(review, serial=serial)
         self.later.append((s, write))
 
     def _do_later(self):

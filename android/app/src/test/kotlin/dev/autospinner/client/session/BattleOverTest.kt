@@ -128,7 +128,8 @@ class BattleOverTest {
         // wave was alive.
         val both = over("never: Fire", open = true).replace("\"wave\": \"same\"", "\"wave\": \"changed\"").also { check("\"changed\"" in it) }
         val rig = script("session/start" to START, ruledFire(), "plan" to path("never: Fire"), "ticket" to TICKET, "confirm" to GO_ON, "result" to both, "session/stop" to "{}") { run(start, *setFire, plan, go) }
-        assertEquals(listOf(Phase.OVER, null, false), rig.last.let { listOf(it.phase, it.rules, it.look) })
+        assertEquals(listOf(Phase.OVER, null, false, "The battle is over"), rig.last.let { listOf(it.phase, it.rules, it.look, it.text) })
+        assertEquals("the bar", "W1 | The battle is over. New battle: tap Strategy or Next wave.", rig.bar(rig.last).status)
         // a Stop while the app watched, and a touch that is not sure, change nothing: the battle is over
         val stopped = script("session/start" to START, "plan" to path(), "ticket" to TICKET, "confirm" to GO_ON, "result" to over("plain"), "session/stop" to "{}") {
             onView = { if (it.phase == Phase.WATCHING) assertTrue(turns.tap(Tap.Stop)) }
@@ -318,7 +319,8 @@ class BattleOverTest {
     @Test
     fun `Strategy while a result is still owed - the service judges the move first, and only the same wave opens the panel`() {
         val move = arrayOf("session/start" to START, "plan" to path(), "ticket" to TICKET, "confirm" to GO_ON, "result" to "!")
-        for ((said, phase) in listOf(changed("plain") to Phase.CHANGED, over("plain") to Phase.OVER, same("plain").replace("\"wave\": \"same\"", "\"wave\": \"unknown\"") to Phase.UNSURE)) {
+        val both = over("plain").replace("\"wave\": \"same\"", "\"wave\": \"changed\"").also { check("\"changed\"" in it) } // the late picture shows the board of the next battle
+        for ((said, phase) in listOf(changed("plain") to Phase.CHANGED, over("plain") to Phase.OVER, both to Phase.OVER, same("plain").replace("\"wave\": \"same\"", "\"wave\": \"unknown\"") to Phase.UNSURE)) {
             val rig = script(*move, "result" to said, "session/stop" to "{}") { run(start, plan, go, strategy, yes) }
             assertEquals("no wave step against the judgement", listOf(phase, 1), listOf(rig.last.phase, rig.plays.size))
         }

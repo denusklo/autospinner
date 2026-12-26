@@ -93,6 +93,7 @@ class Moves(base.Http):
         return answer
 
     def waits(self, answer, phone):
+        self.assertNotIn('refused', answer)   # the picture is judged
         self.assertEqual((answer['settled'], answer['again_ms'], answer['again']['code'], answer['again']['phone']), (False, 1050, 'board_moves', phone), answer)
         self.assertNotIn('battle_over', answer)
 
@@ -278,6 +279,7 @@ class TheOtherCalls(Moves):
                 answer = self.app.result(plan, base.again(after))
                 self.assertEqual((answer['wave'], answer['sub_wave'], 'battle_over' in answer), ('same', 'same', False), answer)
                 refused = self.app.plan(frame=answer['frame_ids'][-1])
+                self.assertNotIn('plan', refused)
                 self.assertEqual((refused['refused']['code'], refused['refused']['phone'], self.session.need_step.code, self.session.plan), ('battle_over', phone_texts.LATER['battle_over'], 'battle_over', None), refused)
                 self.assertEqual(self.app.plan(shot(60, other()))['refused']['code'], 'battle_over')
                 type(self).screen = {}
@@ -302,6 +304,9 @@ class Carried(base.Http):
         self.assertIn('another enemy than the last frame of this wave', self.session.rules_sign)
         self.assertEqual(self.app.rules(RULE)['rules_now'], dict(line='total 5+', open=False))   # the user looked at them
         self.assertEqual(self.app.plan(self.new())['rules_now'], dict(line='total 5+', open=False))   # and now they are for the enemy that stands there
+        self.assertEqual(self.app.plan(shot(100))['rules_now']['open'], True)
+        self.app.rules(RULE)   # said while the next enemy stands there already, before a picture of it came: they are for that one, and not to check again
+        self.assertEqual(self.app.plan(self.new())['rules_now'], dict(line='total 5+', open=False))
 
     def test_auto_wave_does_not_play_with_them(self):
         """The tap on Auto is the step `same`: the word of the user that it is still this wave. He can have said it in another stage."""
@@ -310,6 +315,7 @@ class Carried(base.Http):
         self.app.plan(shot(100))
         self.app.post('session/wave', dict(step='same', mode='auto-wave', icon_read='unknown'))
         answer = self.app.plan(self.new())
+        self.assertNotIn('plan', answer)
         self.assertEqual((answer['refused']['code'], answer['auto']['may_continue'], self.session.plan), ('rules_check', False, None), answer)
 
     def test_the_same_enemy_a_picture_that_is_not_clear_and_a_wave_without_such_a_rule_say_nothing(self):

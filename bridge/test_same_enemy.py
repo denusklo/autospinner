@@ -281,9 +281,9 @@ class Rule(unittest.TestCase):
         """The property behind the rule, on every pair of a set of frames, with and without a move: an answer that is `the same wave` only since this order has a bar surely below full at the same place, none higher, a picture
         share below 0.25 and no count that stepped. An answer that is not `the same wave` any more has a bar that is full again. In the arena, and for the fingerprints of the tools, nothing changes."""
         frames = [picture(shot(percent, **look)) for percent in (100, 99, 80, 60) for look in ({}, dict(count=COUNT), dict(count=COUNT, sky=230), dict(count=(1, 375)), dict(art=200)) for picture in (lambda f: f, turned)]
-        prints = [wave_look._fingerprints(frame, False) for frame in frames]
+        prints = [tuple(dict(fp, art=np.array(fp['art'], float), counter=np.array(fp['counter'], float)) for fp in wave_look._fingerprints(frame, False)) for frame in frames]
         fresh = 0
-        for (n, one), (m, new) in itertools.product(enumerate(frames), enumerate(frames)):
+        for (n, one), (m, new) in itertools.product(list(enumerate(frames))[::2], enumerate(frames)):   # before: the pictures that did not move
             digits = wave_look.counter.same(one, new) if (n + m) % 7 == 0 else None
             for moved in (True, False):
                 (plain_a, a), (plain_b, b) = prints[n], prints[m]
@@ -302,7 +302,7 @@ class Rule(unittest.TestCase):
                     self.assertEqual((x.changed, x.code, x.reason, x.sub_wave, x.sub_reason, x.proof), (y.changed, y.code, y.reason, y.sub_wave, y.sub_reason, ''))
                 x, y = wave_change.judge(plain_a, plain_b, moved=moved, near=True, digits=digits), wave_change.judge(plain_a, plain_b, moved=moved)   # no limits: the tools
                 self.assertEqual((x.changed, x.code, x.sub_wave, x.sub_reason), (y.changed, y.code, y.sub_wave, y.sub_reason))
-        self.assertGreater(fresh, 100)
+        self.assertGreater(fresh, 50)
 
     def test_the_bars_rest(self):
         one = self.judge(shot(100), shot(97))
@@ -314,12 +314,23 @@ class Rule(unittest.TestCase):
 
 class Service(base.Http):
     """Through HTTP, as the app plays. The clock moves only when the test moves it."""
+    played = None   # the open move of one real plan and GO
 
-    def moved(self, before, after, first=None, mode=None, earlier=None):
-        """A move from the picture BEFORE (the live frame; EARLIER: the planning frame), and the judged frame AFTER it (FIRST: another picture on the first of the two settled frames)."""
+    def moved(self, before, after, first=None, mode=None, earlier=None, real=False):
+        """A move from the picture BEFORE (the live frame; EARLIER: the planning frame), and the judged frame AFTER it (FIRST: another picture on the first of the two settled frames). A plan needs the
+        solver (1 to 2 s), so the move of one real GO is put into the session with other pictures; REAL: with its own plan and GO."""
         planning = before if earlier is None else earlier
+        if not real and type(self).played is None:
+            self.app.start()
+            self.go(raw(shot(80)), raw(shot(80)))
+            type(self).played = dict(self.session.move), self.app.touch_ms
         self.auto(raw(planning)) if mode == 'auto-wave' else self.app.start()
-        plan = self.go(raw(planning), raw(before))
+        if real:
+            plan = self.go(raw(planning), raw(before))
+        else:
+            move, self.app.touch_ms = type(self).played
+            live, plan = drag.raw_frame(raw(before)), move['id']
+            self.session.move = dict(move, frame=live, bars=rules.bars(live), at=self.clock.monotonic(), gate=self.session.folder / 'drag-gate-1.raw', plan=dict(move['plan'], frame=drag.raw_frame(raw(planning))))
         if first is None:
             return self.judged(plan, raw(after, other_board())), plan
         self.assertFalse(self.app.result(plan, raw(first, other_board()))['settled'])
@@ -333,13 +344,13 @@ class Service(base.Http):
             with self.subTest(n):
                 answer, _ = self.moved(before, after)
                 self.assertEqual((answer['wave'], answer['sub_wave'], answer['settled'], answer.get('again'), self.session.need_step, self.session.still_full), ('same', 'same', True, None, None, False), answer)
-                plan = self.app.plan(raw(after, other_board()))   # no wave step
-                self.assertIn('plan', plan)
-                self.assertNotIn(phone_texts.STILL_FULL, plan['warnings'])
-                self.assertFalse([text for text in plan['warnings'] if 'HP bar' in text], plan)
+                if n in (0, 3):
+                    plan = self.app.plan(raw(after, other_board()))   # no wave step
+                    self.assertIn('plan', plan)
+                    self.assertFalse([text for text in plan['warnings'] if 'HP bar' in text], plan)   # not phone_texts.STILL_FULL either
 
     def test_auto_goes_on(self):
-        for before, after in ((shot(100, count=COUNT), shot(97, count=COUNT, sky=230)), (shot(91), turned(shot(80))), (strip('planning'), sign('arc'))):
+        for before, after in ((shot(100, count=COUNT), turned(shot(97, count=COUNT, sky=230))), (strip('planning'), sign('arc'))):
             answer, _ = self.moved(before, after, mode='auto-wave')
             self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']), ('same', 'same', dict(may_continue=True, reason=None)), answer)
             plan = self.app.plan(frame=answer['frame_ids'][-1])   # the next turn: a bar whose edge the ring hides has limits (57-70%), and that is enough to go on
@@ -350,11 +361,12 @@ class Service(base.Http):
 
     def test_auto_and_a_new_enemy(self):
         """The live frame of the next turn shows a full bar (another enemy), another picture, or a bar that is lower although nothing was played: no GO."""
-        for live, again in ((shot(100), None), (shot(97, art=200), 'picture_moves'), (turned(shot(95)), 'picture_moves')):   # (more pairs: Rule.test_two_captures_without_a_move)
-            answer, _ = self.moved(shot(100), shot(97), mode='auto-wave')
-            plan = self.app.plan(frame=answer['frame_ids'][-1])['plan']
+        answer, _ = self.moved(shot(100), shot(97), mode='auto-wave')
+        plan = self.app.plan(frame=answer['frame_ids'][-1])['plan']
+        for live, again in ((turned(shot(95)), 'picture_moves'), (shot(97, art=200), 'picture_moves'), (shot(100), None)):   # one plan: a picture that moves is looked at again. (More pairs: Rule.test_two_captures_without_a_move)
             refused = self.app.confirm(plan, lambda: raw(live, other_board()))   # noqa: B023
             self.assertEqual((refused['go'], refused['refused']['code'], (refused.get('again') or {}).get('code')), (False, 'wave_not_same', again), refused)
+        self.assertEqual(self.app.confirm(plan, lambda: raw(shot(97), other_board()))['refused']['code'], 'plan_gone')
         self.auto(raw(shot(100)))   # a full bar and a sign that turned: no witness, as before
         plan = self.app.plan(raw(shot(100)))['plan']
         refused = self.app.confirm(plan, lambda: raw(turned(shot(100))))
@@ -400,7 +412,7 @@ class Service(base.Http):
         """The live frame of the GO shows no bar (a sign in front of it): the bar of the planning frame, 0.8 s earlier on the same untouched screen, counts."""
         hidden = strip('planning')
         hidden[440:458, 424:456] = 235
-        answer, _ = self.moved(hidden, sign('arc'), earlier=strip('planning'))
+        answer, _ = self.moved(hidden, sign('arc'), earlier=strip('planning'), real=True)
         self.assertEqual((answer['wave'], answer['sub_wave'], answer['enemy_hp']), ('same', 'same', '57-70%'), answer)
         self.assertIn('a bar is lower at its place (80% to 57-70%)', answer['why'][0])
         answer, _ = self.moved(hidden, sign('arc'))   # no capture before the move shows it

@@ -447,7 +447,8 @@ class Closed(unittest.TestCase):
 
 
 class Others(unittest.TestCase):
-    """The trap of the order: `whole_board = len(inexact) >= CELL_GLOBAL_MIN - len(exempt)`. The checks of the OTHER cells must be the ones of the same board without a set cell."""
+    """The trap of the order: `whole_board = len(inexact) >= CELL_GLOBAL_MIN - len(exempt)`, and the same count for the softer edge line. The checks of the OTHER cells must be the ones of the board with an
+    ordinary rune in the place of each set one: a set cell counts on no side of the limits."""
     LABELS = [turn.NAMES[c] for c in PLAIN]
 
     @classmethod
@@ -494,8 +495,8 @@ class Others(unittest.TestCase):
             for size in (0, 1, 2, 9, 29, 30):
                 off = set(dice.sample(order, count))
                 board = self.off(off)
-                before, answers = self.questions(board)
                 chosen = dice.sample(order, size)
+                before, answers = self.questions(self.off(off - set(chosen)))      # the set runes as ordinary ones, and nobody set them
                 for right in (True, False):
                     labels = list(self.LABELS)
                     for x, y in chosen:
@@ -505,6 +506,59 @@ class Others(unittest.TestCase):
                     self.assertEqual(after, {c: q for c, q in before.items() if c not in given}, (count, size, right))
                     if (5, 4) not in given:
                         self.assertEqual(answers_after, answers)   # (the set cells are not left out when a saved answer looks for its board)
+
+    def test_a_set_rune_of_any_look_counts_on_no_side_of_the_limits(self):
+        """Review 161, M1: a weathered or an enhanced rune is never pixel-identical to a saved plain one. From 20 set ones on the board counted as `off everywhere`, and no other rune was asked for an outline."""
+        looks, dice = cv2.imread(str(FX / 'wo160' / 'looks.png')), random.Random(161)
+        for row, look in enumerate(rules.LOOKS):
+            for size in range(30):
+                order = dice.sample(sorted(ALL), 30)
+                chosen, rest = order[:size], order[size:]
+                for count in {min(n, len(rest)) for n in (1, 12, 21)}:
+                    plain = self.off(rest[:count])
+                    board = self.picture(plain, chosen, looks, row)
+                    self.assertEqual(self.questions(board, dict.fromkeys(chosen))[0], self.questions(plain)[0], (look, size, count))
+        exempt = {(0, 0), (1, 0)}      # a skull that the owner set is an exempt cell too: it does not lower the number either
+        twenty = self.off([c for c in sorted(ALL) if c not in exempt][:20])
+        self.assertEqual(self.questions(twenty, dict.fromkeys(exempt), exempt=exempt)[0], self.questions(twenty)[0])
+        self.assertNotEqual(self.questions(twenty, exempt=exempt)[0], self.questions(twenty)[0])      # (the twin: as exempt cells that nobody set they do)
+
+    @staticmethod
+    def picture(board, cells, looks, row):
+        """BOARD with the look of ROW on CELLS, each in its own colour and never pixel-identical to a saved rune."""
+        out = board.copy()
+        for x, y in cells:
+            column = 'wfgldh'.index(letter((x, y)))
+            out[90 * y:90 * y + 90, 90 * x:90 * x + 90] = looks[90 * row:90 * row + 90, 90 * column:90 * column + 90]
+            out[90 * y + 45, 90 * x + 45] ^= 1
+        return out
+
+    @staticmethod
+    def outlined(board):
+        """A faint outline on the rune at 0,1 that nobody set."""
+        out = board.copy()
+        for line in (2, 87):
+            out[95:175, line] = np.clip(out[95:175, line].astype(int) + 40, 0, 255)
+        return out
+
+    def test_the_outline_of_another_rune_stops_with_any_number_of_set_runes(self):
+        looks = cv2.imread(str(FX / 'wo160' / 'looks.png'))
+        order = [c for c in sorted(ALL, key=lambda c: (c[1], c[0])) if c != (0, 1)]
+        with patch.object(turn, 'reader_flags', lambda framed, exempt, *a: set()):
+            for row, look in enumerate(rules.LOOKS):
+                for size in (0, 12, 20, 21, 29):
+                    board, given = self.picture(self.board, order[:size], looks, row), {c: self.LABELS[c[1] * 6 + c[0]] for c in order[:size]}
+                    with self.subTest(look=look, size=size), self.assertRaisesRegex(Stop, 'unknown_or_special_cell:0,1'):
+                        turn.ordinary(self.outlined(board), self.LABELS, self.gallery, answers=[], owner=given)
+                    self.assertEqual(turn.ordinary(board, self.LABELS, self.gallery, answers=[], owner=given), [])      # without the outline nothing is asked
+        # the whole way: 21 set runes, weathered ones but for the Light (the node reader calls a weathered Light a burning one). Before the correction the touch went out
+        chosen = order[:21]
+        light = [c for c in chosen if letter(c) == 'l']
+        board = self.outlined(self.picture(self.picture(self.board, [c for c in chosen if c not in light], looks, 2), light, looks, 0))
+        no_answers(self)
+        with tempfile.TemporaryDirectory() as tmp:
+            text, events, _ = spin(tmp, [frame(board)], cells={c: (letter(c), True) for c in chosen}, gate=frame(board))
+        self.assertEqual((text, events), ('unknown_or_special_cell:0,1', []))
 
     def test_the_edge_line_of_another_rune_is_still_asked_where_the_trap_was(self):
         """20 inexact runes, one of them with a faint outline (no edge line is asked from 21 on). A set cell that counted as exempt would lower the limit to 20, and the outline would pass."""
@@ -756,6 +810,16 @@ class Whole(unittest.TestCase):
         lines = lambda run: [line.split(' | ', 1)[1] for line in run.actions.splitlines() if 'OWNER_CELL' not in line]   # noqa: E731
         self.assertEqual(lines(same), lines(plain))
         self.assertTrue(any('cell 0,0 Light: not pixel-identical, accepted by rule a' in line for line in lines(plain)))
+
+    def test_a_set_rune_that_the_move_calls_shocked_or_sticky(self):
+        """The second line behind owner_look: a series of captures, or the word of the operator, can name a cell whose glow is not on the planning capture. Such a cell has its own rules."""
+        for where, given in ((patch.object(turn, 'sticky_marks', lambda *a, **k: ({(3, 1): turn.NAMES[letter((3, 1))]}, [])), {(3, 1): (letter((3, 1)), False)}),
+                             (patch.object(spin_one, 'shocked_with_series', lambda options, *a, **k: (options, {(2, 2): turn.NAMES[letter((2, 2))]}, {(2, 2)}, [])), {(2, 2): (letter((2, 2)), True)})):
+            (x, y), = given
+            with where, tempfile.TemporaryDirectory() as tmp:
+                text, events, solved = spin(tmp, [frame()], cells=given, gate=frame())
+            self.assertRegex(str(text), f'^owner_cell_mark:{x},{y} glow: a rune that the owner set is a shocked or a sticky rune of this move')
+            self.assertEqual((events, solved), ([], []))
 
     def test_a_wrong_colour_changes_the_plan_and_no_check_of_another_cell(self):
         board = put(frame(), (0, 2), CELL['weathered-wood'])   # another rune with a mark: no set cell elsewhere opens it

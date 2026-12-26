@@ -209,7 +209,7 @@ The answer:
 | `first_batch`, `combos`, `moves`, `results` | what the solver expects |
 | `enemy_icon`, `enemy_hp`, `warnings` | what the user must see. The order of `warnings`: FIRST, when the rules of the wave are to check (`rules_now.open`), the sentence that says so (preview; auto-wave refuses the plan: `rules_check`; a client can read this one by its place: it is `warnings[0]` exactly when `rules_now.open` is true); then a first live kind; the lines about the green grid (`Grid: only the first batch clears.`, and `The PC sees no green grid on this board.` when the user set `--overlay=grid` and the picture shows none); what a planning frame said that was judged as the frame after a move; the open question about the enemy icon; the text of the screen after the last move; and LAST, one time, the line about an HP bar that is still full (see "A bar that is full before and after the move") |
 | `icon` | how the service reads the skill icon beside the enemy, and what it must still hear about it: see "The enemy icon". `enemy_icon` is its label, as before |
-| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell`, `l_shield` (the rule `--l-groups`), `grid` (the green grid on the picture) (several: joined with `+`). A line of `warnings` says it in words: the first one, or the second one behind the line about rules that are to check. Show it before Go |
+| `first_live_kind` | only when the plan rests on a kind of board that no live wave has proven: `no_entry_sign`, `lock_glow`, `sticky`, `glass_under_go_end`, `shocked_series`, `shocked_cell`, `l_shield` (the rule `--l-groups`), `two_match`, `two_match_first`, `two_match_later` (the rule `--2-match`, 2消, in its three kinds), `grid` (the green grid on the picture) (several: joined with `+`). A line of `warnings` says it in words: the first one, or the second one behind the line about rules that are to check. Show it before Go |
 | `search` | `speed` of the session; `ran`: `full`, `fast` or `full after fast`; `ms`; `limit_ms`; `cut_by_time`. A refusal after a search has it too |
 
 `cut_by_time` is true when the solver log says that a search was ended by its time, or when the search took all of its time. The combo policy does not write this for each of its steps, so `false` is not a proof.
@@ -365,8 +365,9 @@ The service owns the list of what an app can offer as a choice. An app has no ta
     {"id": "--first-combos", "title": "Combos, first batch", "group": "enemy", "kind": "one",
      "choices": [{"value": "5+", "label": "5", "part": "at least", "short": "first 5+"}, {"value": "5", "label": "5", "part": "exactly", "short": "first =5"}]},
     {"id": "--first-wave-no", "title": "Never in 1st batch", "group": "enemy", "kind": "set", "join": ",", "short": "never",
-     "choices": [{"value": "w", "label": "Water"}, {"value": "f", "label": "Fire"}]},
-    {"id": "--max-moves", "title": "Shorter path, cells", "group": "path", "kind": "one", "choices": [{"value": "16", "label": "16", "short": "path 16"}]}],
+     "choices": [{"value": "w", "label": "\u6c34"}, {"value": "f", "label": "\u706b"}]},
+    {"id": "--2-match", "title": "Clears in twos (2\u6d88)", "group": "team", "kind": "set", "join": ",", "short": "2\u6d88", "choices": [{"value": "w", "label": "\u6c34"}, {"value": "h", "label": "\u5fc3"}]},
+    {"id": "--move-time-ms", "title": "Move time, at most", "group": "path", "kind": "one", "choices": [{"value": "1500", "label": "1.5 s", "short": "time 1.5 s"}]}],
   "not_together": [
     {"ids": ["--first-wave-have", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'must clear' and 'never' in the first batch."},
     {"ids": ["--clear-all", "--first-wave-no"], "rule": "same_value", "phone": "One colour cannot be 'clear all' and 'never' in the first batch."}],
@@ -377,26 +378,28 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 
 - `version`: a hash of the list. It changes when a title, a choice, a rule of `not_together`, the default search or the team list changes. `session/rules` wants it back.
 - `session`: the choices of a session start, each with the `id` of its field (`team`, `speed`, `hp_floor`), its `choices` (`value` is what the field takes) and the `default` of the service. The team list has only the IDs that a session start accepts, and the label is the ID. It is read at each call.
-- `wave`: the rules of a wave, in the order of the panel. `id` is the flag. `kind`: `one` (one value of the choices, or not set) or `set` (one or more values, joined with `join` **in the order of the list**, each one time). `group`: `enemy` (the rule is the word of the user about ONE enemy) or `path` (it is about the path only: it can only make the path shorter).
+- `wave`: the rules of a wave, in the order of the panel. `id` is the flag. `kind`: `one` (one value of the choices, or not set) or `set` (one or more values, joined with `join` **in the order of the list**, each one time). `group`: `enemy` (the rule is the word of the user about ONE enemy), `path` (it is about the path only: it can only make the path shorter) or `team` (work order 168: it says what the team can do). An app needs no `group`.
 - The short texts: each choice of a row `one` has its `short`; a row `set` has one `short` for the row. `part` groups the choices of a row (`at least`, `exactly`); a choice can have none. The choices of one `part` stand in one line of keys.
-- **The room of the app (work order 158).** The panel of the app has at most 12 lines of keys and 8 keys in a line, a title of 60 and a label of 40 characters (`Options.kt`). The app ENDS EACH START with a list above that, with another `kind`, or with another rule in `not_together`. The list of today has 11 lines.
-- `not_together`: `same_value` (the two sets cannot share a value) or `both` (the two options cannot both be set: `--l-groups` beside each other rule of the group `enemy`). `spin.sh` and the calls of before take these pairs, and the solver then refuses each board; `session/rules` refuses them at once. An app makes the keys that would break a pair grey.
-- One pair the list cannot say: `--first-combos` `max` beside `--total-combos`. An app lets the user mark it, and `session/rules` refuses it with its own words.
+- **The room of the app (work order 158).** The panel of the app has at most 12 lines of keys and 8 keys in a line, a title of 60 and a label of 40 characters (`Options.kt`). The app ENDS EACH START with a list above that, with another `kind`, or with another rule in `not_together`. The list of today has 12 lines.
+- `not_together`: `same_value` (the two sets cannot share a value) or `both` (the two options cannot both be set: `--l-groups` beside each rule but `--overlay` and `--move-time-ms`). `spin.sh` and the calls of before take these pairs, and the solver then refuses each board; `session/rules` refuses them at once. An app makes the keys that would break a pair grey.
+- What the list cannot say: `--first-combos` `max` beside `--total-combos`, and in the row `--2-match` the choices `first` and `later` together, or one of them without a colour (work order 168). An app lets the user mark it, and `session/rules` refuses it with its own words.
 - `presets`: empty. An app stores its own.
 
 | Rule of a wave | Choices |
 |---|---|
-| `--first-combos` | `3+` to `9+` and `max` (at least), `3` to `10` (exactly) |
+| `--first-combos` | `4+` to `10+` and `max` (at least), `3` to `10` (exactly) |
 | `--first-attr-combos` | `4+` to `7+`, `4` to `7`: combos that are not Heart (all five colours together, not one colour) |
 | `--total-combos` | `5+` to `10+`, `max` |
 | `--first-wave-have`, `--first-wave-no`, `--clear-all` | `w f g l d h` (Water, Fire, Wood, Light, Dark, Heart) |
+| `--2-match` | `w f g l d h`, and then `first` or `later` (group `team`): 2消, the colours that the team clears in twos: a line of two runes is a combo (work order 168). `w,h`: in every batch; `w,h,first`: in the first batch only; `w,h,later`: in every batch but the first. The two words are two keys of the same row; both of them, or one without a colour, is refused with its own words. A call of before can also send `--2-match-when` (`all`, `first`, `later`) beside the colours: the service keeps the one form of the row. Not beside `--l-groups`. A plan with it has the `first_live_kind` `two_match`, `two_match_first` or `two_match_later`, so auto-wave holds. The service counts such a plan again with code of its own; a difference is the refusal `two_match_count` |
 | `--shield-rule` | `clear_all`, `keep_one`, `keep:2` to `keep:6`, `clear_none` |
-| `--l-groups` | `1`, `2`, `3`: L shapes in the first batch. It goes alone; only the two path rules and `--overlay` can stand beside it. A plan with it has `first_live_kind: l_shield`, so auto-wave holds |
+| `--l-groups` | `1`, `2`, `3`: L shapes in the first batch. It goes alone; only `--move-time-ms` and `--overlay` can stand beside it (and `--max-moves` of a call of before). A plan with it has `first_live_kind: l_shield`, so auto-wave holds |
 | `--overlay` | `grid`: the enemy text names 結界地型, so only the first batch clears (work order 164). The PC sees the grid on the picture by itself; it goes with every other rule |
-| `--max-moves` | `8`, `12`, `16`, `20`, `24`, `32`, `48`, `64` (group `path`) |
 | `--move-time-ms` | `1000` to `4500` in steps of 500 (group `path`). The solver gets it as a path cap (1500: 32 cells), and the service judges the time of the move against it |
 
 `hp_floor`: 35, 40, 50, 60, 70.
+
+`--max-moves` (a shorter path) had a row until work order 168. The list has no line for it now; `session/start`, `session/wave` and `plan` take it as before.
 
 #### `session/rules`
 
@@ -429,7 +432,7 @@ A refused `session/rules` stops auto-wave and takes the word about the icon away
 #### `rules` and `rules_now`: the rules that count
 
 ```
-"rules_now": {"line": "never: Fire \u00b7 shield: keep 1", "open": false}
+"rules_now": {"line": "never: \u706b \u00b7 shield: keep 1", "open": false}
 ```
 
 | Answer | Field |
@@ -438,14 +441,14 @@ A refused `session/rules` stops auto-wave and takes the word about the icon away
 | `plan` (a plan, a `need`, a refusal) | `rules_now`. `rules` stays the long list of a plan |
 | `confirm`, only a refusal | `rules_now` (a refused confirm can be the sign that opens the rules) |
 
-- `line`: the rules as the service has them, made from the short texts, in the order of the list, at most 40 characters; `plain` for no rule. The sign between two rules is a middle dot (U+00B7) with a space on each side. More rules than fit: the first ones and `+N`. The shield rule is never folded into `+N`: when it is set, the line names it (`first 8+ \u00b7 shield: keep 1 \u00b7 +2`). A colour set: up to three names, `5 colours` (the five without Heart), `all 6`, or `all but ...`. A flag that the list does not offer (another client set it with a call of before) is counted in a last part `other: N`: it is never left out. One exception: `--combo-policy=auto` is no rule (the service adds it by itself, as `spin.sh` did).
+- `line`: the rules as the service has them, made from the short texts, in the order of the list, at most 40 characters (a Chinese sign counts as two); `plain` for no rule. The sign between two rules is a middle dot (U+00B7) with a space on each side. More rules than fit: the first ones and `+N`. The shield rule is never folded into `+N`: when it is set, the line names it (`first 8+ \u00b7 shield: keep 1 \u00b7 +2`). A colour set: the sign of each colour, without a space (`never: \u706b\u6728`), or `5 colours` (the five without Heart), or `all 6`. A flag that the list does not offer (another client set it with a call of before) is counted in a last part `other: N`: it is never left out. One exception: `--combo-policy=auto` is no rule (the service adds it by itself, as `spin.sh` did).
 - `open`: the rules are to check.
 
 **The rules are to check after a sign.** A rule of the group `enemy` is the word of the user about ONE enemy in ONE phase, as `icon_read` is. The service has ONE function for both words (`core._doubt`): each sign that takes the word about the icon away opens the rules too. The signs: each refusal that does not keep the word (see "The enemy icon"), each stop after a move (also in preview), the text reading after the last move when it says stop, a planning frame that is judged as the frame after a move, a result for a move that is not open, a fault, and a request that is not valid. So: an HP-bar answer that is not `same`, a wave that is not `same`, `wave_not_same`, a bar that cannot be read.
 
 Six refusals take the word away and are NO sign for the rules: `enemy_rule` (a question about the icon: the user answers it with a word or with flags), `read_defender` (the same question in the arena, also on the first wave of each battle: no plan comes before a read is recorded), `auto_stopped` and `rules_check` (the echo of a stop), and `rules_refused` and `options_changed` (they are about the request). The question about the icon in a preview plan is none either, and the hold of auto-wave for a first live kind is none (it is about the board of a frame whose enemy was just judged). A wave step and `session/rules` are acts of the user, not signs.
 
-- `open` is true only while the wave has a rule about the enemy. A plain wave is never open, and neither is a wave with only `--max-moves`, `--move-time-ms`, or the value `max` of the two rows of combos (work order 158: "as many as possible" is no demand that a new enemy could break). Beside any other rule they change nothing. A flag that the list does not offer counts as a rule about the enemy (not `--combo-policy=auto`).
+- `open` is true only while the wave has a rule about the enemy. A plain wave is never open, and neither is a wave with only `--2-match` (work order 168: it says what the team can do), `--max-moves`, `--move-time-ms`, or the value `max` of the two rows of combos (work order 158: "as many as possible" is no demand that a new enemy could break). Beside any other rule they change nothing. A flag that the list does not offer counts as a rule about the enemy (not `--combo-policy=auto`).
 - **The rules are never dropped.** After a sign they are not valid for auto-wave, and they are still the rules of the wave.
 - **Auto-wave refuses** each plan with `rules_check` ("The enemy may have changed. Check the rules of this wave, then tap Auto."), before the search, and a `confirm` too.
 - **Preview** plans, and the first line of `warnings` says it. The user sees the path and taps Go himself.

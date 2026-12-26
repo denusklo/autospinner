@@ -1227,8 +1227,8 @@ class WaveRules(Http):
         self.assertLess(len(json.dumps(health)), 1000)   # the limit of `Test connection` in the app
         found = self.app.get('options')
         self.assertEqual((found['service'], found['protocol'], found['options']), ('bridge', 1, options.listing('full')))
-        self.assertEqual([entry['id'] for entry in found['options']['wave']], ['--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--shield-rule',
-                                                                                    '--l-groups', '--overlay', '--max-moves', '--move-time-ms'])
+        self.assertEqual([entry['id'] for entry in found['options']['wave']], ['--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--2-match',
+                                                                                    '--shield-rule', '--l-groups', '--overlay', '--move-time-ms'])
         for path in ('/v1/options', '/v1/health'):   # the token, as every call
             self.app.http.request('GET', path)
             reply = self.app.http.getresponse()
@@ -1241,15 +1241,14 @@ class WaveRules(Http):
         self.app.start()
         self.assertEqual(self.app.rules(), dict(wave=1, mode='preview', flags={}, rules=dict(line='plain', open=False), rules_now=dict(line='plain', open=False), auto=None))
         first = self.app.plan(self.shot())
-        chosen = {'--max-moves': '32', '--total-combos': '5+'}
-        now = dict(line='total 5+ \u00b7 path 32', open=False)
+        chosen = {'--2-match': 'h', '--total-combos': '5+'}
+        now = dict(line='total 5+ \u00b7 2\u6d88: \u5fc3', open=False)
         self.assertEqual(self.app.rules(chosen), dict(wave=1, mode='preview', flags=chosen, rules=now, rules_now=now, auto=None))
         self.assertEqual(self.app.post('ticket', dict(plan=first['plan']))['refused']['code'], 'plan_gone')
         again = self.app.plan(frame=first['frame_ids'][0])   # the kept frames of the session stay: no second upload
         self.assertEqual({r['rule']: r['value'] for r in again['rules'] if r['source'] == 'the user, this wave'}, chosen)   # the long list of a plan keeps its name, and the solver got the rules
         self.assertEqual(again['rules_now'], now)
         self.assertGreaterEqual(again['combos'], 5)
-        self.assertLessEqual(again['moves'], 32)
         self.assertEqual(self.app.rules(chosen)['flags'], chosen)   # the same set again: the user looked, and the open plan is void all the same
         self.assertEqual(self.app.post('ticket', dict(plan=again['plan']))['refused']['code'], 'plan_gone')
         third = self.app.plan(frame=first['frame_ids'][0])
@@ -1258,7 +1257,7 @@ class WaveRules(Http):
         self.assertEqual(self.state(), before)
         self.assertTrue(self.app.confirm(third['plan'], self.shot)['go'])
         log = (self.session.folder / 'actions.log').read_text(encoding='utf-8')
-        self.assertEqual(len(re.findall(r'bridge \| rules \| wave=1 mode=preview flags=\{"--max-moves": "32", "--total-combos": "5\+"\}', log)), 2)
+        self.assertEqual(len(re.findall(r'bridge \| rules \| wave=1 mode=preview flags=\{"--2-match": "h", "--total-combos": "5\+"\}', log)), 2)
         self.assertEqual(log.count('bridge | rules | '), 2)   # the question without `flags` writes no such line
         self.assertEqual(re.findall(r'\| the plan (t\d+) is void', log), ['t001', 't002'])
         self.app.start()
@@ -1294,8 +1293,9 @@ class WaveRules(Http):
         titled = lambda name: f'The PC does not take this rule: {options.title(name)}. The rules did not change.'   # noqa: E731
         for name, flags, option, phone in (
                 ('an option of ONE_BOARD', {'--start': '0,0'}, '--start', general), ('an option of MECHANIC', {'--squares': '3,w'}, '--squares', general), ('an option of NOT_HERE', {'--sticky': ''}, '--sticky', general),
-                ('a search internal', {'--beam': '800'}, '--beam', general), ('a value outside the choices', {'--first-combos': '10+'}, '--first-combos', titled('--first-combos')),
-                ('a good rule and a bad one', {'--max-moves': '32', '--shield-rule': 'keep:1'}, '--shield-rule', titled('--shield-rule')),
+                ('a search internal', {'--beam': '800'}, '--beam', general), ('a value outside the choices', {'--first-combos': '3+'}, '--first-combos', titled('--first-combos')),
+                ('an option that had a row before work order 168', {'--max-moves': '32'}, '--max-moves', general), ('2\u6d88 beside L shapes', {'--2-match': 'h', '--l-groups': '1'}, '--l-groups', 'L shapes go alone: clear the other rules first.'),
+                ('a good rule and a bad one', {'--2-match': 'h', '--shield-rule': 'keep:1'}, '--shield-rule', titled('--shield-rule')),
                 ('two choices that the solver refuses together, and the list cannot say it', {'--first-combos': 'max', '--total-combos': '6+'}, '--first-combos', "'Try most' goes without a rule for 'Combos, whole move'."),
                 ('L shapes beside another rule', {'--l-groups': '3', '--clear-all': 'd'}, '--l-groups', 'L shapes go alone: clear the other rules first.'),
                 ('a set in another order', {'--clear-all': 'f,w'}, '--clear-all', titled('--clear-all')), ('a pair of not_together', {'--first-wave-have': 'w,f', '--first-wave-no': 'f'}, '--first-wave-have', "One colour cannot be 'must clear' and 'never' in the first batch.")):
@@ -1457,7 +1457,7 @@ class WaveRules(Http):
         self.assertTrue(self.app.plan(picture())['auto']['may_continue'])
 
     def test_a_plain_wave_and_a_wave_with_only_path_rules_are_never_open(self):
-        for flags, line in (({}, 'plain'), ({'--max-moves': '32'}, 'path 32'), ({'--max-moves': '48', '--move-time-ms': '4000'}, 'path 48 \u00b7 time 4 s')):
+        for flags, line in (({}, 'plain'), ({'--move-time-ms': '3000'}, 'time 3 s'), ({'--move-time-ms': '4000'}, 'time 4 s')):
             with self.subTest(line):
                 self.ruled(flags)
                 plan = self.go(self.shot(), self.shot())
@@ -1494,7 +1494,7 @@ class WaveRules(Http):
         preview says that it is a first live use, auto-wave holds, and the search `fast` ends with a plan too (the L search takes no time limit: its first try is refused, the second one plans)."""
         import mechanics
         self.enterContext(patch.dict(self.service.bridge.speeds, full=(('--search-states=600000',), None), fast=(('--search-ms=2000',), ('--search-states=600000',))))
-        for speed, flags in (('full', {'--l-groups': '2'}), ('fast', {'--l-groups': '1', '--max-moves': '64'})):
+        for speed, flags in (('full', {'--l-groups': '2'}), ('fast', {'--l-groups': '1', '--move-time-ms': '4500'})):
             with self.subTest(speed):
                 self.app.start(speed=speed)
                 self.assertEqual(self.app.rules(flags)['flags'], flags)
@@ -1511,9 +1511,45 @@ class WaveRules(Http):
         self.assertEqual((plan['first_live_kind'], plan['auto']['may_continue'], plan['auto']['code']), ('l_shield', False, 'first_live_kind'), plan)
         self.assertEqual(self.app.confirm(plan['plan'], self.shot)['refused']['code'], 'auto_stopped')
 
+    def test_runes_that_clear_in_twos(self):
+        """Work order 168 (2\u6d88, the owner's battle of 2026-12-26): `session/rules` brings the colours, the solver gets them, and the first batch and the whole move of the plan are the count of
+        plan_replay.py on the route that the app would play. Preview says that it is a first live use, auto-wave holds. It is a word about the team: no sign puts it in doubt."""
+        import plan_replay
+        cells = lambda some: {tuple(map(int, c.split(','))) for c in some}   # noqa: E731
+        for flags, two, when in (({'--2-match': 'h'}, 'h', 'all'), ({'--2-match': 'w,h', '--total-combos': '7+'}, 'wh', 'all'), ({'--2-match': 'w,h,first'}, 'wh', 'first'), ({'--2-match': 'w,h,later'}, 'wh', 'later')):
+            with self.subTest(two, when=when):
+                self.app.start()
+                self.assertEqual(self.app.rules(flags)['flags'], flags)
+                plan = self.app.plan(self.shot())
+                self.assertEqual((plan.get('first_live_kind'), {r['rule']: r['value'] for r in plan['rules'] if r['source'] == 'the user, this wave'}), ({'all': 'two_match'}.get(when, f'two_match_{when}'), rules.typed(flags)), plan)
+                self.assertEqual([r['value'] for r in plan['rules'] if r['rule'] == '--2-match-when'], [] if when == 'all' else [when])   # what the solver got
+                self.assertIn(f'first live use ({plan["first_live_kind"]})', plan['warnings'][0])
+                board = plan_replay.moved({(x, y): c for y, row in enumerate(plan['board']) for x, c in enumerate(row)}, [tuple(map(int, c.split(','))) for c in plan['path']])
+                found = plan_replay.batches(board, two, when=when)
+                self.assertEqual((found[0].combos, found[0].cells, sum(b.combos for b in found)), (plan['first_batch']['combos'], cells(plan['first_batch']['cells']), plan['combos']), plan)
+                self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])   # preview: the user looked at the path and tapped Go
+        self.app.start()
+        for value in ('h,first,later', 'first'):   # the panel lets the user mark the two keys together, or one alone
+            refused = self.app.rules({'--2-match': value})['refused']
+            self.assertEqual((refused['code'], refused['option'], refused['phone'][:5]), ('rules_refused', '--2-match', 'Take ' if 'h' in value.split(',') else 'Mark '), refused)
+        self.app.start(flags={'--2-match': 'h', '--2-match-when': 'first'})   # the way of spin.sh
+        said = self.app.rules()
+        self.assertEqual((said['flags'], said['rules']['line']), ({'--2-match': 'h,first'}, '2\u6d88 1st: \u5fc3'))   # one form: the panel marks its keys from it
+        self.app.rules({'--2-match': 'h'})
+        with patch.object(seam.spin_one.plan_replay, 'check', return_value='all batches: 6 combos by the second count, 7 in the plan'):
+            refused = self.app.plan(self.shot())['refused']
+        self.assertEqual((refused['code'], refused['phone']), ('two_match_count', phone_texts.TOOLS['two_match_count']), refused)
+        self.ruled({'--2-match': 'h'})
+        self.assertEqual(self.app.plan(*(frame(bars=None) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable')   # a sign that the enemy may be another one
+        self.assertEqual(self.word()['rules'], dict(line='2\u6d88: \u5fc3', open=False))
+        plan = self.app.plan(self.shot())
+        self.assertEqual((plan['first_live_kind'], plan['auto']['may_continue'], plan['auto']['code']), ('two_match', False, 'first_live_kind'), plan)
+        self.assertEqual(self.app.confirm(plan['plan'], self.shot)['refused']['code'], 'auto_stopped')
+        self.assertEqual(self.app.post('session/wave', dict(step='next', mode='preview'))['flags'], {})   # at Next wave it goes, as every rule does
+
     def test_as_many_combos_as_possible_is_never_to_check(self):
         """Work order 158, the owner's battle of 2026-12-26: `total most` alone, a sign (the HP bar ended), and Auto goes on after the wave step, as with a plain wave. With one more rule: `rules_check`."""
-        for flags, line, open_ in (({'--total-combos': 'max'}, 'total most', False), ({'--total-combos': 'max', '--first-wave-no': 'f'}, 'total most \u00b7 never: Fire', True)):
+        for flags, line, open_ in (({'--total-combos': 'max'}, 'total most', False), ({'--total-combos': 'max', '--first-wave-no': 'f'}, 'total most \u00b7 never: \u706b', True)):
             with self.subTest(line):
                 self.ruled(flags)
                 plan = self.go(self.shot(), self.shot())
@@ -1571,7 +1607,7 @@ class WaveRules(Http):
         """`rules` = `rules_now` = {line, open} in a session start, a wave step, `session/rules` and a result; a plan answer keeps its long list `rules` and has `rules_now`. The calls of before take
         what they took: a pair that `session/rules` refuses, a flag that the list does not offer."""
         old = {'--first-wave-have': 'f', '--first-wave-no': 'f', '--beam': '800'}
-        now = dict(line='must: Fire \u00b7 never: Fire \u00b7 other: 1', open=False)
+        now = dict(line='must: \u706b \u00b7 never: \u706b \u00b7 other: 1', open=False)
         started = self.app.post('session/start', dict(mode='preview', flags=old))
         self.assertEqual((started['rules'], started['rules_now']), (now, now), started)
         self.app.session = started['session']
@@ -2623,7 +2659,7 @@ class Rules(unittest.TestCase):
         text = (seam.SCRIPTS / 'spin.sh').read_text(encoding='utf-8')
         names = dict(re.findall(r"^(target|letters|color)='(.*)'$", text, re.M))
         found = {}
-        for keys, pattern in re.findall(r'^\s+(--[a-z|-]+)\)\s+pattern=["\'](\S+)["\'] ;;', text, re.M):
+        for keys, pattern in re.findall(r'^\s+(--[a-z0-9|-]+)\)\s+pattern=["\'](\S+)["\'] ;;', text, re.M):
             pattern = re.sub(r'\$\{?(\w+)\}?', lambda m: names.get(m[1], m[0]), pattern)
             found.update({key: pattern for key in keys.split('|')})
         self.assertEqual(set(found) - set(rules.FLAGS), {'--defender', '--team', '--shocked-series'})
@@ -2636,7 +2672,7 @@ class Rules(unittest.TestCase):
                 self.assertEqual(bool(re.fullmatch(rules.FLAGS[flag], value, re.A)), bool(re.search(pattern.replace('$', r'\Z'), value, re.A)), (flag, value))
 
     def test_flags_that_cannot_go_together(self):
-        for bad in ({'--first-runes': '9+', '--first-combos': '3+'}, {'--l-groups': '2', '--squares': '3,w'}, {'--l-groups': '2', '--first-wave-no': 'w'}, {'--search-ms': '9'}, {'first-combos': '3'}, {'--first-combos': 3}):
+        for bad in ({'--first-runes': '9+', '--first-combos': '3+'}, {'--l-groups': '2', '--squares': '3,w'}, {'--l-groups': '2', '--first-wave-no': 'w'}, {'--l-groups': '2', '--2-match': 'h'}, {'--2-match': 'h,'}, {'--search-ms': '9'}, {'first-combos': '3'}, {'--first-combos': 3}):
             with self.assertRaises(ValueError):
                 rules.check_flags(bad)
         rules.check_flags({'--l-groups': '2', '--max-moves': '30'})

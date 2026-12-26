@@ -297,13 +297,19 @@ class PolicyFile(App):
         self.assertEqual(sorted(self.recent(PHONE)[0]), [(0, 0, 'Fire', 'normal'), (2, 0, 'Wood', 'normal')])
 
     def test_l4_no_file_of_the_bridge_confirms_or_writes_an_answer_of_the_user(self):
-        """The confirm of a provisional answer is the act of the user on the PC (pane, page, terminal). The service of the phone app must never do it for him."""
+        """The confirm of a provisional answer is the act of the user on the PC (pane, page, terminal). The service of the phone app must never do it for him.
+
+        Work order 165: ONE file has ONE call. editor_table.py is the measuring tool of work order 136, no part of the service. It works on a COPY of the answers, and its call writes an old record
+        again with the status `provisional`: it confirms nothing. It refuses the real answers before it writes; the proof is a test, and this scan fails when that test is gone."""
         bridge = Path(__file__).resolve().parents[2] / 'bridge'
         files = [path for path in bridge.glob('*.py') if not path.name.startswith('test_')]
         self.assertGreaterEqual(len(files), 2)
-        for path in files:
-            text = path.read_text(encoding='utf-8', errors='replace')
-            self.assertEqual(re.findall(r'pane_answer\.(?:confirm|save)|human_label|settle_provisional|confirm_form|judge_store\.set_status', text), [], path.name)
+        writers = r'pane_answer\.(?:confirm|save)|human_label|settle_provisional|confirm_form|judge_store\.set_status'
+        found = {path.name: re.findall(rf'(?:{writers})[^\n#]*', path.read_text(encoding='utf-8', errors='replace')) for path in files}
+        tool = [line.strip() for line in found.pop('editor_table.py')]
+        self.assertEqual({name: lines for name, lines in found.items() if lines}, {})
+        self.assertEqual(tool, ["judge_store.set_status(answers.review, old, 'provisional')"])
+        self.assertIn('    def test_the_tool_refuses_the_real_answers_before_it_writes(self):\n', (bridge / 'test_editor_table.py').read_text(encoding='utf-8'))
 
 
 class Stamp(App):

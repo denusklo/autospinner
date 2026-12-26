@@ -58,7 +58,7 @@
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"
   ],
   "shards": {
-    "bridge/test_bridge.py": 5,
+    "bridge/test_bridge.py": 6,
     "bridge/test_bridge_replay.py": 2,
     "bridge/test_bridge_frames.py": 3,
     "bridge/test_gate_area.py": 3,

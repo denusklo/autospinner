@@ -42,6 +42,16 @@ class ScreensTest {
         for (part in listOf("noTouch.isEnabled = !running", "enemyRead.isEnabled = !running", "noTouch.isChecked = it.noTouch; enemyRead.isChecked = it.enemyRead")) assertTrue(part, part in name)
     }
 
+    /** Issue #112. A tripwire on the source text: the page itself is seen on the phone only. */
+    @Test
+    fun `the settings screen has its keys and boxes above the fields, and free room for the bar at its end`() {
+        val code = onCreate("MainActivity.kt")
+        val parts = listOf("overlay = button(", "fast = CheckBox(", "noTouch = CheckBox(", "enemyRead = CheckBox(", "\"Test connection\"", "\"Ask for root\"", "\"Overlay permission\"", "test = button(", "host = field(", "port = field(", "token = field(", "team = field(", "stage = field(")
+        val places = parts.map { part -> code.indexOf(part).also { assertTrue(part, it >= 0) } }
+        assertEquals("each part of the page is added where it is made", places.sorted(), places)
+        assertTrue("the bar of a running overlay covers the end of the screen", "setPadding(40, 0, 40, 40 + Place.BAR_HEIGHT)" in code)
+    }
+
     @Test
     fun `no wake lock - no such permission, and no code that takes one`() {
         val manifest = File(main, "AndroidManifest.xml").readText()

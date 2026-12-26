@@ -11,6 +11,7 @@ import android.os.Looper
 import android.util.Log
 import dev.autospinner.client.net.Bridge
 import dev.autospinner.client.session.PhoneClock
+import dev.autospinner.client.test.Ways
 import dev.autospinner.client.ui.Client
 import dev.autospinner.client.ui.Fingers
 import dev.autospinner.client.ui.HelperFactory
@@ -40,8 +41,13 @@ class OverlayService : Service() {
         overlay = o
         running = true
         o.open {
+            val ended = Ways.app.overlay() // the test screen waits for the end of this worker, not only for the end of the overlay
             thread(name = "turns") {
-                c.run()
+                try {
+                    c.run()
+                } finally {
+                    ended()
+                }
                 Handler(Looper.getMainLooper()).post(::stopSelf)
             }
         }

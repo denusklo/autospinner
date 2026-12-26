@@ -15,6 +15,14 @@ class OverlayServiceTest {
         assertTrue("`running` is not @Volatile", Modifier.isVolatile(flag.modifiers))
     }
 
+    /** Issue #112. A tripwire on the source text too: the worker is counted before it starts, and its end is told also when it ends with an exception. `TrialTest` has the rule of the test screen (`Ways`). */
+    @Test
+    fun `the test screen hears of the worker of the overlay from before its start until its end`() {
+        val source = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "android/app/src/main/kotlin/dev/autospinner/client/OverlayService.kt") }.first { it.isFile }.readText()
+        val worker = source.substringAfter("o.open {").substringBefore("override fun").lines().map { it.substringBefore("//").trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+        assertTrue(worker, worker.startsWith("val ended = Ways.app.overlay() thread(name = \"turns\") { try { c.run() } finally { ended() } Handler(Looper.getMainLooper()).post(::stopSelf) }"))
+    }
+
     /**
      * Review 137, M2. `OverlayService.onCreate` runs on no JVM: this is a tripwire on its source text, not a proof. What the keeper does with a line (only the helper line of a move, after
      * the UP, a failed write is lost in silence) is proven in `MovesTest`, with a log that is made as this one.

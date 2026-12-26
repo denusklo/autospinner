@@ -946,7 +946,8 @@ def decide(review, record, policy, klass, everything=None, app_known=True):
     Work order 155 (issue #135): at rule b the guard asks the edge form that rule a asks for the board of the answer. So that this verdict says what rule b says,
     mark_guard.counts reads the board state from the frame of the question (mark_guard.board_form: the count of cells that are not pixel-identical with the
     gallery of rule a; pixels only, never looser than rule a on that frame). The store-wide cover still asks both edge forms; it is asked for a cell that the
-    reader flags, which the guard refuses in any case."""
+    reader flags, which the guard refuses in any case. Round 2 (review 155, H1): rule b also holds the LIVE cell against the clean runes of the user, so counts asks the
+    same of the cell of the question, in the size of the live board (mark_guard.asked). What this verdict cannot know is the live board."""
     ok, why = base_decide(review, record, policy, klass)
     if not ok:
         return ok, why

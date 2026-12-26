@@ -31,10 +31,11 @@ Now the guard asks the edge form that rule a asks for THE BOARD OF THE ANSWER, w
   None       not known                                              BOTH forms, as in round 2                            the cover (KnownStates), the 10-minute window of
                                                                                                                          board_answers.recent, every other caller
 Every other value is read as None. The strong limits, the bottom band, the faint limit, the reader as a witness, the live part and the witness rules do not depend on it.
-So the sentence of round 2 holds for each board: a provisional answer opens no cell that the mark tests of rule a stop on THAT board. What opens on a board that differs as
-a whole and did not open before is a rune with a faint line along its edge (a rune on the other tone of the board; a faint outline): rule a itself takes such a cell there
-with no answer when its gallery has the look of the rune (the floor of rule a, not a new hole). The ask flow (counts, for judge_store.decide) has no live board: it takes
-the edge form from the frame of the question (board_form), on the strict side.
+The sentence of round 2, for each board: a provisional answer opens no cell that the mark tests of rule a stop on THAT board, with the clean runes of the user as the
+gallery. (The first round of work order 155 did not keep it: see "The live cell itself".) What opens on a board that differs as a whole and did not open before is a rune
+with a faint line along its edge (a rune on the other tone of the board; a faint outline): rule a itself takes such a cell there with no answer when its gallery has the look
+of the rune (the floor of rule a, not a new hole). The ask flow (counts, for judge_store.decide) has no live board: it takes the edge form from the frame of the question
+(board_form), on the strict side.
 
 The rule (verdict), in this order; every "no" is a refusal:
   1. The cell does not lie under a GO tag, an END mark, a Pandora skull, a no-entry sign or a lock glow (explained, by name: those marks have their own checks, and a
@@ -59,6 +60,12 @@ The live part (live, round 2). The verdict is about the picture of the QUESTION.
 board_answers.match asks `live`: the live cell must show the cell of the frame of the question (question_cell: in the form of the live board, not the crop) inside the strong
 limits, the bottom band, the faint limit and the edge line (the strict one; work order 155: the form of the state of the live board), with no mask; and the reader of rule a must not flag the cell on the live board (turn.ordinary gives its
 flags; a caller that does not ask the reader gets no provisional answer). An answer of the user is not touched by any of this.
+
+The live cell itself (work order 155 round 2; review 155, H1). Until then the guard compared the question with a clean rune, and the live cell with the question. Two kinds of
+marks passed that way although rule a stops them: a thin outline (the crop of an item is softer than the capture: a line of one pixel keeps about 88 % of its contrast, a dot
+77 %), and a mark that is brighter at the turn than at the question. Now the live cell, in the size in which rule a judges it, must hold every limit against the NEAREST clean
+rune of the user (judge_cell; Clean.live has the clean runes in that size), with the edge form of its board and without the pixels that rule a leaves out for this cell (its
+mask: GO and END sparks, brackets). The ask flow asks the same of the cell of the question (asked, in counts).
 
 No answer of the guard is a refusal: no clean rune of that colour and state, a crop or a frame that cannot be read, a reader that gives no usable answer, any exception.
 A refused record is never an ANSWER (board_answers.recent, KnownStates: no rule b, no cover, no kind, no lookup). It stays a WITNESS (round 2, review 148 M2; the decision of

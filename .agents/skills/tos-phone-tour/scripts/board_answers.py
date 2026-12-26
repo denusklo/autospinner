@@ -23,7 +23,8 @@ the list of recent(); the list carries `guard` = {(col, row): reason} so that tu
 Work order 155 (issue #135): the guard asks the edge form that rule a asks for THE BOARD of the answer. turn.ordinary gives the state of its board (`edge`: 'none' for a
 board that differs as a whole, 'shimmer', 'strict') to recent() and to match(); the list of recent() carries the state that its provisional answers were judged for
 (`edge`). No state given, or the 10-minute window (no board): both edge forms, as before. match() refuses a provisional answer that was judged for a looser board state
-than the one it is asked for.
+than the one it is asked for. Round 2 (review 155, H1): the LIVE cell itself must look like a clean rune of the user too. The answer dict carries the clean runes that recent()
+read (`clean`), and match() gives them and the mask of rule a to mark_guard.live.
 """
 from datetime import datetime, timedelta, timezone
 import os

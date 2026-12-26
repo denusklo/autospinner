@@ -317,9 +317,13 @@ class Cells(Pane):
                     self.assertEqual((refused['cells'], refused['phone']), ([at], phone_texts.LATER[text]))
                     self.assertIn(f'owner_cell_mark:{at} dimmed: ', refused['text'])
                     self.assertEqual(answer['reading'], dict(first['reading'], marks={**first['reading']['marks'], at: 'dimmed'}, cells=[cell(at, 'l', touch)]))
-            other = self.set(first, cell(at, 'f'))   # directly after the stop, with another colour: the tools take it, and the name of the stop is gone (it would also keep the record of a played set away)
-            self.assertIn('plan', other, other)
-            self.assertEqual(other['reading'], dict(first['reading'], cells=[cell(at, 'f')]))
+            other = self.set(first, cell(at, 'f'))   # directly after the stop, with another colour
+            if before:   # the sign is on the rune, and its picture is no known look: refused with that name (order 160 after review 161)
+                self.assertIn(f'owner_cell_mark:{at} unclear: ', self.refused(other, 'owner_cell_mark')['text'])
+                self.assertEqual(other['reading'], dict(first['reading'], marks={at: 'unclear'}, cells=[cell(at, 'f')]))
+            else:        # the tools take it, and the name of the stop before is gone (it would also keep the record of a played set away)
+                self.assertIn('plan', other, other)
+                self.assertEqual(other['reading'], dict(first['reading'], cells=[cell(at, 'f')]))
             self.assertEqual(self.app.plan(frame='f1')['reading'], first['reading'])
 
     def test_a_frozen_heart_that_no_reader_names(self):

@@ -221,7 +221,7 @@ class Words(unittest.TestCase):
             self.assertEqual(self.look({}), (LETTERS, {}, False))
         names = set(re.findall(r'owner_cell_mark:\{first\} ([\w-]+):', Path(owner_cells.__file__).read_text(encoding='utf-8')))
         names |= set(re.findall(r"owner_cell_mark:' \+ owner_rules\.text\(.*\) \+ ' ([\w-]+):", Path(spin_one.__file__).read_text(encoding='utf-8')))
-        self.assertEqual(names, {'black-white', 'dragon', 'outline', 'glow'})
+        self.assertEqual(names, {'black-white', 'dragon', 'outline', 'grid', 'glow'})
         self.assertEqual(names - set(bp.WORDS), set())
 
     def test_under_the_green_grid(self):

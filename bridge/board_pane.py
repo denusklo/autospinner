@@ -110,7 +110,8 @@ def distances(frame):
 # name of the stop (`said`): one mark is seen only when the colour is known (`dimmed`). The first line that fits is the word of a cell: the board, then the mark, then a look that is no mark.
 BOARD_WORDS = {'fog': 'Fog (the reader of the board, state_kinds: fogged)', 'purify': 'PurifyMark (the same two: purify_mark)',
                'black-white': 'owner_cells.whole_board: a black-and-white board, on which the tools take no set cell', 'dragon': 'owner_cells.whole_board: the same for a board of dragon badges with a rune that nothing reads',
-               'outline': 'spin_one.owner_planned: the same for the outline of a shape that the team ignores (only after such a stop: `said`)'}
+               'outline': 'spin_one.owner_planned: the same for the outline of a shape that the team ignores (only after such a stop: `said`)',
+               'grid': 'owner_cells.whole_board: the same for the green grid (only after such a stop: a plan stops before it, spin_one.take_grid, and the pane reads the picture without the grid)'}
 LOOK_WORDS = {'badge': 'Badge?A/B: an eye badge whose colour the reader of the board is not sure of', 'enhanced': 'turn.enhanced_marks: a glow that is a confirmed enhanced rune (its colour is in `rows`)'}
 WORDS = {**BOARD_WORDS, **{name: f'owner_cells.MARKS: {why}' for name, (_, why) in owner_cells.MARKS.items()}, **LOOK_WORDS}
 DARK = 'Dim'   # the label of each cell of a darkened board (a dialog, a fade): the PC reads no rune there, so there is no reading

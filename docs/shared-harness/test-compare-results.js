@@ -79,6 +79,21 @@ test('a named skip is allowed only when the list of the commit names it for that
   assert.match(differences(a, mac([file('w.py', [row('W.test_paths', 'platform-skip'), row('W.other', 'skip')])], { notRun: [] })).join(), /W\.other: ok on win32, skip on darwin/, 'only the named test, not its file');
 });
 
+test('issue 140, L7: a test that the PC skips with the words `planned skip on Windows:` and that passed on the other machine is a named skip; other words, a failure there or the other way round are differences', () => {
+  const planned = ['b', 'skip', 'planned skip on Windows: no such `ps`', []];
+  const one = rows => [file('t.js', [row('a'), ...rows], { kind: 'lines' })];
+  const sum = results.compare(pc(one([planned])), mac(one([row('b')])), LIST);
+  assert.deepStrictEqual([sum.differences, sum.named, sum.tests, sum.bothSkipped], [[], ['t.js :: b on win32 (planned)'], 2, 0]);
+  assert.deepStrictEqual(results.compare(mac(one([row('b')])), pc(one([planned])), LIST).named, ['t.js :: b on win32 (planned)'], 'the order of the two reports does not matter');
+  for (const [here, there, words] of [
+    [['b', 'skip', 'no recordings on this machine', []], row('b'), /b: skip on win32, ok on darwin/],
+    [planned, row('b', 'fail'), /b: skip on win32, fail on darwin/],
+    [planned, row('b', 'ok', ['screenshots/x.raw']), /b: skip on win32, ok on darwin/],
+    [row('b'), planned, /b: ok on win32, skip on darwin/],
+  ]) assert.match(differences(pc(one([here])), mac(one([there]))).join(), words);
+  assert.match(differences(pc(one([planned])), mac(one([]))).join(), /b: skip on win32, no result on darwin/);
+});
+
 test('reports that cannot be compared are an error, never `equal`', () => {
   const files = [file('a.py', [row('A.x')])];
   for (const [b, message] of [

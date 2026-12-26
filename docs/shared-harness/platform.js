@@ -167,9 +167,10 @@ function rootState(root, deps = {}) {
 // ---- processes outside Windows ---------------------------------------------------------------------------------------------------
 /** Every process as {pid, ppid, start, command}. On Windows [] (`ps` does not know these options there). Elsewhere null when `ps` gives no answer: "no table" is not "no process"
  *  (review 135, L3). `start` is the text of `ps`: with it a number that another process got meanwhile is not mistaken for the process that was read.
+ *  A `ps` that hangs is ended after 5 s and gave no answer (issue #140): the caller holds processes that stand still.
  *  This function travels as text to the second machine (remote-run.js): it uses nothing from outside except spawnSync. */
 function processTable() {
-  const done = spawnSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'command='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } });
+  const done = spawnSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'command='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' }, timeout: 5000 });
   if (done.status !== 0) return process.platform === 'win32' ? [] : null;
   return done.stdout.split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s*(.*)$/.exec(line)).filter(Boolean)
     .map(m => ({ pid: Number(m[1]), ppid: Number(m[2]), start: m[3], command: m[4] }));

@@ -575,6 +575,24 @@ class Heartbeat(Base):
             self.assertEqual(w.main(['--status', '--dir', str(self.tmp)]), 2)      # ended on purpose
         self.assertIn('STOPPED', out.getvalue())
 
+    def test_a_job_that_runs_too_long_is_told_once_per_step(self):
+        """Issue 29: the check that sat unseen for six hours. 60 minutes and again at 120; the end is reported as always; 0 switches it off."""
+        folder = self.tmp / 'jobs'
+        folder.mkdir()
+        data = dict(name='long', command='node x.js', started=int(self.clock[0]), beat=0, status='running', exit=None, signal=None, last_line='step 1', ended=None)
+        said = {60: self.dog(), 0: self.dog(job_min=0)}
+        told = {60: [], 0: []}
+        for minute in range(1, 131):
+            self.clock[0] += 60
+            data['beat'] = int(self.clock[0])
+            (folder / 'long.json').write_text(json.dumps(data), encoding='utf-8')
+            for step, dog in said.items():
+                told[step] += [(minute, text) for text in dog.safe_poll()]
+        self.assertEqual(told, {0: [], 60: [(60, 'job long has run for 60 min and has not ended; last line "step 1";'), (120, 'job long has run for 120 min and has not ended; last line "step 1";')]})
+        data.update(status='ended', exit=1, last_line='FAIL', ended=int(self.clock[0]))
+        (folder / 'long.json').write_text(json.dumps(data), encoding='utf-8')
+        self.assertEqual(said[60].safe_poll(), ['job long ended: exit 1, last line "FAIL";'])
+
     def test_main_stops_on_the_stop_file_and_says_so(self):
         (self.tmp / 'STOP').write_text('', encoding='utf-8')
         with contextlib.redirect_stdout(io.StringIO()):

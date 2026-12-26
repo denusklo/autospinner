@@ -2,7 +2,7 @@
 
 Status: COMPLETE. The Mac mini of the user runs the Gradle tests of `android/` for one commit in about 1 minute, so that Gradle does not load the PC. This page says what a result counts for, how to get one, what is installed there and how to remove it. No address, host name or user name is in a tracked file.
 
-**The owner can play through that machine. Before he plays and after it, do section 9.**
+**The owner plays through that machine: section 9.**
 
 ## 1. What the result counts for
 
@@ -22,9 +22,9 @@ node docs/shared-harness/remote-android.js [COMMIT] [--build]
 - Only committed files run. If the worktree of the commit has uncommitted files, the first and the last line say `(N uncommitted file(s) NOT in it)`. For a trial merge they say nothing.
 - It is a watched job (`remote-android-ORDER`). The result of every test is in a JSON file. The line `REPORT:` names it.
 - Exit 0 PASS, 1 FAIL (a test failed, or the commit does not build), 2 refused here, 3 INCOMPLETE. The header of the file has the full rules.
-- One call at a time runs there. A second call waits (`--wait`). A test tier of `run-tests.js` can run beside it. The output names the load.
+- One call at a time runs there. A second call waits (`--wait`). The output names the load, and the number of the test tiers beside it that somebody started by hand.
 - A run has 5 minutes from its start there (`--limit`). A usual run takes 45 to 50 s. The longest one took 99 s, beside a full test tier. The first one after an empty Gradle cache took 71 s.
-- A run ends itself when that machine has more than 2,000 TCP connections. A usual run comes to 1,327 at most (673 below it). Section 9 tells why.
+- A run ends itself when that machine has more than 2,000 TCP connections. A usual run comes to 1,327 at most. The highest of all runs until 2026-12-26 had 1,494, beside other programs (506 below it). When a run comes above about 1,600, decide on the bound (issue #133). Section 9 tells why.
 - The number is of the whole machine: a test tier of `remote-run.js` (878 connections at most) beside an Android run would come above the bound, and both would end. So ONE test run at a time is on that machine (work order 156): `remote-android.js` and `remote-run.js` take the same lock, `~/.autospinner-android/lock`. A call waits for it (`--wait`: 10 minutes for an Android call, 30 for a tier) and then ends `INCOMPLETE` with `busy: process N holds the lock of that machine`. A copy of one of the two programs from before work order 156 does not take this lock: beside it a run can still come above the bound and end `INCOMPLETE`. Then run it again alone.
 - When a run ends itself, the last line is `INCOMPLETE` with the reason. For the time and for the connections it also names the test that ran, and the lines `STACK` show where this test was.
 - The line has the number of connections at the start of the run too. The named test ran at that time. It is the cause only when the number went up during the run: another program can hold the connections.
@@ -132,7 +132,7 @@ cd ~/.autospinner-android && git -C repo.git worktree remove ../runs/first
 - `runs/ID` stays when a run changed the tree (the last line names it). Look at it, then `git -C ~/.autospinner-android/repo.git worktree remove --force ~/.autospinner-android/runs/ID`.
 - `owner-plays` stays until the commander removes it (section 9).
 - If somebody ends the program of a run from outside in the second in which it ends its own run, Gradle processes can stay there that stand still (state `T` in `ps`). `--owner-plays on` then says `NOT FREE` with their process IDs. End each one by its process ID, after you read its command line.
-- `lock` holds the process ID of the call that runs: an Android run, or a test tier of `remote-run.js` (work order 156: ONE lock for both, always `~/.autospinner-android/lock`, also for a call whose settings name another folder of tools). The next call takes it when this process has ended. If another program has this number now, delete the file.
+- `lock` holds the process ID of the call that runs: an Android run, or a test tier of `remote-run.js` (work order 156: ONE lock for both, always `~/.autospinner-android/lock`, also for a call whose settings name another folder of tools). The next call takes it when this process has ended. It also takes it when the process with this number started a minute or more after the file was written (another program has the number now, for example after a restart), and when the file has had no number for a minute (a full disk).
 - `repo.git` keeps one ref for each different COMMIT text, `refs/remote-android/NAME`. A ref does no harm. To delete one: `git -C ~/.autospinner-android/repo.git update-ref -d refs/remote-android/NAME`.
 
 ## 8. An emulator there (not installed, a later order)
@@ -145,7 +145,7 @@ cd ~/.autospinner-android && git -C repo.git worktree remove ../runs/first
 
 The owner can play from outside his home: the app calls the second machine, and that machine sends each connection to the service on the PC (`bridge/PASSTHROUGH.md`). A test run can take this from him. On 2026-12-25 one test with the app in a loop used all 16,384 ports of the machine for minutes, so no program there could open a connection. A run also uses the home network and the processors.
 
-**Before he plays**, on the PC:
+**Since 2026-12-26 the tests go on while he plays** (his decision). The bound of the ports and the ONE lock (both below) keep his way free, and the sign stays off. The sign is for a day when he wants the machine alone. Then, on the PC:
 
 ```
 node docs/shared-harness/remote-android.js --owner-plays on
@@ -155,11 +155,11 @@ The command takes 20 s or more: it looks at that machine until no test run was t
 
 | Last line | Exit | What to do |
 |---|---|---|
-| `OWNER_PLAYS ON since ...: no test run was there for 20 s in a row` | 0 | He can play |
+| `OWNER_PLAYS ON since ...: no test run was there for 20 s in a row` | 0 | He has the machine alone |
 | `OWNER_PLAYS ON since ..., but NOT FREE` | 3 | A test run was there in the last 20 s. The line names what was seen. The command ends nothing. Wait, then look again with `--owner-plays status` (20 s or more) |
 | `OWNER_PLAYS NOT KNOWN` | 3 | No answer, or two ways to read the sign do not agree. Do not tell him that the machine is free. Find out why |
 
-**After he has played:** the same command with `off`. `status` only looks.
+**After it:** the same command with `off`. `status` only looks.
 
 **Only the commander switches the sign** (or the operator of the phone session, when the commander tells him to). A builder never does `on` or `off`. A builder who gets `the owner plays through this machine` waits, and does not try again in a loop.
 
@@ -178,6 +178,7 @@ What the sign does:
 - `remote-run.js` (the Python and Node tests) looks at this file too (work order 156). A call ends `INCOMPLETE` with the same words: nothing of the commit is sent, and no tier starts. A tier that is under way ends itself: its runner gets SIGTERM and ends its test processes.
 - `remote-run.js` also has the bound of 2,000 TCP connections (below): it starts no tier above it or without the number, and a tier ends itself above it. Its test processes then stand still at once and end, by process ID. It does not ask which test ran: the line names the test FILES that ran.
 - A `remote-run.js` from before work order 156 (an older worktree) does NOT look at the sign and has no bound. Use the one of the main folder, or merge master first. The command `--owner-plays` sees a run of such a copy only while it looks.
+- The commands of `macrun.sh` (replays, tables; [SECOND-MACHINE.md](SECOND-MACHINE.md), section 2) stand still while the sign is there, and no new one starts. `--owner-plays` does not name them.
 - It does not touch the program that sends the calls of the owner to the PC, and not its port. That program can stay on all the time.
 
 Two guards work without the sign, for the day when nobody made it:
@@ -185,7 +186,7 @@ Two guards work without the sign, for the day when nobody made it:
 - **The ports.** The program there reads the number of all TCP connections of the machine 100 times a second (`sysctl net.inet.tcp.pcbcount`, no administrator). The number has also the closed connections that still hold a port. A loop opens 15,000 to 25,000 connections a second there, and the machine has 16,384 ports. Above 2,000 all processes of the run stand still at once (the program knows them from a process list that it reads beside the run). Then the test process goes on only to say which test ran: 3 ms at a time, and not above 2,800. Then the run ends.
   - Computed: the number counts both ends of each connection, and in the real proof it went up by 54 in a ms (59 at most). With that: 2,760 at the stop (one look and its delay, 14 ms), 2,960 at most with the question. A quarter of the ports is 4,096. A usual run (1,327 at most) is 673 below the bound.
   - Shown on the real machine with a test in a loop (2026-12-26, 03:09): the run ended itself after 29 s, `INCOMPLETE`. The loop went from 1,719 to 2,219 connections in 10 ms, and there the run stood still. The most was 2,831 connections and 1,442 ports in use, so 14,942 of 16,384 ports stayed free. 35 s later the machine was at rest again.
-  - In that proof the test was NOT named (`the test that ran is not known`): the test process did not answer the question before 2,800 connections. It is named when the connections come slowly (a lowered bound, 4 of 4 real runs). So after a fast loop the line names no test: the new or changed tests of the commit are the first to look at. A change for this is tried but not proven (the report of work order 151 round 2, "New issues").
+  - In that proof the test was NOT named (`the test that ran is not known`): the test process did not answer the question before 2,800 connections. It is named when the connections come slowly (a lowered bound, 4 of 4 real runs). So after a fast loop the line names no test: the new or changed tests of the commit are the first to look at. This is only a loop with plain sockets: a loop through `FakeService` ends at connection 61, and the test itself has its name in the result (below).
   - Not covered: a process of the run that is younger than the last process list (0.3 s), and a slow loop (below 3,300 connections a second) in a process of the run that is no test process.
 - **The limit** of 5 minutes for a run.
 

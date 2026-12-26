@@ -21,7 +21,7 @@ const KILL_BY_NAME = [
   ['tskill, fkill or kill-port by name or port', /\b(?:tskill(?:\.exe)?|fkill(?:-cli)?)\s+(?!\d+\b)\S|\bkill-port\b/i],
   ['kill of a pgrep, pidof, ps, tasklist or wmic result (command substitution)', /\b(?:kill|taskkill(?:\.exe)?)\b[^\r\n;&|]*(?:\$\(|`)\s*(?:pgrep|pidof|ps|tasklist|wmic|get-process)\b/i],
   ['task list in a command substitution together with kill or taskkill (loop over a list of processes)', /^(?=[\s\S]*(?:\$\(|`)\s*(?:pgrep|pidof|ps(?!\s+-p\s+\d)|tasklist|wmic|get-process|gps)\b)[\s\S]*\b(?:kill|taskkill)\b/i],
-  ['ps, tasklist or wmic list piped into a loop or xargs that ends processes (work order 109)', /\b(?:ps|tasklist|wmic)\b[^\r\n]*\|[^\r\n]*\b(?:while\s+read|xargs|for\s+\w+\s+in|foreach(?:-object)?)\b[\s\S]*\b(?:kill|taskkill)\b/i],
+  ['ps, tasklist or wmic list piped into a loop or xargs that ends processes (work order 109)', /\b(?:ps|tasklist|wmic)\b[^\r\n]*\|[^\r\n]*\b(?:while\b[^\r\n;|]*\bread|xargs|for\s+\w+\s+in|foreach(?:-object)?)\b[\s\S]*\b(?:kill|taskkill)\b/i],   // `while IFS= read -r p` too (issue #72)
   ['tasklist, ps or wmic list piped into ForEach-Object or % that stops processes (review 109 L6)', /\b(?:ps|tasklist|wmic)\b[^\r\n]*\|[^\r\n]*(?:foreach(?:-object)?|%)\s*\{[^}]*\b(?:stop-process|spps|kill|taskkill)\b/i],
   ['cmd for /f over a task list that runs taskkill (review 109 L6)', /\bfor\s+\/f\b[^\r\n]*\bin\s*\(\s*['"`]?\s*(?:tasklist|wmic|ps|get-process)\b[^\r\n]*\bdo\b[^\r\n]*\btaskkill\b/i],
   ['taskkill by image name in an argument list (python subprocess, review 109 L6)', /['"]taskkill(?:\.exe)?['"]\s*,[^\]\r\n]*['"][/\\-]{1,2}(?:im|fi)['"]/i],
@@ -67,9 +67,4 @@ function killReason(label) {
   return `${label} is never allowed (a process is ended by its process ID only; issue 69)`;
 }
 
-// The table of command texts that the list must refuse and must let pass (kill-guard-cases.js): read by BOTH tests. Loaded on the first call, never by the hook.
-function cases() {
-  return require('./kill-guard-cases.js');
-}
-
-module.exports = { KILL_BY_NAME, KILL_CORRECTIVE, findKillByName, killReason, cases };
+module.exports = { KILL_BY_NAME, KILL_CORRECTIVE, findKillByName, killReason };

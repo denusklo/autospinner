@@ -27,6 +27,7 @@ const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'remote-an
 process.env.REMOTE_ANDROID_TEST_ROOT = String(process.pid);   // the stand-in for `ps` shows the test runs of this process only: the machine can have real ones
 process.env.REMOTE_ANDROID_TEST_MARK = path.basename(SCRATCH);   // and a process of this file whose parent has ended (it is no descendant any more) has this word in its command line
 process.on('exit', () => { try { fs.rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js goes with the run */ } });
+process.env.REMOTE_TEST_OPTIONS = '1';   // this file and each program that it starts can use the options for tests
 const tests = [];
 /** `skip`: why the test cannot run on this machine ('' when it can). */
 const test = (name, fn, skip = '') => tests.push([name, fn, skip]);
@@ -305,14 +306,12 @@ test('the processes that end with a run: the child and all its descendants, no o
   assert.deepStrictEqual(remote.familyOf(99, table), []);
 });
 
-test('one lock: a second call is told who has it, and the lock of a process that has ended is taken', () => {
-  const file = path.join(SCRATCH, 'lock');
-  assert.strictEqual(remote.takeLock(file), '');
-  assert.strictEqual(remote.takeLock(file), `process ${process.pid} holds the lock`);
-  const ended = spawnSync(process.execPath, ['-e', '']).pid;
-  fs.writeFileSync(file, String(ended));
-  assert.strictEqual(remote.takeLock(file), '');
-  assert.strictEqual(fs.readFileSync(file, 'utf8'), String(process.pid));
+test('one lock (issue #140, L4): the program for a run has the lock functions of remote-run.js, whole, and no way of its own; what they do is tested in test-remote-run.js', () => {
+  const tier = require('./remote-run.js');
+  const text = remote.commandThere({ android: 'a' }, { nonce: 'n'.repeat(16), commit: COMMIT, build: false, waitMin: 10, limitMin: 5, silenceSec: 60, lookMs: 10, most: 2000 });
+  const agent = zlib.gunzipSync(Buffer.from(/from\("([^"]+)"/.exec(text)[1], 'base64')).toString();
+  for (const part of [tier.holds, tier.takeFile, tier.takeMachineLock]) assert.ok(agent.includes(tier.bare(`${part}\n`)), part.name);
+  assert.deepStrictEqual([agent.split('takeMachineLock(').length, agent.split("'wx'").length], [3, 2], 'one definition and one call; one place that makes a lock file');
 });
 
 test('wrong settings and arguments are refused', () => {
@@ -325,6 +324,8 @@ test('wrong settings and arguments are refused', () => {
   assert.deepStrictEqual([remote.readSettings(file).host, remote.readSettings(file).android], ['a', '.autospinner-android']);
   for (const argv of [['--jobs', '3'], ['a', 'b'], ['--wait'], ['--wait', 'x'], ['--config', '--build'], ['--owner-plays'], ['--owner-plays', 'yes'], ['--owner-plays', 'on', 'wo/x'], ['--build', '--owner-plays', 'off'], ['--most', String(remote.MOST + 1)], ['--quiet']])
     assert.throws(() => remote.parse(argv), remote.Refused, argv.join(' '));
+  delete process.env.REMOTE_TEST_OPTIONS;
+  try { for (const flag of ['--beat', '--silence', '--look', '--most', '--quiet']) assert.throws(() => remote.parse([flag, '5']), /is an option for the tests of this program only/, `${flag}: issue #133`); assert.strictEqual(remote.parse(['--wait', '3', '--limit', '4']).limitMin, 4); } finally { process.env.REMOTE_TEST_OPTIONS = '1'; }
   const usual = remote.parse([]);
   assert.deepStrictEqual([usual.limitMin, usual.waitMin, usual.most, usual.lookMs, usual.quietSec, usual.sign], [5, 10, 2000, 10, 20, ''], 'work order 151: the usual limits of a call');
   assert.deepStrictEqual([remote.MOST, remote.QUIET, remote.SIGN], [2000, 20, ['.autospinner-android', 'owner-plays']], 'the bound, the time of a look, and the ONE place of the sign: constants of the program, no setting');
@@ -336,7 +337,7 @@ test('wrong settings and arguments are refused', () => {
 test('the program for the second machine goes there whole: below the 8,192 characters at which the ssh of Git cuts a command, without its comments, and it can be read', () => {
   const textOf = command => zlib.gunzipSync(Buffer.from(/from\("([^"]+)"/.exec(command)[1], 'base64')).toString();
   const command = remote.commandThere({ android: `a/${'long/'.repeat(20)}folder` }, { nonce: 'n'.repeat(16), commit: COMMIT, build: true, waitMin: 10, limitMin: 5, silenceSec: 60, lookMs: 10, most: 2000 });
-  assert.ok(command.length < 7500, `${command.length} characters: near the refusal at 8,000`);
+  assert.ok(command.length < 7700, `${command.length} characters: near the refusal at 8,000`);   // the next larger change: brotli in place of gzip takes about 800 off
   const text = textOf(command);
   assert.doesNotThrow(() => new vm.Script(text));
   for (const word of ['/**', '   // ', '\n// ', 'async function sign(']) assert.ok(!text.includes(word), word);
@@ -413,8 +414,13 @@ console.log('STUB ARGS ' + JSON.stringify(process.argv.slice(2)) + ' in ' + root
 const life = process.platform === 'win32' ? { long: 60000, blind: 8000, loop: 6000, over: 5000 }[mode] || 2000 : 300000;
 if (process.platform === 'win32') setInterval(() => { if (fs.existsSync(${JSON.stringify(path.join(HOME, ...remote.SIGN))})) setTimeout(() => process.exit(0), 1500); }, 200).unref();
 if (mode === 'blind') fs.writeFileSync(${JSON.stringify(BLIND)}, '');
-if (mode === 'loop' || mode === 'mute' || mode === 'deaf') {
-  spawn(process.execPath, [path.join(__dirname, 'worker.js'), 'worker.org.gradle.process.internal.worker.GradleWorkerMain'], { stdio: ['ignore', 'inherit', 'inherit'] });
+if (mode === 'loop' || mode === 'mute' || mode === 'deaf') {   // the process of the tests starts after the first process list of the agent, as in a real run (issue #133: the list is read again)
+  setTimeout(() => spawn(process.execPath, [path.join(__dirname, 'worker.js'), 'worker.org.gradle.process.internal.worker.GradleWorkerMain'], { stdio: ['ignore', 'inherit', 'inherit'] }), 1000);
+  setTimeout(() => {}, life);
+} else if (mode === 'orphan') {   // a process below another one, which makes the connections too many and ends: the last list of the agent has the process, and it is of the run no more
+  const work = 'setInterval(() => require("fs").appendFileSync(process.argv[1], "."), 50); setTimeout(() => process.exit(0), 120000)';
+  const middle = 'const fs = require("fs"); const [, pids, count, work] = process.argv; const child = require("child_process").spawn(process.execPath, ["-e", work, pids + ".work"], { detached: true, stdio: "ignore" }); fs.writeFileSync(pids, JSON.stringify([process.pid, child.pid])); setTimeout(() => { fs.writeFileSync(count, "600"); process.exit(0); }, 2000)';
+  spawn(process.execPath, ['-e', middle, ${JSON.stringify(PIDS)}, ${JSON.stringify(COUNT)}, work], { stdio: 'ignore' });
   setTimeout(() => {}, life);
 } else if (mode === 'outer') {
   const child = spawn(process.execPath, [path.join(__dirname, 'worker.js'), 'grow', '300'], { stdio: 'ignore' });   // 15,000 connections a second, as a real loop
@@ -468,7 +474,7 @@ const ownerLines = () => /^# While the owner plays.*\nif .*; fi$/m.exec(PAGE)[0]
 function makeWorld() {
   if (fs.existsSync(HERE)) return;
   const shared = path.join(HERE, 'docs', 'shared-harness');
-  for (const name of ['remote-android.js', 'watch-job.js']) write(path.join(shared, name), fs.readFileSync(path.join(__dirname, name)));
+  for (const name of ['remote-android.js', 'watch-job.js', 'remote-run.js', 'per-test.js', 'tier-names.js', 'platform.js']) write(path.join(shared, name), fs.readFileSync(path.join(__dirname, name)));
   write(path.join(HERE, 'android', 'gradlew'), `exec "${slashes(process.execPath)}" "$(dirname "$0")/GradleWrapperMain.js" "$@"\n`);
   write(path.join(HERE, 'android', 'GradleWrapperMain.js'), STUB);
   write(path.join(HERE, 'android', 'worker.js'), WORKER);
@@ -518,10 +524,12 @@ const call = (...args) => start(...args).end;
  *  look goes on at most while something is there (25 s at most). */
 const sign = async (what, { quiet = 0.1, wait = 10, settings = SETTINGS } = {}) => { const { code, out } = await call(['--owner-plays', what, '--quiet', String(quiet), '--wait', String(wait)], {}, HERE, settings); return [code, lastLine(out).replace(/the look had \d+ s /, 'the look had N s '), out.trim()]; };
 const SHORT = ', but NOT KNOWN if the machine is free: the look had N s without a test run, and 20 s are necessary. 44 TCP connections';   // what `on` says after a short look (N: 0 or 1)
+const byHand = () => { makeWorld(); git(HERE, 'push', '-q', path.join(THERE, 'repo.git'), '+HEAD:refs/remote-android/by-hand'); };   // the commit goes there without a call
 /** The agent alone, started there by hand, so without the look of the program on this side: its last answer as {kind, data}, and `out`. The commit must be there. */
-const agentSays = (change, android = '.autospinner-android') => new Promise(resolve => {
+const agentSays = (change, android = '.autospinner-android', env = {}, edit = text => text) => new Promise(resolve => {
   const asked = { nonce: 'abcdef0123456789', commit: git(HERE, 'rev-parse', 'HEAD'), build: false, waitMin: 0, limitMin: 5, silenceSec: 600, lookMs: 300, most: 500, ...change };
-  const child = spawn(findBash(), ['-c', here().commandThere({ android }, asked)], { cwd: HOME, env: { ...process.env, HOME, USERPROFILE: HOME, STUB: '' }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const command = here().commandThere({ android }, asked).replace(/from\("([^"]+)"/, (all, text) => `from("${zlib.gzipSync(edit(zlib.gunzipSync(Buffer.from(text, 'base64')).toString())).toString('base64')}"`);   // edit: a change of the program, for a moment that no stand-in can hit
+  const child = spawn(findBash(), ['-c', command], { cwd: HOME, env: { ...process.env, HOME, USERPROFILE: HOME, STUB: '', ...env }, stdio: ['pipe', 'pipe', 'inherit'] });
   let out = '';
   child.stdout.on('data', chunk => { out += chunk; });
   child.on('close', () => { const [, kind, data] = /^@@REMOTE-ANDROID abcdef0123456789 (\w+) (.*)$/m.exec(out.trim().split(/\r?\n/).filter(line => line.startsWith('@@')).pop() || '') || []; resolve({ kind, data: data && JSON.parse(data), out }); });
@@ -929,11 +937,60 @@ test('a loop that is not in the test process (review 151, L5): the build itself 
   } finally { outside.kill('SIGKILL'); for (const file of [COUNT, `${COUNT}.new`]) fs.rmSync(file, { force: true }); }   // our own child, by its handle
 }, WINDOWS ? 'planned skip on Windows: the agent finds the processes of the run with `ps`; on Windows it finds none, so it cannot tell where the loop is. It runs in WSL and on the second machine' : '');
 
+const NO_PS = WINDOWS ? 'planned skip on Windows: the agent finds the processes of the run with `ps`. It runs in WSL and on the second machine' : '';
+/** The end of a test that made the number of connections or stopped the stand-in for ps, and left a process of the run: it ends here by its ID. */
+const clean = pid => { for (const file of [COUNT, DEAF, PIDS, `${PIDS}.work`]) fs.rmSync(file, { force: true }); if (pid && alive(pid)) process.kill(pid, 'SIGKILL'); };
+
+test('issue 133 (review 151, N4 b): a process of the last list that is of the run no more at the decision goes on with its work: it is not left standing still', async () => {
+  byHand();
+  clean();
+  let orphan = 0;
+  try {
+    const { kind, data, out } = await agentSays({ lookMs: 50 }, undefined, { STUB: 'orphan' });
+    [, orphan] = JSON.parse(fs.readFileSync(PIDS, 'utf8'));
+    assert.deepStrictEqual([kind, data.why], ['ended', '600 TCP connections on that machine (44 at the start of the run), the bound is 500'], out);
+    const size = () => { try { return fs.statSync(`${PIDS}.work`).size; } catch (_) { return 0; } };
+    const before = size();
+    assert.ok(await until(() => size() > before + 3, 10), 'it writes on');
+  } finally { clean(orphan); }
+}, NO_PS);
+
+test('issue 133 (review 151, N4 c): without a number of connections nobody lets the tests go on to ask them: no number is not "below the bound"', async () => {
+  byHand();
+  clean();
+  let pids = [];
+  try {
+    const { kind, data, out } = await agentSays({ lookMs: 50 }, undefined, { STUB: 'loop' }, text => text.replace('function connections() {', 'let blind = false;\nfunction connections() {\n  if (blind) return null;')
+      .replace("mark('the run stands still');", "mark('the run stands still'); blind = true;"));   // from the decision on
+    pids = JSON.parse(fs.readFileSync(PIDS, 'utf8'));
+    assert.deepStrictEqual([kind, data.marks.map(([, text]) => text)], ['ended', ['the run stands still', 'the tests ended without an answer', 'all processes of the run ended']], out);
+    assert.ok(await until(() => !pids.some(alive), 10), 'the run has ended');
+  } finally { clean(); }
+}, NO_PS);
+
+test('issue 140, L1: a process list that is older than 10 s gives no signal: its numbers can belong to other processes', async () => {
+  byHand();
+  clean();
+  let [build, daemon] = [0, 0];
+  try {
+    const end = agentSays({ lookMs: 50 }, undefined, { STUB: 'wait' }, text => text.replace('Date.now() - listed < 10000', 'Date.now() - listed < 300'));
+    assert.ok(await until(() => fs.existsSync(PIDS)));
+    [build, daemon] = JSON.parse(fs.readFileSync(PIDS, 'utf8'));
+    await pause(1500);   // the agent has a list with both
+    fs.writeFileSync(DEAF, '');
+    await pause(1500);
+    fs.writeFileSync(COUNT, '600\n');
+    assert.strictEqual((await end).kind, 'ended');
+    assert.ok(await until(() => !alive(build), 10), 'our own child ends, through its handle');
+    assert.ok(alive(daemon), 'no signal went to a number of the old list');
+  } finally { clean(daemon); }
+}, NO_PS);
+
 test('while another call holds the lock there: INCOMPLETE with its process, and nothing starts', async () => {
   makeWorld();
   const lock = path.join(THERE, 'lock');
   fs.writeFileSync(lock, String(process.pid));
-  await incomplete(['--wait', '0'], {}, new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock of that machine \\(an Android run or a test tier of remote-run\\.js: ONE test run at a time there\\)`));
+  await incomplete(['--wait', '0'], {}, new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock of that machine \\(an Android run or a test tier: ONE test run at a time there\\)`));
   assert.deepStrictEqual(left(), ['lock'], 'no worktree was made, and the lock of the other call stays');
   fs.unlinkSync(lock);
 });

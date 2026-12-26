@@ -247,5 +247,6 @@
  "phone/tools/test_mark_guard_subset.py": 18.9,
  "phone/tools/test_mark_guard_witness.py": 11.3,
  "phone/test-bench-shape.js": 9.4,
- "docs/shared-harness/test-watch-job.js": 5.5
+ "docs/shared-harness/test-watch-job.js": 5.5,
+ "docs/shared-harness/macrun/test_macrun.py": 80
 }

@@ -25,6 +25,7 @@ const remote = require('./remote-run.js');
 const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'remote-run-')));
 process.on('exit', () => { try { fs.rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js goes with the run */ } });
 const NODE = process.execPath;
+process.env.REMOTE_TEST_OPTIONS = '1';   // this file and each program that it starts can use the options for tests
 const tests = [];
 const test = (name, fn, skip = '') => tests.push([name, fn, skip]);   // skip: why the test cannot run on this platform (it prints SKIP, never ok)
 const WINDOWS = process.platform === 'win32';
@@ -91,16 +92,22 @@ if (mode === 'holder') {   // a process that outlives this one and keeps its out
   const holder = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: ['ignore', 'inherit', 'ignore'], detached: true });
   fs.writeFileSync(process.env.STUB_PID + '.holder', String(holder.pid));
 }
-if (mode === 'loop') {   // a test process that does not end at SIGTERM, as a test in a loop
-  const loop = require('child_process').spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setTimeout(() => {}, 120000)', 'test_loop.py'], { stdio: 'ignore' });
+if (mode === 'loop') {   // a test process that does not end at SIGTERM, as a test in a loop, with the command of a shard; and a child of the runner that is no test
+  const loop = require('child_process').spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setTimeout(() => {}, 120000)', 'docs/shared-harness/shard_unittest.py', 'a/test_loop.py', '0', '3'], { stdio: 'ignore' });
+  require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', 'status'], { stdio: 'ignore' });
   fs.writeFileSync(process.env.STUB_PID + '.loop', String(loop.pid));
+}
+if (mode === 'orphan') {   // a process below another one that ends when the file "go" is there: then it is no process of the run any more. It counts in a file
+  const count = 'let n = 0; setInterval(() => require("fs").writeFileSync(process.argv[1] + ".count", String(++n)), 50); setTimeout(() => {}, 120000);';
+  const middle = 'const fs = require("fs"); const c = require("child_process").spawn(process.execPath, ["-e", process.argv[2], process.argv[1]], { stdio: "ignore", detached: true }); fs.writeFileSync(process.argv[1] + ".orphan", String(c.pid)); setInterval(() => { if (fs.existsSync(process.argv[1] + ".go")) process.exit(0); }, 20);';
+  require('child_process').spawn(process.execPath, ['-e', middle, process.env.STUB_PID, count], { stdio: 'ignore' });
 }
 if (mode === 'left') {   // a test process that goes on with its work (a count in a file) and holds the output; the runner ends when the file "go" is there
   const left = require('child_process').spawn(process.execPath, ['-e', 'let n = 0; setInterval(() => require("fs").writeFileSync(process.argv[2], String(++n)), 50); setTimeout(() => {}, 120000)', 'test_left.py', process.env.STUB_PID + '.count'], { stdio: ['ignore', 'inherit', 'ignore'] });
   fs.writeFileSync(process.env.STUB_PID + '.left', String(left.pid));
   setInterval(() => { if (fs.existsSync(process.env.STUB_PID + '.go')) process.exit(0); }, 20);
 }
-if (mode === 'wait' || mode === 'holder' || mode === 'loop' || mode === 'left') { console.log('IN THE MIDDLE'); setTimeout(() => {}, 120000); }
+if (['wait', 'holder', 'loop', 'left', 'orphan'].includes(mode)) { console.log('IN THE MIDDLE'); setTimeout(() => {}, 120000); }
 else {
   if (mode === 'dirty') fs.writeFileSync(path.join(root, 'left-behind.txt'), 'x');
   if (mode !== 'silent') perTest.writeReport(argv[argv.indexOf('--json') + 1], report());
@@ -143,20 +150,30 @@ function makeWorld(list = [], tiers = { slow: [], skip: [] }) {
   const pidFile = path.join(dir, 'pid');
   const watch = path.join(dir, 'watch');
   const world = { dir, here, home, clone, settings, pidFile, watch, commit: git(here, 'rev-parse', 'HEAD'), sign: path.join(home, ...remote.SIGN), tcp: path.join(home, 'tcp'), lock: path.join(home, remote.SIGN[0], 'lock') };
-  /** A stand-in for `ps` there (not on Windows): the real one; with the file `slow-ps` its answer comes a second late and `snaps` counts the lists; with `no-ps` it gives no answer. */
+  /** A stand-in for `ps` there (not on Windows): the real one; with the file `slow-ps` its answer comes a second late and `snaps` counts the lists; with `no-ps` it gives no answer;
+   *  with `hang-ps` it does not end, and with `hang-once` one list does not. */
   world.standInPs = () => {
     const real = spawnSync('sh', ['-c', 'command -v ps'], { encoding: 'utf8' }).stdout.trim();
     fs.mkdirSync(path.join(home, 'bin'));
-    fs.writeFileSync(path.join(home, 'bin', 'ps'), `#!/bin/sh\n[ ! -e "$HOME/no-ps" ] || exit 1\nout=$(${real} "$@") || exit 1\nif [ -e "$HOME/slow-ps" ]; then echo x >> "$HOME/snaps"; sleep 1; fi\nprintf '%s\\n' "$out"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(home, 'bin', 'ps'), `#!/bin/sh\n[ ! -e "$HOME/no-ps" ] || exit 1\n[ ! -e "$HOME/hang-ps" ] || exec sleep 60\nif [ -e "$HOME/hang-once" ]; then rm "$HOME/hang-once"; exec sleep 60; fi\nout=$(${real} "$@") || exit 1\nif [ -e "$HOME/slow-ps" ]; then echo x >> "$HOME/snaps"; sleep 1; fi\nprintf '%s\\n' "$out"\n`, { mode: 0o755 });
   };
   /** One call of remote-run.js: {code, out}. */
   world.call = (args = [], env = {}) => new Promise(resolve => {
-    const child = spawn(NODE, [path.join(shared, 'remote-run.js'), ...args, '--config', settings, '--beat', '0.3', '--wait', '0'],
+    const child = spawn(NODE, [path.join(shared, 'remote-run.js'), '--config', settings, '--beat', '0.3', '--wait', '0', ...args],
       { cwd: here, env: { ...process.env, WATCHDOG_DIR: watch, SSH_HOME: home, STUB_PID: pidFile, SSH_MODE: '', STUB: '', ...env } });
+    let [out, err] = ['', ''];
+    child.stdout.on('data', chunk => { out += chunk; });
+    child.stderr.on('data', chunk => { err += chunk; });
+    child.on('close', code => resolve({ code, out: err + out }));   // not in the order of their arrival: on a busy machine a line of stderr came behind the last line
+  });
+  /** The agent alone, as ssh starts it there (after a call, so that the commit is there): `asked` other numbers, `change` another text of it. Its lines come back when it ended. */
+  world.agent = (env, asked, change = text => text) => new Promise(resolve => {
+    const text = change(remote.agentText({ nonce: 'a'.repeat(16), commit: world.commit, tier: 'full', only: '', args: ['--full'], waitMin: 0, silenceSec: 600, lookMs: 10, oldMs: 10000, most: remote.MOST, ...asked }));
+    const child = spawn(NODE, ['-e', text], { cwd: clone, stdio: ['pipe', 'pipe', 'inherit'],
+      env: { ...process.env, ...(WINDOWS ? {} : { PATH: `${home}/bin:${process.env.PATH}` }), HOME: home, USERPROFILE: home, REMOTE_RUN_TEST_TCP: world.tcp, REMOTE_RUN_TEST_NO_PS: '1', STUB_PID: pidFile, ...env } });
     let out = '';
     child.stdout.on('data', chunk => { out += chunk; });
-    child.stderr.on('data', chunk => { out += chunk; });
-    child.on('close', code => resolve({ code, out }));
+    child.on('close', () => resolve(out));
   });
   world.gitFiles = () => fs.readdirSync(path.join(clone, '.git')).filter(name => name.startsWith('remote-run'));
   world.reports = () => { const dirOf = path.join(watch, 'results'); return fs.existsSync(dirOf) ? fs.readdirSync(dirOf) : []; };
@@ -168,10 +185,11 @@ const lastLine = out => out.trim().split(/\r?\n/).pop();
 
 test('a passing run: the commit arrives without a branch, the report comes back, exit 0 and the words `NOT the merge check`; the job file says it ended', async () => {
   const w = makeWorld();
-  const { code, out } = await w.call(['--only', 'test_a', '--jobs', '3']);
+  const { code, out } = await w.call(['HEAD', '--only', 'test_a', '--jobs', '3']);   // HEAD: the name is still the one of the branch (issue #140)
   assert.strictEqual(code, 0, out);
   assert.match(lastLine(out), new RegExp(`^REMOTE_RUN PASS \\(full, only test_a; 0 platform skips: 0 files, 0 tests, 0 steps\\) of ${w.commit.slice(0, 12)} on ${process.platform}: 1 jobs, 2 tests, 1 s\\. An early check, NOT the merge check$`));
   assert.match(out, /^STUB ARGS --full --only test_a --jobs 3 --json /m);
+  assert.match(out, /^REMOTE_RUN TCP connections at most 44 on that machine \(44 at the start of the run\), the bound is 2000$/m);
   assert.strictEqual(git(w.clone, 'rev-parse', 'HEAD'), w.commit);
   assert.strictEqual(git(w.clone, 'branch', '--list', '--format=%(refname)').replace(/^\(.*\)$/m, ''), '', 'no branch there');
   assert.strictEqual(git(w.clone, 'for-each-ref', '--format=%(refname)'), 'refs/remote-run/t1');
@@ -419,11 +437,11 @@ test('work order 151: a test process in a loop ends at once when the connections
     return;
   }
   assert.match(lastLine(out), /the bound is 2000; the test files that ran: test_loop\.py\. Not a pass and not a failure: run again$/);
-  assert.ok(!alive(loop) && !alive(Number(fs.readFileSync(w.pidFile, 'utf8'))), 'the test process and the runner have ended when the call comes back');
+  assert.ok(await gone(loop, 5000) && await gone(Number(fs.readFileSync(w.pidFile, 'utf8')), 5000), 'the test process (it does not end at SIGTERM) and the runner have ended');
 });
 
 // ---- work order 156 (issue #133; review 151, N2): ONE test run at a time there, a runner that has ended, a `ps` without an answer -------------------------
-const android = require('./remote-android.js');   // the other program that takes the lock of that machine
+const android = require('./remote-android.js');   // the other program that takes the lock of that machine, with the same function (test-remote-android.js)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const until = async (fn, limitMs = 60000) => { for (const end = Date.now() + limitMs; Date.now() < end;) { if (fn()) return true; await sleep(50); } return Boolean(fn()); };
 const endedPid = () => Number(spawnSync(NODE, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' }).stdout);
@@ -431,10 +449,10 @@ const endedPid = () => Number(spawnSync(NODE, ['-e', 'console.log(process.pid)']
 test('work order 156: ONE test run at a time on that machine: while an Android run holds its lock no tier starts; a tier holds the same lock, in the form that remote-android.js reads', async () => {
   const w = makeWorld();
   fs.mkdirSync(path.dirname(w.lock), { recursive: true });
-  assert.strictEqual(android.takeLock(w.lock), '', 'the lock function of remote-android.js itself: this process is "the Android run"');
+  assert.strictEqual(typeof remote.takeMachineLock(w.lock), 'function', 'this process is "the Android run"');
   const busy = await w.call();
   assert.strictEqual(busy.code, 3, busy.out);
-  assert.match(lastLine(busy.out), new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock of that machine \\(an Android run or another test tier: ONE test run at a time there\\)`));
+  assert.match(lastLine(busy.out), new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock of that machine \\(an Android run or a test tier: ONE test run at a time there\\)`));
   assert.doesNotMatch(busy.out, /STUB ARGS|started there/);
   assert.strictEqual(spawnSync('git', ['-C', w.clone, 'rev-parse', '--verify', '--quiet', 'HEAD']).status, 1, 'nothing was checked out');
   assert.deepStrictEqual([w.gitFiles(), fs.readFileSync(w.lock, 'utf8')], [[], String(process.pid)], 'the lock of the clone is given back, and the lock of the other run stays');
@@ -445,7 +463,7 @@ test('work order 156: ONE test run at a time on that machine: while an Android r
   assert.ok(await started(w), 'the runner there started');
   const holder = Number(fs.readFileSync(w.lock, 'utf8'));
   assert.ok(holder > 0 && holder !== process.pid && alive(holder), 'the agent of the tier holds the lock, with its process ID as the whole text');
-  assert.strictEqual(android.takeLock(w.lock), `process ${holder} holds the lock`, 'remote-android.js is busy while the tier runs');
+  assert.match(remote.takeMachineLock(w.lock).busy, new RegExp(`^process ${holder} holds the lock`), 'an Android run is busy while the tier runs');
   assert.strictEqual(android.holder(w.lock), `process ${holder}`, 'and the look of --owner-plays sees the run by this lock');
   fs.writeFileSync(w.sign, '2026-12-26 10:00:00\n');   // the end of this run: the sign
   assert.strictEqual((await run).code, 3);
@@ -520,12 +538,160 @@ test('review 151 N2 (b): `ps` gives no answer at the moment when the connections
   } finally { if (alive(loop)) process.kill(loop, 'SIGKILL'); }   // the process that this test started, by its ID
 }, NO_PS);
 
+test('issue 140 L1: a `ps` that hangs when the connections are too many is ended, and the test process in a loop with it; a list that hangs during the run is not the last one', async () => {
+  const w = makeWorld();
+  w.standInPs();
+  for (const name of ['slow-ps', 'hang-once']) fs.writeFileSync(path.join(w.home, name), '');
+  const run = w.call(['--silence', '600'], { STUB: 'loop' });
+  assert.ok(await started(w) && await until(() => fs.existsSync(`${w.pidFile}.loop`)), 'the runner there started');
+  const loop = Number(fs.readFileSync(`${w.pidFile}.loop`, 'utf8'));
+  try {
+    assert.ok(await until(() => fs.existsSync(path.join(w.home, 'snaps')), 30000), 'the first list hung, and another one came after it');
+    await until(() => fs.readFileSync(path.join(w.home, 'snaps'), 'utf8').length >= 4, 30000);   // the first of these two is with the agent
+    fs.writeFileSync(path.join(w.home, 'hang-ps'), '');
+    fs.writeFileSync(w.tcp, '2500\n');
+    const { code, out } = await run;
+    assert.strictEqual(code, 3, out);
+    assert.match(lastLine(out), /the bound is 2000; the test files that ran: test_loop\.py\. /);
+    assert.ok(await gone(loop, 5000), 'the process in a loop was ended by its ID from the last list');
+  } finally { if (alive(loop)) process.kill(loop, 'SIGKILL'); }   // the process that this test started, by its ID
+}, NO_PS);
+
+test('issue 140 L1: a process list that is too old gives no signal: its numbers can belong to other processes', async () => {
+  const w = makeWorld();
+  w.standInPs();
+  assert.strictEqual((await w.call()).code, 0);
+  fs.unlinkSync(w.pidFile);
+  const run = w.agent({ STUB: 'loop' }, { oldMs: 300 });
+  assert.ok(await started(w) && await until(() => fs.existsSync(`${w.pidFile}.loop`)), 'the runner there started');
+  const loop = Number(fs.readFileSync(`${w.pidFile}.loop`, 'utf8'));
+  try {
+    await sleep(1500);
+    fs.writeFileSync(path.join(w.home, 'no-ps'), '');
+    await sleep(1500);
+    fs.writeFileSync(w.tcp, '2500\n');
+    assert.match(await run, / ended \{"why":"2500 TCP connections on that machine \(44 at the start of the run\), the bound is 2000; the test files that ran: not known"/);
+    assert.ok(alive(loop), 'no signal went to a process of the old list');
+    assert.ok(await gone(Number(fs.readFileSync(w.pidFile, 'utf8')), 5000), 'the runner got its SIGTERM');
+  } finally { if (alive(loop)) process.kill(loop, 'SIGKILL'); }
+}, NO_PS);
+
+test('issue 140 L2: a process of the last list that is not of the run any more at the end goes on with its work: it is not left standing still', async () => {
+  const w = makeWorld();
+  w.standInPs();
+  fs.writeFileSync(path.join(w.home, 'slow-ps'), '');
+  const run = w.call(['--silence', '600'], { STUB: 'orphan' });
+  assert.ok(await started(w) && await until(() => fs.existsSync(`${w.pidFile}.orphan`)), 'the runner there started');
+  const orphan = Number(fs.readFileSync(`${w.pidFile}.orphan`, 'utf8'));
+  try {
+    const snaps = () => { try { return fs.readFileSync(path.join(w.home, 'snaps'), 'utf8').length; } catch (_) { return 0; } };
+    const seen = snaps();
+    assert.ok(await until(() => snaps() > seen + 2), 'a list with the process in it is on its way');
+    fs.writeFileSync(`${w.pidFile}.go`, '');   // its parent ends: it is no child of the run any more, but the list that comes in a second says so still
+    await sleep(1500);
+    fs.writeFileSync(w.tcp, '2500\n');
+    assert.strictEqual((await run).code, 3);
+    const count = () => Number(fs.readFileSync(`${w.pidFile}.count`, 'utf8'));
+    const before = count();
+    assert.ok(await until(() => count() > before + 3, 10000), 'it goes on with its work');
+  } finally { if (alive(orphan)) process.kill(orphan, 'SIGKILL'); }
+}, NO_PS);
+
+test('issue 140 L2: the sign comes while a call waits for the lock of that machine: the call ends with it, and does not wait on', async () => {
+  const w = makeWorld();
+  fs.mkdirSync(path.dirname(w.lock), { recursive: true });
+  fs.writeFileSync(w.lock, String(process.pid));
+  const run = w.call(['--wait', '0.7', '--silence', '600']);
+  assert.ok(await until(() => fs.existsSync(path.join(w.watch, 'jobs', 'remote-t1.log')) && /REMOTE_RUN waits: process/.test(fs.readFileSync(path.join(w.watch, 'jobs', 'remote-t1.log'), 'utf8'))), 'the call waits');
+  fs.writeFileSync(w.sign, '2026-12-26 10:00:00\n');
+  const { code, out } = await run;
+  assert.strictEqual(code, 3, out);
+  assert.match(lastLine(out), /the second machine refused: the owner plays through this machine since 2026-12-26 10:00:00\. /);
+  assert.deepStrictEqual([w.gitFiles(), fs.readFileSync(w.lock, 'utf8')], [[], String(process.pid)], 'its lock of the clone is given back, the other lock stays');
+});
+
+test('issue 140 L2: an error in the look at the sign and at the connections ends the run, and the other side gets the reason', async () => {
+  const w = makeWorld();
+  assert.strictEqual((await w.call()).code, 0);
+  fs.unlinkSync(w.pidFile);
+  const run = w.agent({ STUB: 'wait' }, {}, text => text.replace('function connections() {', "function connections() {\n  if (fs.existsSync(path.join(os.homedir(), 'broken'))) throw new Error('made up');"));
+  assert.ok(await started(w), 'the runner there started');
+  fs.writeFileSync(path.join(w.home, 'broken'), '');
+  assert.match(await run, / ended \{"why":"the watch there failed \(made up\)"/);
+  assert.ok(await gone(Number(fs.readFileSync(w.pidFile, 'utf8'))), 'the runner has ended');
+  assert.deepStrictEqual([w.gitFiles(), fs.existsSync(w.lock)], [[], false], 'both locks are given back');
+});
+
+test('issue 140 L4: a lock file without a number is a process that starts now for one minute, not for ever; both locks', () => {
+  const file = path.join(SCRATCH, 'no-number', 'lock');
+  for (const take of [remote.takeMachineLock, name => remote.takeLock(name, { commit: 'x', started: 'now' })]) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '');
+    assert.match(take(file).busy, /^a process that starts now holds the lock/);
+    fs.utimesSync(file, new Date(), new Date(Date.now() - 61000));
+    take(file)();   // the function that gives it back
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(file)), []);
+  }
+});
+
+test('issue 140 L4: the number in a lock file belongs to another process now (it started after the file was written): the lock is taken over', () => {
+  const file = path.join(SCRATCH, 'number', 'lock');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const other = spawn(NODE, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  try {
+    fs.writeFileSync(file, String(other.pid));
+    assert.match(remote.takeMachineLock(file).busy, new RegExp(`^process ${other.pid} holds the lock`), 'the file is as old as the process');
+    fs.utimesSync(file, new Date(), new Date(Date.now() - 3600000));
+    remote.takeMachineLock(file)();
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(file)), []);
+  } finally { other.kill(); }
+}, NO_PS);
+
+/** `text` without its comments, by the syntax: it reads the strings, the templates with code in them and the regular expressions. */
+function bySyntax(text) {
+  let [out, i] = ['', 0];
+  const code = closing => {
+    for (let depth = 0; i < text.length;) {
+      const c = text[i];
+      if (c === closing && !depth) return;
+      depth += c === '{' ? 1 : c === '}' ? -1 : 0;
+      if (text.startsWith('//', i)) { while (i < text.length && text[i] !== '\n') i++; continue; }
+      if (text.startsWith('/*', i)) { i = text.indexOf('*/', i) + 2; continue; }
+      const whole = c === "'" || c === '"' ? /(['"])(?:\\.|(?!\1)[^\\\n])*\1/y : c === '/' && /(^|[(,=:[!&|?{};+\-*%~^<>]|\breturn)\s*$/.test(out) ? /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y : null;
+      if (whole) { whole.lastIndex = i; const [all] = whole.exec(text); out += all; i += all.length; continue; }
+      out += c;
+      i++;
+      if (c !== '`') continue;
+      while (text[i] !== '`') {
+        if (text[i] === '\\') { out += text.slice(i, i + 2); i += 2; } else if (text.startsWith('${', i)) { out += '${'; i += 2; code('}'); } else out += text[i++];
+      }
+      out += '`';
+      i++;
+    }
+  };
+  code('');
+  return out;
+}
+
+test('issue 140 L9: the patterns that take the comments out of the programs for the second machine leave the same text as a way that reads the syntax', () => {
+  const same = text => text.replace(/\s+/g, '');
+  const between = file => { const source = fs.readFileSync(path.join(__dirname, file), 'utf8'); return source.slice(source.indexOf('// <agent>'), source.indexOf('// </agent>')); };
+  for (const file of ['remote-run.js', 'remote-android.js']) {
+    const [bare, right] = [remote.bare(between(file)), bySyntax(between(file))];
+    assert.ok(right.length > 5000 && !/\/\*\*| \/\/ [a-zA-Z]/.test(right), file);
+    assert.strictEqual(same(bare), same(right), file);
+  }
+  const trap = "const a = 'x   // no comment';\nconst b = 1;   // a comment\n";   // what the patterns cannot read: the reason for this test
+  assert.notStrictEqual(same(remote.bare(trap)), same(bySyntax(trap)));
+  assert.strictEqual(bySyntax(trap), "const a = 'x   // no comment';\nconst b = 1;   \n");
+});
+
 test('work order 156: the program for the second machine goes there without its comments and is still a program; a text that is too long for one command of ssh is refused', () => {
-  const asked = { nonce: 'f'.repeat(16), commit: 'a'.repeat(40), tier: 'changed', only: 'x'.repeat(80), args: ['--changed', 'b'.repeat(40), '--only', 'x'.repeat(80), '--jobs', '10'], waitMin: 30, silenceSec: 60, lookMs: 10, most: remote.MOST };
+  const asked = { nonce: 'f'.repeat(16), commit: 'a'.repeat(40), tier: 'changed', only: 'x'.repeat(80), args: ['--changed', 'b'.repeat(40), '--only', 'x'.repeat(80), '--jobs', '10'], waitMin: 30, silenceSec: 60, lookMs: 10, oldMs: 10000, most: remote.MOST };
   const text = remote.agentText(asked);
   assert.doesNotMatch(text, /^\s*\/\/|^\s*\/\*\*| {3}\/\/ /m, 'no comment line, no comment block, no words behind three spaces');
   assert.doesNotThrow(() => new (require('vm').Script)(text));
-  for (const word of ['takeMachineLock()', 'ownerPlays()', "'SIGSTOP'", "'SIGKILL'", "'SIGCONT'", 'function processTable(', 'if (!runs()) known = [];', 'rows ? below(child.pid, rows) : known']) assert.ok(text.includes(word), word);
+  for (const word of ['takeMachineLock()', 'ownerPlays()', "'SIGSTOP'", "'SIGKILL'", "'SIGCONT'", 'function processTable(', 'if (!runs() || Date.now() - listed > a.oldMs) known = [];', 'rows ? below(child.pid, rows) : known']) assert.ok(text.includes(word), word);
   assert.ok(remote.nodeThere({ repo: 'code/clone', path: ['/opt/x/bin'] }, text).length <= 8000);
   assert.throws(() => remote.nodeThere({ repo: 'code/clone', path: [] }, crypto.randomBytes(8000).toString('hex')), remote.Refused);
   assert.throws(() => remote.nodeThere({ repo: 'code/clone', path: [] }, crypto.randomBytes(8000).toString('hex')), /too long for one command of ssh \(\d+ characters, 8000 at most\)/);
@@ -704,6 +870,8 @@ test('the settings: an address, a name or a folder only from the local file, and
 test('the command line and the name: wrong use is refused before anything is sent', async () => {
   assert.deepStrictEqual(remote.parse(['abc', '--changed', 'main', '--jobs', '4', '--limit', '2.5']), { ...remote.parse([]), commit: 'abc', tier: 'changed', ref: 'main', jobs: '4', limitMin: 2.5 });
   for (const bad of [['--only'], ['--jobs', 'x'], ['--nonsense'], ['a', 'b'], ['--out', '--full'], ['-x']]) assert.throws(() => remote.parse(bad), remote.Refused, bad.join(' '));
+  delete process.env.REMOTE_TEST_OPTIONS;
+  try { for (const flag of ['--beat', '--silence', '--look', '--most']) assert.throws(() => remote.parse([flag, '5']), /is an option for the tests of this program only/, `${flag}: issue #133`); } finally { process.env.REMOTE_TEST_OPTIONS = '1'; }
   assert.strictEqual(remote.nameOf({ commit: 'wo/135', name: '' }), '135');
   assert.strictEqual(remote.nameOf({ commit: 'refs/heads/wo/135b', name: '' }), '135b');
   assert.strictEqual(remote.nameOf({ commit: 'a'.repeat(40), name: '' }), 'run');

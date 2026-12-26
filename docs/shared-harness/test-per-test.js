@@ -176,7 +176,7 @@ test('a whole run: named and other skips, the JSON with commit and clean tree, t
 });
 
 test('a name of the list that its file does not report as skipped makes the run fail', () => {
-  if (WINDOWS) throw new Skip('on Windows no entry leaves a test out, so no file has a skip to report; the run of this same list on Windows is the next test');
+  if (WINDOWS) throw new Skip('planned skip on Windows: no entry leaves a test out there, so no file has a skip to report; the run of this same list on Windows is the next test');
   const deaf = makeRepo({ 'test-b.js': "console.log('ok   ' + 'one');\nconst names = ['one'];\n" }, { skips: [ONLY('test-b.js', 'one')] });   // it never asks platformSkip
   const ran = deaf.run();
   assert.strictEqual(ran.code, 1, ran.out);
@@ -247,7 +247,7 @@ test('the environment of the runner does not reach what a test starts', () => {
 
 // Review 135, L2: this part returned early on Windows and printed `ok`. It is a test of its own now, and on Windows it says SKIP.
 test('the temp root of a child is a real path outside Windows', () => {
-  if (WINDOWS) throw new Skip('the temp folder is not a link on Windows, and the path stays as it is');
+  if (WINDOWS) throw new Skip('planned skip on Windows: the temp folder is not a link there, and the path stays as it is');
   const real = path.join(SCRATCH, 'real');
   const link = path.join(SCRATCH, 'link');
   fs.mkdirSync(real);

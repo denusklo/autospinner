@@ -2,6 +2,7 @@
 
 Usage: python -B docs/shared-harness/check_test_classes.py [--root DIR] [FILE ...]
 Without FILE it checks every test_*.py or test-*.py file under DIR (default: the repository), with the same skip folders as run-tests.js.
+A folder whose name starts with a dot and that holds no tracked file is a scratch copy: it is not entered, as in run-tests.js (issue #105).
 A file is read with the `ast` module, so `unittest.main()` inside a string, a docstring or a comment is not a call.
 The call that counts stands at module level (also inside `if __name__ == "__main__":`, `try` or `with`, never inside a def or class).
 Test class: a class whose base name ends with `TestCase`, whose name starts with `Test`, or that has a method named `test...`.
@@ -13,6 +14,7 @@ Why: the reviews of 2026-12 found whole test files whose classes were written be
 """
 import ast
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -96,10 +98,24 @@ def check_file(path):
     return [f'{path}:{line}: {message}' for line, message in check_source(Path(path).read_text(encoding='utf-8-sig'), str(path))]
 
 
+def tracked_dot_folders(root):
+    """The folders below root whose name starts with a dot and that hold a tracked file; None when git has no answer (then every folder is entered)."""
+    try:
+        done = subprocess.run(['git', '-C', str(root), 'ls-files'], capture_output=True, encoding='utf-8', errors='replace')
+    except OSError:
+        return None
+    if done.returncode:
+        return None
+    parents = (parent for line in done.stdout.splitlines() for parent in Path(line).parents)
+    return {parent.as_posix() for parent in parents if parent.name.startswith('.')}
+
+
 def discover(root):
     out = []
+    known = tracked_dot_folders(root)
     for folder, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]   # never enter .venv, .git, screenshots ...
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS   # never enter .venv, .git, screenshots ...
+                   and (known is None or not d.startswith('.') or (Path(folder) / d).relative_to(root).as_posix() in known)]
         for name in names:
             if name.startswith(('test_', 'test-')) and name.endswith('.py') and '.bak' not in name:
                 out.append(Path(folder) / name)

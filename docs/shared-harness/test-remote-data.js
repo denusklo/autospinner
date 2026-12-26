@@ -177,9 +177,9 @@ test('work order 156: the token files of the bridge are never listed, never sent
   put(w.here, `phone/${plain[3]}`, 'a'.repeat(131));   // one word, longer than a token with its line end
   assert.deepStrictEqual([...tokens.map(name => data.tokenFile(name, 0)), ...plain.map(name => data.tokenFile(name, 0))], [true, true, true, false, false, false, false, false], 'by the name alone');
   const check = await w.call(['check']);
-  assert.match(check.out(), /^REMOTE_DATA LEFT OUT 4 token file\(s\) of the bridge here \(by name or by content\): never listed, never sent$/m);
+  assert.match(check.out(), /^REMOTE_DATA LEFT OUT 4 token file\(s\) of the bridge here \(by name or by content\), never sent: phone\/screenshots\/bridge\/Token\.bak, phone\/screenshots\/bridge\/token-digits\.txt, phone\/screenshots\/bridge\/token\.txt, phone\/screenshots\/elsewhere\/the-service\.cfg$/m, 'issue #140, L6: a file that will be missing there has its name here');
   assert.match(check.out(), /^REMOTE_DATA 9 files here, 9 missing there or with another size /m);
-  assert.doesNotMatch(check.out(), /TOKEN FILES THERE|screenshots\/bridge|elsewhere/);
+  assert.ok(!/TOKEN FILES THERE/.test(check.out()) && !check.out().includes(token), 'the names only');
   const sent = await w.call(['send']);
   assert.match(sent.out(), /^REMOTE_DATA sent 9 file\(s\); still missing or different: 0$/m);
   for (const name of tokens) assert.ok(!fs.existsSync(path.join(w.there, 'phone', name)), name);

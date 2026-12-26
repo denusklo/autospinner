@@ -168,6 +168,21 @@ class CommandLine(unittest.TestCase):
             (Path(tmp) / 'pkg' / 'test_late.py').write_text(AFTER, encoding='utf-8')
             self.assertEqual(self.run_main('--root', tmp)[0], 1)
 
+    def test_a_scratch_copy_is_not_read_but_a_tracked_dot_folder_is(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ('.scratch', '.tool', 'pkg'):
+                (Path(tmp) / name).mkdir()
+            (Path(tmp) / '.scratch' / 'test_x.py').write_text(AFTER, encoding='utf-8')
+            (Path(tmp) / '.tool' / 'test_ok.py').write_text(BEFORE, encoding='utf-8')
+            (Path(tmp) / 'pkg' / 'test_ok.py').write_text(BEFORE, encoding='utf-8')
+            self.assertEqual(self.run_main('--root', tmp)[0], 1, 'no repository: every folder is read')
+            for command in (['init', '-q'], ['add', '.tool', 'pkg']):
+                subprocess.run(['git', '-C', tmp, *command], check=True, capture_output=True)
+            code, out, _ = self.run_main('--root', tmp)
+            self.assertEqual((code, '2 file(s)' in out), (0, True), out)
+            (Path(tmp) / '.tool' / 'test_late.py').write_text(AFTER, encoding='utf-8')
+            self.assertEqual(self.run_main('--root', tmp)[0], 1, 'a new file in a tracked dot folder is read')
+
     def test_this_repository_has_no_test_class_after_main(self):
         code, out, _ = self.run_main('--root', str(ROOT))
         self.assertEqual(code, 0, out)

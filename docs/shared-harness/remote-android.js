@@ -50,7 +50,8 @@ A run never takes the machine away from the owner, who plays through it (work or
     named there: the question (SIGQUIT) goes to a JVM that stands still, and such a JVM did not answer before 2,800. In a loop on a Mac the last line says "the test that ran is
     not known". (At a lowered bound without a loop, and with a JVM in a loop in WSL, the test is named.)
   - ONE test run at a time on that machine (work order 156): the lock is `~/.autospinner-android/lock`, ONE file of the machine as the sign, with the process ID as its text.
-    remote-run.js takes the same file, so a test tier (878 connections at most) and an Android run (1,327) never count together against the bound. A call waits for it (--wait).
+    remote-run.js takes the same file with the same function, so a test tier (878 connections at most) and an Android run (1,327) never count together against the bound. A call waits
+    for it (--wait). The header of remote-run.js says when a lock is taken over.
   - The limit (--limit): the agent holds it too, and names the test that ran.
   In each case the agent ends its own processes by process ID, first the one of the tests, and the call is INCOMPLETE.
 Exit codes: 0 PASS; 1 FAIL: a test failed, or Gradle failed in a task that is no test task (a compile error); 2 refused here (wrong use, no settings, no such commit, a test that cannot
@@ -88,7 +89,7 @@ function ownerPlays(files = signs()) {
   return '';
 }
 
-const PS = ['sh', ['-c', 'ps -A -o pid= -o ppid= -o lstart= -o command='], { encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, LC_ALL: 'C' } }];
+const PS = ['sh', ['-c', 'ps -A -o pid= -o ppid= -o lstart= -o command='], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 5000, env: { ...process.env, LC_ALL: 'C' } }];   // a `ps` that hangs gave no answer (issue #140, L1)
 const rows = text => text.split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(\w+\s+\w+\s+\d+\s+[\d:]+\s+\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(m => ({ pid: Number(m[1]), ppid: Number(m[2]), start: m[3], command: m[4] }));
 /** Each process as {pid, ppid, start, command}, or null when `ps` gives no answer. `start` tells a process from a later one with the same number. It takes 11 to 95 ms there. */
 function processTable() {
@@ -109,8 +110,9 @@ const gradleArgs = build => ['-p', 'android', '--offline', '--no-daemon', '--con
 /** The process list without a wait for it: `then` gets the processes, or null. */
 function tableLater(then) {
   let [text, told] = ['', false];
-  const tell = table => { if (!told) { told = true; then(table); } };
+  const tell = table => { if (!told) { told = true; clearTimeout(late); then(table); } };
   const ps = spawn(PS[0], PS[1], { stdio: ['ignore', 'pipe', 'ignore'], env: PS[2].env });
+  const late = setTimeout(() => { ps.kill('SIGKILL'); tell(null); }, 5000);
   ps.stdout.on('data', chunk => { text += chunk; });
   ps.on('error', () => tell(null));
   ps.on('close', code => tell(code === 0 ? rows(text) : null));
@@ -189,52 +191,39 @@ function gradleMissing(tree, store) {
   return usual && fs.existsSync(path.join(store, 'wrapper', 'dists', zip.replace(/\.zip$/, ''), hash, `${zip}.ok`)) ? '' : zip || 'no address of a version';
 }
 
-/** ONE test run at a time on that machine (work order 156): '' when the lock is ours, else who has it. The file is `lock` beside the sign, with the process ID as its whole text, and
- *  remote-run.js takes the same file: the bound of TCP connections is one number for the whole machine, so an Android run beside a test tier would end both. */
-function takeLock(file) {
-  for (let n = 0; n < 3; n++) {
-    try { fs.writeFileSync(file, String(process.pid), { flag: 'wx' }); return ''; } catch (error) { if (error.code !== 'EEXIST') throw error; }
-    let pid = 0;
-    try { pid = Number(fs.readFileSync(file, 'utf8')); process.kill(pid || process.pid, 0); return `process ${pid || '(it starts now)'} holds the lock`; } catch (error) {
-      if (error.code === 'EPERM') return `process ${pid} holds the lock`;
-      if (error.code === 'ESRCH') try { fs.unlinkSync(file); } catch (_) { /* another call was faster */ }
-    }
-  }
-  return 'another call takes the lock';
-}
-
 const LOST = 'nobody listens';
 async function agent(a) {
   const refuse = async why => { await say(a, 'refused', { why }); return 1; };
   const git = (folder, ...args) => spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
-  const [repo, run, lock] = [path.resolve('repo.git'), path.resolve('runs', a.nonce), path.join(os.homedir(), SIGN[0], 'lock')];   // the lock: ONE file of the machine, as the sign
+  const [repo, run] = [path.resolve('repo.git'), path.resolve('runs', a.nonce)];
   const short = text => text.split(`${run}/`).join('').split(os.homedir()).join('~');   // the paths of the repository, and no user name
   const load = () => {
     const table = processTable();
     return `load ${os.loadavg()[0].toFixed(1)} on ${os.cpus().length} CPUs, ${table ? table.filter(p => TIER.test(p.command)).length : 'an unknown number of'} test tier(s) beside it`;
   };
   const changes = () => { const status = git(run, 'status', '--porcelain', '--untracked-files=all'); return status.status === 0 ? status.stdout.split('\n').filter(Boolean) : ['git gave no answer']; };
-  let [heard, over, child, began, locked, made] = [Date.now(), null, null, 0, false, false];   // over: why the run ends before its time
+  let [heard, over, child, began, give, made] = [Date.now(), null, null, 0, null, false];   // over: why the run ends before its time. give: gives the lock back
   const tcp = { start: 0, most: 0 };
-  let [read, done, known] = [0, null, []];   // read: when the last count came. known: the processes of the run in the last process list
+  let [read, done, known, listed] = [0, null, [], 0];   // read: when the last count came. known: the processes of the run in the last process list, which came at `listed`
   const ended = new Promise(resolve => { done = resolve; });
   /** The processes of the run, read again and again beside the run: at the moment when the connections are too many, nobody has the time to wait for a process list. */
   const runs = () => child && child.exitCode === null && child.signalCode === null;   // the number of a child that has ended can belong to another process
-  const list = () => { if (!over && runs()) tableLater(table => { known = table && !over && runs() ? familyOf(child.pid, table) : known; setTimeout(list, 250); }); else if (!over) known = []; };
+  const list = () => { if (!over && runs()) tableLater(table => { if (table && !over && runs()) [known, listed] = [familyOf(child.pid, table), Date.now()]; setTimeout(list, 250); }); };
+  const last = () => (runs() && Date.now() - listed < 10000 ? known : []);   // the numbers of an older list can belong to other processes (issue #140, L1)
   const end = async (why, ask = false) => {
     if (over) return;
-    const [at, live] = [Date.now(), runs()];
+    const [at, live, family] = [Date.now(), runs(), last()];
     over = { why, ask, lines: [], marks: [] };
     const mark = text => over.marks.push([Date.now() - at, text, connections()]);
-    try { if (live && ask) over.asked = await askTests(child, over.lines, a.most * 1.4, known, mark); } catch (_) { /* then without the name of the test */ }
-    try { if (live) await endFamily(child, known); } catch (error) { console.error(error); }
+    try { if (live && ask) over.asked = await askTests(child, over.lines, a.most * 1.4, family, mark); } catch (_) { /* then without the name of the test */ }
+    try { if (live) await endFamily(child, family); } catch (error) { console.error(error); }
     mark('all processes of the run ended');
     done(null);
   };
   const leave = async () => {
     const { why, ask, asked, lines, marks } = over;
-    const last = { why, ask, asked, marks, seconds: child ? (Date.now() - began) / 1000 : 0, tcp, gz: zlib.gzipSync(lines.join('\n')).toString('base64') };
-    if (why !== LOST) await Promise.race([say(a, child ? 'ended' : 'refused', last), pause(10000)]);   // the connection can be dead: the lock and the worktree go also then
+    const words = { why, ask, asked, marks, seconds: child ? (Date.now() - began) / 1000 : 0, tcp, gz: zlib.gzipSync(lines.join('\n')).toString('base64') };
+    if (why !== LOST) await Promise.race([say(a, child ? 'ended' : 'refused', words), pause(10000)]);   // the connection can be dead: the lock and the worktree go also then
     return 1;
   };
   /** Must the run end now? Asked 100 times a second: a loop opens 15,000 to 25,000 connections a second there, and the machine has 16,384 ports. */
@@ -250,7 +239,7 @@ async function agent(a) {
     read = Date.now();
     tcp.most = Math.max(tcp.most, now);
     if (now <= a.most) return undefined;
-    send(runs() ? known : [], 'SIGSTOP');   // at once, and all of the run: wherever the loop is, it stands still. Everything else has time now
+    send(last(), 'SIGSTOP');   // at once, and all of the run: wherever the loop is, it stands still. Everything else has time now
     return end(`${now} TCP connections on that machine (${tcp.start} at the start of the run), the bound is ${a.most}`, true);
   };
   process.stdin.on('data', () => { heard = Date.now(); });
@@ -259,13 +248,11 @@ async function agent(a) {
   const watch = setInterval(() => { try { look(); } catch (error) { end(`the watch there failed (${error.message})`); } }, a.lookMs);
   try {
     look();
-    fs.mkdirSync(path.dirname(lock), { recursive: true });
-    for (let told = 0, until = Date.now() + a.waitMin * 60000; !over;) {
-      const other = takeLock(lock);
-      locked = !other;
-      if (locked) break;
-      if (Date.now() >= until) return await refuse(`busy: ${other} of that machine (an Android run or a test tier of remote-run.js: ONE test run at a time there)`);
-      if (Date.now() - told > 60000) { told = Date.now(); await say(a, 'waiting', { why: other }); }
+    for (let told = 0, until = Date.now() + a.waitMin * 60000; !over;) {   // ONE test run at a time on that machine: the lock of remote-run.js, with its function (work order 156)
+      const got = takeMachineLock();
+      if (!got.busy) { give = got; break; }
+      if (Date.now() >= until) return await refuse(`busy: ${got.busy}`);
+      if (Date.now() - told > 60000) { told = Date.now(); await say(a, 'waiting', { why: got.busy }); }
       await pause(Math.min(2000, Math.max(100, until - Date.now())));
     }
     if (over) return await leave();
@@ -317,7 +304,7 @@ async function agent(a) {
       for (let n = 0; n < 120; n++) try { fs.rmSync(run, { recursive: true, force: true }); break; } catch (_) { await pause(500); }
       git(repo, 'worktree', 'prune');
     }
-    if (locked) try { fs.unlinkSync(lock); } catch (_) { /* gone */ }
+    if (give) give();
   }
 }
 // </run>
@@ -392,6 +379,8 @@ const JDK_MAJOR = '17';   // android/README.md, "Toolchain"
 const MOST = 2000;
 const QUIET = 20;   // seconds without any test run there, in a row, before `--owner-plays` says that the machine is free (review M2)
 const SKIPS = 'docs/shared-harness/android-skips.json';   // the permitted skips, for each `class :: test` a reason
+const { bare, holds, takeFile, takeMachineLock } = require('./remote-run.js');
+const LOCK = [holds, takeFile, takeMachineLock];   // the lock of that machine: these functions go there with the agent, so both programs take it in one way
 
 class Refused extends Error {}
 const git = (args, options = {}) => spawnSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, ...options });
@@ -649,8 +638,8 @@ function readSettings(given, env = process.env) {
 function commandThere(settings, asked) {
   const source = fs.readFileSync(__filename, 'utf8').replace(/\r\n/g, '\n');
   const other = asked.sign ? 'run' : 'sign';
-  const agent = source.slice(source.indexOf('// <agent>'), source.indexOf('// </agent>')).replace(new RegExp(`^// <${other}>\\n[\\s\\S]*?^// </${other}>\\n`, 'gm'), '')
-    .replace(/^ *\/\*\*[\s\S]*?\*\/\n/gm, '').replace(/ {3}\/\/ .*$/gm, '').replace(/^\/\/ .*\n/gm, '');
+  const part = source.slice(source.indexOf('// <agent>'), source.indexOf('// </agent>')).replace(new RegExp(`^// <${other}>\\n[\\s\\S]*?^// </${other}>\\n`, 'gm'), '');
+  const agent = bare(part + (asked.sign ? '' : LOCK.map(one => `${one}\n`).join('')));
   const text = `${agent}\n${asked.sign ? 'sign' : 'agent'}(${JSON.stringify(asked)}).then(code => process.exit(code), error => { console.error(error); process.exit(1); });`;
   const command = `cd ${settings.android} && OWNER_PLAYS=asked && . ./env.sh && exec "$NODE" -e 'eval(require("zlib").gunzipSync(Buffer.from("${zlib.gzipSync(text, { level: 9 }).toString('base64')}", "base64")).toString())'${asked.sign ? ' owner-plays' : ''}`;
   if (command.length > 8000) throw new Refused(`the program for the second machine is too long for one command of ssh (${command.length} characters)`);
@@ -709,6 +698,7 @@ function parse(argv) {
   const numbers = { '--wait': 'waitMin', '--limit': 'limitMin', '--beat': 'beatSec', '--silence': 'silenceSec', '--look': 'lookMs', '--most': 'most', '--quiet': 'quietSec' };   // the last five: tests only
   for (let n = 0; n < argv.length; n++) {
     const arg = argv[n];
+    if (Object.keys(numbers).indexOf(arg) > 1 && !process.env.REMOTE_TEST_OPTIONS) throw new Refused(`${arg} is an option for the tests of this program only`);   // a slow look makes the guard of the ports slow (issue #133)
     if (arg === '--build') o.build = true;
     else if (arg === '--direct') o.direct = true;
     else if (arg === '--owner-plays') o.sign = argv[++n] || 'nothing';
@@ -778,4 +768,4 @@ if (require.main === module) {
     });
   }
 }
-module.exports = { testsOf, planOf, plannedTests, readSkips, permittedSkips, readResults, judge, testsInDump, endedThere, judgeSign, gradleArgs, gradleMissing, familyOf, takeLock, holder, ownerPlays, callersFolder, uncommittedFiles, readSettings, parse, commandThere, Refused, SKIPS, SIGN, MOST, QUIET };
+module.exports = { testsOf, planOf, plannedTests, readSkips, permittedSkips, readResults, judge, testsInDump, endedThere, judgeSign, gradleArgs, gradleMissing, familyOf, holder, ownerPlays, callersFolder, uncommittedFiles, readSettings, parse, commandThere, Refused, SKIPS, SIGN, MOST, QUIET };

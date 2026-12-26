@@ -188,6 +188,26 @@ test('work order 156: a rename of the state file that fails never ends the wrapp
   assert.deepStrictEqual([warnings.length, jobFiles(dir)], [1, ['held.json', 'held.log']], 'one warning for the whole job');
 });
 
+test('issue 140: a log that cannot be written never ends the wrapper: ONE warning, the job goes on, and its end is in the state file', async () => {
+  const { dir, env } = tmpEnv();
+  fs.mkdirSync(path.join(dir, 'jobs', 'no-log.log'), { recursive: true });   // a folder stands at the place of the log
+  const said = [];
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  const run = runJob('no-log', ['x'], { env, spawn: () => child, warn: text => said.push(text) });
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  await wait(300);
+  for (const word of ['one\n', 'two\n']) { child.stdout.emit('data', Buffer.from(word)); await wait(50); }
+  child.emit('close', 0, null);
+  assert.strictEqual((await run).exit, 0);
+  for (let n = 0; n < 100 && !said.length; n++) await wait(50);   // the error of the log comes at its opening, on Windows at the first write: without a listener it ends this process
+  const s = state(dir, 'no-log');
+  assert.deepStrictEqual([s.status, s.exit, s.last_line], ['ended', 0, 'two']);
+  assert.strictEqual(said.length, 1, said.join(' | '));
+  assert.match(said[0], /^WATCH_JOB WARNING: the log .*no-log\.log cannot be written \(E[A-Z]+\); the job goes on/);
+});
+
 test('work order 156: writeState never throws: a rename that works at the second try, one that never works, a folder that is gone', () => {
   const { dir } = tmpEnv();
   const file = path.join(dir, 'state.json');

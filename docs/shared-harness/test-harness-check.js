@@ -203,7 +203,7 @@ const suite = (tests, skipped) => `<?xml version="1.0"?>\n<testsuite name="a.B" 
 
 test('work order 121: --android runs the wrapper with the JDK of JAVA_HOME, offline and without a daemon', async () => {
   const calls = [];
-  const run = (command, args) => { calls.push([command, args]); return { status: 0, stdout: 'WARNING: a text of Gradle\nBUILD SUCCESSFUL in 9s', stderr: '' }; };
+  const run = (command, args) => { calls.push([command, args]); return { status: 0, stdout: 'WARNING: a text of Gradle\n> Task :app:testDebugUnitTest\nBUILD SUCCESSFUL in 9s', stderr: '' }; };
   const { code, printed } = await capture(() => withResults({ 'TEST-a.xml': suite(3, 1), 'TEST-b.xml': suite(2, 0), 'other.txt': suite(9, 0) }, results => check.android({ env: { JAVA_HOME: 'jdk' }, run, results })));
   assert.strictEqual(code, 0);
   assert.strictEqual(calls.length, 1);
@@ -213,6 +213,19 @@ test('work order 121: --android runs the wrapper with the JDK of JAVA_HOME, offl
   assert.ok(fs.existsSync(path.join(__dirname, '..', '..', args[args.indexOf('-classpath') + 1])), 'the wrapper is in the repository');
   assert.match(printed.join('\n'), /^ANDROID TESTS: 4 passed$/m);
   assert.strictEqual(printed[printed.length - 1], `HARNESS_CHECK PASS (android; ${NO_SKIPS})`);
+});
+
+test('issue 105: --android says when Gradle started no test, because the result files are then of an earlier run', async () => {
+  for (const [task, line] of [
+    ['> Task :app:testDebugUnitTest', 'ANDROID TESTS: 3 passed'],
+    ['> Task :app:testDebugUnitTest UP-TO-DATE', 'ANDROID TESTS: 3 passed in an EARLIER run: no test ran now (Gradle: UP-TO-DATE)'],
+    ['> Task :app:testDebugUnitTest FROM-CACHE', 'ANDROID TESTS: 3 passed in an EARLIER run: no test ran now (Gradle: FROM-CACHE)'],
+    ['> Task :other:testDebugUnitTest', 'ANDROID TESTS: 3 passed in an EARLIER run: no test ran now (Gradle: it does not name the test task)'],   // the result files are the ones of the app
+  ]) {
+    const stdout = ['> Task :recorder:testDebugUnitTest NO-SOURCE', '> Task :app:compileDebugUnitTestKotlin UP-TO-DATE', task, '> Task :app:packageDebug', 'BUILD SUCCESSFUL in 9s'].join('\r\n');
+    const { code, printed } = await capture(() => withResults({ 'TEST-a.xml': suite(3, 0) }, results => check.android({ env: { JAVA_HOME: 'jdk' }, run: () => ({ status: 0, stdout, stderr: '' }), results })));
+    assert.deepStrictEqual([code, printed.find(text => text.startsWith('ANDROID TESTS'))], [0, line], task);
+  }
 });
 
 test('work order 121: --android is red without a test result, after a Gradle error and without JAVA_HOME', async () => {

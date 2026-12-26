@@ -79,6 +79,8 @@ function runJob(name, command, options = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${name}.json`);
   const log = fs.createWriteStream(path.join(dir, `${name}.log`), { flags: 'a' });
+  // A log that cannot be written (a full disk, a folder with that name) is told ONE time and never ends the wrapper: the job goes on (issue #140). The stream takes nothing after its error.
+  log.on('error', error => (options.warn || console.error)(`WATCH_JOB WARNING: the log ${log.path} cannot be written (${error.code || error.message}); the job goes on, its output is only on the screen`));
   const now = options.now || (() => Date.now() / 1000);
   const beatMs = Number(env.WATCH_JOB_BEAT_S || 20) * 1000;
   const state = {

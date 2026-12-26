@@ -100,6 +100,9 @@ const REFUSED = [
   'adb shell "pkill -2 screenrecord\npkill node"',
   'adb shell pkill -2 screenrecord >out.txt',
   "adb shell 'pkill -INT screenrecord; sleep 2; ps -A | grep screenrecord'",
+  // issue #72 (review 109 round 2, Low 3): words between `while` and `read`
+  'ps aux | grep node | while IFS= read -r p; do kill "$p"; done',
+  "ps -W | grep node | awk '{print $1}' | while IFS=' ' read -r p rest\ndo taskkill //PID $p //F\ndone",
   // work order 115 (review 111 L1): the exception text must not be the only argument of a program that takes a process name
   'fkill adb -s node shell pkill -2 screenrecord',
   'npx fkill-cli adb -s node shell pkill -2 screenrecord',
@@ -137,6 +140,7 @@ const ALLOWED = [
   'tasklist | findstr node',
   'ps -W | grep node',
   'ps aux | grep node | awk \'{print $2}\'',
+  'ps aux | grep node | while IFS= read -r line; do echo "$line"; done',
   "wmic process where \"name='node.exe'\" get processid",
   'kill $(cat child.pid)',
   'npx fkill-cli 1234',

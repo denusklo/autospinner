@@ -9,7 +9,8 @@ It reports (one prompt to the commander per poll):
 3. a pane **inside one command** for 20 minutes or more (`Elapsed Nm`), once per 20-minute step (unchanged).
 
 4. **work order 94 (c):** a pane that was reported as idle with a changed screen and still shows the **same screen 10 minutes later** (nobody acted: on 2026-12-16 a ready plan waited 90 minutes): the report is **repeated once** (`--repeat-min 10`, 0 = never). A reply, a prompt or any work changes the screen or starts work and ends the waiting;
-5. **work order 94 (b):** a **background job that ended**: `job NAME ended: exit N, last line "..."` (see "Background jobs"), once; and a job whose heartbeat stopped for 3 minutes (the wrapper was killed), once.
+5. **work order 94 (b):** a **background job that ended**: `job NAME ended: exit N, last line "..."` (see "Background jobs"), once; and a job whose heartbeat stopped for 3 minutes (the wrapper was killed), once;
+6. **issue #29:** a **background job that runs too long**: `job NAME has run for 60 min and has not ended`, once per 60-minute step (`--job-min 60`, 0 = never). The longest usual jobs end within 45 minutes.
 
 It never reports the commander's own pane, and only looks at `pi` agents whose pane id starts with `w1:`.
 
@@ -56,6 +57,7 @@ Issue #29 asked for two things: the watchdog tells the commander about a backgro
 |---|---|
 | A job that ended: `job NAME ended: exit N, last line "..."`, once per run | built in order 94, live: 35 `job ... ended` reports in `log.txt` (2026-12-17 to 2026-12-23) |
 | A job whose wrapper was killed (no heartbeat for 3 min): `job NAME lost` | built in order 94, live: 3 reports. The test with a fake long job: `Jobs` and `Heartbeat.test_a_long_job_that_keeps_beating_is_quiet_and_one_that_stops_is_told` |
+| A job that runs too long: 60 minutes and no end, again at 120 | built for issue #29 on 2026-12-27, with a test (a fake job of 130 minutes) |
 | The commander is followed by its session; the user is told when it cannot be reached | built in orders 94 and 99, live (2026-12-20) |
 | A poll that raises an error does not end the watchdog | order 113: the error is written to `log.txt` (`the watchdog's poll failed ...`) and to the heartbeat, the loop goes on |
 | The end of the loop is written down | order 113: `the watchdog stopped: <reason>` in `log.txt` (STOP file, `--once`, an error that Python can see) |
@@ -66,7 +68,7 @@ Issue #29 asked for two things: the watchdog tells the commander about a backgro
 
 What no code can do: a process that was killed cannot write a message, and a `bash` that was killed cannot restart anything. The only thing that notices a kill is a check from outside. Today that is (1) `--status` that the commander runs at the start of a session and before a long job (`docs/shared-harness/MANUAL-CHECKS.md` names it), and (2) the notice of `watch-job.js`. A scheduled check (a task of the operating system that runs `--status` every few minutes and shows a herdr notification) is NOT built: it is a change of the machine setup and needs the owner's word.
 
-Left: one live session with the new restart loop (kill the `python` child by its own process ID, read `log.txt` for `starting it again` and `--status` for exit 0 again; then check that `commander.json` still names the commander of the moment: a restart must not change it). Replay-proven only: the tests use a fake `python` and a fake herdr.
+**Shown live on 2026-12-27** with the real `python` and the real herdr, in a folder of its own (`WATCHDOG_DIR`); only the prompts were written into a file and not sent. Another pane was registered as the commander, and the `python` child was ended by its process ID. `log.txt`: `watchdog.py ended with code 1 after 85 s (no STOP file): starting it again in 5 s`. The new child kept the registered commander, `--status` gave exit 0, and a job that ended in between was reported 38 s after the crash. The installed watchdog of that week had run for 95 hours without a failed poll. Its log has 255 reports of an ended job and 14 of a lost one.
 
 ## Install (the commander)
 
@@ -78,7 +80,7 @@ bash /c/tmp/watchdog/watchdog.sh &     # from the commander pane ($HERDR_PANE_ID
 
 A pane id as the first argument still works (`watchdog.sh w1:pS &`): it is registered as the commander.
 
-Run it from the repository instead with `bash docs/shared-harness/watchdog/watchdog.sh w1:pS &` (state and log still go to `/c/tmp/watchdog`; `WATCHDOG_DIR` changes that). Options go after the pane id (if any): `--interval 10 --settle 10 --lines 20 --long-min 20 --repeat-min 10 --prefix w1: --once --register`. `WATCHDOG_PYTHON` picks the Python (default `python`), `HERDR_BIN` the herdr binary. Files: `commander.json`, `ALERT.txt` (only while the commander is not reachable), `jobs/`, `state.json` (per pane: last state, hash of the last reported text, long-command step), `log.txt` (every message), `debug.txt` (state changes). The old per-pane files in `state/` are not read.
+Run it from the repository instead with `bash docs/shared-harness/watchdog/watchdog.sh w1:pS &` (state and log still go to `/c/tmp/watchdog`; `WATCHDOG_DIR` changes that). Options go after the pane id (if any): `--interval 10 --settle 10 --lines 20 --long-min 20 --repeat-min 10 --job-min 60 --prefix w1: --once --register`. `WATCHDOG_PYTHON` picks the Python (default `python`), `HERDR_BIN` the herdr binary. Files: `commander.json`, `ALERT.txt` (only while the commander is not reachable), `jobs/`, `state.json` (per pane: last state, hash of the last reported text, long-command step), `log.txt` (every message), `debug.txt` (state changes). The old per-pane files in `state/` are not read.
 
 Noise: the text rule reports every change of the idle screen once. If a pane draws something that changes by itself while idle (a clock), raise `--settle`, or lower `--lines` so that only the end of the screen counts.
 

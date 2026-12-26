@@ -37,12 +37,12 @@ CELLS = {
     'dragon-water': (f'{G}/st6.ref.raw', (1, 4), 'w', ''),
 }
 
-# the looks that play as their colour: one recorded cell for each look and colour covers all the others (work order 160: 1,183 cells of 61 boards)
+# the looks that play as their colour, each without a badge: one recorded cell for each look and colour covers all the others (owner_cells.look_of has the numbers)
 LOOKS = {
     'plain': dict(w=('arena-run-20261203-192938/fire-ref.png', (4, 2)), f=('arena-run-20261203-192938/fire-ref.png', (3, 3)), g=('arena-run-20261203-193524/b3/fire-ref.png', (3, 2)),
                   l=('arena-run-20261203-193524/b3/fire-ref.png', (2, 2)), d=('arena-run-20261203-192938/fire-ref.png', (4, 4)), h=('arena-run-20261203-192938/fire-ref.png', (1, 4))),
-    'enhanced': dict(w=('arena-1217/b1/w1.ref.raw', (5, 4)), f=('arena-1217/b1/w1.ref.raw', (2, 0)), g=('arena-1217/b1/w5.ref.raw', (3, 0)),
-                     l=(f'{G}/st5.ref.raw', (1, 3)), d=('arena-1217/b1/w1.ref.raw', (5, 1)), h=(f'{G}/m90.ref.png', (2, 4))),
+    'enhanced': dict(w=('arena-t1/g3.ref.raw', (2, 1)), f=('arena-run-20261203-192938/fire-ref.png', (0, 2)), g=('arena-run-20261203-193524/b4/fire-ref.png', (3, 1)),
+                     l=('relics-20261204-1121/rank1/w4-ref.png', (3, 0)), d=(f'{G}/st6.ref.raw', (4, 4)), h=(f'{G}/m90.ref.png', (2, 0))),
     'weathered': dict(w=('stamina2-20261203-230904/w2a-ref.png', (0, 4)), f=('relics-20261204-1121/rank1/w7-ref.png', (5, 0)), g=('arena-run-20261203-192938/fire-ref.png', (5, 1)),
                       l=('stamina2-20261203-230904/w2a-ref.png', (4, 4)), d=('relics-20261204-1121/rank1/w7-ref.png', (2, 0)), h=('stamina2-20261203-230904/w2a-ref.png', (1, 4))),
 }

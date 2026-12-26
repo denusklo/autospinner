@@ -69,6 +69,9 @@ LATER = {
     'rules_refused': 'The PC does not take this rule. The rules did not change.',
     'options_changed': 'The list of rules on the PC is new. Tap Rules again.',
     'rules_check': 'The enemy may have changed. Check the rules of this wave, then tap Auto.',
+    # work order 157: after a move the screen shows no battle any more (VICTORY, a black screen, the result and the reward screens). The code is also the reason of the stop of auto-wave. No plan comes
+    # before the wave step `next`, in both modes, and that wave starts with no rule. The app of that work order shows a text of its own, because it knows which of its keys are alive
+    'battle_over': 'The battle is over. On the board of the next battle: tap Next wave.',
 }
 
 ICONS = {
@@ -97,7 +100,6 @@ STOPS = {
     'picture_moved': 'The enemy picture changed. Is it the same enemy? Look at the game.',
     'count_stepped': 'The coin count went up: an enemy died. Look at the game.',
     'count_scene': 'The picture behind the coin count moved. Is it the same enemy? Look at the game.',
-    'battle_over': 'The battle is over.',
     'no_battle_screen': 'The game does not show the battle. Look at the game.',
     'wave_banner': 'The next wave comes. Read the enemy, then tap Next wave.',
     'team_hp_unread': 'The HP of the team cannot be read. Look at the game.',
@@ -111,6 +113,10 @@ STOPS = {
 # Review 138 round 2 (R2-M1): the last line of `warnings` of the first preview plan after a move that read `the same wave` with an HP bar that was full before and after it (core.make_plan). No
 # code: it is a warning, not a refusal and not a stop. test_phone_texts.py holds it to the rules of the short texts.
 STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave.'
+
+# Work order 157: `again.phone` of a `result` while the screen after a move shows no board (dark, or one flat colour). The code of the wish stays `board_moves`; its own text says that the board
+# still moves, which is not true there. test_phone_texts.py holds it to the rules of the short texts.
+NO_BOARD = 'No board is on the screen. Is the battle over? Looking again.'
 
 
 class Why(str):

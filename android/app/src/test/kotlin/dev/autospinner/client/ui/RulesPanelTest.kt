@@ -23,6 +23,9 @@ class RulesPanelTest {
 
     private val rows = recorded("not_sent") // start, plan, ticket, confirm (GO), result (not_sent)
 
+    /** The bar after the start: the first view of a wave without a rule names the key one time (work order 157). */
+    private val FIRST = "W1 \u00B7 plain | Tap Strategy to set your spin strategy"
+
     /** The service of the recorded conversation, with the list and with the line of the rules in its answers. It takes each set of rules; [line]: its line for the rules that it has. */
     @Suppress("UNCHECKED_CAST")
     private fun service(line: () -> String = { "plain" }): (Int, Request) -> Act = { _, r ->
@@ -41,7 +44,7 @@ class RulesPanelTest {
     }
 
     @Test
-    fun `the panel through the whole app - the key Rules, a value, Use - its window comes with the view, takes no tap in its first half second, and has left the screen before the next picture`() {
+    fun `the panel through the whole app - the key Strategy, a value, Use - its window comes with the view, takes no tap in its first half second, and has left the screen before the next picture`() {
         val seen = LinkedHashMap<String, Any?>()
         var step = 0
         var line = "plain"
@@ -51,12 +54,12 @@ class RulesPanelTest {
         rig.user = { bar -> // no assertion here: the machine would go on after it
             when {
                 rig.views > 40 -> rig.close().also { seen["too many views"] = rig.log.toList() }
-                step == 0 && bar.status == "W1 \u00B7 plain" -> {
+                step == 0 && bar.status == FIRST -> {
                     step = 1
                     seen["at rest: the windows, and the eight places"] = listOf(rig.on.toSet(), bar.places.map { it.label })
-                    seen["Rules in its first half second"] = rig.press(bar, "Rules")
+                    seen["Strategy in its first half second"] = rig.press(bar, "Strategy")
                     rig.clock.pass(KeyRest.DEAD_MS)
-                    seen["Rules after it"] = rig.press(bar, "Rules")
+                    seen["Strategy after it"] = rig.press(bar, "Strategy")
                 }
                 step == 1 && bar.panel != null -> {
                     step = 2
@@ -80,7 +83,7 @@ class RulesPanelTest {
                     line = "never: Fire \u00B7 path 16"
                     seen["Use"] = rig.press(bar, "Use")
                 }
-                step == 4 && bar.status.endsWith("Rules: sending") -> seen["sending: the windows, the shields, what draws nothing"] = listOf(rig.on.toSet(), rig.panes.shields, rig.blank.toSet(), bar.panel)
+                step == 4 && bar.status.endsWith("Strategy: sending") -> seen["sending: the windows, the shields, what draws nothing"] = listOf(rig.on.toSet(), rig.panes.shields, rig.blank.toSet(), bar.panel)
                 step == 4 && bar.status.startsWith("W1 \u00B7 never: Fire") && bar.keys[0].tap == Tap.Plan -> {
                     step = 5
                     seen["after Use: the bar, the calls, the pictures"] = listOf(bar.status, rig.service.calls, rig.log.count { it == "capture" }, rig.touches)
@@ -94,7 +97,7 @@ class RulesPanelTest {
                     val log = rig.log.toList()
                     seen["the picture: the panel left before it, at the tap on Plan"] = listOf(log.indexOf("-RULES") in 0 until log.indexOf("capture"), rig.left.last { it.first == Pane.RULES }.second - planAt, Pane.RULES in rig.on, Pane.PATH in rig.on)
                     rig.clock.pass(KeyRest.DEAD_MS)
-                    seen["Rules with a path on the screen"] = rig.press(bar, "Rules")
+                    seen["Strategy with a path on the screen"] = rig.press(bar, "Strategy")
                 }
                 step == 6 && bar.panel != null -> {
                     step = 7
@@ -113,22 +116,22 @@ class RulesPanelTest {
         }
         rig.run()
         val expected = linkedMapOf<String, Any?>(
-            "at rest: the windows, and the eight places" to listOf(setOf(Pane.WATCHER, Pane.BAR), listOf("Plan", "Go", "Re-plan", "Auto", "Next wave", "Stop", "Rules", "")),
-            "Rules in its first half second" to false,
-            "Rules after it" to true,
+            "at rest: the windows, and the eight places" to listOf(setOf(Pane.WATCHER, Pane.BAR), listOf("Plan", "Go", "Re-plan", "Auto", "Next wave", "Stop", "Strategy", "")),
+            "Strategy in its first half second" to false,
+            "Strategy after it" to true,
             "the panel: the windows, the shields, the keys of the bar" to listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES), emptySet<Pane>(), listOf("Use", "Back")),
             "a value and Use in the first half second" to listOf(false, false, false),
             "the keys of before the panel, by their old taps" to List(5) { false },
             "a value after the half second" to true,
-            "the mark is on the panel, and the bar says what counts" to listOf(listOf("Fire"), "W1 \u00B7 plain | Rules: tap the choices. Then Use", "Rules of wave 1 | counts now: plain | search: Fast"),
+            "the mark is on the panel, and the bar says what counts" to listOf(listOf("Fire"), "W1 \u00B7 plain | Strategy: tap the choices. Then Use", "Strategy of wave 1 | counts now: plain | search: Fast"),
             "a second value at once: the keys of the panel did not come anew" to true,
             "Use" to true,
             "sending: the windows, the shields, what draws nothing" to listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES), setOf(Pane.RULES), setOf(Pane.RULES), null),
-            "after Use: the bar, the calls, the pictures" to listOf("W1 \u00B7 never: Fire \u00B7 path 16 | Rules set. Tap Plan or Auto", listOf("session/start", "session/rules"), 0, 0),
+            "after Use: the bar, the calls, the pictures" to listOf("W1 \u00B7 never: Fire \u00B7 path 16 | Strategy set. Tap Plan or Auto", listOf("session/start", "session/rules"), 0, 0),
             "200 ms: a second tap on the place of a value is for nobody" to listOf(true, false, false),
             "Plan, at once" to true,
             "the picture: the panel left before it, at the tap on Plan" to listOf(true, 0L, false, true),
-            "Rules with a path on the screen" to true,
+            "Strategy with a path on the screen" to true,
             "the panel over the path: the windows, and the marks are the rules of the service" to listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES), listOf("Fire", "16")),
             "Back" to true,
             "Back: the path again, and the panel as the shield of its place" to listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES, Pane.PATH), setOf(Pane.RULES), setOf(Pane.RULES)),
@@ -150,7 +153,7 @@ class RulesPanelTest {
         rig.user = { bar ->
             when {
                 rig.views > 30 -> rig.close().also { seen["too many views"] = rig.log.toList() }
-                step == 0 && bar.status == "W1 \u00B7 plain" -> {
+                step == 0 && bar.status == FIRST -> {
                     step = 1
                     seen["Rules"] = rig.tap(Tap.Rules)
                 }
@@ -192,7 +195,7 @@ class RulesPanelTest {
         rig.user = { bar ->
             when {
                 rig.views > 30 -> rig.close().also { seen["too many views"] = rig.log.toList() }
-                step == 0 && bar.status == "W1 \u00B7 plain" -> {
+                step == 0 && bar.status == FIRST -> {
                     step = 1
                     seen["Plan"] = rig.key(bar, "Plan")
                 }

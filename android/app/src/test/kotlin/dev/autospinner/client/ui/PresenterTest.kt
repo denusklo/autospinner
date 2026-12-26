@@ -43,7 +43,7 @@ class PresenterTest {
     @Test
     fun `the keys that are alive in each phase`() {
         val table = mapOf(
-            Phase.OFF to listOf("Start"), Phase.IDLE to listOf("Plan", "Auto", "Next wave"), Phase.UNSURE to listOf("Plan", "Auto", "Next wave"), Phase.CHANGED to listOf("Next wave"),
+            Phase.OFF to listOf("Start"), Phase.IDLE to listOf("Plan", "Auto", "Next wave"), Phase.UNSURE to listOf("Plan", "Auto", "Next wave"), Phase.CHANGED to listOf("Next wave"), Phase.OVER to listOf("Next wave"),
             Phase.READY to listOf("Go", "Re-plan", "Auto", "Next wave", "Stop"), Phase.ASKING to listOf("Yes", "No", "Stop"), Phase.CLOSED to emptyList(), Phase.MOVING to emptyList(),
             Phase.RULES to listOf("Back"), // work order 153; without a panel in the view (the machine never shows that) Use and Clear are dead. The tests of the panel have the other keys
         )
@@ -240,7 +240,7 @@ class PresenterTest {
             assertEquals("$code CHANGED", "W2 | The wave has changed. $first", bar(view(Phase.CHANGED, "x", code, said = said)).status)
             assertEquals("$code OFF", first, bar(view(Phase.OFF, "x", code, said = said)).status)
             // no view at rest says that a picture comes
-            for (phase in listOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING)) assertFalse("$code $phase", "Capturing" in bar(view(phase, "x", code, said = said)).status)
+            for (phase in listOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.OVER, Phase.READY, Phase.ASKING)) assertFalse("$code $phase", "Capturing" in bar(view(phase, "x", code, said = said)).status)
             // a busy phase is not changed: there the app takes the next picture by itself
             for (phase in listOf(Phase.STARTING, Phase.CHECKING, Phase.WATCHING, Phase.STEPPING)) assertEquals("$code $phase", if (phase == Phase.STARTING) "W2 | Starting. Allow root when the phone asks" else "W2 | $text", bar(view(phase, "x", said = text)).status)
         }
@@ -257,7 +257,7 @@ class PresenterTest {
         for (phase in Phase.entries) for (word in listOf(false, true)) {
             val fold = bar(view(phase, word = word)).fold!!
             assertEquals("Fold", fold.label)
-            assertEquals("$phase", if (phase in setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED)) Tap.Fold else null, fold.tap)
+            assertEquals("$phase", if (phase in setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.OVER)) Tap.Fold else null, fold.tap)
             assertFalse("$phase: the bar is on the screen", bar(view(phase, word = word)).folded)
         }
     }
@@ -300,14 +300,14 @@ class PresenterTest {
         val red = listOf(Cell(3, 2))
         for (phase in Phase.entries) {
             val d = Presenter.drawing(view(phase, cells = red))
-            if (phase in setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY)) assertEquals(red, d!!.red) else assertNull("$phase", d)
+            if (phase in setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.OVER, Phase.READY)) assertEquals(red, d!!.red) else assertNull("$phase", d)
             assertEquals(phase == Phase.READY, d?.route == route)
             assertEquals(phase == Phase.READY, Presenter.drawing(view(phase)) != null)
         }
     }
 
     @Test
-    fun `the row has eight places and no key for the speed - the six keys, Rules, Enemy read`() {
+    fun `the row has eight places and no key for the speed - the six keys, Strategy, Enemy read`() {
         // Work order 153: the key Fast / Full left the bar. The speed is a choice of the settings screen
         for (phase in Phase.entries) for (fast in listOf(true, false)) for (listed in listOf(true, false)) {
             val bar = presenter.bar(view(phase, read = noRule, listed = listed), Form(fast = fast, noTouch = false))
@@ -364,10 +364,12 @@ class PresenterTest {
         view(phase, text, code, look, dropped = dropped, said = said, listed = true, rules = rules, unknown = unknown, panel = panel)
 
     @Test
-    fun `the key Rules - only with a list of the service, in the seventh place, and alive only at rest with a known wave`() {
+    fun `the key Strategy - only with a list of the service, in the seventh place, and alive in each phase of a session at rest`() {
+        // Work order 157: also after a wave change, after a move that nobody judged and after the end of a battle. The owner looked for this key there (2026-12-26), and it was dead
+        val alive = setOf(Phase.IDLE, Phase.READY, Phase.UNSURE, Phase.CHANGED, Phase.OVER)
         for (phase in Phase.entries) {
             val bar = bar(listed(phase))
-            assertEquals("$phase", listOf("Rules", if (phase == Phase.IDLE || phase == Phase.READY) Tap.Rules else null), listOf(bar.rules!!.label, bar.rules!!.tap))
+            assertEquals("$phase", listOf("Strategy", if (phase in alive) Tap.Rules else null), listOf(bar.rules!!.label, bar.rules!!.tap))
             assertEquals("$phase: its place", bar.rules, bar.places[6])
             assertEquals("$phase: the six keys are those of a session without a list", bar(view(phase)).keys.map { it.label to it.tap?.button }, bar.keys.map { it.label to it.tap?.button })
             // without a list: no key, and the place is empty and dead
@@ -387,8 +389,8 @@ class PresenterTest {
         assertEquals("the question about the next wave keeps its number", "W2 \u00B7 never: Fire | Wave 3?", line(listed(Phase.ASKING, "Wave 3?", fire)))
         assertEquals("W2 \u00B7 never: Fire | Wave 21", line(listed(Phase.IDLE, "Wave 21", fire))) // only the words "Wave 2" themselves are left out
         assertEquals("W2 \u00B7 never: Fire | Planning", line(listed(Phase.PLANNING, "Planning", fire)))
-        assertEquals("W2 \u00B7 never: Fire | Rules: sending", line(listed(Phase.SENDING, "Rules: sending", fire)))
-        assertEquals("W2 \u00B7 never: Fire | The wave has changed. Stopped", line(listed(Phase.CHANGED, "Stopped", fire)))
+        assertEquals("W2 \u00B7 never: Fire | Strategy: sending", line(listed(Phase.SENDING, "Strategy: sending", fire)))
+        assertEquals("W2 \u00B7 never: Fire | The wave has changed. Stopped. New wave: tap Strategy or Next wave.", line(listed(Phase.CHANGED, "Stopped", fire)))
         assertEquals("after Use took the word about the enemy away", "W2 \u00B7 never: Fire | Enemy read is gone: read the enemy again.", line(listed(Phase.IDLE, "Wave 2", fire, dropped = true)))
         assertEquals("NO TOUCH | W2 \u00B7 plain", presenter.bar(listed(Phase.IDLE, "Wave 2"), Form()).status)
         bar(listed(Phase.PLANNING, "Planning"))
@@ -396,18 +398,18 @@ class PresenterTest {
         assertEquals("W2 \u00B7 plain | 7 combos, first 5 | 1.9 s", line(listed(Phase.READY, "7 combos, first 5")))
         // the rules are to check: a brown bar, also without "look at the game"
         val open = bar(listed(Phase.IDLE, "Wave 2", Rules("never: Fire", true)))
-        assertEquals(listOf("W2 \u00B7 rules? never: Fire", Tone.LOOK), listOf(open.status, open.tone))
+        assertEquals(listOf("W2 \u00B7 strategy? never: Fire", Tone.LOOK), listOf(open.status, open.tone))
         val check = bar(listed(Phase.IDLE, "x", Rules("never: Fire", true), code = "rules_check", look = true, said = ByHand.CHECK))
-        assertEquals(listOf("W2 \u00B7 rules? never: Fire | Look at the game. ${ByHand.CHECK}", Tone.LOOK), listOf(check.status, check.tone))
+        assertEquals(listOf("W2 \u00B7 strategy? never: Fire | Look at the game. The enemy may have changed. Tap Strategy, then Use, then Auto.", Tone.LOOK), listOf(check.status, check.tone))
         // an answer of `session/rules` was lost: the bar does not show the rules of before, and it is brown
-        val lost = bar(listed(Phase.IDLE, "No connection to the PC (session/rules). Rules: not known. Tap Rules", fire, code = "no_connection", look = true, unknown = true))
-        assertEquals(listOf("W2 \u00B7 rules not known: tap Rules | Look at the game. No connection to the PC (session/rules). Rules: not known. Tap Rules [no_connection]", Tone.LOOK), listOf(lost.status, lost.tone))
+        val lost = bar(listed(Phase.IDLE, "No connection to the PC (session/rules). Strategy: not known. Tap Strategy", fire, code = "no_connection", look = true, unknown = true))
+        assertEquals(listOf("W2 \u00B7 strategy not known: tap Strategy | Look at the game. No connection to the PC (session/rules). Strategy: not known. Tap Strategy [no_connection]", Tone.LOOK), listOf(lost.status, lost.tone))
         assertEquals(Tone.LOOK, bar(listed(Phase.IDLE, "Wave 2", fire, unknown = true)).tone)
         assertFalse("never: Fire" in bar(listed(Phase.IDLE, "Wave 2", fire, unknown = true)).status)
         // the panel is open with other marks than the rules: the bar says what COUNTS
         val draft = Draft.of(options(), mapOf("--shield-rule" to "keep_one")).tap("--first-wave-no", "w")!!
-        val panel = bar(listed(Phase.RULES, "Rules: tap the choices. Then Use", fire, draft))
-        assertEquals("W2 \u00B7 never: Fire | Rules: tap the choices. Then Use", panel.status)
+        val panel = bar(listed(Phase.RULES, "Strategy: tap the choices. Then Use", fire, draft))
+        assertEquals("W2 \u00B7 never: Fire | Strategy: tap the choices. Then Use", panel.status)
         assertFalse("no mark of the panel is on the bar", "Water" in panel.status || "keep" in panel.status)
         // without a session, without a wave, and while the finger moves: no rules in the line. Without a list: the line of before this order
         assertEquals("Not connected", line(listed(Phase.OFF, "Not connected", null)))
@@ -451,7 +453,7 @@ class PresenterTest {
         var count = 0
         var cut = 0
         for (said in texts) for (noTouch in listOf(true, false)) for (rules in listOf(longest, null)) for (unknown in listOf(false, true)) for (dropped in listOf(true, false)) for (look in listOf(true, false)) {
-            for ((phase, doubt) in listOf(Phase.IDLE to "touched", Phase.IDLE to null, Phase.CHANGED to null, Phase.READY to null)) {
+            for ((phase, doubt) in listOf(Phase.IDLE to "touched", Phase.IDLE to null, Phase.CHANGED to null, Phase.READY to null, Phase.UNSURE to null)) {
                 if (phase == Phase.READY) { // a plan time for this view
                     presenter.bar(view(Phase.PLANNING, wave = 12), Form(noTouch = false))
                     now += 12_340
@@ -461,7 +463,7 @@ class PresenterTest {
                 val name = "$phase $noTouch $rules $unknown $dropped $look $doubt: $status"
                 assertTrue(name, status.length <= Presenter.STATUS_MOST)
                 assertTrue(name, lines(status) <= 2)
-                val front = (if (noTouch) "NO TOUCH | " else "") + (if (rules == null) "W12 | " else if (unknown) "W12 \u00B7 rules not known: tap Rules | " else "W12 \u00B7 rules? ${longest.line} | ")
+                val front = (if (noTouch) "NO TOUCH | " else "") + (if (rules == null) "W12 | " else if (unknown) "W12 \u00B7 strategy not known: tap Strategy | " else "W12 \u00B7 strategy? ${longest.line} | ")
                 assertTrue("the front: $name", status.startsWith(front))
                 if (dropped) assertTrue("the word about the enemy: $name", Presenter.UNREAD in status)
                 if (look && doubt != null) assertTrue("the word about the touch: $name", status.endsWith(" (touch: touched)"))
@@ -494,7 +496,7 @@ class PresenterTest {
                 assertTrue("row $r: no mark", row.lines[0].keys.none { it.on })
             }
             assertEquals("no key more than the choices of the list", (1..n).sumOf { minOf(it, 6) }, panel.keys.size)
-            assertEquals("Rules of wave 2 | counts now: plain | search: Fast", panel.head)
+            assertEquals("Strategy of wave 2 | counts now: plain | search: Fast", panel.head)
             assertNull(panel.note)
             // nothing else: each text of the rows is a text of the list
             val known = made.wave.flatMap { e -> listOf(e.title) + e.choices.map { it.label } }.toSet()
@@ -516,7 +518,7 @@ class PresenterTest {
         val draft = Draft.of(list, mapOf("--first-wave-have" to "f", "--first-combos" to "6"))
         val panel = presenter.bar(listed(Phase.RULES, "x", Rules("must: Fire \u00B7 first =6", false), draft), Form(team = "1-28", fast = false, noTouch = false)).panel!!
         assertEquals(list.wave.map { it.title }, panel.rows.map { it.title })
-        assertEquals("Rules of wave 2 | counts now: must: Fire \u00B7 first =6 | search: Full, team 1-28", panel.head)
+        assertEquals("Strategy of wave 2 | counts now: must: Fire \u00B7 first =6 | search: Full, team 1-28", panel.head)
         val first = panel.rows[0]
         assertEquals(listOf("at least" to listOf("4", "5", "6", "7", "8"), "exactly" to listOf("4", "5", "6", "7", "8")), first.lines.map { line -> line.part to line.keys.map { it.label } })
         assertEquals("the mark: exactly 6, and not at least 6", listOf(false, true), listOf(first.lines[0].keys[2].on, first.lines[1].keys[2].on))
@@ -528,7 +530,7 @@ class PresenterTest {
         assertEquals(45, panel.keys.size)
         assertEquals("the place of a key in the list is its number for the half second", keys(3)[1], panel.keys[10 + 7 + 6 + 1])
         // rules to check, in the head
-        assertEquals("Rules of wave 2 | counts now: rules? never: Fire | search: Fast", bar(listed(Phase.RULES, "x", Rules("never: Fire", true), draft)).panel!!.head)
+        assertEquals("Strategy of wave 2 | counts now: strategy? never: Fire | search: Fast", bar(listed(Phase.RULES, "x", Rules("never: Fire", true), draft)).panel!!.head)
         // a panel only in RULES, and never on a folded bar
         for (phase in Phase.entries - Phase.RULES) assertNull("$phase", bar(listed(phase, "x", plain, draft)).panel)
         assertNull(bar(view(Phase.RULES, folded = true, listed = true, rules = plain, panel = draft)).panel)
@@ -539,11 +541,13 @@ class PresenterTest {
         val list = options()
         val marked = Draft.of(list, mapOf("--shield-rule" to "keep_one"))
         val bar = bar(listed(Phase.RULES, "x", plain, marked))
-        assertEquals(listOf("", "Use", "Clear", "", "", "Back", "Rules", ""), bar.places.map { it.label })
+        assertEquals(listOf("", "Use", "Clear", "", "", "Back", "Strategy", ""), bar.places.map { it.label })
         assertEquals(listOf(null, mapOf("--shield-rule" to "keep_one"), Tap.Clear, null, null, Tap.Back, null, null), bar.places.map { (it.tap as? Tap.Use)?.flags ?: it.tap })
         assertNull("no Fold with the panel open", bar.fold!!.tap)
-        // the key Rules opened the panel from IDLE or from READY: a second tap on its place, or on the place of Plan, Auto or Next wave, does nothing
-        for (phase in listOf(Phase.IDLE, Phase.READY)) for ((i, key) in bar(listed(phase)).places.withIndex()) if (key.label in setOf("Plan", "Auto", "Next wave", "Rules")) assertNull("${key.label}", bar.places[i].tap)
+        // the key Strategy opened the panel (in UNSURE behind a question): a second tap on its place, or on the place of Plan, Auto or Next wave, does nothing
+        for (phase in listOf(Phase.IDLE, Phase.READY, Phase.UNSURE, Phase.CHANGED, Phase.OVER)) for ((i, key) in bar(listed(phase)).places.withIndex()) {
+            if (key.label in setOf("Plan", "Auto", "Next wave", "Strategy")) assertNull("$phase ${key.label}", bar.places[i].tap)
+        }
         // no mark: Use is alive (the plain wave, or "they are still right"), and Clear has nothing to clear
         val none = bar(listed(Phase.RULES, "x", plain, Draft.of(list, emptyMap())))
         assertEquals(listOf(emptyMap<String, String>(), null), listOf((none.keys[1].tap as Tap.Use).flags, none.keys[2].tap))

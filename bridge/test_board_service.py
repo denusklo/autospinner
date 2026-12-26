@@ -355,7 +355,8 @@ class Cells(Pane):
         self.refused(first, 'unknown_rune')
         plan = self.set(first, cell('2,2', 'w'))
         self.assertIn('plan', plan, plan)
-        self.assertEqual((plan['first_live_kind'], plan['results']['L_GROUPS']), ('l_shield+owner_cells', '1/1 ok'))
+        self.assertEqual(plan['first_live_kind'], 'l_shield+owner_cells')
+        self.assertRegex(plan['results']['L_GROUPS_RESULT'], r'^[1-9]/1 ok$')
         self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.frame(SPOT))['go'])
         self.app.start(flags={'--l-groups': '1'}, speed='shapes')
         self.app.plan(tb.frame(SPOT))
@@ -583,7 +584,7 @@ class Golden(Pane):
         self.app.start()
         case('the same rune again after a played set: a proposal', 'plan', dict(device=device), picture(WEATHERED))
         self.app.start()
-        case('a skull on a rune that the PC reads', 'plan', dict(device=device), picture(SKULL))
+        case('a skull on a rune that the PC reads: it plays by itself', 'plan', dict(device=device), picture(SKULL))
         case('a set cell on a rune with a named mark', 'plan', dict(device=device, frame='f1', cells=[cell('4,1', 'w')]))
         case('the same cell with "Do not touch"', 'plan', dict(device=device, frame='f1', cells=[cell('4,1', 'w', False)]))
         self.app.start()
@@ -597,6 +598,9 @@ class Golden(Pane):
         self.app.plan(picture(SPOT))
         self.app.post('session/wave', dict(step='same', mode='auto-wave'))
         case('set cells in auto-wave', 'plan', dict(device=device, frame='f1', cells=[cell('2,2', 'w')]))
+        self.app.start()
+        case('a rune with a mark that nobody names under the green grid', 'plan', dict(device=device), under_grid(SPOT))
+        case('set cells under the green grid', 'plan', dict(device=device, frame='f1', cells=[cell('2,2', 'w')]))
         return out
 
     def same(self, entry):

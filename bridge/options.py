@@ -93,7 +93,7 @@ def _seconds(ms):
 TABLE = (
     # ---- the rules of a wave: rules.FLAGS ------------------------------------------------------------------------------------------
     dict(id='--first-combos', cls=A, where='wave', title='Combos, first batch', group='enemy', no_word=('max',), kind='one', word='first',
-         choices=_steps(3, 9, 'first') + _most('try most', 'first try most') + _steps(3, 10, 'first', exact=True),
+         choices=_steps(4, 10, 'first') + _most('try most', 'first try most') + _steps(3, 10, 'first', exact=True),   # (8 keys in a line: `10+` for the icon `>=10` of the owner's battle of 2026-12-26 took the key of `3+`, work order 168)
          does='The first batch makes at least N combos, or exactly N (enemy text: \u56fa\u5b9a N \u9023\u64ca\u76fe).',
          why='`try most` has no floor and is one short search: on 85 of 131 recorded boards it made fewer first-batch combos than `at least 5`. For many combos take a number. It goes with no rule '
              'for the whole move'),

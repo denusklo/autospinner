@@ -1293,7 +1293,7 @@ class WaveRules(Http):
         titled = lambda name: f'The PC does not take this rule: {options.title(name)}. The rules did not change.'   # noqa: E731
         for name, flags, option, phone in (
                 ('an option of ONE_BOARD', {'--start': '0,0'}, '--start', general), ('an option of MECHANIC', {'--squares': '3,w'}, '--squares', general), ('an option of NOT_HERE', {'--sticky': ''}, '--sticky', general),
-                ('a search internal', {'--beam': '800'}, '--beam', general), ('a value outside the choices', {'--first-combos': '10+'}, '--first-combos', titled('--first-combos')),
+                ('a search internal', {'--beam': '800'}, '--beam', general), ('a value outside the choices', {'--first-combos': '3+'}, '--first-combos', titled('--first-combos')),
                 ('an option that had a row before work order 168', {'--max-moves': '32'}, '--max-moves', general), ('2\u6d88 beside L shapes', {'--2-match': 'h', '--l-groups': '1'}, '--l-groups', 'L shapes go alone: clear the other rules first.'),
                 ('a good rule and a bad one', {'--2-match': 'h', '--shield-rule': 'keep:1'}, '--shield-rule', titled('--shield-rule')),
                 ('two choices that the solver refuses together, and the list cannot say it', {'--first-combos': 'max', '--total-combos': '6+'}, '--first-combos', "'Try most' goes without a rule for 'Combos, whole move'."),

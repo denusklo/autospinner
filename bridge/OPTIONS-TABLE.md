@@ -5,14 +5,14 @@ This page is made from the one table in `options.py`. Do not change it by hand: 
 **In short**
 
 - The PC tools and the PC service have 42 options. The Rules panel of the app has 11 of them, in 12 lines of keys. The panel has room for 12 lines.
-- 715 commands were typed with the PC tools until 2026-12-26. The app can make 519 of them as they were typed. It can make 549 when the PC reads the arena and the GO and END marks on the picture by itself, as it does today.
-- With the wider searches of the PC in the place of `--beam` and `--max-path` it is 595. The path is then not always the same one.
+- 715 commands were typed with the PC tools until 2026-12-26. The app can make 517 of them as they were typed. It can make 547 when the PC reads the arena and the GO and END marks on the picture by itself, as it does today.
+- With the wider searches of the PC in the place of `--beam` and `--max-path` it is 593. The path is then not always the same one.
 - The largest gap is `--use-team-ignores`: 98 commands. 70 of them also name the enemy of the arena.
 
 ## The panel, as the app draws it
 
 ```
-Combos, first batch          at least  3 | 4 | 5 | 6 | 7 | 8 | 9 | try most
+Combos, first batch          at least  4 | 5 | 6 | 7 | 8 | 9 | 10 | try most
                              exactly   3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
 Non-Heart combos, 1st batch            4+ | 5+ | 6+ | 7+ | =4 | =5 | =6 | =7
 Combos, whole move           at least  5 | 6 | 7 | 8 | 9 | 10 | most

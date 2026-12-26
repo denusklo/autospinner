@@ -133,7 +133,8 @@ class Listing(unittest.TestCase):
                 texts = [entry['title'], entry.get('short', ''), *(t for c in entry['choices'] for t in (c['label'], c.get('short', ''), c.get('part', '')))]
                 self.assertEqual([t for t in texts if '--' in t or '_' in t or len(t) > 31], [])   # words for the owner: no option name in a text. 31: the refusal that names a title has 90 characters at most
                 self.assertEqual(len({c['value'] for c in entry['choices']}), len(entry['choices']))
-        self.assertEqual(found['wave'][0]['choices'][2], dict(value='5+', label='5', part='at least', short='first 5+'))   # the example of the design, section 4.2
+        self.assertEqual(found['wave'][0]['choices'][1], dict(value='5+', label='5', part='at least', short='first 5+'))   # the example of the design, section 4.2
+        self.assertEqual([c['value'] for c in found['wave'][0]['choices'][:8]], ['4+', '5+', '6+', '7+', '8+', '9+', '10+', 'max'])   # `10+`: the icon `>=10` of the owner's battle of 2026-12-26 (work order 168)
         self.assertEqual(found['wave'][0]['choices'][10], dict(value='5', label='5', part='exactly', short='first =5'))
         self.assertLess(len(json.dumps(found)), 10_000)
         self.assertEqual(json.loads(json.dumps(found)), found)
@@ -262,7 +263,7 @@ class App(unittest.TestCase):
             'a label too long': lambda found: found['wave'][0]['choices'][0].update(label='x' * 41),
             'an empty label': lambda found: found['wave'][0]['choices'][0].update(label=' '),
             'a title too long': lambda found: last(found, title='x' * 61),
-            'one value two times': lambda found: found['wave'][0]['choices'][0].update(value='4+'),
+            'one value two times': lambda found: found['wave'][0]['choices'][0].update(value='5+'),
             'a value that is no text': lambda found: found['wave'][0]['choices'][0].update(value=3),
             'a set without its join': lambda found: found['wave'][3].pop('join'),
             'a value that holds the join': lambda found: found['wave'][3]['choices'][0].update(value='w,f'),
@@ -359,7 +360,7 @@ class Choices(unittest.TestCase):
             'class B': [{'--max-moves': '32'}, {'--2-match-when': 'first'}, {'--first-runes': '9+'}, {'--combo-policy': 'off'}, {'--stop-rows': '0'}, {'--first-wave-have-enhanced': 'l'}],
             'a field of a session': [{'--team': '1-28'}, {'team': '1-28'}, {'speed': 'fast'}, {'hp_floor': '50'}, {'--use-team-ignores': ''}, {'--defender': 'unlisted'}, {'--arena': ''}],
             'no option at all': [{'first-combos': '5+'}, {'--first-combos ': '5+'}, {'': '5+'}, {'--search-ms': '9'}],
-            'a value outside the choices': [{'--first-combos': v} for v in ('10+', '2+', '2', '11', '05+', '5 +', '')] + [{'--first-attr-combos': v} for v in ('max', '3+', '8+', '3', '8')]
+            'a value outside the choices': [{'--first-combos': v} for v in ('11+', '3+', '2+', '2', '11', '05+', '5 +', '')] + [{'--first-attr-combos': v} for v in ('max', '3+', '8+', '3', '8')]
                                            + [{'--total-combos': v} for v in ('4+', '11+', '6')] + [{'--shield-rule': v} for v in ('keep:0', 'keep:1', 'keep:7', 'keep:10', 'keep')] + [{'--l-groups': v} for v in ('0', '4', '3,w')]
                                            + [{'--move-time-ms': v} for v in ('5000', '5500', '10000', '500', '1.5')],
             'a set that is not the choices in the order of the list': [{name: v} for name in ('--clear-all', '--2-match') for v in ('f,w', 'w,w', '', 'w,', ',w', 'fire', 'w,x', 'w f', 'W')],
@@ -422,6 +423,7 @@ class Line(unittest.TestCase):
         self.assertEqual(options.line({'--2-match': 'w,h'}), '2\u6d88: Water, Heart')
         self.assertEqual(options.line({'--total-combos': '10+', '--2-match': 'h'}), 'total 10+ \u00b7 2\u6d88: Heart')
         self.assertEqual(options.line({'--2-match': 'w,f,g,l,d,h'}), '2\u6d88: all 6')
+        self.assertEqual(options.line({'--2-match': 'w,f,g,l,d,h', '--first-combos': '10+'}), 'first 10+ \u00b7 2\u6d88: all 6')   # the owner's rules of 2026-12-26
         self.assertEqual(options.line({'--2-match': 'w,f,g,d'}), '2\u6d88: all but Light, Heart')
         self.assertEqual(options.line({'--2-match': 'heart'}), '2\u6d88: Heart')   # the word of another call
         self.assertEqual(options.line({'--2-match': 'w,h,first', '--total-combos': '10+'}), 'total 10+ \u00b7 2\u6d88 1st: Water, Heart')
@@ -467,7 +469,7 @@ class Line(unittest.TestCase):
         """Another client can set a flag with the calls of before. The line counts it, and such a wave is never `plain`."""
         self.assertEqual(options.line({'--first-runes': '9+'}), 'other: 1')
         self.assertEqual(options.line({'--first-wave-no': 'fire', '--beam': '800', '--start': '0,0'}), 'never: Fire \u00b7 other: 2')
-        self.assertEqual(options.line({'--first-combos': '10+', '--shield-rule': 'keep:1'}), 'first 10+ \u00b7 shield: keep:1')   # a value of another call that is no choice
+        self.assertEqual(options.line({'--first-combos': '3+', '--shield-rule': 'keep:1'}), 'first 3+ \u00b7 shield: keep:1')   # a value of another call that is no choice
         self.assertEqual(options.line({'--max-moves': '32'}), 'other: 1')   # (it had a row until work order 168)
         self.assertEqual(options.line({'--move-time-ms': '5000', '--first-attr-combos': '8+'}), 'non-Heart 8+ \u00b7 time 5000')
         self.assertEqual((options.line({'--combo-policy': 'auto'}), options.line({'--combo-policy': 'off'})), ('plain', 'other: 1'))   # the default that the service adds by itself is no rule
@@ -575,9 +577,9 @@ class Page(unittest.TestCase):
         self.assertEqual({name for name in found if options.row(name) is None}, set())   # no typed option without a row
         with patch.object(options, 'teams', lambda: ['1-28']):
             made = options.counts(self.KEPT['sets'])
-        self.assertEqual(made, dict(all=715, typed=519, read=549, search=595))   # (15 fewer than before work order 168: the commands with --max-moves=32)
+        self.assertEqual(made, dict(all=715, typed=517, read=547, search=593))   # (17 fewer than before work order 168: 15 commands with --max-moves=32 and 2 with --first-combos=3+)
         text = options.PAGE.read_text(encoding='utf-8')
-        self.assertIn('The app can make 519 of them as they were typed. It can make 549 when the PC reads the arena', text)
+        self.assertIn('The app can make 517 of them as they were typed. It can make 547 when the PC reads the arena', text)
         self.assertIn(f'in 12 lines of keys. The panel has room for {reader()[0]["MOST_LINES"]} lines.', text)
 
     def test_nothing_private_in_the_kept_options(self):
@@ -614,10 +616,10 @@ class Recorded(unittest.TestCase):
 
     def test_which_typed_options_the_app_covers(self):
         with patch.object(options, 'teams', lambda: ['1-28']):
-            for option in ('--first-combos=5+', '--first-combos=6', '--first-combos=max', '--first-combos=9+', '--first-attr-combos=6', '--total-combos=max', '--first-wave-have=d,l', '--clear-all=wood', '--shield-rule=clear_none',
+            for option in ('--first-combos=5+', '--first-combos=6', '--first-combos=max', '--first-combos=9+', '--first-combos=10+', '--first-attr-combos=6', '--total-combos=max', '--first-wave-have=d,l', '--clear-all=wood', '--shield-rule=clear_none',
                            '--2-match=h', '--2-match=heart,water', '--2-match-when=first', '--move-time-ms=1500', '--move-time-ms=5000', '--team=1-28', '--dry', '--no-final', '--combo-policy=auto'):
                 self.assertTrue(options.covered(option), option)
-            for option in ('--first-combos=10+', '--max-moves=32', '--2-match=x', '--2-match-when=x', '--move-time-ms=1600', '--move-time-ms=6000', '--team=1-29', '--combo-policy=off', '--use-team-ignores', '--defender=unlisted', '--arena', '--beam=800',
+            for option in ('--first-combos=3+', '--first-combos=11+', '--max-moves=32', '--2-match=x', '--2-match-when=x', '--move-time-ms=1600', '--move-time-ms=6000', '--team=1-29', '--combo-policy=off', '--use-team-ignores', '--defender=unlisted', '--arena', '--beam=800',
                            '--first-runes=5+', '--start=0,0', '--clear-all=', '--sticky'):
                 self.assertFalse(options.covered(option), option)
 

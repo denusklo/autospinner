@@ -387,7 +387,7 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 
 | Rule of a wave | Choices |
 |---|---|
-| `--first-combos` | `3+` to `9+` and `max` (at least), `3` to `10` (exactly) |
+| `--first-combos` | `4+` to `10+` and `max` (at least), `3` to `10` (exactly) |
 | `--first-attr-combos` | `4+` to `7+`, `4` to `7`: combos that are not Heart (all five colours together, not one colour) |
 | `--total-combos` | `5+` to `10+`, `max` |
 | `--first-wave-have`, `--first-wave-no`, `--clear-all` | `w f g l d h` (Water, Fire, Wood, Light, Dark, Heart) |

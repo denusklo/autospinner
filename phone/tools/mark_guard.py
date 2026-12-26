@@ -451,8 +451,9 @@ def verdict(review, record, clean_of, edge=None):
 
 def counts(review, record, listed=()):
     """The word of the guard for the ASK FLOW (judge_store.decide; review 148, M3): (True, '') when the two readers of the gate can take the provisional RECORD as an answer
-    as far as the guard goes; else (False, reason), so that the ask flow does not say "it counts" and the form stays with the user. Two parts:
+    as far as the guard goes; else (False, reason), so that the ask flow does not say "it counts" and the form stays with the user. Three parts:
       - verdict() says yes for RECORD;
+      - asked() says yes for RECORD (work order 155 round 2): the cell of the question looks like the nearest clean rune, as rule b asks it of the live cell;
       - verdict() says yes for every OTHER record of LISTED ([(item key, record)]: the provisional records that the policy lets count on this device, judge_store.listed)
         that is about THE SAME RUNE (judge_store.same_rune: the same cell on the same board; frames that cannot be compared count as the same) or has the same crop pixels
         (judge_store.same_input). This is the witness rule of the readers (a cell, or pixels, with a refused record take no provisional answer), seen from the store.
@@ -468,7 +469,7 @@ def counts(review, record, listed=()):
         edge = question_form(review, record)
         fine, why = verdict(review, record, clean, edge)
         if fine:
-            fine, why = asked(review, record, clean, edge)   # round 2: what rule b asks of the live cell, here of the cell of the question
+            fine, why = asked(review, record, clean, edge)
         if not fine:
             return False, why
         import judge_store

@@ -332,6 +332,28 @@ class PresenterTest {
     }
 
     @Test
+    fun `no ER is at the front of the status line in each phase while Enemy read is OFF - behind NO TOUCH, and never with ON`() {
+        val off = Form(noTouch = false, enemyRead = false)
+        for (phase in Phase.entries) {
+            for (v in listOf(view(phase), listed(phase))) {
+                val status = presenter.bar(v, off).status
+                assertEquals("$phase: the rest of the line is the one of ON", "no ER | " + bar(v).status, status)
+                assertEquals("$phase", "NO TOUCH | $status", presenter.bar(v, Form(enemyRead = false)).status)
+                assertFalse("$phase", "ER" in bar(v).status)
+                assertEquals("$phase: no key is another one", bar(v).places.map { it.label to it.tap?.button }, presenter.bar(v, off).places.map { it.label to it.tap?.button })
+            }
+        }
+        // the first line after the start: the short word, the rules, and the whole sentence (`Turns.start`)
+        val first = "Wave 1. Enemy read is OFF: you set the rules"
+        assertEquals("NO TOUCH | no ER | W1 \u00B7 plain | Enemy read is OFF: you set the rules", presenter.bar(view(Phase.IDLE, first, wave = 1, listed = true, rules = plain), Form(enemyRead = false)).status)
+        assertEquals("no ER | $first", presenter.bar(view(Phase.IDLE, first, wave = 1), off).status)
+        // the read of the arena is asked with OFF too: the key Enemy read is there
+        val read = presenter.bar(view(Phase.IDLE, "x", "read_defender", look = true, read = WaveStep(next = false, defender = "unlisted")), off)
+        assertEquals(listOf("Enemy read", Tap.Enemy), listOf(read.enemy!!.label, read.enemy!!.tap))
+        assertTrue(read.status, read.status.startsWith("no ER | W2 | ") && read.status.endsWith(Presenter.THEN_TAP))
+    }
+
+    @Test
     fun `a touch that is not sure - the bar is brown and names the reason in one word`() {
         val unsure = presenter.bar(view(Phase.UNSURE, "Look at the game: the touch is not sure", look = true), Form(noTouch = false), "touched")
         assertEquals(listOf(Tone.LOOK, "W2 | Look at the game: the touch is not sure (touch: touched)"), listOf(unsure.tone, unsure.status))
@@ -453,18 +475,18 @@ class PresenterTest {
         var widest = 0.0
         var count = 0
         var cut = 0
-        for (said in texts) for (noTouch in listOf(true, false)) for (rules in listOf(longest, null)) for (unknown in listOf(false, true)) for (dropped in listOf(true, false)) for (look in listOf(true, false)) {
+        for (said in texts) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (rules in listOf(longest, null)) for (unknown in listOf(false, true)) for (dropped in listOf(true, false)) for (look in listOf(true, false)) {
             for ((phase, doubt) in listOf(Phase.IDLE to "touched", Phase.IDLE to null, Phase.CHANGED to null, Phase.READY to null, Phase.UNSURE to null)) {
                 if (phase == Phase.READY) { // a plan time for this view
                     presenter.bar(view(Phase.PLANNING, wave = 12), Form(noTouch = false))
                     now += 12_340
                 }
                 val v = view(phase, "a text of the tools", "a_code", look, wave = 12, dropped = dropped, said = said, listed = rules != null, rules = rules, unknown = unknown)
-                val status = presenter.bar(v, Form(noTouch = noTouch), doubt).status
-                val name = "$phase $noTouch $rules $unknown $dropped $look $doubt: $status"
+                val status = presenter.bar(v, Form(noTouch = noTouch, enemyRead = enemyRead), doubt).status
+                val name = "$phase $noTouch $enemyRead $rules $unknown $dropped $look $doubt: $status"
                 assertTrue(name, status.length <= Presenter.STATUS_MOST)
                 assertTrue(name, lines(status) <= 2)
-                val front = (if (noTouch) "NO TOUCH | " else "") + (if (rules == null) "W12 | " else if (unknown) "W12 \u00B7 not known: tap Strategy | " else "W12 \u00B7 strategy? ${longest.line} | ")
+                val front = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + (if (rules == null) "W12 | " else if (unknown) "W12 \u00B7 not known: tap Strategy | " else "W12 \u00B7 strategy? ${longest.line} | ")
                 assertTrue("the front: $name", status.startsWith(front))
                 if (dropped) assertTrue("the word about the enemy: $name", Presenter.UNREAD in status)
                 if (look && doubt != null) assertTrue("the word about the touch: $name", status.endsWith(" (touch: touched)"))
@@ -474,9 +496,9 @@ class PresenterTest {
                 count++
             }
         }
-        // 7,040 lines of the bar; the widest one has 1,770 of the 1,810 pixels of two lines in this model, and 1,511 of them have the longest length: they lost the end of their text
-        // (work order 157: UNSURE is a row more, and the texts in CHANGED and UNSURE name the keys; before, 755 of 5,632)
-        assertEquals(listOf(7040, 1770, 1511), listOf(count, widest.toInt(), cut))
+        // 14,080 lines of the bar (work order 157: UNSURE is a row more; work order 159: each one also with `no ER` in front); the widest one has 1,770 of the 1,810 pixels of two lines in this model,
+        // and 0 of them have the longest length: they lost the end of their text
+        assertEquals(listOf(14080, 1770, 0), listOf(count, widest.toInt(), cut))
         // a text that fits is not changed, and a cut text ends with the mark
         assertEquals("W12 | " + "x".repeat(164), bar(view(Phase.IDLE, "x".repeat(164), wave = 12)).status)
         assertEquals("W12 | " + "x".repeat(163) + "\u2026", bar(view(Phase.IDLE, "x".repeat(165), wave = 12)).status)

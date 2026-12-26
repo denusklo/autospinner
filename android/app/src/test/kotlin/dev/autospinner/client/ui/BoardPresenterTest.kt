@@ -48,7 +48,7 @@ class BoardPresenterTest {
         plan: Plan? = null, rules: Rules? = plain, dropped: Boolean = false, folded: Boolean = false, wave: Int = 2, panel: Draft? = null,
     ) = View(phase, text, code, cells, look, wave, false, plan, read, dropped, said, folded = folded, listed = listed, rules = if (listed) rules else null, panel = panel, board = board)
 
-    private fun bar(v: View, noTouch: Boolean = false) = presenter.bar(v, Form(noTouch = noTouch))
+    private fun bar(v: View, noTouch: Boolean = false, enemyRead: Boolean = true) = presenter.bar(v, Form(noTouch = noTouch, enemyRead = enemyRead))
     private fun draft(named: List<Cell> = listOf(at31), last: List<SetCell> = emptyList(), reading: Reading = reading()) = BoardDraft.of(reading, named, last)
     private fun pane(d: BoardDraft) = view(Phase.BOARD, "Board: tap a rune, then its type. Then Use", BoardNow(d.reading, d))
 
@@ -198,15 +198,13 @@ class BoardPresenterTest {
         // The longest front, with NO TOUCH, 1 to 30 runes, one kind more or not: the head, the runes, the caution, the combos and the time are whole
         val longest = Rules("first 8+ \u00B7 never: 5 colours \u00B7 path 48 +1", true)
         assertEquals(40, longest.line.length)
-        for (n in listOf(1, 2, 3, 5, 9, 30)) for (kind in listOf("owner_cells", "owner_cells+no_entry_sign")) for (noTouch in listOf(true, false)) for (rules in listOf(plain, longest)) {
+        for (n in listOf(1, 2, 3, 5, 9, 30)) for (kind in listOf("owner_cells", "owner_cells+no_entry_sign")) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (rules in listOf(plain, longest)) {
             val runes = Reading.CELLS.take(n).mapIndexed { i, c -> SetCell(c, "wfgldh"[i % 6], i % 3 != 0) }
             val v = ready(runes, kind, rules)
-            val status = bar(v, noTouch).status
-            val name = "$n $kind $noTouch ${rules.line}: $status"
+            val status = bar(v, noTouch, enemyRead).status
+            val name = "$n $kind $noTouch $enemyRead ${rules.line}: $status"
             assertTrue(name, status.length <= Presenter.STATUS_MOST && status.endsWith(" | 12.3 s"))
-            // the shortest words only where nothing else fits: NO TOUCH, the longest line of the rules, and another kind of first live use
-            val words = if (noTouch && rules.open && kind != "owner_cells") "Runes: $n. " else "Your runes: "
-            assertTrue(name, status.startsWith((if (noTouch) "NO TOUCH | " else "") + "W2 \u00B7 ${if (rules.open) "strategy? " else ""}${rules.line} | $words"))
+            assertTrue(name, status.startsWith((if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + "W2 \u00B7 ${if (rules.open) "strategy? " else ""}${rules.line} | Your runes: "))
             assertTrue("the caution and the combos: $name", "${v.plan!!.caution}. 7 combos, first 5" in status)
             assertTrue("two lines of the bar: $name", wide(status) <= 1_810)
         }

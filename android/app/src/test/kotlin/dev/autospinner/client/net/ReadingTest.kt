@@ -199,8 +199,8 @@ class ReadingTest {
     fun `the caution of a plan with runes of the owner - their own kind is not named, each other kind is`() {
         fun plan(kind: String?, runes: Boolean) = Plan("p", 1, "f1", emptyList(), emptyList(), 1, 2, emptyList(), null, null, null, kind, reading = read(HandBoard.reading(cells = if (runes) listOf(HandBoard.cell("3,1", 'h')) else emptyList())))
         assertEquals("Look at the path before Go", plan("owner_cells", true).caution)
-        assertEquals("First live use (no_entry_sign): look at the path before Go", plan("owner_cells+no_entry_sign", true).caution)
-        assertEquals("First live use (sticky+lock_glow): look at the path before Go", plan("sticky+lock_glow", true).caution)
+        assertEquals("First live use (no_entry_sign): look at the path", plan("owner_cells+no_entry_sign", true).caution)
+        assertEquals("First live use (sticky+lock_glow): look at the path", plan("sticky+lock_glow", true).caution)
         assertNull(plan(null, true).caution)
         assertEquals("without runes of the owner the words of the service stand", "First live use (owner_cells): look at the path before Go", plan("owner_cells", false).caution)
     }

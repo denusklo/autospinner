@@ -211,7 +211,7 @@ The app has three permissions: `INTERNET` (the PC service), `SYSTEM_ALERT_WINDOW
 3. Tap **Test connection**. The yellow line at the top must say "Connected: the PC service answers".
 4. Tap **Ask for root**, and allow it in Magisk for all time. The screen must say "Root: given".
 5. Tap **Overlay permission**, switch it on for Autospinner, and go back. The screen must say "Overlay permission: given".
-6. Leave **NO TOUCH** on for the first tests (below). Tap **Start overlay**. The bar comes at the bottom edge of the screen at once, above the settings screen, and says "NO TOUCH | Wave 1" when the PC and the root helper are ready.
+6. Leave **NO TOUCH** and **Enemy read** on for the first tests (below). Tap **Start overlay**. The bar comes at the bottom edge of the screen at once, above the settings screen, and says "NO TOUCH | Wave 1" when the PC and the root helper are ready.
 7. Tap **Fold** (the key at the right end of the status line) ONE time. The bar goes away, and only a small handle stays, at the top edge of the screen ("The fold" below). Open the game and go to the battle: on the screens of the table in "The fold" no key of the game is covered.
 8. On the board, tap the handle **Autospinner** at the top edge. The bar is back below the board and says what it said before.
 
@@ -226,6 +226,8 @@ The box **NO TOUCH** on the settings screen is on after a fresh install. With it
 - The status line of the bar begins with "NO TOUCH" while the switch is on.
 - The switch belongs to the overlay that runs. To change it: Close overlay, change the box, Start overlay.
 - Switch it off only for a move that somebody watches.
+
+The box **Enemy read** below it is another switch: see "Enemy read ON or OFF".
 
 **MIUI [not tested]:** if the bar goes away or does not come, look at three settings of the app: "Display pop-up windows while running in the background" on, battery saver "No restrictions", and the lock on the app in the list of recent apps.
 
@@ -256,7 +258,7 @@ The settings are in the private storage of the app, and no backup takes them. Th
 | Next wave | asks "Wave N?" one time |
 | Stop | ends what is under way. It cannot stop a move that has started. It also takes your "no rule" about the enemy away (see "Enemy read"). While the app rests, the key is alive only while your "no rule" counts: one tap takes it away, and nothing else happens |
 | Strategy | the seventh key (its name was "Rules"). It opens the panel of your spin strategy: the rules of this wave, or of the next one after a wave change and after the end of a battle. Only with a PC service that has the list of rules; else the place is empty. **Alive each time that the app rests in a session**, also when Plan and Auto are grey. It never starts a plan or a move. See "Strategy" below |
-| Enemy read | the eighth place, only while the PC asks about the enemy; at each other time the place has the key Board, or it is empty. It opens one question. See "Enemy read" below |
+| Enemy read | the eighth place, only while the PC asks about the enemy; at each other time the place has the key Board, or it is empty. It opens one question. See "Enemy read" below. With the box Enemy read off it comes in the arena only |
 | Board | the eighth place while "Enemy read" is not there, and always while the panel of the strategy is open (Strategy, then Board). Only with a PC service that takes the runes of the owner. Alive at rest when the PC has read a board of this wave. It opens the pane in which you say what a rune is. See "Board" below |
 | Fold | at the right end of the status line. It folds the bar to its handle, so that you reach the keys of the game below the bar. Alive only while the app rests without a path and without a question. It also takes your "no rule" about the enemy away, as Stop does. See "The fold" below |
 
@@ -398,6 +400,18 @@ The PC reads the skill icon of the enemy. The examples of this reader come from 
 - You tapped a wrong answer: Close overlay, then Start overlay. The new session does not have it.
 - The arena, after "No rule": the PC does not compare the icon any more, so the app does. When the PC names the icon, preview asks "does the path obey its rule?", and auto stops with `[icon_rule]` before the touch.
 
+### Enemy read ON or OFF (work order 159)
+
+The box **Enemy read** on the settings screen is on after a fresh install and after an update of the app. The PC then asks about the enemy icon, as the section above says. Switch it off when you read each enemy yourself and set the rules of the wave with the key **Rules**.
+
+- **With OFF the icon of the enemy stops nothing and asks nothing.** This is also so for an icon that the PC can name, and for an icon for which it always stops with ON (a shape, a time cut, sticky runes, shock and others). The app offers no "Use rule".
+- **Auto plays each wave with the rules that the bar shows, and `plain` means no rule.** Each new wave starts with no rule, and with OFF nothing reminds you. Read the enemy, set the rules, then tap Auto.
+- **The bar says the mode.** The first line after Start overlay is "Enemy read is OFF: you set the rules". After that each line has the short word `no ER` in front (behind NO TOUCH).
+- **OFF changes nothing else.** The PC still stops after an HP bar that ended, after a picture that shows nothing sure and after a change of the wave. `rules?` still comes after a sign that the enemy can be another one. The question about shielded runes, the hold for a first live use and each check of the board are as with ON.
+- **In the arena the PC still asks for the read of each new enemy.** That is a rule of the PC tools. The key Enemy read comes, and its question is the one of ON. After the read the icon stops nothing.
+- The switch belongs to the overlay that runs. To change it: Close overlay, change the box, Start overlay.
+- OFF needs a PC service with this switch (work order 159 or later). An older service ends the start: "This PC service has no switch Enemy read: ... [no_enemy_read]". With the box on, the app works with an older service as before.
+
 ## The first phone test of the app
 
 The owner is present, on a free stage. The commander does these steps, not a builder. Every adb line names the serial of the phone. **Stop at the first line that is not as written.** Keep `adb -s "$SERIAL" logcat -s autospinner` open in one pane.
@@ -465,6 +479,12 @@ Step 4, the fold (work order 150; NO TOUCH is on, so nothing can move):
 7. With "no rule" stored (step 2.4): Fold, then the handle. The bar says "Enemy read is gone: read the enemy again." in front of its text, and Stop is grey.
 8. **A double tap on Fold must not reach the game** (review 150; on the walk of step 1.1, on 戰鬥準備 of the free stage, before 確定): tap the handle, wait until the bar is back for one second, then tap Fold TWO times fast (two taps in less than half a second, on the same place). The bar goes, and the game stays on 戰鬥準備: it does NOT enter the battle, and no window of the game opens. If the game enters the battle: the shield did not work. Write it down and STOP the fold steps (it is the battle of the walk, on the free stage: nothing is spent). Do the same one time in the city (the place of Fold is 召喚 there): the summon screen must not open.
 - The rule "a finger that stays on the bar: no move" (review 150) has NO step in this list. With NO TOUCH on the app asks for no move, and in part C a test of it would put a finger on the screen at the moment at which a move can start. It is proven on the JVM only (`FingerOnBarTest`). In part C keep the hand off the bar. If the bar says "A finger is on the bar, or the screen was touched a moment ago: no move [not_sent]", this rule stopped the move: lift the finger and tap Go again.
+
+Step 5, Enemy read OFF (work order 159; NO TOUCH is on, so nothing can move):
+1. Close overlay. Switch the box Enemy read off, Start overlay. The first line at rest: "NO TOUCH | no ER | W1 · plain | Enemy read is OFF: you set the rules". The box is grey while the overlay runs.
+2. On a stage board at rest: Plan. The path comes, and the last place of the row is empty (no Enemy read). The line begins with "NO TOUCH | no ER |" and has no word about the icon.
+3. Auto: one turn with no question about the enemy, then "Nothing was played: the switch on the settings screen is on". The PC log has `session start ... enemy_read=off` and no `enemy_rule`; the `plan` line of `bridge.jsonl` still has `icon.label`.
+4. Close overlay, switch the box Enemy read on again, Start overlay, Auto on the same enemy: "The PC cannot name the enemy icon ..." as in step 2.3.
 
 **Part B: the first touches of the helper, into the test screen of the app (work order 129). NO TOUCH stays on. The game is CLOSED**
 

@@ -627,13 +627,13 @@ class RulesTurnsTest {
                 })
                 presenter.bar(views.last { it.phase == Phase.PLANNING }, Form(noTouch = false))
                 now = 12_340
-                for (noTouch in listOf(false, true)) {
-                    val bar = presenter.bar(v, Form(noTouch = noTouch)).status
+                for (noTouch in listOf(false, true)) for (enemyRead in listOf(true, false)) { // work order 159: with `no ER` in front too (the service sends no icon warning then: this line has more text than a real one)
+                    val bar = presenter.bar(v, Form(noTouch = noTouch, enemyRead = enemyRead)).status
                     assertTrue("$noTouch: ${bar.length} characters: $bar", bar.length <= 170)
-                    assertTrue("$noTouch: the head, the caution and the combos: $bar", bar.startsWith((if (noTouch) "NO TOUCH | " else "") + "W1 \u00B7 strategy? $line | $caution. $brief. "))
+                    assertTrue("$noTouch: the head, the caution and the combos: $bar", bar.startsWith((if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + "W1 \u00B7 strategy? $line | $caution. $brief. "))
                     assertTrue("$noTouch: the plan time: $bar", bar.endsWith(" | 12.3 s"))
-                    // with the longest line the word about the rules is whole; with NO TOUCH in front too, its first words are there (and the head says `strategy?` in each case)
-                    assertTrue("$noTouch: the word about the rules: $bar", (if (noTouch) "Check it" else "Check it: tap Strategy") in bar)
+                    // with the longest line the word about the rules is whole; with one of the two switches in front too, its first words are there; with both only its beginning (the head says `strategy?` in each case)
+                    assertTrue("$noTouch $enemyRead: the word about the rules: $bar", (if (noTouch && !enemyRead) "$brief. Chec" else if (noTouch || !enemyRead) "Check it: ta" else "Check it: tap Strategy") in bar)
                 }
                 Tap.Replan(v.plan!!.id)
             }, { v ->

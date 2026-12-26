@@ -64,6 +64,8 @@ import kotlin.concurrent.withLock
  *   pane ([Phase.BOARD]) only at rest with a known wave and a reading of it. In that phase the worker waits for a tap and does nothing else, as in RULES. [BoardTap.Use] is the one sender ([runes]):
  *   one `plan` on the picture that the PC has, with the WHOLE set, in preview only; Re-plan says the set of the plan on the screen again. A plan whose answer counts another set than the one that was
  *   sent is no plan ([checked]), and neither is one whose path comes on a rune that the owner set to "Don't touch". A lost answer: nothing is sent again. No plan with set cells is a plan of auto.
+ * - The switch Enemy read (work order 159; [asksIcon]) goes with the session start and does not change in a session. OFF: the service asks nothing about the enemy icon, so [enemy] is only ever its
+ *   question for the read of the arena, no step says "no rule", and the app does not judge the icon of a plan either ([named]). Nothing else here looks at the switch: each other stop is as with ON.
  * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
  */
 class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val screen: Screen) {
@@ -107,6 +109,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private val board = BoardMemory() // the reading of the board of this wave, and the runes that the owner set on it
     private var enemy: Enemy? = null // the open question of the service about the enemy of this wave
     private var textRead = false // the arena: the service has the read of this enemy, or perhaps has it. It then takes each icon, so [named] looks at it
+    private var asksIcon = true // the switch Enemy read of this session. False (OFF): the icon of the enemy is never a reason to stop or to ask, here as at the service
     private var plan: Plan? = null
     private var refused = emptyList<String>() // the plans that the user refused on this board
     private var question: Question? = null
@@ -295,6 +298,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         board.begin(false)
         enemy = null
         textRead = false
+        asksIcon = settings.enemyRead
         serviceMode = null
         plan = null
         show(Phase.STARTING, "Connecting")
@@ -307,7 +311,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         limitMs = minOf(started.captureAgeMs.toLong(), LIMIT_MS)
         serviceMode = PREVIEW
         news = begins(battle = false, had = null)
-        rest("Wave $wave")
+        rest("Wave $wave" + if (asksIcon) "" else ". $READ_OFF") // the first line of the session says it in full, one time. After it the head of the bar has a short word (`Presenter`)
     }
 
     /** Plan in preview, when the wave and the mode of the service are known. [first]: the plan of a Use of the pane "Board"; else a plan on a new picture. */
@@ -634,9 +638,10 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     /**
      * After a read in the arena the service takes each icon (`_icon` in bridge/core.py: "a named defender: its text was read"), also one that the PC itself reads as a rule. The tools of the PC add such a rule
-     * or stop (`turn.py`). So the app looks at the icon of each plan: auto stops, and preview says it. Null: the PC sees no icon, or one that it cannot name.
+     * or stop (`turn.py`). So the app looks at the icon of each plan: auto stops, and preview says it. Null: the PC sees no icon, or one that it cannot name; or Enemy read is OFF: the user reads the
+     * enemy and sets the rules himself, and the icon stops nothing.
      */
-    private fun named(p: Plan): String? = if (!textRead || p.enemyIcon in OPEN_ICONS) null else "The enemy icon reads `${p.enemyIcon}`"
+    private fun named(p: Plan): String? = if (!asksIcon || !textRead || p.enemyIcon in OPEN_ICONS) null else "The enemy icon reads `${p.enemyIcon}`"
 
     private fun ready(note: Fault? = null) {
         val p = plan!!
@@ -982,6 +987,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val MOST_REFUSED = 20 // the longest `exclude`
         const val UNLISTED = "unlisted" // "I read the text, and the list of defenders has no entry for it" (defender_list.py)
         const val UNKNOWN = "unknown" // the label of an icon that the PC cannot name (defender.py)
+        const val READ_OFF = "Enemy read is OFF: you set the rules" // work order 159
         val OPEN_ICONS = setOf(UNKNOWN, "none")
         const val FRESH = "fresh_frame" // `refused.again`: the same plan, a new ticket and a new live frame
         const val CHECK = "rules_check" // auto-wave: the rules of the wave are to check, because the enemy may be another one (DESIGN-OPTIONS, section 4.5)

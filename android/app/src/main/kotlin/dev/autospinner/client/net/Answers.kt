@@ -89,11 +89,12 @@ class Plan(
 
     /**
      * What stands beside the plan before Go when no live wave has proven its kind of board, in the words of the service ("first live use (NAME)"). It goes in front: the end of a long line can be cut.
-     * With runes of the owner the bar begins with them ("Your runes: ..."), so their own kind ([OWNER]) is not named a second time.
+     * With runes of the owner the bar begins with them ("Your runes: ..."), so their own kind ([OWNER]) is not named a second time, and another
+     * kind has shorter words.
      */
     val caution: String? get() = firstLiveKind?.let { kinds ->
         val named = if (runes.isEmpty()) kinds else kinds.split('+').filter { it != OWNER }.joinToString("+")
-        if (named.isEmpty()) "Look at the path before Go" else "First live use ($named): look at the path before Go"
+        if (named.isEmpty()) "Look at the path before Go" else "First live use ($named): look at the path" + if (runes.isEmpty()) " before Go" else ""
     }
 
     private companion object {
@@ -130,9 +131,13 @@ internal object Answers {
      */
     private val BLANKS = Regex("[\\s\\p{Z}\\p{C}]+")
 
-    /** [listed] in each reader: the service has the list of options, so this answer must say which rules count (work order 153). From another service the field is not read at all. */
-    fun started(a: Fields, listed: Boolean = false): Started {
+    /**
+     * [listed] in each reader: the service has the list of options, so this answer must say which rules count (work order 153). From another service the field is not read at all.
+     * [enemyRead]: the switch Enemy read as the app sent it. The service says `enemy_read: false` back for OFF, and nothing for ON: the bar must never name a mode that the service does not have.
+     */
+    fun started(a: Fields, listed: Boolean = false, enemyRead: Boolean = true): Started {
         if (a.text("mode") != "preview") throw Broken("the session is not in preview")
+        if ((a.flagOrNull("enemy_read") ?: true) != enemyRead) throw Broken("Enemy read is ${if (enemyRead) "ON" else "OFF"} in the app and not on the PC")
         return Started(id(a, "session"), a.int("wave"), positive(a.fields("limits"), "capture_age_ms"), must(a, listed))
     }
 

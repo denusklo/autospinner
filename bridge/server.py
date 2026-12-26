@@ -25,7 +25,7 @@ MAX_JSON = 16_384
 MAX_BODY = 5 * 10_108_816 + MAX_JSON   # five raw `screencap` files (GO and END marks); one plan has one frame
 IDLE_S = 120               # an idle connection stays open this long
 FIELDS = {
-    'session/start': {'team', 'stage', 'mode', 'flags', 'arena', 'defender', 'use_team_ignores', 'hp_floor', 'speed'},
+    'session/start': {'team', 'stage', 'mode', 'flags', 'arena', 'defender', 'use_team_ignores', 'hp_floor', 'speed', 'enemy_read'},
     'session/wave': {'session', 'step', 'mode', 'flags', 'icon_read', 'defender', 'device', 'frames'},
     'session/rules': {'session', 'options', 'flags'},
     'session/stop': {'session'},

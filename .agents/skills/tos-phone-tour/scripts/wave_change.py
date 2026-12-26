@@ -64,8 +64,9 @@ import enemy
 
 STATE = 'wave-state.json'
 COUNTER = (slice(100, 135), slice(0, 190))   # rows and columns of the chest and coin counter in the 540x1170 frame
-# Work order 167: how far two readings of ONE bar can lie apart, in columns of the 540x1170 frame. Measured on 2,695 recorded pairs of captures of one untouched screen: 0 columns on each of the 350 bars
-# below full and the 2,528 full ones that both captures show. With 1 as the margin a bar is lower when it lost 2 columns or more: 0.6 percent of a wide bar, 2.4 percent of a narrow one.
+# Work order 167: how far two readings of ONE bar can lie apart, in columns of the 540x1170 frame. Measured on 2,695 recorded pairs of captures of one untouched screen: 0 columns on 431 of the 432 bars below
+# full that both captures show (2 columns on the last one, a bar at 0 percent), and 2,513 bars are full on both. With 1 as the margin a bar is lower when it lost 2 columns or more: 0.6 percent of a wide bar,
+# 2.4 percent of a narrow one.
 READ_COLUMNS = 1
 ROSE = 'an enemy HP bar rose'   # the reason of the HP-bar answer `unknown` for a bar that is higher and not full
 COUNTER_LEVEL = 40       # max channel change of a counter pixel

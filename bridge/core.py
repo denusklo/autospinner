@@ -1465,10 +1465,12 @@ class Bridge:
         near = settled and since <= GIVE_UP_S   # work order 167: only this one move lies between the two frames. A result that comes later can show what the user played by hand after it
         verdict, seen = wave_look.judge_frames(m['frame'], frame, arena=arena, near=near, earlier=m['plan'].get('frame')), rules.bars(frame, arena)   # work order 126: one signal, one reading of every HP bar
         bars = verdict.before, rules.stack(seen)
-        if verdict.by_bar and not wave_look.bar_rests(m['still'], verdict):   # the bar still falls: the next capture is compared with this one
+        rests = not verdict.by_bar or wave_look.bar_rests(m['still'], verdict)
+        if not rests:   # the bar still falls, or (None) it was hidden on the capture before: the next capture is compared with this one
             m['seen'], m['seen_stamp'], m['still'] = (received, board), shot.stamp, frame
             self._stage('judge', began)
-            return self._not_yet(s, 'an enemy HP bar still moves', dict(self._again('board_moves'), phone=phone_texts.BAR_MOVES))
+            return self._not_yet(s, 'an enemy HP bar was hidden on the frame before' if rests is None else 'an enemy HP bar still moves',
+                                 dict(self._again('board_moves'), phone=wave_look.AGAIN['bar_hidden'][2] if rests is None else phone_texts.BAR_MOVES))
         look = wave_look.again(*bars, verdict) if settled and changed and since <= GIVE_UP_S else None
         if look and m['looks'] < wave_look.AGAIN[look][1]:   # work order 130: the board is still, the enemy is not clear: the next capture is judged from zero
             m['looks'] += 1

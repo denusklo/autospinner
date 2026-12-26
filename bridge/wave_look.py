@@ -83,8 +83,11 @@ def judge_frames(before, after, arena=False, moved=True, near=False, earlier=Non
 def bar_rests(first, verdict):
     """Work order 167: True when every enemy HP bar stands on FIRST where it stands on the frame AFTER of VERDICT: two captures of one still board that are 1 s apart or more (the two that settle the
     screen). A bar that still falls while the team attacks says nothing about the enemy that will stand there: demo703 shows one at 98 percent behind a damage number, and the enemy was dead on the
-    next capture."""
-    return wave_change.bars_rest(_fingerprints(first, False)[1], verdict.now)
+    next capture. None: nobody can say it, because something is in front of a bar on FIRST (issue #156, L5: the bar can stand still, and the text for the phone must not say that it moves)."""
+    one = _fingerprints(first, False)[1]
+    if wave_change.bars_rest(one, verdict.now):
+        return True
+    return None if not one['limits'] or None in one['limits'] or len(one['limits']) != len(verdict.now['limits']) or not placed(first) else False
 
 
 def _together(last, first):

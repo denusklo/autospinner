@@ -409,10 +409,44 @@ def room(text):
     return sum(2 if ord(c) > 0x2e80 else 1 for c in text)
 
 
+class Words(unittest.TestCase):
+    """Work order 166 (review 158): what the panel and the page say is true for the solver."""
+    def test_the_row_of_the_l_shapes_says_why_its_keys_can_be_grey(self):
+        """M2: the owner had `first 8+` on this wave, and the row that he waited for looked dead. The app writes a reason only for a pair that is already set, so the title says it."""
+        self.assertEqual(WAVE['--l-groups']['title'], 'L shapes alone, 1st batch')
+        self.assertLessEqual(len(WAVE['--l-groups']['title']), 31)
+        self.assertIn('its keys are grey (clear the others first)', options.row('--l-groups')['why'])
+
+    def test_the_advice_about_the_path_beside_the_l_shapes(self):
+        """L3: 49 random boards with runes for three L shapes: 47 found with no limit, 48 with 64 steps, 48 with 48, 31 with 32, 5 with 20 (review 158). `Move time` gives 57, 45 and 32 steps."""
+        why = options.row('--l-groups')['why']
+        self.assertNotIn('Longer paths make it more often', why)
+        self.assertRegex(why, r'`Move time` 2 s or 2\.5 s finds it as often as no limit\. When the PC finds none, try 2\.5 s, then 2 s\. 1\.5 s finds it much less often$')
+        self.assertNotIn('Shorter path', why)   # (work order 168 took that row out of the panel)
+        self.assertTrue({'1500', '2000', '2500'} <= set(values(WAVE['--move-time-ms'])))
+
+    def test_keep_and_steps(self):
+        """L4: the key says `keep 1+`, and so does the line; a path of N has N steps (and N + 1 cells)."""
+        for choice in WAVE['--shield-rule']['choices']:
+            self.assertEqual(choice['short'], f'shield: {choice["label"]}')
+        self.assertEqual(options.row('--max-moves')['does'], 'The path has N steps at most.')
+        self.assertIn('a path of 32 steps at most', options.row('--move-time-ms')['why'])
+
+    def test_the_pairs_that_cannot_go_together(self):
+        for flags, option, words in (({'--l-groups': '3', '--first-wave-no': 'f'}, '--l-groups', 'L shapes go alone: clear the other rules first.'),
+                                     ({'--l-groups': '1', '--2-match': 'w,first'}, '--l-groups', 'L shapes go alone: clear the other rules first.'),
+                                     ({'--first-combos': 'max', '--total-combos': '6+'}, '--first-combos', "'Try most' goes without a rule for 'Combos, whole move'."),
+                                     ({'--clear-all': 'w,d', '--first-wave-no': 'd'}, '--clear-all', "One colour cannot be 'clear all' and 'never' in the first batch.")):
+            broken = options.apart(flags)
+            self.assertEqual((broken.option, phone_texts.own('rules_refused', f'{broken.text}. Nothing changed')), (option, words))
+        for flags in ({}, {'--l-groups': '3', '--overlay': 'grid', '--move-time-ms': '2500'}, {'--first-combos': '5+', '--total-combos': '8+'}, {'--clear-all': 'w', '--first-wave-no': 'd'}):
+            self.assertIsNone(options.apart(flags))
+
+
 class Line(unittest.TestCase):
     def test_the_words_of_the_design(self):
         self.assertEqual(options.line({}), 'plain')
-        self.assertEqual(options.line({'--shield-rule': 'keep_one', '--first-wave-no': 'f'}), 'never: \u706b \u00b7 shield: keep 1')   # the order of the list, not of the request
+        self.assertEqual(options.line({'--shield-rule': 'keep_one', '--first-wave-no': 'f'}), 'never: \u706b \u00b7 shield: keep 1+')   # the order of the list, not of the request
         self.assertEqual(options.line({'--first-combos': '5+', '--first-wave-have': 'w,f,g,l,d'}), 'first 5+ \u00b7 must: 5 colours')
         self.assertEqual(options.line({'--first-combos': '6', '--total-combos': 'max', '--move-time-ms': '2000'}), 'first =6 \u00b7 total most \u00b7 time 2 s')
         self.assertEqual(options.line({'--clear-all': 'g,d'}), 'every: \u6728\u6697')
@@ -457,7 +491,7 @@ class Line(unittest.TestCase):
 
     def test_the_shield_rule_is_always_named(self):
         """Review 153, point 11: `first 8+ . never: 5 colours . +2` hid the shield rule. A wrong shield rule hurts the most (the design, section 5.2): the line names it at each plan."""
-        self.assertEqual(options.line({'--first-combos': '8+', '--first-wave-no': 'w,f,g,l,d', '--shield-rule': 'keep_one', '--move-time-ms': '1500'}), 'first 8+ \u00b7 shield: keep 1 \u00b7 +2')
+        self.assertEqual(options.line({'--first-combos': '8+', '--first-wave-no': 'w,f,g,l,d', '--shield-rule': 'keep_one', '--move-time-ms': '1500'}), 'first 8+ \u00b7 shield: keep 1+ \u00b7 +2')
         self.assertEqual(options.line({'--first-wave-have': 'w,f,g,d', '--first-wave-no': 'l,h', '--clear-all': 'w,f,g,d', '--shield-rule': 'clear_none'}), 'must: \u6c34\u706b\u6728\u6697 \u00b7 shield: clear none \u00b7 +2')
         shields, rest = [c['value'] for c in WAVE['--shield-rule']['choices']], [r for r in WAVE.values() if r['id'] != '--shield-rule']
         for shield in shields:   # each shield rule, with the longest text of each other row

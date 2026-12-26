@@ -186,7 +186,7 @@ class Bridge:
         self.reader = seam.warm_up() if warm else None
         self.lock, self.session = threading.Lock(), None
         self.background = ThreadPoolExecutor(max_workers=2)
-        self.stages, self.ids, self.searched = {}, [], None
+        self.stages, self.ids, self.searched, self.solved = {}, [], None, None
 
     def close(self):
         self.background.shutdown(cancel_futures=True)
@@ -203,7 +203,7 @@ class Bridge:
             return dict(refused=Refusal('busy', 'another request of this service is still running', 'fresh_frame').answer())
         try:
             began = time.perf_counter()
-            self.stages, self.ids, self.searched = {}, [], None
+            self.stages, self.ids, self.searched, self.solved = {}, [], None, None
             self._came(received, whole, frames)
             session = None
             if name != 'session/start':
@@ -436,6 +436,7 @@ class Bridge:
         if icon is not None and (not isinstance(icon, str) or len(icon) > 80):
             raise BadRequest('icon_read: the label of the enemy icon that a plan answer named')
         sign = s.rules_sign   # work order 154: a step says nothing about the rules unless it names them (below)
+        self._pair_apart(body.get('flags'))
         mode, flags, name = self._wave_rules(body, s)
         named_now = body.get('defender') is not None
         if len(frames) > 1 or (frames and not named_now):
@@ -463,6 +464,14 @@ class Bridge:
         # work order 138, points 2 and 3: the answer of a read says how the service reads the icon of that frame against the rules that count now, and which entries of the defender list fit it
         more = dict(read=read, icon=self._icon_field(s, seen, s.flags), choices=rules.defender_choices(seen)) if read else {}
         return dict(wave=s.wave, mode=s.mode, flags=s.flags, **more, auto=self._auto(s))
+
+    @staticmethod
+    def _pair_apart(flags):
+        """Work order 166 (review 158, L2): two rules of a wave step that cannot go together are refused with the words of the pair, as in `session/rules`. Before, L shapes beside another rule were status
+        400 with a text for programmers, and any other pair was taken: the solver then refused each plan."""
+        broken = options.apart(flags) if isinstance(flags, dict) and all(isinstance(value, str) for value in flags.values()) else None
+        if broken:
+            raise Refusal('rules_refused', f'{broken.text}. Nothing changed', cells=[], more=dict(option=broken.option))
 
     def _read(self, s, body, name, data):
         """The read step of the tools, `status.py --capture --run DIR --defender NAME`: status.wave_signal decides and records it. Nothing else in the bridge records a read."""
@@ -953,11 +962,13 @@ class Bridge:
                 pool.run = real
             else:
                 vars(pool).pop('run', None)
-            calls = pool.take_calls()
-            found = next(((a, b) for what, a, b, _ in calls if what == 'solve'), None)
-            if found:   # read: every reading and picture test before the search; check: every cell of the plan against the frame after it
-                self.searched = dict(speed=s.speed, ran=ran, **self._cut(self._log_text(s, name), search, found[1] - found[0]))
-                self.stages.update(read=found[0] - began, solve=found[1] - found[0], check=max(0.0, checked - found[1]))
+            log = s.folder / f'{name}.log'
+            self.solved = pool.played(log.read_bytes() if log.is_file() else b'')   # work order 166 (review 164, L4): of the search whose plan is played, not of the last one of a climb
+            found = [(a, b) for what, a, b, _ in pool.take_calls() if what == 'solve']
+            if found:   # read: every reading and picture test before the search; solve: every search (a climb has several); check: every cell of the plan against the frame after them
+                first, last = found[0][0], found[-1][1]
+                self.searched = dict(speed=s.speed, ran=ran, **self._cut(self._log_text(s, name), search, last - first), **({'searches': len(found)} if len(found) > 1 else {}))
+                self.stages.update(read=first - began, solve=last - first, check=max(0.0, checked - last))
             else:
                 self.stages['read'] = time.perf_counter() - began
         if refused:
@@ -994,7 +1005,7 @@ class Bridge:
                       grid_left=int('--overlay' in merged))   # work order 166: the live pictures without the grid after which the plan stays open (`_grid_go`)
         # Work order 127 round 2 (review 127, Medium 2): a plan that rests on a kind of board that no live wave has proven (first_live.HELD) says so, and auto-wave stops for this turn: the
         # confirm of an auto-wave session with a stop is refused (`auto_stopped`), so no GO goes out for it. In preview the user sees the path and taps Go himself.
-        held = s.plan['first_live'] = first_live.kinds(call, self.seam.pool.last_search or (), text)
+        held = s.plan['first_live'] = first_live.kinds(call, self.solved or (), text)
         if held:
             self._log(s, f'{name} | first_live_kind: {first_live.label(held)} | ' + ('auto-wave holds this turn' if s.mode == 'auto-wave' else 'preview: the user decides'))
             if s.mode == 'auto-wave':
@@ -1021,18 +1032,25 @@ class Bridge:
         return dict(profile=profile.name, ms=events[-1][0], events=events)
 
     def _sources(self, s, search, merged, own):
-        """Every option that the solver got, and where it came from."""
+        """Every option that the solver got for the plan that is played, and where it came from."""
         team = team_profile.solver_flags(team_profile.for_tools(s.team, False)) if s.team else {}
         own, merged = rules.typed(own), rules.typed(merged)   # (work order 168: the options as the solver has them)
         out = []
-        for option in self.seam.pool.last_search or []:
+        for option in self.solved or []:
             key, _, value = option.partition('=')
             if key in ('--spin-frame', '--dry', '--raw-board-log'):
                 continue
-            source = ('the user, this turn' if key in own else 'the user, this wave' if key in merged else f'team profile {s.team}' if key.lstrip('-') in team else
+            floor = key == '--first-combos' and value != own.get(key, merged.get(key))   # work order 166: a floor that nobody typed (the user said another one, `max`, or none)
+            source = (self._floor_source(value, merged) if floor else
+                      'the user, this turn' if key in own else 'the user, this wave' if key in merged else f'team profile {s.team}' if key.lstrip('-') in team else
                       f'speed {s.speed}' if option in search else 'default of spin.sh' if key == '--combo-policy' else 'move time and touch profile' if key == '--max-moves' else 'read from the frame')
             out.append(dict(rule=key, value=value, source=source))
         return out
+
+    @staticmethod
+    def _floor_source(value, merged):
+        """Where a floor of first-batch combos comes from that nobody typed (work order 166): under the green grid the number for the whole move counts for the first batch, or the tools climbed."""
+        return 'the user: the number for the whole move counts for the first batch' if value == merged.get('--total-combos') else 'the tools: the most combos of the first batch that they found'
 
     # ---- the gate before the touch ---------------------------------------------------------------------------------------------------
     def _plan_of(self, s, body):

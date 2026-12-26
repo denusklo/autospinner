@@ -118,23 +118,23 @@ TABLE = (
              'but it goes at Next wave as every rule does: set it again. It goes with every other rule but the L shapes. Under the green grid it counts in the first batch, the only one that clears there. '
              'A colour under the no-entry sign cannot clear in twos: the PC then says so'),
     dict(id='--shield-rule', cls=A, where='wave', title='Shielded runes', group='enemy', kind='one', word='shield:',
-         choices=[dict(value='clear_all', label='clear all', short='shield: clear all'), *(dict(value='keep_one' if n == 1 else f'keep:{n}', label=f'keep {n}+', short=f'shield: keep {n}') for n in range(1, 7)),
+         choices=[dict(value='clear_all', label='clear all', short='shield: clear all'), *(dict(value='keep_one' if n == 1 else f'keep:{n}', label=f'keep {n}+', short=f'shield: keep {n}+') for n in range(1, 7)),
                   dict(value='clear_none', label='clear none', short='shield: clear none')],
          does='What the path does with the shielded runes (\u52a0\u8b77): all of them clear in the first batch, none clears in the whole move, or at least N are still there after the move.',
          why='The enemy text says which. It is never set by itself, and it is never carried to the next wave. Keep 7, 8 or 9 has no key: the line has room for 8 keys, and nobody typed it'),
-    dict(id='--l-groups', cls=A, where='wave', title='L shapes, 1st batch', group='enemy', kind='one', word='L', choices=[dict(value=str(n), label=str(n), part='at least', short=f'L x{n}') for n in (1, 2, 3)],
+    dict(id='--l-groups', cls=A, where='wave', title='L shapes alone, 1st batch', group='enemy', kind='one', word='L', choices=[dict(value=str(n), label=str(n), part='at least', short=f'L x{n}') for n in (1, 2, 3)],
          does='The first batch makes at least N groups that are each exactly an L of five runes (enemy text: L \u5b57\u9650\u76fe).',
-         why='It goes alone: only `Green grid` and `Move time` can stand beside it. It needs a board without marks, also without shielded runes. No live wave has proven it yet: Auto holds, and you look at the path '
-             'and tap Go. Longer paths make it more often: set no path rule beside it when you can'),
+         why='It goes alone: beside any other rule about the enemy or the team its keys are grey (clear the others first). Only `Green grid` and `Move time` can stand beside it. It needs a board without marks, '
+             'also without shielded runes. Auto holds: you look at the path and tap Go. `Move time` 2 s or 2.5 s finds it as often as no limit. When the PC finds none, try 2.5 s, then 2 s. 1.5 s finds it much less often'),
     dict(id='--overlay', cls=A, where='wave', title='Green grid \u7d50\u754c\u5730\u578b', group='enemy', kind='one', word='overlay', choices=[dict(value='grid', label='only 1st batch clears', short='grid')],
          does='Only the first batch clears: the path is made for the most combos of the first batch, and a number for the whole move counts for the first batch (enemy text: \u7d50\u754c\u5730\u578b).',
          why='The PC sees the green grid on the picture by itself and does the same without this rule. Set it when the enemy text names the grid and the PC does not see it. It goes with every other rule'),
     dict(id='--move-time-ms', cls=A, where='wave', title='Move time, at most', group='path', kind='one', word='time', choices=[dict(value=str(ms), label=_seconds(ms), short=f'time {_seconds(ms)}') for ms in MOVE_TIMES],
          does='The path fits into this time. For an enemy that cuts the move time.', why='The PC keeps 0.15 s spare, and after the move it also looks if the finger was faster than this time. 1.5 s gives '
-         'a path of 32 cells at most, 5 s one of 120. More than 5 s is never a choice: the game would cut such a path in the middle'),
+         'a path of 32 steps at most, 5 s one of 120. More than 5 s is never a choice: the game would cut such a path in the middle'),
     dict(id='--2-match-when', cls=B, where='wave', group='team', does='In which batches two runes are enough: in every batch (`all`), in the first one only (`first`), or in every one but the first (`later`).',
          why='It has no row of its own: the last two keys of the row `Clears in twos` say it', comes='row'),
-    dict(id='--max-moves', cls=B, where='wave', group='path', does='The path has N cells at most.',   # (`group`: a call of before can still set it, and it stays a rule about the path only)
+    dict(id='--max-moves', cls=B, where='wave', group='path', does='The path has N steps at most.',   # (`group`: a call of before can still set it, and it stays a rule about the path only)
          why='It had a line until 2026-12-26: `Clears in twos` has it now, and `Move time` makes the path shorter too', comes='line'),
     dict(id='--first-wave-have-enhanced', cls=B, where='wave', does='The first batch clears an ENHANCED rune (a white sparkle) of each named colour.',
          why='The panel has no free line for it', comes='line'),
@@ -178,7 +178,7 @@ TABLE = (
 )
 # The pairs of class A rules that cannot go together, as the list says them. `same_value`: the two sets cannot share a value; `both`: the two options cannot both be set. The app makes the keys
 # that would break a pair grey. The solver refuses each of these pairs on each board (ABORT=first-wave-have-conflict, first-wave-no-conflict, mech-combined); `session/rules` refuses it at once,
-# with the words of `phone`, and the calls of before are not changed.
+# with the words of `phone`, and so does a wave step (work order 166: `Enemy read` of the app adds the rule of the enemy icon to the rules of the wave). `session/start` and the flags of one plan are as before.
 _L_ALONE = 'L shapes go alone: clear the other rules first.'   # work order 158: phone/mech-mode.js solves them with a path cap only (and counts lines of three: no 2\u6d88, work order 168). rules.WITH_MECHANIC and spin.sh let --shield-rule through too, and the solver then refuses it
 _ONE_BATCH = "Take '1st only' or 'not 1st', not both."   # work order 168: the list cannot say it (its pairs are pairs of rows), so the panel lets the user mark the two, and `session/rules` refuses
 _NO_COLOUR = "Mark the colours too: '1st only' and 'not 1st' say only in which batch."
@@ -283,18 +283,26 @@ def check(flags):
             raise NotTaken(name, f'{name}={value}: two kinds of batch cannot go together (batch): {_ONE_BATCH}')
         if when and value in when:
             raise NotTaken(name, f'{name}={value}: a kind of batch without a colour cannot go together (batch): {_NO_COLOUR}')
-    for pair in NOT_TOGETHER:
-        one, two = (flags.get(name) for name in pair['ids'])
-        if one is not None and two is not None and (pair['rule'] == 'both' or set(one.split(',')) & set(two.split(','))):
-            raise NotTaken(pair['ids'][0], f'{pair["ids"][0]} and {pair["ids"][1]} cannot go together ({pair["rule"]}): {pair["phone"]}')
-    for pair in ALONE:
-        if flags.get(pair['ids'][0]) == pair['value'] and pair['ids'][1] in flags:
-            raise NotTaken(pair['ids'][0], f'{pair["ids"][0]}={pair["value"]} and {pair["ids"][1]} cannot go together (alone): {pair["phone"]}')
+    broken = apart(flags)
+    if broken:
+        raise broken
     try:
         return rules.check_flags(flags)
     except ValueError as error:
         named = re.search(r'--[a-z0-9-]+', str(error))
         raise NotTaken(named[0] if named else None, str(error)) from error
+
+
+def apart(flags):
+    """The NotTaken of the first pair of FLAGS that cannot go together (NOT_TOGETHER, ALONE), with the words for the phone; None when each two can."""
+    for pair in NOT_TOGETHER:
+        one, two = (flags.get(name) for name in pair['ids'])
+        if one is not None and two is not None and (pair['rule'] == 'both' or set(one.split(',')) & set(two.split(','))):
+            return NotTaken(pair['ids'][0], f'{pair["ids"][0]} and {pair["ids"][1]} cannot go together ({pair["rule"]}): {pair["phone"]}')
+    for pair in ALONE:
+        if flags.get(pair['ids'][0]) == pair['value'] and pair['ids'][1] in flags:
+            return NotTaken(pair['ids'][0], f'{pair["ids"][0]}={pair["value"]} and {pair["ids"][1]} cannot go together (alone): {pair["phone"]}')
+    return None
 
 
 def in_order(flags):

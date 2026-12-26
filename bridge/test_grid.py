@@ -287,12 +287,16 @@ class FirstBatch(Grid):
             self.assertGreaterEqual(plan['first_batch']['combos'], whole['first_batch']['combos'])
             self.assertRegex(self.log(), r'Grid: the most first-batch combos: the rules alone gave \d')
             self.assertFalse({r['rule'] for r in plan['rules']} & {'--total-combos', '--combo-policy'}, plan['rules'])
+            # review 164, L4: the list has the floor of the search whose path is shown, not the last one that was asked, and says where it comes from
+            floors = [(int(r['value'][:-1]), r['source']) for r in plan['rules'] if r['rule'] == '--first-combos']
+            self.assertTrue(all(least <= plan['first_batch']['combos'] and source.startswith('the tools: ') for least, source in floors), (floors, plan['first_batch']))
+            self.assertGreater(plan['search']['searches'], 1)
 
     def test_a_floor_of_the_whole_move_is_judged_by_the_first_batch(self):
         plan = self.planned(0.4, flags={'--total-combos': '4+'})
         self.assertGreaterEqual(plan['first_batch']['combos'], 4)
         self.assertIn('The floor of 4+ combos for the whole move is judged by the first batch', self.log())
-        self.assertEqual([r['value'] for r in plan['rules'] if r['rule'] == '--first-combos'], ['4+'])
+        self.assertEqual([(r['value'], r['source']) for r in plan['rules'] if r['rule'] == '--first-combos'], [('4+', 'the user: the number for the whole move counts for the first batch')])
         plan = self.planned(0.4, flags={'--total-combos': '10+'})
         self.assertEqual(plan['refused']['code'], 'no_plan', plan)
         plan = self.planned(0.4, flags={'--total-combos': '8+', '--first-combos': '6'})

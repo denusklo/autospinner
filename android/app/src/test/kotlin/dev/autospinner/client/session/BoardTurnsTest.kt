@@ -561,6 +561,12 @@ class BoardTurnsTest {
             assertEquals("Yes, Re-plan", listOf(true, false), views.filter { it.phase == Phase.READY }.map { it.used })
             assertTrue(views.none { it.used && it.phase != Phase.READY })
         }
+        // Plan after Auto makes the step too, but nobody was asked: the tap before the path was on Plan
+        script("session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to REFUSED, "session/wave" to step(), "plan" to path(), "session/stop" to "{}") {
+            run(start, auto, plan)
+            assertEquals("Plan over the step, without a question", listOf(false), views.filter { it.phase == Phase.READY }.map { it.used })
+            assertTrue(views.none { it.phase == Phase.ASKING })
+        }
     }
 
     // ---- the proposals

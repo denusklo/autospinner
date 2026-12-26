@@ -653,7 +653,7 @@ class Bridge:
         s.turn += 1
         if ends:   # another plan: the solver option that keeps a route from ending on a cell; every rule and check stays
             merged['--no-end-cell'] = '+'.join(dict.fromkeys([*merged.get('--no-end-cell', '').split('+'), *(f'{x},{y}' for x, y in ends)])).strip('+')
-        options = [f'{k}={v}' for k, v in merged.items()]
+        options = [f'{k}={v}' for k, v in rules.typed(merged).items()]
         if not set(merged) & {'--combo-policy', *rules.PINS}:
             options.append('--combo-policy=auto')      # the default of spin.sh and turn.py
         if s.team:
@@ -716,7 +716,7 @@ class Bridge:
     def _grid_lines(call, merged):
         """Work order 164: the lines of `warnings` for a wave with the green grid (CALL: drag.execute_plan got the grid of the picture; MERGED: the user said `--overlay=grid`)."""
         seen, said = call.get('overlay') == 'grid', '--overlay' in merged
-        return [spin_one.FIRST_BATCH_LINE] * (seen or said) + [spin_one.GRID_UNSEEN_LINE] * (said and not seen)
+        return [spin_one.FIRST_BATCH_LINE] * (seen or said) + [spin_one.TWOS_LATER_LINE] * ((seen or said) and rules.twos(merged.get('--2-match', ''))[1] == 'later') + [spin_one.GRID_UNSEEN_LINE] * (said and not seen)
 
     @staticmethod
     def _ends(s, exclude, merged, frame):
@@ -967,6 +967,7 @@ class Bridge:
     def _sources(self, s, search, merged, own):
         """Every option that the solver got, and where it came from."""
         team = team_profile.solver_flags(team_profile.for_tools(s.team, False)) if s.team else {}
+        own, merged = rules.typed(own), rules.typed(merged)   # (work order 168: the options as the solver has them)
         out = []
         for option in self.seam.pool.last_search or []:
             key, _, value = option.partition('=')

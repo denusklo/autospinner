@@ -1293,7 +1293,7 @@ class WaveRules(Http):
         titled = lambda name: f'The PC does not take this rule: {options.title(name)}. The rules did not change.'   # noqa: E731
         for name, flags, option, phone in (
                 ('an option of ONE_BOARD', {'--start': '0,0'}, '--start', general), ('an option of MECHANIC', {'--squares': '3,w'}, '--squares', general), ('an option of NOT_HERE', {'--sticky': ''}, '--sticky', general),
-                ('a search internal', {'--beam': '800'}, '--beam', general), ('a value outside the choices', {'--first-combos': '10+'}, '--first-combos', titled('--first-combos')),
+                ('a search internal', {'--beam': '800'}, '--beam', general), ('a value outside the choices', {'--first-combos': '3+'}, '--first-combos', titled('--first-combos')),
                 ('an option that had a row before work order 168', {'--max-moves': '32'}, '--max-moves', general), ('2\u6d88 beside L shapes', {'--2-match': 'h', '--l-groups': '1'}, '--l-groups', 'L shapes go alone: clear the other rules first.'),
                 ('a good rule and a bad one', {'--2-match': 'h', '--shield-rule': 'keep:1'}, '--shield-rule', titled('--shield-rule')),
                 ('two choices that the solver refuses together, and the list cannot say it', {'--first-combos': 'max', '--total-combos': '6+'}, '--first-combos', "'Try most' goes without a rule for 'Combos, whole move'."),
@@ -1516,18 +1516,25 @@ class WaveRules(Http):
         plan_replay.py on the route that the app would play. Preview says that it is a first live use, auto-wave holds. It is a word about the team: no sign puts it in doubt."""
         import plan_replay
         cells = lambda some: {tuple(map(int, c.split(','))) for c in some}   # noqa: E731
-        for flags, two in (({'--2-match': 'h'}, 'h'), ({'--2-match': 'w,h', '--total-combos': '7+'}, 'wh')):
-            with self.subTest(two):
+        for flags, two, when in (({'--2-match': 'h'}, 'h', 'all'), ({'--2-match': 'w,h', '--total-combos': '7+'}, 'wh', 'all'), ({'--2-match': 'w,h,first'}, 'wh', 'first'), ({'--2-match': 'w,h,later'}, 'wh', 'later')):
+            with self.subTest(two, when=when):
                 self.app.start()
                 self.assertEqual(self.app.rules(flags)['flags'], flags)
                 plan = self.app.plan(self.shot())
-                self.assertEqual((plan.get('first_live_kind'), {r['rule']: r['value'] for r in plan['rules'] if r['source'] == 'the user, this wave'}), ('two_match', flags), plan)
-                self.assertIn('first live use (two_match)', plan['warnings'][0])
+                self.assertEqual((plan.get('first_live_kind'), {r['rule']: r['value'] for r in plan['rules'] if r['source'] == 'the user, this wave'}), ({'all': 'two_match'}.get(when, f'two_match_{when}'), rules.typed(flags)), plan)
+                self.assertEqual([r['value'] for r in plan['rules'] if r['rule'] == '--2-match-when'], [] if when == 'all' else [when])   # what the solver got
+                self.assertIn(f'first live use ({plan["first_live_kind"]})', plan['warnings'][0])
                 board = plan_replay.moved({(x, y): c for y, row in enumerate(plan['board']) for x, c in enumerate(row)}, [tuple(map(int, c.split(','))) for c in plan['path']])
-                found = plan_replay.batches(board, two)
+                found = plan_replay.batches(board, two, when=when)
                 self.assertEqual((found[0].combos, found[0].cells, sum(b.combos for b in found)), (plan['first_batch']['combos'], cells(plan['first_batch']['cells']), plan['combos']), plan)
                 self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])   # preview: the user looked at the path and tapped Go
         self.app.start()
+        for value in ('h,first,later', 'first'):   # the panel lets the user mark the two keys together, or one alone
+            refused = self.app.rules({'--2-match': value})['refused']
+            self.assertEqual((refused['code'], refused['option'], refused['phone'][:5]), ('rules_refused', '--2-match', 'Take ' if 'h' in value.split(',') else 'Mark '), refused)
+        self.app.start(flags={'--2-match': 'h', '--2-match-when': 'first'})   # the way of spin.sh
+        said = self.app.rules()
+        self.assertEqual((said['flags'], said['rules']['line']), ({'--2-match': 'h,first'}, '2\u6d88 1st: Heart'))   # one form: the panel marks its keys from it
         self.app.rules({'--2-match': 'h'})
         with patch.object(seam.spin_one.plan_replay, 'check', return_value='all batches: 6 combos by the second count, 7 in the plan'):
             refused = self.app.plan(self.shot())['refused']

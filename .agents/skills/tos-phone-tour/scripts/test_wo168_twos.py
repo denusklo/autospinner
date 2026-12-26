@@ -1,4 +1,4 @@
-"""Work order 168: 2消, the colours that the team clears in twos (`--2-match`).
+"""Work order 168: 2消, the colours that the team clears in twos (`--2-match`), in every batch, in the first one only, or in every one but the first (`--2-match-when`).
 
 Rule: plan_replay.py on boards whose count is written by hand, against a slow count of the same rule on random boards, and against the solver's own simulator (algorithm.js) on random boards.
 Check: a real plan of the solver on the board of the owner's battle of 2026-12-26; each changed line of its log is named. Places: every other place in the tools that counts lines (the replay of a
@@ -33,8 +33,8 @@ def board(rows):
     return {(x, y): c for y, row in enumerate(rows.split('/')) for x, c in enumerate(row) if c != '.'}
 
 
-def counted(rows, two='', still=()):
-    return [(b.combos, len(b.cells)) for b in plan_replay.batches(board(rows), two, still)]
+def counted(rows, two='', still=(), when='all'):
+    return [(b.combos, len(b.cells)) for b in plan_replay.batches(board(rows), two, still, when)]
 
 
 def node(*args, **kw):
@@ -58,6 +58,19 @@ class Rule(unittest.TestCase):
         self.assertEqual(counted('....../....../....../....../hhww..', 'hw', still=(1,)), [(1, 2)])   # the thorn column 1 keeps its Heart
         self.assertEqual((plan_replay.need('h', 'hw'), plan_replay.need('f', 'hw'), plan_replay.need('h')), (2, 3, 3))
 
+    def test_the_three_kinds_on_boards_that_are_counted_by_hand(self):
+        """In every batch, in the first one only (首消 2消), in every one but the first."""
+        for rows, want in (
+                ('....../....../....../....../hhwfgl', ([(1, 2)], [(1, 2)], [])),                                       # a pair of Hearts that the finger leaves: the first batch
+                ('....../h...../g...../g...../ghwfld', ([(1, 3), (1, 2)], [(1, 3)], [(1, 3), (1, 2)])),                   # the Hearts meet when the three Woods are gone: the second batch
+                ('....../h...../g...../g...../ghwfhh', ([(2, 5), (1, 2)], [(2, 5)], [(1, 3), (2, 4)])),                   # one pair of each: `later` clears the first pair one batch later
+                ('....../....../....../....../hhhwfg', ([(1, 3)], [(1, 3)], [(1, 3)]))):                                  # three clear in each kind
+            self.assertEqual(tuple(counted(rows, 'h', when=when) for when in plan_replay.KINDS), want, rows)
+            self.assertEqual({tuple(counted(rows, '', when=when)) for when in plan_replay.KINDS}, {tuple(counted(rows))})   # without a colour the kind says nothing
+        self.assertEqual([[plan_replay.twos_in(n, 'h', when) for n in (1, 2, 3)] for when in plan_replay.KINDS], [['h', 'h', 'h'], ['h', '', ''], ['', 'h', 'h']])
+        with self.assertRaises(ValueError):
+            plan_replay.twos_in(1, 'h', 'second')
+
     @staticmethod
     def slow(cells, two):
         """The same rule in other words: a rune clears when the longest line of its colour through it is long enough; two that clear and touch are in one combo."""
@@ -74,23 +87,25 @@ class Rule(unittest.TestCase):
         chance, boards = random.Random(168), []
         for n in range(240):
             letters = 'wfgldh'[:chance.choice((4, 5, 6))]
-            boards.append((''.join(chance.choice(letters) for _ in range(30)), ''.join(sorted(chance.sample('wfgldh', chance.choice((0, 1, 2, 3, 6)))))))
+            boards.append((''.join(chance.choice(letters) for _ in range(30)), ''.join(sorted(chance.sample('wfgldh', chance.choice((0, 1, 2, 3, 6))))), plan_replay.KINDS[n % 3]))
         script = (f"const {{Board, BoardSimulator}} = require({json.dumps(str(PHONE.parent / 'algorithm.js'))}); const T = 'wfgldh', out = [];"
-                  "for (const [letters, two] of JSON.parse(require('fs').readFileSync(0, 'utf8'))) { const b = new Board();"
+                  "for (const [letters, two, when] of JSON.parse(require('fs').readFileSync(0, 'utf8'))) { const b = new Board();"
                   " b.fromArray([0, 1, 2, 3, 4].map(y => [...letters.slice(6 * y, 6 * y + 6)].map(c => T.indexOf(c))));"
-                  " const s = BoardSimulator.resolve(b, {twoMatch: two ? [...two].map(c => T.indexOf(c)) : null}), first = s.groups.slice(0, s.firstCombos).flatMap(g => g.cells.map(([x, y]) => 6 * y + x));"
+                  " BoardSimulator.twoMatchWhen = when; const s = BoardSimulator.resolve(b, {twoMatch: two ? [...two].map(c => T.indexOf(c)) : null}), first = s.groups.slice(0, s.firstCombos).flatMap(g => g.cells.map(([x, y]) => 6 * y + x));"
                   " out.push([s.firstCombos, s.totalCombos, s.chains, first.sort((p, q) => p - q)]); } console.log(JSON.stringify(out));")
         done = node('-e', script, input=json.dumps(boards))
         self.assertEqual(done.returncode, 0, done.stderr)
-        some = 0
-        for (letters, two), (first, total, chains, cells) in zip(boards, json.loads(done.stdout), strict=True):
+        some = differ = 0
+        for (letters, two, when), (first, total, chains, cells) in zip(boards, json.loads(done.stdout), strict=True):
             here = {(i % 6, i // 6): c for i, c in enumerate(letters)}
-            mine = plan_replay.batches(here, two)
-            with self.subTest(letters, two=two):
+            mine = plan_replay.batches(here, two, when=when)
+            with self.subTest(letters, two=two, when=when):
                 self.assertEqual((mine[0].combos if mine else 0, sum(b.combos for b in mine), len(mine), sorted(6 * y + x for x, y in (mine[0].cells if mine else ()))), (first, total, chains, cells))
-                self.assertEqual((mine[0].combos, mine[0].cells) if mine else (0, set()), self.slow(here, two))
+                self.assertEqual((mine[0].combos, mine[0].cells) if mine else (0, set()), self.slow(here, '' if when == 'later' else two))
             some += len(mine) > 1
-        self.assertGreater(some, 60)   # boards with a second batch: else the falling runes were not tested
+            differ += len({sum(b.combos for b in plan_replay.batches(here, two, when=kind)) for kind in plan_replay.KINDS}) > 1
+        self.assertGreater(some, 60)     # boards with a second batch: else the falling runes were not tested
+        self.assertGreater(differ, 60)   # boards on which the kind of 2消 changes the count
 
     def test_the_colours_of_an_option_and_of_a_log(self):
         self.assertEqual([plan_replay.letters(v) for v in ('h', 'h,w', 'heart,Water', 'h,h', '', None)], ['h', 'hw', 'hw', 'h', '', ''])
@@ -104,9 +119,10 @@ class Check(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp) / 'board.txt'
             file.write_text('\n'.join(' '.join(row) for row in OWNER.split('/')) + '\n', encoding='utf-8')
-            run = lambda *more: node(PHONE / 'autospin.js', '--board', file, '--dry', '--raw-board-log', '--workers=2', '--search-ms=0', '--search-states=1500000', *more).stdout   # noqa: E731
+            run = lambda *more: node(PHONE / 'autospin.js', '--board', file, '--dry', '--raw-board-log', '--workers=2', '--search-ms=0', *(() if '--search-states=400000' in more else ('--search-states=1500000',)), *more).stdout   # noqa: E731
             cls.plan, cls.other, cls.without = run('--2-match=h', '--total-combos=10+'), run('--2-match=h,w', '--first-combos=6+'), run('--first-combos=5+')
             cls.plain = run('--total-combos=10+')
+            cls.kinds = {when: run('--2-match=h,w', f'--2-match-when={when}', '--combo-policy=auto', '--search-states=400000') for when in ('first', 'later')}
 
     def counts(self, text):
         solve = replay_session.plan_facts(text)['solve']
@@ -121,6 +137,26 @@ class Check(unittest.TestCase):
             self.assertIsNone(plan_replay.check(text, two))
         self.assertGreaterEqual(self.counts(self.plan)[1], 10)
         self.assertGreaterEqual(self.counts(self.other)[0], 6)
+
+    def test_a_plan_of_each_kind(self):
+        """The solver plans for the kind that it was told, and the second count of that kind says the same. Counted as another kind, the plan is not what the log says."""
+        for when, text in self.kinds.items():
+            self.assertIn('[TOS] DRY_RUN=1', text)
+            self.assertEqual((plan_replay.twos(text), plan_replay.kind(text)), ('hw', when))
+            self.assertIsNone(plan_replay.check(text, 'hw', when))
+            for other in {*plan_replay.KINDS} - {when}:
+                self.assertIn('the solver counted with 2消 for Water, Heart in ', plan_replay.check(text, 'hw', other))
+            spin_one.two_match_counted(['--2-match=h,w', f'--2-match-when={when}'], text)
+            with self.assertRaisesRegex(turn.Stop, '^two_match_count: '):
+                spin_one.two_match_counted(['--2-match=h,w'], text)
+            facts = replay_session.plan_facts(text)
+            self.assertEqual((facts['twos'], facts['twos_when'], replay_session.self_check(facts)), ('hw', when, []))
+            self.assertEqual(replay_session.constraints(['--2-match=h,w', f'--2-match-when={when}'], facts), [])
+            self.assertEqual(len(replay_session.constraints(['--2-match=h,w'], facts)), 1)
+            first = self.counts(text)[0]
+            self.assertEqual(fake_session.needs_check([f'--first-combos={first}', '--2-match=h,w', f'--2-match-when={when}'], facts, facts['path'])[0], [])
+            lie = session_look.left_by(session_look.release_board(text), ['Heart', 'Water'], when)
+            self.assertEqual(sum(r is not None for row in lie for r in row), 30 - sum(len(b.cells) for b in plan_replay.batches(self.left(text), 'hw', when=when)))
 
     def test_each_line_that_differs_is_named(self):
         text, (first, total) = self.plan, self.counts(self.plan)
@@ -181,8 +217,8 @@ class Check(unittest.TestCase):
             self.assertEqual(fake_session.first_batch(facts['rows'], facts['path'], two)[1], (self.counts(text)[0], set(facts['cleared'])))
         facts = replay_session.plan_facts(self.plan)
         self.assertEqual(replay_session.constraints(['--2-match=heart', '--total-combos=10+'], facts), [])
-        self.assertIn('--2-match=None but the plan clears in twos: h', replay_session.constraints(['--total-combos=10+'], facts))
-        self.assertIn('--2-match=h,w but the plan clears in twos: h', replay_session.constraints(['--2-match=h,w'], facts))
+        self.assertIn('--2-match=None (in all) but the plan clears in twos: h (in all)', replay_session.constraints(['--total-combos=10+'], facts))
+        self.assertIn('--2-match=h,w (in all) but the plan clears in twos: h (in all)', replay_session.constraints(['--2-match=h,w'], facts))
         self.assertIn('re-simulation counts', ' '.join(replay_session.self_check(dict(facts, twos=''))))   # counted by three: another first batch
         first = self.counts(self.plan)[0]
         need = lambda *options: fake_session.needs_check([*options], facts, facts['path'])[3]   # noqa: E731
@@ -202,12 +238,12 @@ class Check(unittest.TestCase):
 class Places(unittest.TestCase):
     def test_the_climb_under_the_green_grid_ends_at_the_groups_of_the_board(self):
         """spin_one.first_batch_search stops when every rune that can form a group is used: 9 groups on the owner's board by three, 10 with 2消 of Heart (5 Hearts: two pairs)."""
-        def climbed(two):
+        def climbed(two, when=''):
             asked = []
 
             def solve(options):
                 asked.append(int(re.search(r'\d+', options[0])[0]) if options else 0)
-                text = '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(NAME[c] for c in row) for y, row in enumerate(OWNER.split('/'))) + (f'\n[TOS] TWO_MATCH={two} (dissolve at a run of 2)' if two else '')
+                text = '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(NAME[c] for c in row) for y, row in enumerate(OWNER.split('/'))) + (f'\n[TOS] TWO_MATCH={two} (dissolve at a run of 2)' + (f'\n[TOS] TWO_MATCH_WHEN={when}' if when else '') if two else '')
                 return subprocess.CompletedProcess([], 0, f'{text}\n[TOS] SOLVE ms=1 first={max(asked[-1], 2)} combos=9\n[TOS] PATH=0,0 1,0\n[TOS] DRY_RUN=1 (no touch sent)\n'.encode())
             line = spin_one.first_batch_search(solve, 0)[1]
             self.assertIn('every group of the board', line)
@@ -216,6 +252,7 @@ class Places(unittest.TestCase):
         most = lambda two: sum(letters.count(c) // (2 if c in two else 3) for c in 'wfgldh')   # noqa: E731
         self.assertEqual((most(''), most('h'), most('hw')), (9, 10, 11))
         self.assertEqual((climbed(''), climbed('Heart'), climbed('Water,Heart')), (9, 10, 11))
+        self.assertEqual((climbed('Heart', 'first'), climbed('Heart', 'later')), (10, 9))   # only the first batch clears there: `not 1st` never counts
 
     def test_an_overlay_with_a_cell_that_nobody_read_refuses(self):
         """drag.py --overlay (frost, burn, a typed grid): what an unverified cell can cost is counted by lines of three, so a plan with 2消 and such a cell is refused."""
@@ -240,11 +277,17 @@ class Options(unittest.TestCase):
         for value in ('', 'x', 'h,', 'h;w', '2', 'h,x'):
             self.assertIn('Invalid value for --2-match', run(f'--2-match={value}'), value)
         self.assertIn('Duplicate option: --2-match', run('--2-match=h', '--2-match=w'))
+        for value in ('all', 'first', 'later'):
+            self.assertNotRegex(run('--2-match=h', f'--2-match-when={value}'), 'Unsupported spin option|Invalid value|Use --2-match-when')
+        for value in ('', 'second', 'first,later', 'First'):
+            self.assertIn('Invalid value for --2-match-when', run('--2-match=h', f'--2-match-when={value}'), value)
+        self.assertIn('Use --2-match-when with --2-match', run('--2-match-when=first'))
+        self.assertIn('Invalid value for --2-match', run('--2-match=h,first'))   # that form is the one of the service: rules.typed makes the two options of it
         self.assertIn('A mechanic target is solved alone: remove --2-match.', run('--l-groups=3', '--2-match=h'))
 
     def test_the_frame_mode_of_the_solver(self):
         """The mode that spin_one.py uses. An option of its list goes on to the picture (there is none here); every other one ends before it."""
-        for option, says in (('--2-match=h', 'Incomplete turn frame'), ('--2-match=heart,water', 'Incomplete turn frame'), ('--2-match=x', 'ordinary solver targets'), ('--2-match=', 'ordinary solver targets'),
+        for option, says in (('--2-match=h', 'Incomplete turn frame'), ('--2-match-when=first', 'Incomplete turn frame'), ('--2-match-when=later', 'Incomplete turn frame'), ('--2-match-when=second', 'ordinary solver targets'), ('--2-match=heart,water', 'Incomplete turn frame'), ('--2-match=x', 'ordinary solver targets'), ('--2-match=', 'ordinary solver targets'),
                              ('--2-match', 'ordinary solver targets'), ('--2-match=h,', 'ordinary solver targets'), ('--2-match=h+w', 'ordinary solver targets')):
             for mode in ('--spin-frame', '--turn-frame'):
                 done = node(PHONE / 'autospin.js', mode, '--dry', option, input='')

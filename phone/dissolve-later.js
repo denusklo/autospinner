@@ -35,7 +35,7 @@ function trackMarks(board, marks, simOptions = {}) {
   let firstTypes = [];
   let batch = 0;
   for (;;) {
-    const groups = BoardSimulator.findComboGroups(work, simOptions.sealedColumns ?? [], simOptions.flags ?? null, simOptions.twoMatch ?? null, simOptions.noSolvableTypes ?? null);
+    const groups = BoardSimulator.findComboGroups(work, simOptions.sealedColumns ?? [], simOptions.flags ?? null, BoardSimulator.twosIn(batch + 1, simOptions.twoMatch), simOptions.noSolvableTypes ?? null);   // work order 168: the colours that clear in twos in THIS batch
     if (groups.length === 0) break;
     batch++;
     groupsPerBatch.push(groups.length);
@@ -143,7 +143,7 @@ class DissolveLaterSearch {
 
     const evaluate = () => {
       // 1. cheap: a static scan of the drag board. Batch 1 needs a group, no group of a banned colour, and no marked rune in it.
-      const groups = BoardSimulator.findComboGroups(board, simOptions.sealedColumns, simOptions.flags, simOptions.twoMatch, simOptions.noSolvableTypes);
+      const groups = BoardSimulator.findComboGroups(board, simOptions.sealedColumns, simOptions.flags, BoardSimulator.twosIn(1, simOptions.twoMatch), simOptions.noSolvableTypes);
       if (groups.length === 0) return;
       for (const g of groups) if (banned.includes(g.type)) return;
       // 2. the marked runes through all batches (no skyfall)

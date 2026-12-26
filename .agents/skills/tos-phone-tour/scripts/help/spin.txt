@@ -6,7 +6,7 @@ Usage: spin.sh RUN_DIR NAME [--dry] [--no-final] [--first-combos N|N+|max] [--fi
        [--first-wave-no X] [--first-wave-have X] [--clear-all X] [--start c,r] [--end c,r] [--beam N] [--max-path N]
        [--shock-bases X] [--move-time-ms N] [--stop-rows R,R] [--stop-cell C,R+C,R] [--no-end-cell C,R+C,R] [--first-wave-have-enhanced X] [--enhanced-cell C,R+C,R]
        [--shield-rule clear_all|keep_one|keep:N|clear_none] [--dissolve-later C,R+C,R] [--sticky]
-       [--overlay grid] [--2-match X]
+       [--overlay grid] [--2-match X [--2-match-when all|first|later]]
        [--arena] [--defender NAME|unlisted] [--use-team-ignores] [--team ID [--team-incomplete-ok]]
 Plays ONE approved ordinary turn: saves NAME.ref.raw, runs the dry solver on it, then sends the route once through
 the guarded executor (drag.py). --dry stops before touch. Requires TOS_SERIAL. Exit 3 = uncertain: never repeat the
@@ -27,7 +27,7 @@ MATCH THE SKILL TO THE SOLVER SETTING
 |---|---|
 | 反首消X符石盾 / 連擊零化【X】 | `--first-wave-no X` prevents a first-batch match of X. |
 | 電擊 + 首消X零化 (shocked rune, arena defenders 波羅斯 Light, 琳叩斯 Dark) | `--dissolve-later=C,R --first-wave-no=X` (the colour of the marked rune must be in `--first-wave-no`, else ABORT): the shocked rune must dissolve in batch 2 or later, batch 1 has no X; the route never enters the cell; no skyfall assumed. Result line `DISSOLVE_LATER_RESULT=5,0:batch2 ... ok` (MISS = ABORT). Fewer than 3 runes of the colour: `DISSOLVE_LATER_STALL` + ABORT, then play a stall move without the flag but with `--stop-cell C,R`. On a real frame the shocked cell is refused by the frame gate: plan with `autospin.js --board FILE --dry` and send with `drag.py --animated C,R`. See docs/game/enemy-skills.md. |
-| 2消 (the TEAM clears a colour in twos: a skill of a card, not of the enemy) | `--2-match X` (`h` or `h,w`): a line of TWO runes of X is a combo, in every batch, for every rule and every count. See 2消 below. |
+| 2消 (the TEAM clears a colour in twos: a skill of a card, not of the enemy) | `--2-match X` (`h` or `h,w`): a line of TWO runes of X is a combo, for every rule and every count. In the first batch only (首消 2消): `--2-match-when first`; in every batch but the first: `--2-match-when later`. See 2消 below. |
 | 三屬盾 / 五屬盾 | `--first-wave-have=w,f,g` or `=w,f,g,l,d`: match those colors in the same first batch. |
 | Enemy shot row, sticky runes: a touch ends the move there | `--stop-rows=0,4` (every cell of these rows) or `--stop-cell=2,3+1,4`: the route may END on such a cell (the swap counts) and never passes through or starts on one. Do not mark them as untouchable: with the last step the solver reaches more (relic wave 6 bar 2: 22 runes at most inside rows 1 to 3, exactly 23 with a last step into a shot cell). |
 | Glass shield 加護 on runes (enemy skill says what to do with them) | `--shield-rule=clear_all` (all shielded runes in the first batch), `keep_one` / `keep:N` (keep at least N), `clear_none` (none). Never a default: see GLASS SHIELD below. |
@@ -68,10 +68,10 @@ GLASS SHIELD (加護, work order 74; user, 2026-12-12: "the 2 shield are the sam
 
 2消, RUNES THAT CLEAR IN TWOS (work order 168; replay-proven, NOT phone-proven)
 ------------------------------------------------------------------------------
-`--2-match X` names the colours that your team clears in twos. Use it only when the team can do it: the plan counts on these combos, and the board after the move is another one without it. The log says
-`TWO_MATCH=Heart (dissolve at a run of 2)`. `spin_one.py` counts each such plan again with code that is not the solver (`plan_replay.py`: the board after the path, the first batch, all batches); a difference
+`--2-match X` names the colours that your team clears in twos: in every batch, or as `--2-match-when first` (the first batch only) or `later` (every batch but the first) says. Use it only when the team can do it: the plan counts on these combos, and the board after the move is another one without it. The log says
+`TWO_MATCH=Heart (dissolve at a run of 2)`, and `TWO_MATCH_WHEN=first` or `later` when it is not every batch. `spin_one.py` counts each such plan again with code that is not the solver (`plan_replay.py`: the board after the path, the first batch, all batches); a difference
 stops it before the touch (`two_match_count`). What it does with the other options: `--no-solvable` of the same colour (the no-entry sign on the board) is `ABORT=no-solvable-conflict`; a mechanic target
-(`--l-groups`, `--squares`, `--colour-runes`) is solved alone, so `spin.sh` refuses the pair; under the green grid (`--overlay grid`) only the first batch clears, and there X clears in twos; with
+(`--l-groups`, `--squares`, `--colour-runes`) is solved alone, so `spin.sh` refuses the pair; under the green grid (`--overlay grid`) only the first batch clears: there X clears in twos, but with `--2-match-when later` it never does; with
 `drag.py --overlay` a cell that cannot be read refuses the send (the check of such a cell counts lines of three). `turn.py` and the stage plans do not take the option.
 
 COMBO POLICY (work order 70)

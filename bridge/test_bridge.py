@@ -1114,9 +1114,10 @@ class Looks(Http):
 
     def test_the_scene_behind_the_counts_stops(self):
         """30 of 542 recorded pairs of one still screen: clouds, books or rays moved behind the numbers, and the rule says `the chest or coin counter stepped`. Round 1 let the digits decide (the same
-        digits: the same wave). They decide nothing now: auto-wave stops, with a text that does not say that an enemy died, and the log keeps what the digits said."""
+        digits: the same wave). They decide nothing now: auto-wave stops, with a text that does not say that an enemy died, and the log keeps what the digits said. (Work order 167: where the HP bar proves
+        nothing. Here it is full before the GO, and it does not fall with the move: test_same_enemy.py has the other cases.)"""
         still, moved = dict(count=(1, 250), sky=45), dict(count=(1, 250), sky=230)
-        one, two = (filled(80, **look) for look in (still, moved))
+        one, two = (filled(100, **look) for look in (still, moved))
         self.assertEqual(wave_change.judge_frames(one, two, moved=False).code, 'counter')
         self.auto(raw(one))
         plan = self.app.plan(raw(one))['plan']
@@ -1125,11 +1126,11 @@ class Looks(Http):
         self.assertIn('wave unsure: the chest or coin counter stepped', answer['refused']['text'])
         self.assertIn('bridge | a reading that decides nothing: `counter`', self.log())
         plan = self.move(80, **still)
-        answer = self.after(plan, self.shot(60, other_board(), **moved))
+        answer = self.after(plan, self.shot(80, other_board(), **moved))
         self.assertEqual((answer['wave'], answer['sub_wave'], answer.get('again')), ('unknown', 'same', None), answer)
         self.assertEqual(answer['auto'], dict(may_continue=False, reason=answer['auto']['reason'], code='count_scene', phone=phone_texts.STOPS['count_scene']), answer)
         self.assertIn('a reading that decides nothing: `counter`', self.log())
-        self.assertEqual(self.app.plan(self.shot(60, other_board(), **still))['refused']['code'], 'wave_unsure')
+        self.assertEqual(self.app.plan(self.shot(80, other_board(), **still))['refused']['code'], 'wave_unsure')
 
     def test_a_real_step_of_a_count_stops(self):
         """gods-night/b p1: the next wave had the same two enemies with full bars at the same places. Only the coin count told the two waves apart."""
@@ -2356,9 +2357,10 @@ class NotSeen(Http):
         self.assertIn('plan', self.app.plan(three(other_board()), wave_step=dict(step='same')))
 
     def test_a_picture_between_the_limits(self):
+        """(Work order 167: with a bar that did not fall. A lower bar is the bar of the same enemy: test_same_enemy.py.)"""
         for mode in MODES:
             with self.subTest(mode):
-                moved = drag.raw_frame(raw(filled(60), other_board())).copy()
+                moved = drag.raw_frame(raw(filled(80), other_board())).copy()
                 moved[150:212] = 230   # 3 of the 14 rows of the enemy picture
                 self.assertEqual(wave_change.judge_frames(filled(80), moved).code, 'between')
                 pictures = itertools.count(1)

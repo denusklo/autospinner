@@ -187,6 +187,12 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String
         return keys.takes(i) && client.tap(tap)
     }
 
+    /** [what], [ms] later. */
+    fun <T> after(ms: Long, what: () -> T): T {
+        clock.pass(ms)
+        return what()
+    }
+
     /** A click on the value [label] of the row [title] of the panel, as `RulesView` passes it on: only when the half second of that key is over, and only when the key is alive. */
     fun mark(bar: Bar, title: String, label: String): Boolean {
         val panel = bar.panel ?: return false

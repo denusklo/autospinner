@@ -482,12 +482,12 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     /**
      * Each call of `plan` goes through here: its answer replaces the reading of the board, also a refusal and the wish for more pictures. No answer (a lost one, a Stop, a fault of the phone) changes
-     * nothing: the last reading is still the one of the last picture that the PC has read.
+     * nothing: the last reading is still the one of the last picture that the PC has read. So does `busy` (review 162, L4): the PC still works on an earlier request and has not looked at this one.
      */
     private fun read(call: () -> Pair<Plan?, Need?>): Pair<Plan?, Need?> = try {
         call().also { board.answered(it.first?.reading) }
     } catch (f: Fault) {
-        if (f.kind == Fault.Kind.REFUSED) board.answered(f.reading)
+        if (f.kind == Fault.Kind.REFUSED && f.code != "busy") board.answered(f.reading)
         throw f
     }
 
@@ -595,7 +595,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         while (next != null) {
             plan = ask(next)
             refused = emptyList()
-            if (!auto) return ready()
+            if (!auto) return ready(used = next.cells != null)
             next = move()
         }
     }
@@ -623,11 +623,14 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         return checked(more ?: throw broken("it asks for more frames again"))
     }
 
-    /** [asked]: what the request named. The runes that the plan counts must be exactly those that were sent, on the picture that was named: also none, when none was sent. */
+    /**
+     * [asked]: what the request named. The runes that the plan counts must be exactly those that were sent, on the picture that was named: also none, when none was sent. After a Use the plan must say
+     * it, with its reading; for each other plan a missing reading is no fault (review 162, M1: `Answers.plan`).
+     */
     private fun checked(p: Plan, asked: Next = Next(null)): Plan {
         if (p.wave != wave) throw otherSession()
         if (options != null) rules = p.rules
-        if (p.runes.toSet() != asked.cells.orEmpty().toSet() || (asked.cells != null && p.frame != asked.frame)) {
+        if (p.runes.toSet() != asked.cells.orEmpty().toSet() || (asked.cells != null && (p.reading == null || p.frame != asked.frame))) {
             board.answered(null) // the reading is not about the runes of the owner either
             throw Fault(Fault.Kind.LOST, "other_runes", OTHER_RUNES, phone = OTHER_RUNES)
         }
@@ -652,19 +655,20 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      */
     private fun named(p: Plan): String? = if (!asksIcon || !textRead || p.enemyIcon in OPEN_ICONS) null else "The enemy icon reads `${p.enemyIcon}`"
 
-    private fun ready(note: Fault? = null) {
+    /** The path on the screen. [used]: it is the answer to a tap on Use of the pane ([View.used]). */
+    private fun ready(note: Fault? = null, used: Boolean = false) {
         val p = plan!!
         // The service says "read the enemy text and set the flags". The bar has a key for that, and little room.
         val hint = reading()?.let { "The enemy icon reads `${enemy!!.label}`. Auto needs Enemy read first" }
         // The rules of the wave are to check, and this is a preview plan. The service says it in its first warning (PROTOCOL-NOTES-154, point 6): a sentence of 121 to 150 characters,
-        // which alone would fill the line of the bar. The head of the bar says `rules?` on a brown bar already, so a SHORT text of the app stands for that sentence, BEHIND the caution
+        // which alone would fill the line of the bar. The head of the bar says `strategy?` on a brown bar already, so a SHORT text of the app stands for that sentence, BEHIND the caution
         // of a first live use and the combos of the plan: those two are never cut away while Go is alive (review 153, M1).
         val open = options != null && p.rules?.open == true
         // The line about the runes of the owner is not taken from the warnings: the bar makes it from what the plan counts (`Plan.runes`), in front of everything else (`ui/Runes.kt`).
         val said = if (p.runes.isEmpty()) p.warnings else p.warnings.filterNot { it.startsWith(YOUR_RUNES) }
         val rest = if (open) said.drop(1) else said
         val warnings = if (hint == null) rest else rest.filter { Answers.icon(it) == null } + hint
-        show(Phase.READY, (listOfNotNull(note?.text, p.caution, p.brief, CHECK_RULES.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + warnings).joinToString(". "), note)
+        show(Phase.READY, (listOfNotNull(note?.text, p.caution, p.brief, CHECK_RULES.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + warnings).joinToString(". "), note, used = used)
     }
 
     private fun replan() {
@@ -953,7 +957,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     }
 
     /** [said]: the short text of the service for a busy phase (its wish for another capture). A [why] brings its own. */
-    private fun show(next: Phase, text: String, why: Fault? = null, look: Boolean = false, said: String? = null) {
+    private fun show(next: Phase, text: String, why: Fault? = null, look: Boolean = false, said: String? = null, used: Boolean = false) {
         val still = next == Phase.OFF || next == Phase.IDLE || next == Phase.UNSURE || next == Phase.CHANGED || next == Phase.OVER
         // One step under the lock, from the look at Stop to the new phase: a tap on Stop either came before it and is seen here, or it comes after it and is judged for the new phase.
         val view = lock.withLock {
@@ -977,7 +981,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             pending = null
             if (still) stop = false
             // [folded] is true here only after a fault in the app while the bar is folded: the handle stays, and the view of the unfold says what happened.
-            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null, folded, options != null, rules, !known && !over, panel, panel != null && ahead, first, board.now).also { seen = it; reads = it.takes(Button.BOARD) }
+            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null, folded, options != null, rules, !known && !over, panel, panel != null && ahead, first, board.now, used).also { seen = it; reads = it.takes(Button.BOARD) }
         }
         try {
             screen.show(view)

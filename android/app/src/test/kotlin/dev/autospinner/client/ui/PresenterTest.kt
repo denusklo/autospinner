@@ -470,13 +470,18 @@ class PresenterTest {
     fun `the status line with the longest texts has 2 lines at most - and a line that is too long loses the end of its text, never its front, the word about the touch or the plan time`() {
         val longest = Rules("never: Fire \u00B7 shield: keep 1 \u00B7 first 5+ \u00B7 +2".take(40), true)
         assertEquals(40, longest.line.length)
+        // Work order 169: a rune type is a sign in the line of the rules, and a sign is wider than a letter (review 162, L1). Two real lines with ten and eleven signs (`options.line` in bridge/)
+        val five = "\u6C34\u706B\u6728\u5149\u5FC3"
+        val signs = listOf(Rules("must: $five \u00B7 2\u6D88: $five", true), Rules("never: $five \u00B7 every: $five", true))
+        fun letters(text: String) = text.length + text.count { it > '\u2E80' } // as the service counts them: 40 at most in one line of the rules
+        assertEquals(listOf(34, 37), signs.map { letters(it.line) })
         // each text of the table of the service, the texts of this order, a text of the app, and a text of the longest size that the app takes from an answer (120 characters)
         val texts = Words.TABLE.values + listOf(ByHand.CHECK, ByHand.REFUSED, ByHand.CHANGED, "Something is in front of an enemy HP bar. Looking again. ".repeat(3).take(119) + "\u2026")
         assertTrue("the table has a text of 85 characters or more", texts.maxOf { it.length } == 120 && Words.TABLE.values.maxOf { it.length } >= 85)
         var widest = 0.0
         var count = 0
         var cut = 0
-        for (said in texts) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (rules in listOf(longest, null)) for (unknown in listOf(false, true)) for (dropped in listOf(true, false)) for (look in listOf(true, false)) {
+        for (said in texts) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (rules in signs + longest + null) for (unknown in listOf(false, true)) for (dropped in listOf(true, false)) for (look in listOf(true, false)) {
             for ((phase, doubt) in listOf(Phase.IDLE to "touched", Phase.IDLE to null, Phase.CHANGED to null, Phase.READY to null, Phase.UNSURE to null)) {
                 if (phase == Phase.READY) { // a plan time for this view
                     presenter.bar(view(Phase.PLANNING, wave = 12), Form(noTouch = false))
@@ -485,24 +490,26 @@ class PresenterTest {
                 val v = view(phase, "a text of the tools", "a_code", look, wave = 12, dropped = dropped, said = said, listed = rules != null, rules = rules, unknown = unknown)
                 val status = presenter.bar(v, Form(noTouch = noTouch, enemyRead = enemyRead), doubt).status
                 val name = "$phase $noTouch $enemyRead $rules $unknown $dropped $look $doubt: $status"
-                assertTrue(name, status.length <= Presenter.STATUS_MOST)
+                assertTrue(name, letters(status) <= Presenter.STATUS_MOST)
                 assertTrue(name, lines(status) <= 2)
-                val front = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + (if (rules == null) "W12 | " else if (unknown) "W12 \u00B7 not known: tap Strategy | " else "W12 \u00B7 strategy? ${longest.line} | ")
+                val front = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + (if (rules == null) "W12 | " else if (unknown) "W12 \u00B7 not known: tap Strategy | " else "W12 \u00B7 strategy? ${rules.line} | ")
                 assertTrue("the front: $name", status.startsWith(front))
                 if (dropped) assertTrue("the word about the enemy: $name", Presenter.UNREAD in status)
                 if (look && doubt != null) assertTrue("the word about the touch: $name", status.endsWith(" (touch: touched)"))
                 if (phase == Phase.READY) assertTrue("the plan time: $name", status.endsWith(" | 12.3 s"))
-                if (status.length == Presenter.STATUS_MOST) cut++ // a line that was too long has exactly the longest length
+                if (letters(status) == Presenter.STATUS_MOST) cut++ // a line that was too long has exactly the longest length
                 widest = maxOf(widest, status.sumOf(::em) * 20)
                 count++
             }
         }
-        // 14,080 lines of the bar (work order 157: UNSURE is a row more; work order 159: each one also with `no ER` in front); the widest one has 1,770 of the 1,810 pixels of two lines in this model,
-        // and 2,320 of them have the longest length: they lost the end of their text (with both switches in front the longest line has two characters less, and is not counted here)
-        assertEquals(listOf(14080, 1770, 2320), listOf(count, widest.toInt(), cut))
+        // 28,160 lines of the bar (work order 157: UNSURE is a row more; work order 159: each one also with `no ER` in front; review 162: two lines of the rules with signs); the widest one has 1,770
+        // of the 1,810 pixels of two lines in this model, and 6,487 of them have the longest length: they lost the end of their text (with both switches in front the longest line has two letters less,
+        // and is not counted here)
+        assertEquals(listOf(28160, 1770, 6487), listOf(count, widest.toInt(), cut))
         // a text that fits is not changed, and a cut text ends with the mark
         assertEquals("W12 | " + "x".repeat(164), bar(view(Phase.IDLE, "x".repeat(164), wave = 12)).status)
         assertEquals("W12 | " + "x".repeat(163) + "\u2026", bar(view(Phase.IDLE, "x".repeat(165), wave = 12)).status)
+        assertEquals("a sign in the text counts as two letters too", "W12 | " + "\u706B".repeat(81) + "\u2026", bar(view(Phase.IDLE, "\u706B".repeat(90), wave = 12)).status)
         assertEquals("the end stays", "W12 | Look at the game. " + "x".repeat(131) + "\u2026 (touch: late)", presenter.bar(view(Phase.IDLE, "x".repeat(165), look = true, wave = 12), Form(noTouch = false), "late").status)
     }
 

@@ -103,9 +103,11 @@ class BoardPaneTest {
                 step == 7 && bar.keys[1].tap is Tap.Go -> {
                     step = 8
                     seen["the path: the first words, the pictures so far, the calls with set cells"] = listOf(bar.status.substringBefore(". 6 combos"), rig.log.count { it == "capture" }, rig.service.seen.count { "cells" in it.fields })
-                    rig.clock.pass(KeyRest.DEAD_MS)
-                    seen["half a second later: the windows"] = rig.on.toSet()
-                    rig.press(bar, "Go")
+                    seen["a double tap on Use: the second tap, and one after half a second and after one second (all at the place of Go)"] = listOf(rig.press(bar, "Go"), rig.after(500) { rig.press(bar, "Go") }, rig.after(500) { rig.press(bar, "Go") })
+                    seen["the other keys count after half a second"] = listOf("Re-plan", "Auto", "Next wave", "Stop").map { label -> rig.keys.takes((listOfNotNull(bar.fold) + bar.places).indexOfFirst { it.label == label }) }
+                    seen["nothing was sent for these taps, and nothing moved"] = listOf(rig.service.calls.count { it == "ticket" }, rig.touches)
+                    seen["the windows"] = rig.on.toSet()
+                    seen["Go, one second and a half after the path came"] = listOf(rig.after(499) { rig.press(bar, "Go") }, rig.after(1) { rig.press(bar, "Go") })
                 }
                 step == 8 && rig.touches == 1 && bar.places.any { it.tap == Tap.Plan } -> {
                     step = 9
@@ -132,7 +134,11 @@ class BoardPaneTest {
             "the pane has the rune" to listOf("3,1 h proposed=false selected=true"),
             "tap 3: Use, at once" to true,
             "the path: the first words, the pictures so far, the calls with set cells" to listOf("W1 \u00B7 plain | Your runes: 3,1 Heart", 2, 1),
-            "half a second later: the windows" to setOf(Pane.WATCHER, Pane.BAR, Pane.PATH),
+            "a double tap on Use: the second tap, and one after half a second and after one second (all at the place of Go)" to List(3) { false },
+            "the other keys count after half a second" to List(4) { true },
+            "nothing was sent for these taps, and nothing moved" to listOf(0, 0),
+            "the windows" to setOf(Pane.WATCHER, Pane.BAR, Pane.PATH),
+            "Go, one second and a half after the path came" to listOf(false, true),
             "the move: no window of the app but the watcher" to emptyList<String>(),
         )
         for ((name, value) in expected) assertEquals(name, value, seen[name])

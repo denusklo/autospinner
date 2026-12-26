@@ -71,7 +71,8 @@ class Need(val frames: Int, val gapMs: Int, val phone: String? = null)
  * A plan. [frame] is the ID of its planning frame. [events] was checked: it plays exactly [path] and does not leave the board.
  * [firstLiveKind]: the plan rests on a kind of board that no live wave has proven (`first_live_kind`: the names of bridge/first_live.py, joined with `+`). The user must see it before Go, and auto
  * never plays such a plan. [rules]: the line of the rules that this plan was made with, as in [Started].
- * [reading]: how the PC reads the board of this plan, with the runes of the owner that it counts (work order 162); from a service with the feature `board` only.
+ * [reading]: how the PC reads the board of this plan, with the runes of the owner that it counts (work order 162); from a service with the feature `board` only. Null: it does not say it, and the
+ * plan has no rune of the owner.
  */
 class Plan(
     val id: String, val wave: Int, val frame: String, val path: List<Cell>, val events: List<TouchEvent>, val firstCombos: Int, val combos: Int,
@@ -207,12 +208,16 @@ internal object Answers {
         need
     }
 
-    /** [boards]: the service has the feature `board`, so the plan must say how the PC reads its board, and for which picture that is. From another service the field is not read at all. */
+    /**
+     * [boards]: the service has the feature `board`. Then the plan says how the PC reads its board, and that reading must be of the picture of this plan. From another service the field is not read at all.
+     * A plan without the field is a plan all the same (review 162, M1): the service leaves it out on purpose when only its reader for the pane has a fault. The key Board is grey then. For a request
+     * with the runes of the owner such an answer is no path, because nothing in it says that they count (`Turns.checked`).
+     */
     fun plan(a: Fields, named: String?, listed: Boolean = false, boards: Boolean = false): Plan {
         val path = path(a)
         if (a.int("moves") != path.size - 1) throw Broken("`moves` is not the length of the path")
         val frame = a.textsOrNull("frame_ids")?.firstOrNull() ?: named ?: throw Broken("the planning frame has no ID")
-        val reading = if (!boards) null else reading(a) ?: throw Broken("the plan does not say how the PC reads the board")
+        val reading = if (boards) reading(a) else null
         if (reading != null && reading.frame != frame) throw Broken("the reading is of another picture than the plan")
         return Plan(
             id(a, "plan"), a.int("wave"), frame, path, events(a, path),

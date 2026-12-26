@@ -14,8 +14,8 @@ import dev.autospinner.client.session.word
 /** LOOK: the user must look at the game before the next tap. MOVING: hands off. */
 enum class Tone { NORMAL, LOOK, MOVING }
 
-/** One key of the bar. [tap] null: the key is grey and does nothing. */
-class Key(val label: String, val tap: Tap?)
+/** One key of the bar. [tap] null: the key is grey and does nothing. [restMs]: how long it takes no tap after it came alive (`KeyRest`). */
+class Key(val label: String, val tap: Tap?, val restMs: Long = KeyRest.DEAD_MS)
 
 /**
  * What the control bar shows: one status line and eight key places in a row (work order 153): the six [keys], then [rules], then [enemy] or [board].
@@ -109,7 +109,7 @@ class Presenter(private val clock: Clock) {
 
     /**
      * The status line: the wave, then the rules of the wave as the LAST answer of the service said them ([View.rules]; never a mark of the panel), then the text of the view.
-     * Without a list of the service the line is the one of before work order 153. The whole line has [STATUS_MOST] characters at most: a longer one loses the end of its text, with a
+     * Without a list of the service the line is the one of before work order 153. The whole line has [STATUS_MOST] letters at most ([letters]): a longer one loses the end of its text, with a
      * mark, and never its front, the word about the touch or the plan time.
      * The two switches of the settings screen that change what a tap does stand in front of each line: NO TOUCH, and [NO_ER] while Enemy read is OFF (work order 159).
      */
@@ -142,10 +142,24 @@ class Presenter(private val clock: Clock) {
             v.wave > 0 && v.phase != Phase.OFF && !text.startsWith("Wave ") -> "W${v.wave} | "
             else -> ""
         }
-        // With both switches in front (NO TOUCH, no ER) one of the 14,080 lines of the test needs a third line at this length: their capitals are wide. Two characters less, only there
-        val room = STATUS_MOST - (if (form.noTouch && !form.enemyRead) 2 else 0) - front.length - tail.length
+        // With both switches in front (NO TOUCH, no ER) some lines of the test need a third line at this length: their capitals are wide. Two letters less, only there
+        val room = STATUS_MOST - (if (form.noTouch && !form.enemyRead) 2 else 0) - letters(front) - letters(tail)
         text = Runes.first(v, text, room) // the runes of the owner that this plan counts come first of all
-        return front + (if (text.length <= room) text else text.take(room - 1).dropLastWhile(Char::isHighSurrogate) + "\u2026") + tail
+        return front + (if (letters(text) <= room) text else cut(text, room - 1) + "\u2026") + tail
+    }
+
+    /**
+     * The room of [text] in the status line, in letters: a Chinese sign is as wide as two (work order 169: the line of the rules has a sign for each rune type). The service counts the line of the rules in
+     * the same way (`_room` in bridge/options.py). Before, the app counted a sign as one, and some lines needed a third line of the bar, which has two: their end was lost without a mark (review 162, L1).
+     */
+    private fun letters(text: String) = text.length + text.count(::sign)
+
+    private fun sign(c: Char) = c > '\u2E80'
+
+    /** The beginning of [text] with at most [most] letters. */
+    private fun cut(text: String, most: Int): String {
+        var used = 0
+        return text.takeWhile { c -> used += if (sign(c)) 2 else 1; used <= most }.dropLastWhile(Char::isHighSurrogate)
     }
 
     /**
@@ -204,7 +218,7 @@ class Presenter(private val clock: Clock) {
      */
     private fun keys(v: View, form: Form): List<Key> {
         val asking = v.phase == Phase.ASKING
-        fun key(label: String, tap: Tap?) = Key(label, tap?.takeIf { v.phase != Phase.MOVING && v.takes(it.button) })
+        fun key(label: String, tap: Tap?, restMs: Long = KeyRest.DEAD_MS) = Key(label, tap?.takeIf { v.phase != Phase.MOVING && v.takes(it.button) }, restMs)
         // The panel of the rules: Use and Clear in the places of Go and Re-plan, Back in the place of Stop, and each other place empty (the place of Auto is for Save, a later order).
         // No key of the panel is in the place of Plan, Auto, Next wave or Strategy: a second tap on the key that opened the panel does nothing. Use is dead while the list itself forbids
         // the marked set (two rules of the service that cannot go together), and Clear while there is no mark. The pane "Board" has its keys in the same places (`Runes.keys`).
@@ -217,7 +231,8 @@ class Presenter(private val clock: Clock) {
             if (v.phase == Phase.OFF) key("Start", Tap.Start(form.settings())) else key("Plan", Tap.Plan),
             // Yes and No are not in the places of Plan, Auto and Next wave: a second tap there must not answer the question.
             // In the question about the enemy they have other names, so that nobody answers it as one of the usual questions.
-            if (asking) key(v.read?.word ?: "Yes", Tap.Yes) else key("Go", v.path?.let { Tap.Go(v.plan!!.id) }),
+            // Go waits longer when the path is the answer to Use of the pane "Board": Use has the same place, and a second tap for it ("did it count?") must never be a Go (review 162, L6)
+            if (asking) key(v.read?.word ?: "Yes", Tap.Yes) else key("Go", v.path?.let { Tap.Go(v.plan!!.id) }, if (v.used) AFTER_USE_MS else KeyRest.DEAD_MS),
             if (asking) key(if (v.read == null) "No" else "Back", Tap.No) else key("Re-plan", v.path?.let { Tap.Replan(v.plan!!.id) }),
             key("Auto", Tap.Auto),
             key("Next wave", Tap.Wave(WaveStep(next = true))),
@@ -271,6 +286,9 @@ class Presenter(private val clock: Clock) {
         /** In front of the status line while Enemy read is OFF: the PC does not ask about the enemy icon, and the user sets the rules. */
         const val NO_ER = "no ER"
 
+        /** So long takes the key Go no tap after a path came that is the answer to Use of the pane "Board" ([View.used]). */
+        const val AFTER_USE_MS = 1_500L
+
         /** The label of the key that folds the bar. */
         const val FOLD = "Fold"
 
@@ -289,10 +307,10 @@ class Presenter(private val clock: Clock) {
         const val APART = "Two of the marked rules cannot go together."
 
         /**
-         * The longest status line, in characters. The line has 905 pixels (1080 less the lamp and the key Fold) and two lines of text at 20 pixels or more. With an upper bound for the width
-         * of each class of character (a model of the usual font of Android: the font of the phone is not measured), each text of the table of the service and of this order fits in two
-         * lines at this length, with each front and each end that the bar can add (`PresenterTest`, `the status line with the longest texts ...`: 14,080 lines, the widest one has 1,770 of
-         * the 1,810 pixels of two lines).
+         * The longest status line, in letters (a Chinese sign counts as two: [letters]). The line has 905 pixels (1080 less the lamp and the key Fold) and two lines of text at 20 pixels or more.
+         * With an upper bound for the width of each class of character (a model of the usual font of Android: the font of the phone is not measured), each text of the table of the service and of
+         * this order fits in two lines at this length, with each front, each line of the rules and each end that the bar can add (`PresenterTest`, `the status line with the longest texts ...`:
+         * 28,160 lines, the widest one has 1,770 of the 1,810 pixels of two lines).
          */
         const val STATUS_MOST = 170
 

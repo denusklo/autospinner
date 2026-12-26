@@ -156,6 +156,15 @@ class BoardPresenterTest {
         assertEquals(listOf(false, true), listOf(rest.takes(36), d.on(at31)!!.touch.not()))
     }
 
+    @Test
+    fun `the key Go after a Use waits one second and a half, and each other key its half second`() {
+        val used = View(Phase.READY, "x", null, emptyList(), false, 2, false, plan(listOf(heart)), listed = true, rules = plain, board = BoardNow(reading(), null), used = true)
+        assertEquals(listOf(500L, 1_500L) + List(6) { 500L }, bar(used).places.map { it.restMs })
+        val other = view(Phase.READY, plan = plan(listOf(heart)))
+        assertEquals("a path with runes of the owner that no Use made: a Re-plan, or Back from the pane", List(8) { 500L }, bar(other).places.map { it.restMs })
+        assertEquals("Use itself, and Yes in its place", listOf(500L, 500L), listOf(bar(pane(draft())), bar(view(Phase.ASKING))).map { it.places[1].restMs })
+    }
+
     // ---- the words of the bar
 
     @Test

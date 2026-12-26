@@ -103,9 +103,9 @@ class BoardNow(val reading: Reading?, val draft: BoardDraft?)
 /**
  * What the state machine keeps about the board of this wave. The worker thread only.
  *
- * The life of the reading: each answer of `plan` replaces it (an answer without one leaves none), and a move, another wave, a wave that nobody knows and a new session take it away.
+ * The life of the reading: each answer of `plan` replaces it (an answer without one leaves none; `busy` is none), and a move, another wave, a wave that nobody knows and a new session take it away.
  * The last set of the owner lives as a proposal as long as the board is the one on which he made it: it ends with a move of the app, with the wave, and also when a new picture shows another board
- * ([Reading.sameBoard]): then a hand has played, and the app sees no such move.
+ * ([another]): then a hand has played, and the app sees no such move.
  */
 internal class BoardMemory {
     /** The service has the feature `board`. */
@@ -138,10 +138,20 @@ internal class BoardMemory {
     fun answered(next: Reading?) {
         reading = next
         named = emptyList()
-        if (next != null && made?.sameBoard(next) == false) {
+        if (next != null && another(next)) {
             last = emptyList()
             made = null
         }
+    }
+
+    /**
+     * True when [next] shows another board than the picture on which the owner made his set: one cell has another colour now ([Reading.sameBoard]), or the PC reads on a cell that he set, and that it
+     * could not read then, another colour than he said (review 162, L3): the hand has moved just the rune that nobody could read. A cell that the PC did read then says nothing here: there his word
+     * corrects the PC, and the PC reads the same as before.
+     */
+    private fun another(next: Reading): Boolean {
+        val before = made ?: return false
+        return !before.sameBoard(next) || last.any { rune -> before.base(rune.cell) == null && next.base(rune.cell).let { it != null && it != rune.base } }
     }
 
     /**

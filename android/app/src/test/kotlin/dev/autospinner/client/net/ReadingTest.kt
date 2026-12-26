@@ -110,10 +110,18 @@ class ReadingTest {
     }
 
     @Test
-    fun `a plan of such a service must say how the PC reads the board of ITS picture - and a refusal brings the reading when the PC had one`() {
+    fun `a plan of such a service has the reading of ITS picture, or none - and a refusal brings the reading when the PC had one`() {
         val plan = ByHand.with(turn[1].answer)
+        // Review 162, M1: when only the reader for the pane has a fault, the service leaves the field out and plans as before (`reading` in bridge/core.py of order 161). Before, that was no answer, and
+        // each Plan, each Re-plan and auto ended there, also when nobody used the pane
+        for ((name, answer) in mapOf("no reading" to plan, "null" to HandBoard.with(plan, "null"))) FakeService(get = HandBoard.get()) { _, _ -> Act.Answer(200, answer) }.use { service ->
+            val bridge = service.bridge()
+            bridge.options()
+            val p = bridge.plan(listOf(frame())).first!!
+            assertEquals(name, listOf(null, emptyList<SetCell>(), "f1"), listOf(p.reading, p.runes, p.frame))
+        }
         for ((name, answer) in mapOf(
-            "no reading" to plan, "null" to HandBoard.with(plan, "null"), "no object" to HandBoard.with(plan, "[]"), "of another picture" to HandBoard.with(plan, HandBoard.reading("f9")), "not whole" to HandBoard.with(plan, "{\"frame\": \"f1\"}"),
+            "no object" to HandBoard.with(plan, "[]"), "of another picture" to HandBoard.with(plan, HandBoard.reading("f9")), "not whole" to HandBoard.with(plan, "{\"frame\": \"f1\"}"),
         )) FakeService(get = HandBoard.get()) { _, _ -> Act.Answer(200, answer) }.use { service ->
             val bridge = service.bridge()
             bridge.options()

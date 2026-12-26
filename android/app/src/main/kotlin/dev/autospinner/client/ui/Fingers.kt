@@ -105,6 +105,7 @@ class Fingers(private val clock: Clock) {
 /**
  * A key takes no tap in the first [DEAD_MS] after it came alive or got another label: a second tap on the same place ("did my tap count?") must not answer a key that the user did not read,
  * such as Go in the place of Yes. Stop is free of this rule: it starts nothing, and it must always count. Main thread only.
+ * One key waits longer, by its own [Key.restMs]: Go in front of a path that is the answer to Use of the pane "Board" (`Presenter`; review 162, L6).
  *
  * What "free" means for Stop at rest (review 137, N1; work order 150, point 6). The key Stop keeps its name and its place from a busy phase to the rest that follows, and at rest it is alive while
  * the user has a "no rule" about the enemy. So a tap that was aimed at a running auto and lands in the first half second after auto has stopped by itself counts at rest: it takes the "no rule"
@@ -135,7 +136,7 @@ class KeyRest(private val clock: Clock) {
     fun takes(i: Int): Boolean {
         if (shield) return false
         val key = shown.getOrNull(i) ?: return false
-        return key.tap != null && (key.tap == Tap.Stop || clock.now() - since[i] >= DEAD_MS)
+        return key.tap != null && (key.tap == Tap.Stop || clock.now() - since[i] >= key.restMs)
     }
 
     /** The keys come on the screen anew (the bar after an unfold, the handle after a fold): the next [set] counts each key as one that came alive now. */

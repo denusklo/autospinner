@@ -365,20 +365,25 @@ class BoardTurnsTest {
     @Test
     fun `a path that comes on a rune that is not touched is not shown - the app looks at the path itself, after Use and after Re-plan`() {
         val route = TURN[1].fields.texts("path").map(Cell::of)
-        val on = SetCell(route[route.size / 2], 'h', false) // a cell in the middle of the recorded path
         val off = SetCell(Reading.CELLS.first { it !in route }, 'd', false)
         val sorry = "The path comes on a rune that you set to Don't touch. Tap Plan again."
         fun hold(rune: SetCell) = arrayOf(pick(rune.cell), type(rune.base), { _: View -> BoardTap.Hold })
-        script("session/start" to START, "plan" to path(), "plan" to counted(listOf(off), rows = READ), "plan" to counted(listOf(off, on), rows = READ), "session/stop" to "{}") {
-            run(start, plan, open, *hold(off), use, { v ->
-                assertEquals("beside the path: a path as each other one", listOf(Phase.READY, listOf(off)), listOf(v.phase, v.plan!!.runes))
-                BoardTap.Open
-            }, *hold(on), use, { v ->
-                assertEquals(listOf(Phase.IDLE, "touches_rune", sorry, null, null, true), listOf(v.phase, v.code, v.said, v.plan, v.path, v.look))
-                Tap.End
-            })
+        // where the finger goes down, where it goes up, and a cell in the middle (review 162, L2: only the middle one had a test)
+        for ((name, cell) in listOf("the first cell" to route.first(), "the last cell" to route.last(), "a cell in the middle" to route[route.size / 2])) {
+            val on = SetCell(cell, 'h', false)
+            val both = listOf(off, on).sortedBy { Reading.CELLS.indexOf(it.cell) }
+            script("session/start" to START, "plan" to path(), "plan" to counted(listOf(off), rows = READ), "plan" to counted(both, rows = READ), "session/stop" to "{}") {
+                run(start, plan, open, *hold(off), use, { v ->
+                    assertEquals("beside the path: a path as each other one", listOf(Phase.READY, listOf(off)), listOf(v.phase, v.plan!!.runes))
+                    BoardTap.Open
+                }, *hold(on), use, { v ->
+                    assertEquals(name, listOf(Phase.IDLE, "touches_rune", sorry, null, null, true), listOf(v.phase, v.code, v.said, v.plan, v.path, v.look))
+                    Tap.End
+                })
+            }
         }
         // the same rune, touched: the path can come on it
+        val on = SetCell(route[route.size / 2], 'h', false)
         script("session/start" to START, "plan" to path(), "plan" to counted(listOf(on.copy(touch = true))), "plan" to counted(listOf(on.copy(touch = true)), id = "p3"), "session/stop" to "{}") {
             run(start, plan, open, pick(on.cell), type('h'), use, replan)
             assertEquals(listOf(Phase.READY, "p3"), last.let { listOf(it.phase, it.plan?.id) })
@@ -486,6 +491,67 @@ class BoardTurnsTest {
         }
     }
 
+    @Test
+    fun `a plan without a reading - it is a plan as before the pane, the key Board is grey, and auto plays on - but after a Use it is no path`() {
+        // Review 162, M1: the service leaves `reading` out when only its reader for the pane has a fault. Before, the app took no plan at all then
+        val bare = ByHand.with(quiet())
+        script("session/start" to START, "plan" to REFUSED, "plan" to bare, "plan" to bare.replace(ID, "p2"), "ticket" to TICKET, "confirm" to goOn("p2"), "result" to same(), "plan" to bare.replace("[\"f1\"]", "[\"f4\"]"), "session/stop" to "{}") {
+            val grey = { v: View -> assertEquals("${v.phase}: the key is there and dead", listOf(null, false), listOf(v.board!!.reading, v.takes(Button.BOARD))) }
+            run(start, plan, plan, { v ->
+                assertEquals(listOf(Phase.READY, true), listOf(v.phase, v.path != null))
+                grey(v)
+                Tap.Replan(v.plan!!.id)
+            }, { v ->
+                assertEquals(listOf(Phase.READY, "p2"), listOf(v.phase, v.plan!!.id))
+                grey(v)
+                Tap.Go("p2")
+            }, { v ->
+                assertEquals("the next path of preview", listOf(Phase.READY, 1), listOf(v.phase, plays.size))
+                grey(v)
+                Tap.End
+            })
+        }
+        script("session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to bare.replace("\"auto\": null", "\"auto\": $GOES"), "ticket" to TICKET, "confirm" to GO_ON, "result" to "!", "session/stop" to "{}") {
+            run(start, auto)
+            assertEquals("auto plays such a plan", 1, plays.size)
+        }
+        // with a rune of the owner, and with an empty pane: nothing in the answer says what the PC counted, so there is no path
+        val named = bare.replace("\"frame_ids\": [\"f1\"], ", "").also { check(it != bare) }
+        for ((first, taps) in listOf(REFUSED to arrayOf(open, type('h'), use), path() to arrayOf(open, use))) script("session/start" to START, "plan" to first, "plan" to named, "session/stop" to "{}") {
+            run(start, plan, *taps, { v ->
+                assertEquals(listOf(Phase.IDLE, "other_runes", null, null, false), listOf(v.phase, v.code, v.plan, v.path, v.takes(Button.BOARD)))
+                Tap.End
+            })
+        }
+    }
+
+    @Test
+    fun `the PC is still busy - it says nothing about the board, so the pane opens again and the next Use is one tap`() {
+        // Review 162, L4: a Stop cut a plan, and the PC still searches. Before, the reading was gone, and the owner needed a new Plan and its whole search first
+        script("session/start" to START, "plan" to REFUSED, "plan" to HandBoard.refused("busy", "The PC is still busy.", reading = null, again = "fresh_frame"), "plan" to counted(listOf(heart)), "session/stop" to "{}") {
+            run(start, plan, open, type('h'), use, { v ->
+                assertEquals(listOf(Phase.IDLE, "busy", null, true), listOf(v.phase, v.code, v.plan, v.takes(Button.BOARD)))
+                BoardTap.Open
+            }, { v ->
+                assertEquals(listOf(at31, emptyList<SetCell>(), listOf(heart)), v.shown())
+                BoardTap.Use(v.pane!!.cells)
+            }, { v ->
+                assertEquals(listOf(Phase.READY, listOf(heart)), listOf(v.phase, v.plan!!.runes))
+                Tap.End
+            })
+            assertEquals("the same picture, two times", listOf("new", "f1", "f1"), pictures())
+        }
+    }
+
+    @Test
+    fun `the path after a Use says so, for the longer rest of the key Go - and no other path does`() {
+        script("session/start" to START, "plan" to path(), "plan" to counted(listOf(heart)), "plan" to counted(listOf(heart), id = "p3"), "plan" to counted(emptyList(), id = "p4"), "session/stop" to "{}") {
+            run(start, plan, open, pick(at31), type('h'), use, open, back, replan, open, { Tap.Clear }, use)
+            assertEquals("Plan, Use, Back from the pane, Re-plan, Use with an empty pane", listOf(false, true, false, false, true), views.filter { it.phase == Phase.READY }.map { it.used })
+            assertTrue(views.none { it.used && it.phase != Phase.READY })
+        }
+    }
+
     // ---- the proposals
 
     @Test
@@ -568,6 +634,14 @@ class BoardTurnsTest {
             })
             assertEquals("two plans went out while the proposals were there, and none had them", listOf("-", "-", "0,0w 3,1h 5,4d!"), sets())
         }
+        // his last set was not counted (the picture was gone), and the PC remembers another colour for the same cell: his own word is the one that is proposed
+        val wood = HandBoard.refused("unknown_rune", HandBoard.UNKNOWN, listOf("3,1"), HandBoard.reading("f2", known = listOf(HandBoard.cell("3,1", 'g', null))))
+        script("session/start" to START, "plan" to REFUSED, "plan" to HandBoard.refused("frame_gone", "x", reading = null, again = "new_plan"), "plan" to wood, "session/stop" to "{}") {
+            run(start, plan, open, type('h'), use, plan, open, { v ->
+                assertEquals(listOf(at31, emptyList<SetCell>(), listOf(heart)), v.shown())
+                Tap.End
+            })
+        }
         // Remove and Clear take a proposal away; then Use sends no rune
         script("session/start" to START, "plan" to refused, "plan" to refused, "session/stop" to "{}") {
             run(start, plan, open, { BoardTap.Remove }, { v ->
@@ -593,12 +667,24 @@ class BoardTurnsTest {
         gone(taps = emptyList(), kept = true, name = "the same board: his rune is proposed")
         gone(taps = emptyList(), kept = true, name = "a picture on which the PC reads that rune now, and another one not: the same board", rows = listOf("?fgldh", "fhwhll", "gdfwhl", "wwgfdl", "hldgfw"))
         gone(taps = emptyList(), kept = false, name = "one rune is another one: a hand has played, and the app does not see that", rows = listOf("wfgldh", "fhw?ll", "gdfwhl", "wwgfdl", "hldgff"))
+        gone(
+            taps = emptyList(), kept = false, name = "the PC reads another colour on the rune that he set and that it could not read then: the hand has moved just this rune (review 162, L3)",
+            rows = listOf("wfgldh", "fhwwll", "gdfwhl", "wwgfdl", "hldgfw"),
+        )
         gone("session/wave" to step(wave = 2), taps = listOf({ _ -> Tap.Wave(WaveStep(next = true)) }, yes), kept = false, name = "the next wave")
         gone("session/start" to START, taps = listOf(start), kept = false, name = "a new session")
         gone(
             "plan" to path(), "ticket" to TICKET, "confirm" to GO_ON, "result" to same(), "plan" to HandBoard.refused("no_plan", "x", reading = HandBoard.reading("f4")), taps = listOf(plan, go), kept = false,
             name = "a move, also one without a rune of the owner",
         )
+        // he corrects a rune that the PC reads: the PC reads the same as before, and that says nothing against his word
+        val fire = SetCell(Cell(0, 0), 'f', true)
+        script("session/start" to START, "plan" to REFUSED, "plan" to HandBoard.refused("no_plan", "x", reading = HandBoard.reading(cells = wire(listOf(fire)))), "plan" to HandBoard.refused("unknown_rune", HandBoard.UNKNOWN, listOf("3,1"), HandBoard.reading("f8")), "session/stop" to "{}") {
+            run(start, plan, open, pick(fire.cell), type('f'), use, plan, open, { v ->
+                assertEquals(listOf(at31, emptyList<SetCell>(), listOf(fire)), v.shown())
+                Tap.End
+            })
+        }
         // a move that was NOT played leaves the board as it was, and the runes with it
         gone(
             "plan" to path(), "ticket" to TICKET, "confirm" to GO_ON, "result" to recorded("not_sent")[4].answer, taps = listOf(plan, go), kept = true, name = "nothing was played", sent = false,
@@ -632,6 +718,50 @@ class BoardTurnsTest {
                 assertEquals("a new reading, and no proposal", listOf(at31, emptyList<SetCell>(), emptyList<SetCell>()), v.shown())
                 Tap.End
             })
+        }
+    }
+
+    @Test
+    fun `the key Board after a fold, after the read of the arena, after an older refusal, and when the PC gives its list again without the word board`() {
+        // Review 162, L2: four changes of the code that no test saw
+        script("session/start" to START, "plan" to REFUSED, "session/stop" to "{}") {
+            run(start, plan, { Tap.Fold }, { v ->
+                assertEquals("folded: only the handle", listOf(true, false), listOf(v.folded, v.takes(Button.BOARD)))
+                Tap.Unfold
+            }, { v ->
+                assertEquals("the unfold brings the key back with its reading", listOf(false, true, "f1"), listOf(v.folded, v.takes(Button.BOARD), v.board?.reading?.frame))
+                Tap.End
+            })
+        }
+        script("session/start" to START, "plan" to HandBoard.refused("read_defender", "New enemy: read its text, close the dialog, then confirm the read."), "session/wave" to step(), "session/stop" to "{}") {
+            run(start, plan, { v ->
+                assertEquals("the refusal has a reading of this picture", listOf("unlisted", true), listOf(v.read?.defender, v.takes(Button.BOARD)))
+                Tap.Enemy
+            }, yes, { v ->
+                assertEquals("the service has no picture of before the read: no pane for it", listOf(Phase.IDLE, null, false), listOf(v.phase, v.board!!.reading, v.takes(Button.BOARD)))
+                Tap.End
+            })
+        }
+        val rows = listOf("wfgldh", "fhw?ll", "gdfwhl", "wwgfdl", "hldgf?")
+        val older = HandBoard.refused("unknown_rune", HandBoard.UNKNOWN, listOf("5,4"), HandBoard.reading(rows = rows))
+        script("session/start" to START, "plan" to older, "plan" to HandBoard.refused("no_plan", "No path meets the rules of this wave.", reading = HandBoard.reading("f2", rows)), "session/stop" to "{}") {
+            run(start, plan, plan, open, { v ->
+                assertEquals("the last refusal names no cell: the first unknown rune, and not the cell of the refusal before", at31, v.pane!!.selected)
+                Tap.End
+            })
+        }
+        for (boards in listOf(true, false)) { // the PC service was started again: its list is another one now, and it has the word, or it has it no more
+            var asks = 0
+            val get = { name: String -> if (name == "health") asks++; (if ((asks < 2) == boards) HandBoard.get() else FakeService.listing(ByHand.LIST))(name) }
+            script("session/start" to START, "session/rules" to ByHand.refused("options_changed", ByHand.CHANGED), "session/stop" to "{}", get = get) {
+                run(start, { v ->
+                    assertEquals(boards, v.board != null)
+                    Tap.Rules
+                }, { v -> Tap.Use(v.panel!!.flags()) }, { Tap.Rules }, { v ->
+                    assertEquals("the panel with the new list, and the key as the new list says", listOf(Phase.RULES, !boards), listOf(v.phase, v.board != null))
+                    Tap.End
+                })
+            }
         }
     }
 

@@ -45,7 +45,7 @@
  *                                                # (no skyfall; a cascade of the plan's own runes counts). TOTAL_COMBOS_RESULT re-derives it from the original board and the route.
  *                                                # With --first-combos 6 as well: 6 in the first batch and no combo after it. A count the colour counts rule out (at most
  *                                                # sum of floor(runes of a colour / 3)) is refused at once: ABORT=total-combos-infeasible. --total-combos max: as before.
- *                                                # --first-combos N (exact) that the ladder misses is searched again by the same wide rungs.
+ *                                                # --first-combos N (exact) that the ladder misses is searched again by the same wide rungs. So is N+ with --2-match (issue #151).
  *   node phone/autospin.js --first-attr-combos 6 # EXACTLY 6 first-wave ATTRIBUTE combos
  *                                                # (首消N屬: non-Heart groups; repeats of one
  *                                                # attribute count; Heart groups allowed but
@@ -4359,7 +4359,8 @@ async function mainSolve() {
           // appear at 6000 to 20000). A total floor also steers the beam toward N combos in the FIRST batch (steerFirstCombos: many groups at once is the way to a high total; the total
           // target alone steers worse). The time cap of the ladder (8 s) is not enough for the wide rungs: without an explicit --search-ms they get WIDE_EXTRA_MS more (an explicit
           // --search-ms N is the whole wall time and is kept). The work budget (--search-states) is shared with the ladder.
-          const wideApplies = !found && minFirstRunes === 0 && !haveSearchApplies && (minTotalArg > 0 || (exactMode && minFirstArg > 0));
+          // Issue #151: also for "at least N" in the first batch when a type clears in twos there: ten combos and more are asked then, and "exactly 10" was found where "at least 10" ended without a path.
+          const wideApplies = !found && minFirstRunes === 0 && !haveSearchApplies && (minTotalArg > 0 || ((exactMode || firstTwos !== null) && minFirstArg > 0));
           let wideRan = 0;
           if (wideApplies) {
             const wideDeadline = searchMs > 0 ? (searchMsRaw === null ? t0 + searchMs + WIDE_EXTRA_MS : deadline) : Infinity;

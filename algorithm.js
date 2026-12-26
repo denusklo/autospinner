@@ -4217,6 +4217,17 @@ function computeMaxTotalCombosBound(board, options = {}) {
   return {bound: perColour.reduce((n, c) => n + c, 0), counts, perColour};
 }
 
+/** Has plan A of --first-combos=max more combos in the first batch than plan B, and does it keep the hard demands of the wave when B does? (A search returns a plan that breaks one only when it finds no other.) */
+function betterFirstBatch(board, options, a, b) {
+  const total = t => board.grid.flat().filter(v => v >= 0 && v !== FROZEN && baseType(v) === t).length, rule = BoardSimulator.shieldRule;
+  const holds = s => {
+    const sim = BoardSimulator.resolve(s.board, options);
+    return (options.clearTypes ?? []).every(t => sim.firstClearedByType[t] >= total(t)) && firstWaveNoOk(sim, options.firstWaveNoTypes) && firstWaveHaveOk(sim, options.firstWaveHaveTypes)
+      && keepOk(sim, options.keepTypes ?? BoardSimulator.keepTypes) && (rule?.mode !== 'clear_all' || sim.shieldFirstOk);
+  };
+  return a.firstCombos > b.firstCombos && (holds(a) || !holds(b));
+}
+
 function solveMaxFirstCombos(board, options = {}) {
   const sealedColumns = options.sealedColumns ?? [];
   const flags = options.flags ?? null;
@@ -4239,12 +4250,19 @@ function solveMaxFirstCombos(board, options = {}) {
   const wantGroupSize = options.wantGroupSize ?? 0;
   const bound = computeMaxFirstCombosBound(board, options);
 
-  const dora = new DoraSolver(board, {
+  const aimAt = combos => new DoraSolver(board, {
     beamWidth: options.beamWidth ?? 200, maxPath: options.maxPath ?? 30,
-    sealedColumns, flags, minFirstCombos: bound, minFirstAttrCombos, exactFirstAttrCombos,
+    sealedColumns, flags, minFirstCombos: combos, minFirstAttrCombos, exactFirstAttrCombos,
     priorityCells: options.priorityCells ?? [], startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, convertType, convertCount, wantGroupType, wantGroupSize,
   }).solve();
+  const dora = aimAt(bound);
   let best = dora, achieved = dora.firstCombos;
+  // Issue #151: with 2消 the limit counts by two, and a search that aims at a number out of its reach can end below the one that aims at the limit by threes. So that one runs too, and the better plan stays.
+  const threes = computeMaxFirstCombosBound(board, {...options, twoMatch: null});
+  if (threes < bound && achieved < bound) {
+    const second = aimAt(threes);
+    if (betterFirstBatch(board, options, second, best)) { best = second; achieved = second.firstCombos; }
+  }
 
   for (let n = bound; n > achieved; n--) {
     const res = new TargetPlanner(board, {
@@ -4667,5 +4685,5 @@ class ExactRunesSearch {
 
 // Export for use in content script
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, computeMaxTotalCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, keepOk, playFalls, fallSign, keptLines, planWorth, wishedOf, applyDragSwap};
+  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, betterFirstBatch, computeMaxTotalCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, keepOk, playFalls, fallSign, keptLines, planWorth, wishedOf, applyDragSwap};
 }

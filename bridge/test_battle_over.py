@@ -146,11 +146,33 @@ class TheEnd(Moves):
         stepped = self.app.post('session/wave', dict(step='next'))
         self.assertEqual((stepped['wave'], stepped['flags'], stepped['rules_now']), (2, {}, dict(line='plain', open=False)), stepped)
         self.assertIsNone(self.session.need_step)
-        # the user says that the battle goes on (a reading that was wrong): the rules stay, and they are to check
-        plan = self.moved(flags=RULE)
-        type(self).screen = dict(victory=True)
-        self.over(self.after(plan, dark(), 7) and self.after(plan, dark(2)))
-        self.assertEqual(self.app.post('session/wave', dict(step='same'))['rules_now'], dict(line='total 5+', open=True))
+
+    def test_the_word_still_this_wave_does_not_open_the_way(self):
+        """Review 157, M1: a step `same` made the service forget the end. The owner says it with Auto and Yes (as on 2026-12-26, 13:30:43), and Auto then played in the next battle: with no rule or with
+        `total most` nothing else held it. Also after an answer that was lost: then the client does not know that the battle is over."""
+        for mode in MODES:
+            for flags in ({}, {'--total-combos': 'max'}, {'--move-time-ms': '4000'}, RULE):
+                with self.subTest((mode, flags)):
+                    plan = self.moved(mode, flags)
+                    type(self).screen = dict(victory=True)
+                    self.after(plan, dark(), 7)
+                    self.over(self.after(plan, dark(2)), mode)
+                    self.assertEqual(self.app.result(plan, dark(3))['refused']['code'], 'plan_gone')   # what a client gets that lost the answer
+                    type(self).screen = {}
+                    for body in (dict(step='same'), dict(step='same', mode='auto-wave', icon_read='unknown'), dict(step='same', flags=RULE)):
+                        said = self.app.post('session/wave', body)
+                        self.assertEqual((said.get('refused') or {}).get('code'), 'battle_over', said)
+                        self.assertEqual((said['refused']['phone'], self.asked, self.session.wave, self.session.flags), (phone_texts.LATER['battle_over'], 'battle_over', 1, flags), said)
+                        self.assertNotIn('plan', self.app.plan(frame(other(), bars='one_a100', art=200)))
+                    self.assertEqual(self.app.post('session/wave', dict(step='next', mode='auto-wave', icon_read='unknown'))['rules_now'], dict(line='plain', open=False))
+                    self.assertIsNone(self.asked)
+
+    def test_in_the_arena_the_read_of_the_next_defender_leads_on(self):
+        self.app.start(arena=True)
+        self.session.need_step = core.Why('battle_over', 'the battle is over')
+        self.assertEqual(self.app.post('session/wave', dict(step='same'))['refused']['code'], 'battle_over')
+        self.assertIn('read', self.app.read(raw(filled(80, arena=True))))
+        self.assertIsNone(self.asked)
 
     def test_the_last_picture_with_a_board_is_read_first(self):
         """The banner of a stage is the last picture with a board (022b of the recorded session; its board is not dark). A reading takes longer than the time between two pictures, so the newest one

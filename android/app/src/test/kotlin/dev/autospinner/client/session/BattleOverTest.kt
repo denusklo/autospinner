@@ -151,6 +151,24 @@ class BattleOverTest {
         }
     }
 
+    @Test
+    fun `still this wave after the end of a battle - the service refuses that step, and the app ends in the same state, with no plan and no touch more`() {
+        // Review 157, M1: the service knows the end, and the app does not, because an answer was lost. Before, the step was taken, and Auto played in the next battle.
+        val over = "W1 | The battle is over. New battle: tap Strategy or Next wave."
+        val gone = ByHand.refused("plan_gone", "This plan is not open any more. Plan again.", line = "never: Fire", open = true)
+        // the judgement of the last move was lost, and the service has it no more: each of the three keys asks "Still wave 1?", and Yes is that step
+        for (tap in listOf(plan, auto, strategy)) {
+            val rig = script("session/start" to START, ruledFire(), "plan" to path("never: Fire"), "ticket" to TICKET, "confirm" to GO_ON, "result" to "!", "result" to gone, "session/wave" to ENDED, "session/stop" to "{}") {
+                run(start, *setFire, plan, go, tap, yes, tap, yes)
+            }
+            assertEquals(listOf(Phase.OVER, null, false, 1, over), rig.last.let { listOf(it.phase, it.rules, it.auto, rig.plays.size, rig.bar(it).status) })
+            assertEquals("the word of the user, one time", listOf("same"), rig.sent("session/wave").map { it["step"] })
+        }
+        // the refusal of the plan was lost: the app knows the wave, so the tap on Auto is that step at once
+        val rig = script("session/start" to START, ruledFire(), "plan" to "!", "session/wave" to ENDED, "session/stop" to "{}") { run(start, *setFire, plan, auto) }
+        assertEquals(listOf(Phase.OVER, null, false, 0, over), rig.last.let { listOf(it.phase, it.rules, it.auto, rig.plays.size, rig.bar(it).status) })
+    }
+
     // ---- 2. a new battle starts with no rule
 
     @Test

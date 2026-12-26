@@ -453,6 +453,10 @@ class Bridge:
         icon = body.get('icon_read')
         if icon is not None and (not isinstance(icon, str) or len(icon) > 80):
             raise BadRequest('icon_read: the label of the enemy icon that a plan answer named')
+        if step == 'same' and not frames and s.need_step and s.need_step.code == 'battle_over':
+            # Review 157, M1: `still this wave` made the service forget the end, and Auto played on in the next battle, with `total most` of the old one: a client whose answer with the end was lost, and
+            # the app of before work order 157, whose Auto and Yes send this step. Only `next` leads on. In the arena the read of the next defender does too: it is a look at the enemy of now.
+            raise self._ended(s)
         sign = s.rules_sign   # work order 154: a step says nothing about the rules unless it names them (below)
         mode, flags, name = self._wave_rules(body, s)
         named_now = body.get('defender') is not None
@@ -833,7 +837,7 @@ class Bridge:
 
     @staticmethod
     def _ended(s):
-        """The refusal of every plan after the end of a battle, in both modes, until the wave step (work order 157)."""
+        """The refusal of every plan after the end of a battle, in both modes, until the wave step `next`, and of a step `same` (`wave`; work order 157)."""
         return Refusal('battle_over', f'{s.need_step}. Make the wave step `next` when the board of the next battle is there: that wave starts with no rule', cells=[])
 
     def _still(self, s, before, frame, now):

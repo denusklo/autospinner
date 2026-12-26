@@ -218,6 +218,7 @@ Two readings were possible in UNSURE (Use makes the step, or the question comes 
 | the end of a battle is one state in both modes; each tap that plans or plays is dropped; a fold keeps it; nothing is sent | E `the battle is over - one clear state ...`; T `the taps that count in each phase` |
 | the end comes before the wave, before a Stop and before a touch that is not sure | E `the end of the battle comes before the wave - ...` |
 | a plan that is refused with `battle_over` | E `a plan that the service refuses because the battle is over - ...` |
+| the end stays also when its answer was lost: "still this wave" does not open the way | E `still this wave after the end of a battle - ...` |
 | a new battle: the step has no flags, the line says `plain`, and the bar says one time what was cleared | E `a new battle starts with no rule - ...`, `the end of a battle with the real service - ...` (the recorded conversation `battle_over`) |
 | the next wave says what it cleared; a wave without a rule says one time where the strategy is; without a list nothing is said | E `no rule goes away in silence - ...` |
 | the panel for the next wave: no mark, Back sends nothing, Use sends one step and then one set | E `Strategy after the end of a battle and after a wave change - ...`; S `from the end of a battle to the strategy of the next one through the whole app - ...` |
@@ -355,6 +356,7 @@ The design is `DESIGN-OPTIONS-20261225.md` (sections 3.2, 3.4, 4 and 5), with th
 | WATCHING | the wave is unknown, the board never settled | UNSURE | `an unknown result closes the wave - ...`, `auto stops - an HP bar that ended, ...` |
 | WATCHING | the battle is over (`battle_over: true`), whatever the answer says about the wave, and also after a Stop | OVER, auto off; the rules of that battle are off the bar | E `the battle is over - one clear state ...`, `the end of the battle comes before the wave - ...`, `the end of a battle with the real service - ...`; T `each result of a move in auto - ...` |
 | PLANNING | the refusal `battle_over`: the text of the last move was read beside this plan | OVER, no plan | E `a plan that the service refuses because the battle is over - ...` |
+| STEPPING | the step `same` (Yes after Plan, Auto or Rules, or the tap on Auto) is refused with `battle_over`: the service knows the end, and its answer was lost (review 157, M1) | OVER; no plan, no panel, auto off | E `still this wave after the end of a battle - ...` |
 | PLANNING | the refusal `hp_bar_ended` or `wave_unsure` | UNSURE: only a wave step opens the way, and nobody knows which one | R `a plan that is refused with a code that the app does not know - ...` |
 | OVER | Wave | ASKING "New battle: wave N+1?"; Yes: STEPPING, then IDLE in preview with the line `plain` and one time what was cleared; No, Stop: OVER | E `a new battle starts with no rule - ...` |
 | OVER | Plan, Go, Re-plan, Auto, Enemy read, a Wave tap for this wave | nothing: the tap is dropped | E `the battle is over - one clear state ...` |

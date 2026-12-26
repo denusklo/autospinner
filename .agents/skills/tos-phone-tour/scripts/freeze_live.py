@@ -756,7 +756,10 @@ def plan(board, start, run, solver, blocked=(), exact=None, timeout=60, defer=Fa
         cmd += ['--first-combos', str(exact)]
     env = dict(os.environ, ANDROID_SERIAL='none-offline-plan', TOS_SERIAL='none-offline-plan')
     try:
-        res = sp.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        # Work order 134 (issue #85): the solver writes UTF-8. `text=True` alone decoded its log with the locale of the machine (cp1252 on the
+        # development machine: the dash of `BOARD — DETECTED` became three other characters, and a byte that cp1252 does not know would end
+        # the tool with UnicodeDecodeError; UTF-8 on macOS): the same log gave another text on another machine.
+        res = sp.run(cmd, capture_output=True, encoding='utf-8', errors='replace', timeout=timeout, env=env)
     except sp.TimeoutExpired:
         return None  # no plan in time: no route
     text = res.stdout or ''

@@ -34,14 +34,15 @@ REPO = Path(__file__).resolve().parents[4]
 _digests = {}   # (path, mtime_ns, size) -> sha256 of the file; a changed file is read again
 
 
-TEXT_SUFFIXES = ('.js', '.py', '.json', '.txt', '.csv', '.sh', '.md')
-
-
 def content_bytes(path):
     """The bytes that count for a key. Work order 60: line ends of a text file do not count (Git on Windows checks files out with
-    CRLF in one folder and LF in another, and a key must be the same in the main folder and in every builder worktree)."""
+    CRLF in one folder and LF in another, and a key must be the same in the main folder and in every builder worktree).
+    Work order 134 (issue #85): text is decided by the CONTENT (no NUL byte), the same rule as phone/autospin-cache.js, not by a list of
+    suffixes: a `.board` file was hashed with its CRLF here (core.autocrlf is true on the development machine) and with LF on macOS.
+    Why the hash and not `.gitattributes`: an attribute changes a file only at its next checkout (an old folder keeps its line ends), and
+    it does not reach a file that a test writes; the rule in the hash holds for every file and every folder, so it cannot drift."""
     data = Path(path).read_bytes()
-    return data.replace(b'\r\n', b'\n') if Path(path).suffix.lower() in TEXT_SUFFIXES else data
+    return data if b'\0' in data else data.replace(b'\r\n', b'\n')
 
 
 def file_digest(path):

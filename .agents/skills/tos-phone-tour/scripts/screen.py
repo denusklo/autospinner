@@ -15,6 +15,7 @@ import numpy as np
 from ocr import RapidOCR, corrected, normalize
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
 import layout  # board geometry, HUD regions and anchors of the game version in layouts/CURRENT
+import native_frame  # work order 134: the enlarged half-size frame has the same pixels on every machine
 
 WARN = ('稀有', '潛力', '魔法石', '購買', '確定購買', '背包已滿', '背包上限已滿', '空間不足', '失敗', '撤退', '放棄')
 BUTTONS = ('確定', '取消', '返回選單', '戰鬥準備', '隊伍資訊', '關卡資訊', '初階', '中階', '高階', '詳情', '分解', '挑戰競技場')
@@ -151,7 +152,7 @@ def inspect(frame, reader):
     if abs(w / h - 1080 / 2340) > .002:
         raise ValueError('Expected an uncropped portrait screenshot (1080:2340).')
     if (w, h) != (1080, 2340):
-        frame = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_CUBIC)
+        frame = native_frame.to_native(frame)   # work order 134: a 540x1170 frame gets the reference pixels; other sizes as before
     full = rows(reader, frame)
     split = time.perf_counter()
     regions = [rows(reader, frame[y:Y, x:X], x, y) for x, y, X, Y in CROPS.values()]

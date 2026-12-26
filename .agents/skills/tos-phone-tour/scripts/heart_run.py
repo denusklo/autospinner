@@ -207,7 +207,7 @@ def read_gauge(frame, reader):
     """The 悸動 number of a battle frame (540x1170 or 1080x2340 BGR), or None. OCR of the box under the enemy; one reading of 1 to 3 digits at score .80 or more."""
     import cv2
     import screen
-    full = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_CUBIC) if frame.shape[:2] != (2340, 1080) else frame
+    full = screen.native_frame.to_native(frame) if frame.shape[:2] != (2340, 1080) else frame   # work order 134
     x0, y0, x1, y1 = GAUGE_BOX
     found = [t.replace(' ', '') for t, score, _, _ in screen.rows(reader, full[y0:y1, x0:x1], x0, y0) if score >= .80 and re.fullmatch(r'[0-9]{1,3}', t.replace(' ', ''))]
     if len(set(found)) != 1:

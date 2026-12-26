@@ -26,6 +26,7 @@ import touch_profile
 
 PHONE = HERE.parents[3] / 'phone'   # `--phone DIR` runs another copy of phone/ (a snapshot, so that the code can change during a long run)
 LETTERS = 'wfgldh'
+LIVE_SPLIT = 15              # the split that spin.sh and turn.py run with: the default of autospin.js (phone/parallel.js DEFAULT_SPLIT, work order 134; before: cores - 1)
 WORKERS = 8                  # beam shards: a state count depends on it (replay_session says the same); 8 is the same on every machine
 STATES = 4000000             # autospin.js DEFAULT_SEARCH_STATES; no wall-clock cap (--search-ms=0)
 LIMITS = {'fast-hold': touch_profile.FAST_HOLD, 'conservative': touch_profile.CONSERVATIVE}
@@ -237,8 +238,8 @@ def bench_board(board, targets, limits, workers=WORKERS, states=STATES, out=None
                                  first=None, combos=None, moves=None, states=None, ms=None, seconds=0, reason='a lower floor was not found under this limit',
                                  path=None, problems=[], policy=[]))
                 continue
-            capped = target == 'autocap'   # the real default of the tool: 8 s wall cap, cores - 1 workers. NOT repeatable (it depends on the machine and its load)
-            result = run_solver(board, flags, limit, max(1, (os.cpu_count() or 2) - 1) if capped else workers, states, search_ms=CAP_MS if capped else 0)
+            capped = target == 'autocap'   # the real default of the tool: 8 s wall cap, 15 shards. NOT repeatable (the time cap depends on the machine and its load)
+            result = run_solver(board, flags, limit, LIVE_SPLIT if capped else workers, states, search_ms=CAP_MS if capped else 0)
             if target in FLOORS and result['status'] != 'found':
                 missed.add(limit_name)
             problems = check_result(board, flags, result, None)   # `max` against the live first batch is a finding (report table 4), not a broken constraint
@@ -454,7 +455,7 @@ def report(boards, rows, puzzles=(), skipped=None, limits=None):
     lines.append('')
     lines.append(f'{named} of {len(allids)} boards have a plan with at least one more first-batch combo, or two more total combos, than the live run.')
     lines.append('')
-    for tname, label in (('auto', 'work budget only, no time cap (repeatable)'), ('autocap', 'with the 8 s wall cap and cores - 1 workers, as spin.sh and turn.py run it (machine dependent)')):
+    for tname, label in (('auto', 'work budget only, no time cap (repeatable)'), ('autocap', 'with the 8 s wall cap and 15 workers, as spin.sh and turn.py run it (machine dependent)')):
         autos = [r for r in rows if r['target'] == tname]
         if autos:
             lines += ['### 7. The combo policy (`--combo-policy=auto`, no explicit target) against the live plan: ' + label, '',

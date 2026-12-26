@@ -14,8 +14,10 @@
 //  a  冰炎印記 等: 「每回合所有<colour>符石 ⇒ 添加…印記」「每消除 1 粒…印記符石 ⇒ 敵人減少 1 層…之氣」: every rune of the paired colour is marked each
 //     turn, so the marked runes of a turn are the runes of that colour and the target is the count of that colour in the FIRST batch (寒: only first-batch runes can be cleared).
 //
-// Search: a deterministic beam. Work is counted in generated states (opts.states), never in time. A solution is only returned after an
+// Search: a deterministic beam. Work is counted in generated states (opts.states). A time limit (opts.late, only --l-groups has one) can only cut. A solution is only returned after an
 // exact replay of the route (verify*), so a heuristic cannot return a plan that misses its target.
+// Work order 163, points 9 and 9b (the first L shield on the phone, 2026-12-26: a move with 3 combos did 107 million damage, a move with 5 or 6 did 37 to 65 billion): moreCombos is a second phase after
+// planShapes. The first route with the groups stays; then a quick beam looks for more combos in the first batch beside the groups. Each of its plans has the groups that were asked for.
 const { Board, BoardSimulator } = require('../algorithm.js');
 
 const WIDTH = 6, HEIGHT = 5, SIZE = 30;
@@ -176,7 +178,7 @@ function configurations(types, rots, count, colourFilter, limit) {
 
 function targetKey(flat, pos) { return String.fromCharCode(...flat, 64 + pos); }
 
-// One beam search towards ONE configuration. Returns {path, states} or {path: null, states}.
+// One beam search towards ONE configuration. Returns {path, states} or {path: null, states}, with late: true when the time limit (o.late) cut it.
 function beamToConfiguration(types, config, o) {
   const perColour = new Map();
   config.placements.forEach((p, i) => perColour.set(config.colours[i], [...(perColour.get(config.colours[i]) ?? []), ...p.cells]));
@@ -192,6 +194,7 @@ function beamToConfiguration(types, config, o) {
   const seen = new Set();
   let used = 0;
   for (let move = 1; move <= o.maxMoves; move++) {
+    if (o.late()) return { path: null, states: used, late: true };
     const next = [];
     for (const s of states) {
       for (const n of NEIGHBORS[s.pos]) {
@@ -215,10 +218,10 @@ function beamToConfiguration(types, config, o) {
   return { path: null, states: used };
 }
 
-// planShapes(types, {shape: 'L'|'square3'|'square4', count, colour: 0..5|null, maxMoves, beam, states, configs})
-// -> {path, hits, groups, states, config} or {path: null, why, states}. `hits` are the matching first-batch groups of the replayed route.
+// planShapes(types, {shape: 'L'|'square3'|'square4', count, colour: 0..5|null, maxMoves, beam, states, configs, late})
+// -> {path, hits, groups, states, config} or {path: null, why, states, late}. `hits` are the matching first-batch groups of the replayed route. late(): the time limit is reached (it can only cut).
 function planShapes(types, opt) {
-  const o = { count: 1, colour: null, maxMoves: 30, beam: 300, states: 600000, configs: 60, ...opt };
+  const o = { count: 1, colour: null, maxMoves: 30, beam: 300, states: 600000, configs: 60, late: () => false, ...opt };
   if (!(o.shape in SHAPES)) throw Error('unknown shape ' + o.shape);
   const rots = SHAPES[o.shape];
   const counts = colourCounts(types);
@@ -233,19 +236,175 @@ function planShapes(types, opt) {
   // one configuration gets what a beam needs to reach the full route length (beam x 3 children x moves); more configurations are tried as far as the budget goes
   const share = Math.min(o.states, Math.max(1000, o.beam * 3 * o.maxMoves));
   const accept = flat => shapeGroups(flat, o.shape, o.colour).hits.length >= o.count;
-  let best = null;
+  let best = null, late = false;
   for (const [i, config] of configs.entries()) {
     const limit = best ? best.path.length - 2 : o.maxMoves;
     if (limit < 1) break;
-    const found = beamToConfiguration(types, config, { maxMoves: limit, beam: o.beam, states: Math.min(share, o.states - total), accept });
+    const found = beamToConfiguration(types, config, { maxMoves: limit, beam: o.beam, states: Math.min(share, o.states - total), accept, late: o.late });
     total += found.states;
     if (found.path) { best = { path: found.path, config: i }; break; }   // the first configuration in rank order that gives an exact route
+    if (found.late) { late = true; break; }
     if (total >= o.states) break;
   }
-  if (!best) return { path: null, why: `no exact route within ${o.maxMoves} moves and ${o.states} states (${configs.length} configurations tried; NOT a proof)`, states: total };
+  if (!best) return { path: null, why: `no exact route within ${o.maxMoves} moves and ${late ? total : o.states} states (${late ? 'the time limit cut the search' : `${configs.length} configurations tried`}; NOT a proof)`, states: total, late };
   const flat = replay(types, best.path);
   const { hits, groups } = shapeGroups(flat, o.shape, o.colour);
   return { path: best.path, hits, groups, states: total, config: best.config, after: flat };
+}
+
+// ---------------------------------------------------------------------------------------------------------------- more combos beside the groups
+// The beam of the second phase. It does what beamToConfiguration does (the same children, the same order, the same key: board and finger), with two differences: the score has COMBO_POINTS for each combo on
+// the board, and it does not end at the first route: it keeps the best plan on its way (the most first-batch combos, then the fewest moves). It is quick because a swap changes two colours only: a child
+// takes the bit masks, the cost and the combo count of the other colours from its parent. test-mech.js compares it with a plain version of itself.
+// 30 points for a combo (one step of a rune is 10): measured on 10 boards of the first L shield and 19 random ones with 12 million states, mean of the first-batch combos: 4 points 5.55, 8: 5.69, 14: 6.00,
+// 30: 6.21, 50: 6.28, 80: 5.93. Not 50: 5 combos come later (3 million states: 27 boards, with 30 points all 29) and the routes are longer.
+const COMBO_POINTS = 30;
+const RINGS = DIST.map(row => Array.from({ length: WIDTH + HEIGHT - 1 }, (_, d) => row.reduce((bits, far, i) => (far === d ? bits | (1 << i) : bits), 0)));   // RINGS[cell][d]: the cells at distance d
+const bitsWhere = test => NEIGHBORS.reduce((bits, _, i) => (test(i % WIDTH) ? bits | (1 << i) : bits), 0);
+const NOT_FIRST_COLUMN = bitsWhere(x => x > 0), NOT_LAST_COLUMN = bitsWhere(x => x + 1 < WIDTH), ROW_STARTS = bitsWhere(x => x + 2 < WIDTH);
+function combosOf(bits) {   // the combo groups of one colour (BITS: its cells)
+  const row = bits & (bits >> 1) & (bits >> 2) & ROW_STARTS, column = bits & (bits >> WIDTH) & (bits >> 2 * WIDTH);
+  let left = row | (row << 1) | (row << 2) | column | (column << WIDTH) | (column << 2 * WIDTH), count = 0;
+  while (left) {
+    let grown = left & -left, group = 0;
+    while (grown !== group) { group = grown; grown |= (((group & NOT_LAST_COLUMN) << 1) | ((group & NOT_FIRST_COLUMN) >> 1) | (group << WIDTH) | (group >> WIDTH)) & left; }
+    left &= ~group;
+    count++;
+  }
+  return count;
+}
+const countBits = v => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; };
+const HASH = (() => { let s = 163; return Array.from({ length: 2 }, () => Int32Array.from({ length: SIZE * 7 }, () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return s; })); })();   // [cell * 7 + colour], colour 6 = the finger
+
+/**
+ * One beam towards one configuration. O: {beam, moves, first, length: the combos and the moves of the plan that must be beaten, most: no plan of this configuration has more combos,
+ * proven(path): are the groups there?, late(): the time limit is reached}. Returns {path: [index, ...] or null, first, states, late}. The answer depends on the input alone (but for late).
+ */
+function beamBeside(types, config, o) {
+  const cellsOf = new Map();
+  config.placements.forEach((p, i) => cellsOf.set(config.colours[i], [...(cellsOf.get(config.colours[i]) ?? []), ...p.cells]));
+  const mask = cells => cells.reduce((bits, i) => bits | (1 << i), 0), colours = [...cellsOf.keys()], S = colours.length, slot = [0, 1, 2, 3, 4, 5].map(c => colours.indexOf(c));
+  const targets = colours.map(c => cellsOf.get(c).sort((a, b) => a - b)), wanted = targets.map(mask), around = targets.map((cells, k) => mask(cells.flatMap(i => NEIGHBORS[i])) & ~wanted[k]);
+  const costOf = (k, have) => {   // as assignCost: the nearest rune for each target cell, 10 for each step; 6 for each rune of the colour beside the groups
+    let left = have, cost = 6 * countBits(have & around[k]);
+    for (const t of targets[k]) for (let d = 0, rings = RINGS[t]; ; d++) { const near = rings[d] & left; if (near) { left ^= near & -near; cost += 10 * d; break; } }
+    return cost;
+  };
+  const B = Math.max(o.beam, SIZE), C = B * 4, make = (n, Kind = Int32Array) => new Kind(n);
+  let now = { flat: make(B * SIZE, Uint8Array), bits: make(B * 6), cost: make(B * S), combos: make(B * 6, Uint8Array), a: make(B), b: make(B), at: make(B, Int8Array), before: make(B, Int8Array), node: make(B) };
+  let then = { flat: make(B * SIZE, Uint8Array), bits: make(B * 6), cost: make(B * S), combos: make(B * 6, Uint8Array), a: make(B), b: make(B), at: make(B, Int8Array), before: make(B, Int8Array), node: make(B) };
+  const child = { from: make(C), to: make(C, Int8Array), score: make(C), a: make(C), b: make(C), costH: make(C), costT: make(C), combosH: make(C, Uint8Array), combosT: make(C, Uint8Array) }, order = make(C);
+  const parentOf = make(B * (o.moves + 1)), cellOf = make(B * (o.moves + 1), Int8Array);   // the kept states of all moves: the route is read backwards from here
+  const buckets = make(4096), TOP = 10 * COMBO_POINTS;   // a score is at most TOP (10 combos) and at least -1500 (15 target cells x 90, 25 runes beside them x 6)
+  const slots = 1 << Math.ceil(Math.log2(B * 3 * o.moves * 2)), seenA = make(slots), seenB = make(slots), used = make(slots, Uint8Array);
+  let nodes = 0, count = SIZE, states = 0, best = null, first = o.first, length = o.length;
+  for (let p = 0; p < SIZE; p++) {
+    now.flat.set(types, p * SIZE);
+    types.forEach((t, i) => { now.bits[p * 6 + t] |= 1 << i; now.a[p] ^= HASH[0][i * 7 + t]; now.b[p] ^= HASH[1][i * 7 + t]; });
+    for (let c = 0; c < 6; c++) now.combos[p * 6 + c] = combosOf(now.bits[p * 6 + c]);
+    for (let k = 0; k < S; k++) now.cost[p * S + k] = costOf(k, now.bits[p * 6 + colours[k]]);
+    [now.at[p], now.before[p], now.node[p], parentOf[nodes], cellOf[nodes]] = [p, -1, nodes, -1, p];
+    nodes++;
+  }
+  const routeTo = (node, last) => { const path = [last]; for (let i = node; i >= 0; i = parentOf[i]) path.push(cellOf[i]); return path.reverse(); };
+  for (let move = 1; move <= o.moves && count > 0; move++) {
+    if (o.late()) return { path: best, first, states, late: true };
+    let made = 0;
+    for (let s = 0; s < count; s++) {
+      const p = now.at[s], held = now.flat[s * SIZE + p];
+      let score = 0;
+      for (let c = 0; c < 6; c++) score += COMBO_POINTS * now.combos[s * 6 + c];
+      for (let k = 0; k < S; k++) score -= now.cost[s * S + k];
+      for (const n of NEIGHBORS[p]) {
+        if (n === now.before[s]) continue;
+        states++;
+        const other = now.flat[s * SIZE + n], swap = (1 << p) | (1 << n), same = held === other;
+        let a = now.a[s], b = now.b[s];
+        if (!same) { a ^= HASH[0][p * 7 + held] ^ HASH[0][p * 7 + other] ^ HASH[0][n * 7 + held] ^ HASH[0][n * 7 + other]; b ^= HASH[1][p * 7 + held] ^ HASH[1][p * 7 + other] ^ HASH[1][n * 7 + held] ^ HASH[1][n * 7 + other]; }
+        const keyA = a ^ HASH[0][n * 7 + 6], keyB = b ^ HASH[1][n * 7 + 6];
+        let q = (keyA ^ (keyB >>> 7)) & (slots - 1);
+        while (used[q] && (seenA[q] !== keyA || seenB[q] !== keyB)) q = (q + 1) & (slots - 1);
+        if (used[q]) continue;
+        used[q] = 1; seenA[q] = keyA; seenB[q] = keyB;
+        const bitsH = now.bits[s * 6 + held] ^ (same ? 0 : swap), bitsT = now.bits[s * 6 + other] ^ (same ? 0 : swap), kH = slot[held], kT = slot[other];
+        const costH = kH < 0 ? 0 : same ? now.cost[s * S + kH] : costOf(kH, bitsH), costT = kT < 0 ? 0 : same ? now.cost[s * S + kT] : costOf(kT, bitsT);
+        const combosH = same ? now.combos[s * 6 + held] : combosOf(bitsH), combosT = same ? now.combos[s * 6 + other] : combosOf(bitsT);
+        let value = score;
+        if (!same) value += COMBO_POINTS * (combosH - now.combos[s * 6 + held] + combosT - now.combos[s * 6 + other]) - (kH < 0 ? 0 : costH - now.cost[s * S + kH]) - (kT < 0 ? 0 : costT - now.cost[s * S + kT]);
+        let stands = true;   // the runes of the configuration are in their cells
+        for (let k = 0; k < S && stands; k++) { const c = colours[k]; stands = ((c === held ? bitsH : c === other ? bitsT : now.bits[s * 6 + c]) & wanted[k]) === wanted[k]; }
+        if (stands) {
+          let combos = combosH + (same ? 0 : combosT);
+          for (let c = 0; c < 6; c++) if (c !== held && c !== other) combos += now.combos[s * 6 + c];
+          if (combos > first || (combos === first && move < length)) {
+            const path = routeTo(now.node[s], n);
+            if (o.proven(path)) { [best, first, length] = [path, combos, move]; if (combos >= o.most) return { path: best, first, states, late: false }; }
+          }
+        }
+        child.from[made] = s; child.to[made] = n; child.score[made] = value; child.a[made] = a; child.b[made] = b;
+        child.costH[made] = costH; child.costT[made] = costT; child.combosH[made] = combosH; child.combosT[made] = combosT;
+        made++;
+      }
+    }
+    if (move === o.moves) break;
+    // the best children first, equal ones in the order in which they were made (as the stable sort of beamToConfiguration)
+    buckets.fill(0);
+    for (let c = 0; c < made; c++) buckets[TOP - child.score[c]]++;
+    for (let v = 0, sum = 0; v < 4096; v++) { const n = buckets[v]; buckets[v] = sum; sum += n; }
+    for (let c = 0; c < made; c++) order[buckets[TOP - child.score[c]]++] = c;
+    count = Math.min(made, o.beam);
+    for (let r = 0; r < count; r++) {
+      const c = order[r], s = child.from[c], n = child.to[c], p = now.at[s], held = now.flat[s * SIZE + p], other = now.flat[s * SIZE + n];
+      for (let i = 0; i < SIZE; i++) then.flat[r * SIZE + i] = now.flat[s * SIZE + i];
+      for (let i = 0; i < 6; i++) { then.bits[r * 6 + i] = now.bits[s * 6 + i]; then.combos[r * 6 + i] = now.combos[s * 6 + i]; }
+      for (let k = 0; k < S; k++) then.cost[r * S + k] = now.cost[s * S + k];
+      if (held !== other) {
+        const swap = (1 << p) | (1 << n);
+        then.flat[r * SIZE + p] = other; then.flat[r * SIZE + n] = held;
+        then.bits[r * 6 + held] ^= swap; then.bits[r * 6 + other] ^= swap;
+        then.combos[r * 6 + held] = child.combosH[c]; then.combos[r * 6 + other] = child.combosT[c];
+        if (slot[held] >= 0) then.cost[r * S + slot[held]] = child.costH[c];
+        if (slot[other] >= 0) then.cost[r * S + slot[other]] = child.costT[c];
+      }
+      then.a[r] = child.a[c]; then.b[r] = child.b[c]; then.at[r] = n; then.before[r] = p; then.node[r] = nodes;
+      parentOf[nodes] = now.node[s]; cellOf[nodes] = n; nodes++;
+    }
+    [now, then] = [then, now];
+  }
+  return { path: best, first, states, late: false };
+}
+
+/**
+ * The second phase of --l-groups. FOUND: the plan of planShapes, or null when it found none. OPT: the options of planShapes, with STATES = the budget of this phase (a configuration that has begun ends),
+ * late() = the time limit is reached (it can only cut) and onPlan(plan, {beam, states}). Each rung is a beam and a route length; it tries the configurations in their rank order, but not those whose runes
+ * allow no more combos than the best plan has. Returns {best, states, over: 'states' | 'time' | null}: BEST is FOUND, or a plan {path, after, hits, groups} with at least COUNT groups that has more first-batch
+ * combos, or as many combos and fewer moves. (A group above COUNT, which the first route can have by chance, is not kept: the shield does not ask for it, and the combos decide the damage.)
+ */
+const MORE_RUNGS = [[100, 60], [300, 60], [300, 999], [1000, 60], [1000, 999]];
+function moreCombos(types, found, opt) {
+  const o = { count: 1, colour: null, maxMoves: 30, states: 12000000, configs: 60, rungs: MORE_RUNGS, late: () => false, onPlan: () => {}, ...opt };
+  if (o.late()) return { best: found, states: 0, over: 'time' };
+  const counts = colourCounts(types), size = SHAPES[o.shape][0].length, configs = configurations(types, SHAPES[o.shape], o.count, o.colour, o.configs);
+  // no first batch with the groups of a configuration has more combos: each other combo takes three runes of one colour that no group holds
+  const most = configs.map(c => o.count + counts.reduce((sum, n, colour) => sum + Math.floor(Math.max(0, n - size * c.colours.filter(x => x === colour).length) / 3), 0));
+  const walk = path => path.map(i => ({ x: i % WIDTH, y: (i / WIDTH) | 0 }));
+  const rungs = o.rungs.map(([beam, length]) => [beam, Math.min(length, o.maxMoves)]).filter(([beam, length], i, all) => all.findIndex(([b, l]) => b === beam && l === length) === i);   // a short route limit makes two rungs the same search
+  let best = found, used = 0;
+  for (const [beam, moves] of rungs) for (const [i, config] of configs.entries()) {
+    const first = best ? best.groups.length : 0;
+    if (most[i] <= first) continue;
+    if (used >= o.states) return { best, states: used, over: 'states' };
+    const r = beamBeside(types, config, { beam, moves, first, length: best ? best.path.length - 1 : 0, most: most[i], late: o.late,
+      proven: path => shapeGroups(replay(types, walk(path)), o.shape, o.colour).hits.length >= o.count });
+    used += r.states;
+    if (r.path) {
+      const path = walk(r.path), after = replay(types, path);
+      best = { path, after, ...shapeGroups(after, o.shape, o.colour) };
+      o.onPlan(best, { beam, states: used });
+    }
+    if (r.late) return { best, states: used, over: 'time' };
+  }
+  return { best, states: used, over: null };
 }
 
 // ---------------------------------------------------------------------------------------------------------------- colour count
@@ -305,4 +464,4 @@ function planColourRuns(types, opt) {
   return { path, matched: firstCount(after, colour), cap, states: used, after };
 }
 
-module.exports = { SHAPES, placements, firstGroups, shapeGroups, firstCount, planShapes, planColourRuns, replay, colourCounts, LETTERS, NAMES, WIDTH, HEIGHT, SIZE };
+module.exports = { SHAPES, placements, firstGroups, shapeGroups, firstCount, planShapes, moreCombos, configurations, beamBeside, COMBO_POINTS, planColourRuns, replay, colourCounts, LETTERS, NAMES, WIDTH, HEIGHT, SIZE };

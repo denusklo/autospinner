@@ -70,6 +70,27 @@ test('strict mode: a miss fails with the regeneration line; a call with a wall-c
   }
 });
 
+test('work order 134: the key does not hold the CPU count, the Node version counts by its major number, line ends of a text file do not count', async () => {
+  const board = path.join(tmp, 'k134.board');
+  fs.writeFileSync(board, 'w f g\r\nl d h\r\n');
+  const realCpus = os.cpus;
+  const keys = [];
+  try {
+    for (const n of [1, 2, 12, 16, 64]) { os.cpus = () => Array.from({ length: n }, () => ({})); keys.push(cache.keyOf(['--dry', '--board', board]).key); }
+  } finally { os.cpus = realCpus; }
+  assert.strictEqual(new Set(keys).size, 1, 'one key for every CPU count');
+  assert.strictEqual(cache.nodeMajor('v22.19.0'), 'v22');
+  assert.strictEqual(cache.nodeMajor('v22.23.3'), cache.nodeMajor('v22.19.0'));
+  assert.notStrictEqual(cache.nodeMajor('v24.1.0'), cache.nodeMajor('v22.19.0'));
+  fs.writeFileSync(board, 'w f g\nl d h\n');
+  assert.strictEqual(cache.keyOf(['--dry', '--board', board]).key, keys[0], 'CRLF and LF give one key');
+  fs.writeFileSync(board, 'w f g\nl d w\n');
+  assert.notStrictEqual(cache.keyOf(['--dry', '--board', board]).key, keys[0], 'another board is another key');
+  const raw = path.join(tmp, 'k134.raw');
+  fs.writeFileSync(raw, Buffer.from([0, 1, 13, 10, 2]));
+  assert.deepStrictEqual([...cache.contentBytes(raw)], [0, 1, 13, 10, 2], 'a file with a NUL byte is binary: every byte counts');
+});
+
 (async () => {
   let failed = 0;
   for (const t of tests) {

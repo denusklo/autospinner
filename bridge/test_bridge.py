@@ -1498,7 +1498,7 @@ class WaveRules(Http):
 
     def test_l_shapes_of_the_panel(self):
         """Work order 158, for the owner's enemy of 2026-12-26 (at least 3 L shapes in the first batch): the plan has them (counted again by the check of turn.py on the route that the app would play),
-        preview says that it is a first live use, auto-wave holds, and the search `fast` ends with a plan too (the L search takes no time limit: its first try is refused, the second one plans)."""
+        preview says that it is a first live use, auto-wave holds, and the search `fast` plans at its first try (work order 163: the L search takes `--search-ms`)."""
         import mechanics
         self.enterContext(patch.dict(self.service.bridge.speeds, full=(('--search-states=600000',), None), fast=(('--search-ms=2000',), ('--search-states=600000',))))
         for speed, flags in (('full', {'--l-groups': '2'}), ('fast', {'--l-groups': '1', '--move-time-ms': '4500'})):
@@ -1506,7 +1506,7 @@ class WaveRules(Http):
                 self.app.start(speed=speed)
                 self.assertEqual(self.app.rules(flags)['flags'], flags)
                 plan = self.app.plan(self.shot())
-                self.assertEqual((plan.get('first_live_kind'), plan['results'].get('L_GROUPS_RESULT', '')[-3:]), ('l_shield', ' ok'), plan)
+                self.assertEqual((plan.get('first_live_kind'), plan['results'].get('L_GROUPS_RESULT', '')[-3:], plan['search']['ran']), ('l_shield', ' ok', speed), plan)
                 self.assertIn('first live use (l_shield)', plan['warnings'][0])
                 runes, route = ['wfgldh'.index(c) for row in plan['board'] for c in row], [int(p[0]) + 6 * int(p[2]) for p in plan['path']]
                 for a, b in zip(route, route[1:]):

@@ -34,6 +34,8 @@
     ".agents/skills/tos-phone-tour/scripts/test_wo80_rig.py",
     "phone/test-combo-policy.js",
     "phone/test-combo-112.js",
+    "phone/test-split-134.js",
+    "phone/test-two-match-workers.js",
     ".agents/skills/tos-phone-tour/scripts/test_wo108_replay.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo108_negative.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo110_replay.py",

@@ -15,6 +15,13 @@
  *                                             # 起結有序 on a TYPED board (plain runes; all three options together; --puzzle auto --puzzle-image PNG reads the outline from a
  *                                             # capture, the colours stay typed). The route starts on --start, ends on --end and leaves the exact shape, or the tool says why
  *                                             # not: PUZZLE_CANNOT=by-count ... (a proof by counting) or PUZZLE_CANNOT=not-found ... (nothing inside the time budget: no proof).
+ *   node phone/autospin.js --spin-frame --dry --raw-board-log --shape-cells=3,1+4,1+5,1+5,2+5,3:h   # work order 163 (issue #129, phone/shape-mode.js): a shape shield as a target of
+ *                                             # the frame mode (the frame on stdin; also --turn-frame, or --board FILE). The marked cells (3 to 9, each in a line of three marked cells) hold ONE
+ *                                             # type when the finger lifts (w f g l d h; a = any type, Heart is tried last) and dissolve in the first batch as ONE group, exactly these cells.
+ *                                             # Then as many combos as the search finds in its budget. Beside it only: --max-moves=N, --first-combos=N+ (a demand), --search-ms=N (stands for
+ *                                             # N x 100 states; default 8000), --search-states=N, --mark-cells=... No plan: ABORT=shape-with-rule, shape-cells, shape-differs (the border on
+ *                                             # the frame is round other cells), shape-unread, shape-count (a proof by counting) or shape-not-found (no proof). SHAPE_RESULT=... ok: the
+ *                                             # plan was replayed by code that is not the search. Replay-proven only, NOT proven on the phone. docs/game/puzzle-shield.md
  *   node phone/autospin.js --dry              # everything except the touch
  *   node phone/autospin.js --turn-frame --dry # ordinary-turn solver: read one 1080x2340 RGBA frame from stdin, never ADB
  *   node phone/autospin.js --confirm          # print recognized board + path, then
@@ -222,7 +229,10 @@
  *                                                # --max-path ~60 (a long path does not help).
  *   node phone/autospin.js --beam 800            # wider beam search (default 200; slower, finds more)
  *   node phone/autospin.js --max-path 40         # longer drag budget (default 30 moves)
- *   node phone/autospin.js --workers 4           # beam search shards across N worker threads
+ *   node phone/autospin.js --workers 4           # the SPLIT of the search: N shards (default 15, a constant: the same on every machine, work order 134).
+ *                                                # It decides the plan (beam of a shard = beam / N). --workers 1 = exact sequential solve.
+ *   node phone/autospin.js --threads 4           # how many shards run at the same time (default: CPU cores - 1, at most the split).
+ *                                                # Speed only: the plan is the same with any value (proof: phone/test-split-134.js).
  *   node phone/autospin.js --max-moves 25        # route limit in cells (turn.py / spin.sh pass it from the move time and the touch
  *                                                # profile: conservative 23, fast-hold 120 at 5 s). The solver never returns a longer route.
  *                                                # Without --beam / --max-path a missed floor (first-combos, clear-all, first-wave-have/-no,
@@ -230,7 +240,7 @@
  *                                                # 1200/90, 2000/120) inside one work budget: --search-states N (default 4000000 states) and
  *                                                # --search-ms N (default 8000; 0 = no time cap). One ESCALATE line per step. --beam or
  *                                                # --max-path pins the search (no ladder) unless --ladder is given (turn.py with a stage plan: they are then the first search). NOT_FOUND after ladder ... = the ladder ran.
- * # (default: CPU cores - 1). --workers 1 =
+ * # (--workers: default 15, see above). --workers 1 =
  *                                                # exact sequential solve. Sharded results can
  *                                                # differ slightly from sequential either way;
  *                                                # for clear-all keep total --beam ~16000 so
@@ -393,6 +403,7 @@
  * x=90+180*gx, row centers y=1330+180*gy. MaaTouch coords are 1:1 screen px.
  * Real-game channel: demo account only; board geometry and signatures below.
  */
+const STARTED = performance.now();   // order 163, M1: the start of this program, for the time limits of search-limit.js (bridge/warm_node.js waits for its job first and loads this file anew for each one)
 const { execSync, execFileSync, spawn } = require('child_process');
 let manualSerial;
 function bindManualDevice() {
@@ -423,7 +434,7 @@ const path = require('path');
 const badgeRunes = require('./badge-runes');   // work order 85: enhanced race runes (eye badge), the one reader of the kind race_badge
 const { DissolveLaterSearch, trackMarks, stallInfo } = require('./dissolve-later.js');
 const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, parseShieldRule, computeMaxTotalCombosBound, applyDragSwap } = require('../algorithm.js');
-const { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers } = require('./parallel.js');
+const { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads } = require('./parallel.js');
 
 const COLS = [90, 270, 450, 630, 810, 990];
 const ROWS = [1330, 1510, 1690, 1870, 2050];
@@ -2523,6 +2534,7 @@ async function runComboPolicy(args) {
 
 async function main() {
   const args = process.argv.slice(2);
+  if (args.some(a => /^--shape/i.test(a))) return require('./shape-mode').run(args, { solve: mainSolve, readBoard: readBoardFromFile, cellLabel, logBoard, started: STARTED });   // work order 163 (issue #129): --shape-cells, its own list of accepted options, dry only
   // Work order 88: a touch route or probe (phone/touch-mode.js) runs the ordinary solve (solveDispatch) with its own route limit and adds the padding walk inside it.
   // Work order 131 (issue #5): --convert start:N (the touch conversion of the forced team P2: the first N touched runes take the colour of the START rune) is planned by
   // phone/convert-start.js on a typed board, dry only, with its own list of accepted options. The ordinary --convert TYPE:N (a fixed colour) is not this mode and runs as before.
@@ -2881,7 +2893,7 @@ async function mainSolve() {
     logBoard('BOARD — DETECTED', cells.map(row => row.map(cellLabel)), 'BOARD_ROW');
     if (!turnCells) for (const line of badgeLines(cells)) console.log(line);   // work order 85: --check and the live modes name the eye-badge cells too (the frame modes printed them above)
     // Work order 75: first-batch shape and colour-count targets of the enemy mechanics (L shield, 靈罩 squares, 氣 aura colour); dry only, own module.
-    if (process.argv.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a))) return require('./mech-mode').run(process.argv.slice(2), cells, { cellLabel, logBoard });
+    if (process.argv.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a))) return require('./mech-mode').run(process.argv.slice(2), cells, { cellLabel, logBoard, started: STARTED });
     // Work order 88: the probe of the touch gain (one column, exactly N touches); the route planner itself works after the solve (see touchPlan below).
     if (touchSpec && touchSpec.mode === 'probe') return require('./touch-mode').probe(touchSpec, cells, { cellLabel, logBoard, CELL_FLAGS, noEndCells });
 
@@ -3616,7 +3628,8 @@ async function mainSolve() {
       }
     }
     // --workers N: shard the beam search across worker_threads (phone/
-    // parallel.js). Default = cores-1; 1 = exact sequential solve. The beam
+    // parallel.js). Work order 134: N is the logical split (default 15 on every machine: the plan must not depend on the CPU count);
+    // --threads N says how many shards run at once (default cores - 1, speed only). 1 = exact sequential solve. The beam
     // is PARTITIONED per worker (beamWidth/N each), so results can differ
     // slightly from --workers 1 in either direction — wall time ~1/N.
     // RearrangeSolver itself (plain --rearrange, no --convert) is still
@@ -3625,6 +3638,11 @@ async function mainSolve() {
     // --rearrange + --convert DOES shard now: solveRearrangeConvertAware's
     // conversionCandidates loop distributes across a persistent worker pool.
     const workers = Math.max(1, Number(argValue('--workers') ?? 0) || defaultWorkers());
+    const threadsArg = argValue('--threads');
+    if (threadsArg !== null) {
+      if (!/^[1-9][0-9]{0,3}$/.test(String(threadsArg))) throw new Error('--threads must be a whole number from 1 to 9999 (how many shards run at once; speed only).');
+      setThreads(Number(threadsArg));
+    }
     if (!rearrangeMode || convertType !== null) {
       console.log(`[TOS] WORKERS=${workers}` + (workers > 1 ? ` (${rearrangeMode ? 'conversion candidates sharded across a persistent pool' : `beam sharded ~${Math.ceil(Number(argValue('--beam') ?? 200) / workers)}/worker`}; --workers 1 for exact sequential)` : ''));
     }
@@ -3736,6 +3754,9 @@ async function mainSolve() {
         // in-process first (cheap insurance for the common case where an
         // early candidate already satisfies the demand), only fanning out
         // to K workers once that prefix is exhausted without success.
+        // Work order 134: the pool commits the candidates in LIST order (phone/parallel.js commitInOrder; before: the first worker that
+        // answered with a satisfying candidate won, a race). The answer is the one of the sequential function on every machine; a
+        // satisfying candidate waits for the candidates before it, so the numbers below (measured with the old rule) are an upper mark.
         // Measured live: no regression on easy/early-success boards, real
         // ~2-2.8x speedup at workers=4/8 on genuinely hard boards where
         // every candidate must be tried (171.6s -> 85.2s -> 61.6s). See

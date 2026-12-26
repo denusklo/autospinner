@@ -212,9 +212,9 @@ function borderOf(image) {
     return { state: 'uncertain', cells: null, why: error.message };
   }
 }
-/** The lines of the real cell reader on a 1080x2340 picture, as special_cells.inspect starts it while a border does not stop it. */
-function readerLines(image) {
-  const run = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--turn-frame', '--dry', '--inspect-cells', '--cell-rgb', '--outline-ignored'], { input: image.buf, maxBuffer: 1 << 24 });
+/** The lines of the real cell reader on a 1080x2340 picture, as special_cells.inspect starts it while a border does not stop it. FIX: the corrections of the tools (--mark-cells). */
+function readerLines(image, fix) {
+  const run = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--turn-frame', '--dry', '--inspect-cells', '--cell-rgb', '--outline-ignored', ...fixOf(fix)], { input: image.buf, maxBuffer: 1 << 24 });
   if (run.status !== 0) throw Error(`the cell reader ended with ${run.status}: ${String(run.stderr).slice(0, 200)}`);
   return String(run.stdout);
 }
@@ -248,6 +248,7 @@ function logOf(text, status) {
   const plan = solve && route && !stop && /^\[TOS\] DRY_RUN=1/m.test(text) ? { first: +solve[2], total: +solve[3], moves: +solve[1], route: pathOf(route[1]) } : null;
   return { plan, states: +(find(/^\[TOS\] SEARCH_WORK states=(\d+)/m) || [])[1] || null, why: plan ? '' : stop ? stop[1] : `no plan (exit ${status})`, rule: (find(/^\[TOS\] SHIELD_RESULT=(.*)$/m) || [])[1] ?? '' };
 }
+const fixOf = fix => (fix ? [`--mark-cells=${fix}`] : []);
 /** The frame mode on a 1080x2340 picture, as spin_one.py starts it: what the log says (logOf), and the log itself. */
 function frameMode(image, args) {
   const watch = stopWatch();
@@ -281,6 +282,7 @@ const PLAIN_BOARDS = ['b1w3', 'dark-t1', 'x1', 'b3w2', 'b7w1'];
 // ---- the recorded boards ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // frame: the planning capture (recorder size). picture: a native picture of the same board. plan: the file with the recorded route. cells: the shape, where no file of the run has it as PUZZLE_MASK.
 // wants: the type of the recorded plan, or the type that the enemy text asks for. typed: the fixture with the rows and the mask. more: not in the list of the order; tables 1 and 2 have Any and `wants` only.
+// fix: the correction that the tools hand to the solver (turn.mark_info: the reader is not sure of a Heart under a gold border, its symbol names it).
 const DARK_T = require('./fixtures/puzzle-route/dark-t.json');
 const TEAM = 'the team ignored the shape';
 const BOARDS = [
@@ -300,7 +302,7 @@ const BOARDS = [
   { name: 'b7w1', dir: 'arena-1215', frame: 'cmd/b7w1.ref.raw', picture: 'b7/w1-ref.png', rows: 'cmd/b7w1.board', wants: 'g', note: `strict text, ${TEAM}` },
   { name: 'b8w1', dir: 'arena-1215', frame: 'cmd/b8w1.ref.raw', picture: 'b8/w1-ref.png', rows: 'cmd/b8w1.board', wants: 'g', note: `strict text, ${TEAM}` },
   { name: 'b9w1', dir: 'arena-1215', frame: 'cmd/b9w1.ref.raw', picture: 'b9/w1-ref.png', rows: 'cmd/b9w1.board', wants: 'g', note: `strict text, ${TEAM}` },
-  { name: 'b10w1', dir: 'arena-1215', frame: 'cmd/b10w1.ref.raw', picture: 'b10/w1-ref.png', rows: 'cmd/b10w1.board', wants: 'g', note: `strict text, ${TEAM}` },
+  { name: 'b10w1', dir: 'arena-1215', frame: 'cmd/b10w1.ref.raw', picture: 'b10/w1-ref.png', rows: 'cmd/b10w1.board', wants: 'g', fix: '3,2:h', note: `strict text, ${TEAM}` },
   // Not in the list of the order: plates whose shape was played too (one move each, and the wave ended).
   { name: 'dec-b2w4', dir: 'arena-dec07-0052/b2', frame: 't4-ref.png', plan: 't4-plan.txt', wants: 'd', more: true, note: 'cross, played' },
   { name: 'dec-b3w4', dir: 'arena-dec07-0052/b3', frame: 't4-ref.png', plan: 't4-plan.txt', wants: 'd', more: true, note: 'row of 6, played' },
@@ -310,6 +312,10 @@ const BOARDS = [
   { name: 'sat-b2w4', dir: 'sat-1212/b2', frame: 'w4-ref.raw', picture: 'w4-full.png', plan: 'w4-plan.txt', wants: 'd', more: true, note: 'two rows of 3, played with 4 combos' },
   { name: 'sat-b4w5', dir: 'sat-1212/b4', frame: 'w5-ref.raw', picture: 'w5-full.png', plan: 'w5-plan.txt', wants: 'w', more: true, note: 'row of 6, played with 4 combos' },
   { name: 'enota4', dir: 'enota4-20261203-001504', picture: 'pz.png', plan: 'pz5-water.log', wants: 'w', more: true, note: 'T on its side, played with 5 combos' },
+  // Work order 163: the other three recorded boards that stop only because ONE badge under the gold border is not sure.
+  { name: '16-b2w4', dir: 'arena-1216/b2', frame: 'w4.ref.raw', picture: 'w4b.png', fix: '5,3:h', more: true, note: `gold border, ${TEAM}` },
+  { name: '17-b1w5', dir: 'arena-1217/b1', frame: 'w5.ref.raw', picture: 'w5c.png', fix: '2,0:h', more: true, note: `gold border, ${TEAM}` },
+  { name: '14-c1w5', dir: 'arena-1214/cmd', frame: 'c1w5c.ref.raw', cells: '1,2;1,3;2,3;3,3;1,4', fix: '1,2:h', more: true, note: `gold border (the cells from a native picture two minutes before), ${TEAM}` },
   { name: '360-3', dir: 'sat-1212/relic', frame: 'b2t1.ref.raw', picture: '360-3.png', rows: 'w6b2.board', marks: { start: '2,0', end: '0,4' }, note: `with GO and END, ${TEAM}: a refusal is the right answer` }
 ];
 
@@ -326,7 +332,7 @@ function loadBoard(spec, shots) {
   const plan = spec.plan ? text(spec.plan) : '', cells = /PUZZLE_MASK=([\d,;]+)/.exec(plan), route = /(?:^|\s|\])(?:PATH|path)=(\d,\d(?: \d,\d)+)/m.exec(plan);
   let types, mask;
   if (spec.typed) types = typesOf(spec.typed.rows.join('')); else if (spec.rows) types = typesOf(text(spec.rows));
-  else { const read = cellsOf(readerLines(native(picture(file(spec.frame ?? spec.picture))))); if (read.unsure.length || read.other.length) throw Error(`${spec.name}: the reader has no plain rune at ${cellsText([...read.unsure, ...read.other])}`); types = read.labels.map(l => NAMES.indexOf(l)); }
+  else { const read = cellsOf(readerLines(native(picture(file(spec.frame ?? spec.picture))), spec.fix)); if (read.unsure.length || read.other.length) throw Error(`${spec.name}: the reader has no plain rune at ${cellsText([...read.unsure, ...read.other])}`); types = read.labels.map(l => NAMES.indexOf(l)); }
   if (spec.typed) mask = spec.typed.mask.slice(); else if (cells) mask = maskOf(cells[1]); else if (spec.cells) mask = maskOf(spec.cells);
   else { const border = borderOf(native(picture(file(spec.picture)))); if (border.state !== 'complete') throw Error(`${spec.name}: no complete border on the native picture (${border.state})`); mask = border.cells; }
   return { ...spec, types, mask, route: route ? pathOf(route[1]) : null, wanted: spec.wants ? LETTERS.indexOf(spec.wants) : null, file };
@@ -342,7 +348,7 @@ function cases(boards, opt) {   // one case for each board and type: null = Any
   const out = boards.flatMap(board => {
     const { feasible } = byCount(board.types, board.mask);
     if (board.marks) return [{ board, type: null, candidates: [], refused: `GO ${board.marks.start} and END ${board.marks.end}: not planned (kind F of the design)` }];
-    const types = opt.type === undefined ? [null, ...[0, 1, 2, 3, 4, 5].filter(t => t === board.wanted || (feasible.includes(t) && !board.more))] : opt.type === 'any' ? [null] : [LETTERS.indexOf(opt.type)];
+    const types = opt.type === undefined ? [null, ...[0, 1, 2, 3, 4, 5].filter(t => t === board.wanted || (feasible.includes(t) && !board.more))] : opt.type === 'any' ? [null] : opt.type === 'wants' ? [board.wanted] : [LETTERS.indexOf(opt.type)];
     return types.map(type => {
       const candidates = type === null ? anyOrder(board.types, board.mask, feasible) : feasible.filter(t => t === type);
       const refused = candidates.length ? '' : type === null ? 'no type has enough runes' : byCount(board.types, board.mask).refused.find(([t]) => t === type)[1];
@@ -479,9 +485,8 @@ const COMMANDS = {
   mode(boards, opt, row) {
     row.head('board', 'the frame', 'options', 'what the frame mode does: first / total / moves, or the stop', 'the plan makes the shape', 'the runes are those of the recorded board', 'ms (load)');
     for (const b of boards) {
-      const small = b.frame ? picture(b.file(b.frame)) : half(picture(b.file(b.picture))), type = opt.type === 'wants' ? LETTERS[b.wanted] : opt.type;
-      const args = type === undefined ? ['--combo-policy=auto', `--max-moves=${opt.limit}`, `--search-ms=${opt.seconds[0] * 1000}`]
-        : [`--shape-cells=${b.mask.map(at).join('+')}:${type === 'any' ? 'a' : type}`, `--max-moves=${opt.limit}`, `--search-ms=${opt.seconds[0] * 1000}`];
+      const small = b.frame ? picture(b.file(b.frame)) : half(picture(b.file(b.picture))), type = opt.type === 'any' || (opt.type === 'wants' && b.wanted === null) ? 'a' : opt.type === 'wants' ? LETTERS[b.wanted] : opt.type;
+      const args = [...(type === undefined ? ['--combo-policy=auto'] : [`--shape-cells=${b.mask.map(at).join('+')}:${type}`, ...fixOf(b.fix)]), `--max-moves=${opt.limit}`, `--search-ms=${opt.seconds[0] * 1000}`];
       const r = frameMode(native(small), args), rows = r.plan && rowsOf(r.text).map(line => line.split(' ').map(t => LETTERS.indexOf(t)));
       const plan = r.plan && judge(rows.flat(), b.mask, r.plan.route);
       row(b.name, b.frame ? 'recorder' : 'native, made smaller', args.join(' '), r.plan ? planText(r.plan) : r.why, r.plan ? (plan ? `yes, ${NAMES[plan.type]}` : 'NO') : '', r.plan ? (rows.flat().join() === b.types.join() ? 'yes' : 'NO') : '', timeText(r));
@@ -529,7 +534,7 @@ function options(argv) {
     const value = argv[++i];
     if (value === undefined || value.startsWith('--')) throw Error(`no value for ${key}`);
     if (key === '--board') opt.board = value.split(',');
-    else if (key === '--type') { if (!['any', 'wants'].includes(value) && !(value.length === 1 && LETTERS.includes(value))) throw Error('--type: any, w, f, g, l, d or h (`mode` also: wants)'); opt.type = value; }
+    else if (key === '--type') { if (!['any', 'wants'].includes(value) && !(value.length === 1 && LETTERS.includes(value))) throw Error('--type: any, wants, w, f, g, l, d or h'); opt.type = value; }
     else if (key === '--seconds') opt.seconds = value.split(',').map(v => number(key, v, 0.1, 60));
     else if (key === '--states') opt.states = value.split(',').map(v => Math.floor(number(key, v, 1000, 1e8)));
     else if (key === '--us') opt.us = number(key, value, 1, 1000);

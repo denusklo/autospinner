@@ -158,10 +158,15 @@ def placed(frame, arena=False):
 
 
 def completes(cut, frame, arena=False):
-    """Issue #130: True when FRAME shows the enemy of CUT with his whole bars, where CUT shows a piece of one (`placed`): two captures of a screen that nobody touched. The ONE rule says it, with the whole bar in
-    the place of its piece (`_together`): the same places, no bar higher, the same picture, no step of a count. Another enemy never completes a picture."""
+    """Issue #130: True when FRAME shows the enemy of CUT with his whole bars, where CUT shows a shorter bar with a number, because something stands in front of one end of it (`placed`): two captures of a screen that
+    nobody touched. The ONE rule says it, with the whole bar in the place of the shorter one (`_together`): the same places, the same picture, no step of a count. But the whole bar must not speak for the one that
+    it replaces: the fill of EACH bar ends on the same column on the two (READ_COLUMNS), so a bar that ended in between never counts, and a bar without a number or limits never does. No digit of the counts is
+    another one either."""
     piece, whole = (_fingerprints(one, arena)[1] for one in (cut, frame))
-    return placed(frame, arena) and is_same(wave_change.judge(_together(piece, whole), whole, arena=arena, moved=False))
+    ends = [[limits and (bar[0] + limits[0], bar[0] + limits[1], upper is None) for bar, (_, upper), limits in zip(one['bars'], one['stack'], one['limits'])] for one in (piece, whole)]
+    if not placed(frame, arena) or len(ends[0]) != len(ends[1]) or not all(a and b and a[2] == b[2] and max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= wave_change.READ_COLUMNS for a, b in zip(*ends)):
+        return False
+    return counter.same(cut, frame) is not False and is_same(wave_change.judge(_together(piece, whole), whole, arena=arena, moved=False))
 
 
 def _pieces(before, after):

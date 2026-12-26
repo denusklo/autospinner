@@ -57,9 +57,9 @@ MARKS = {
 SIGNS = {'*': 'thorn', '&': 'curse', '$': 'fire', '!': 'briar', '%': 'no-entry', '#': 'ice', '~': 'ice'}   # the suffixes of the node reader (cellLabel of phone/autospin.js); `+` and `^` are judged in `named`
 KINDS = {'frozen': 'frozen', 'iced': 'iced', 'unclear_ice': 'ice', 'blessed': 'shield', 'sticky': 'sticky', 'shot': 'shot'}   # the kinds of state_kinds.py
 # The looks that are known as harmless: a rune that plays as its colour (the rules of the user; a weathered rune: his saved answer). fixtures/wo160/looks.png has one picture of each look and colour (three
-# rows, the columns w f g l d h). Compared is the CORE of the rune: no badge, no skull and no bracket reaches it. Work order 160, 63 recorded boards: the share of the core that differs by more than 40
-# levels from the nearest look is at most 0.05 on 1,182 of 1,183 harmless cells (839 plain, 312 enhanced, 32 weathered) and 0.073 on one (a rune on the red board of 血浴地型). Not harmless and without
-# another name: 0.139 (a burning glow) and more; the 32 frozen cells (all six colours) 0.444 to 0.731.
+# rows, the columns w f g l d h). Compared is the CORE of the rune: no badge, no skull and no bracket reaches it. Work order 160, the 1,830 cells of 61 recorded boards: the share of the core that differs by
+# more than 40 levels from the nearest look is at most 0.010 on 1,178 of 1,179 harmless cells without a GO or END mark, and 0.078 on one (a rune on the red board of 血浴地型). Not harmless and without
+# another name: 0.148 (a burning glow), 0.340 and more (a red tint, a dimmed board); the 32 frozen cells (all six colours, a blue and white crystal or a pink one) 0.562 to 0.727.
 LOOKS, LOOK_DIFF, LOOK_MAX = ('plain', 'enhanced', 'weathered'), 40, 0.10
 _yy, _xx = np.mgrid[:90, :90]
 CORE = (np.hypot(_yy - 45, _xx - 45) <= 34) & (_xx <= 50) & (_yy <= 62)
@@ -189,11 +189,15 @@ def refusal(owner, looks):
 
 
 def whole_board(frame, owner):
-    """`owner_cell_mark:C,R NAME ...` for a board that no set cell opens, also not 30 of them: a black-and-white board, and a board of dragon badges with a cell that nothing reads. Else None."""
+    """`owner_cell_mark:C,R NAME ...` for a board that no set cell opens, also not 30 of them: a black-and-white board, a board of dragon badges with a cell that nothing reads, and a board under the
+    green grid. Else None."""
+    import marks
     import symbol_runes
     first = text(in_order(owner)[:1])
     if symbol_runes.monochrome_board(frame) is not None:
         return f'owner_cell_mark:{first} black-white: a black-and-white board (幽閉空間). The word of the owner names single runes, it opens no such board'
+    if 'grid' in marks.find_overlays(frame):   # where the grid is faint the rune below still has its known look (7 of the 30 cells of the one recorded board)
+        return f'owner_cell_mark:{first} grid: the green grid (結界地型) lies over the whole board. No board with a rune that the owner set under it was recorded'
     glow = symbol_runes.dragon_board(frame)
     unread = [cell for cell, (name, _) in (glow or {}).items() if name is None]
     if unread:

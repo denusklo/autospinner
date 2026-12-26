@@ -391,6 +391,15 @@ class Closed(unittest.TestCase):
             self.assertRegex(text, r'^owner_cell_mark:\d,\d black-white: a black-and-white board')
             self.assertEqual(solved, [])
 
+    def test_the_green_grid(self):
+        import marks
+        with patch.object(marks, 'find_overlays', lambda f: {'grid'}):   # (the recorded board: test_wo160_replay.py)
+            for cells in (self.EVERY, {(4, 2): (letter((4, 2)), False)}):
+                text, solved = self.stop(frame(), cells)
+                self.assertRegex(text, r'^owner_cell_mark:\d,\d grid: ')
+                self.assertEqual(solved, [])
+        self.assertIsNone(rules.whole_board(frame(), self.EVERY))
+
     def test_a_dragon_board_with_a_rune_that_nothing_reads(self):
         read = {cell: (turn.NAMES[letter(cell)], 'both') for cell in ALL}
         with patch.object(symbol_runes, 'dragon_board', lambda f: {**read, (4, 1): (None, 'unreadable')}):

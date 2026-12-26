@@ -853,8 +853,9 @@ class PreTouch:
             why = doubts.get(cell, ('', ''))[1]
             if 'END mark' in why and int(marks.spark_scores(frame)[cell[1]][cell[0]]) < marks.SPARK_MIN:
                 why = ''   # the red glow of a Heart (work order 96, _resolve_unsure_badges); a real END mark is found.end
-            rim = float(state_kinds.blessed_score(state_kinds.tile(state_kinds.to_board(frame), *cell)))
-            looks[cell] = owner_cells.Look(labels.get(cell, 'plain'), owner_cells.named(cell, '' if cell in sparks else labels.get(cell, ''), found=found, seen=seen, rim=rim, badge=why, **known))
+            tile = state_kinds.tile(state_kinds.to_board(frame), *cell)
+            looks[cell] = owner_cells.Look(labels.get(cell, 'plain'), owner_cells.named(cell, '' if cell in sparks else labels.get(cell, ''), found=found, seen=seen, badge=why,
+                                                                                        rim=float(state_kinds.blessed_score(tile)), look=owner_cells.look_of(tile), **known))
         return looks
 
     def _owner_pixels(self, live):

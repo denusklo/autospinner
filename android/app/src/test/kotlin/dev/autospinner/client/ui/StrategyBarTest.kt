@@ -259,6 +259,8 @@ class StrategyBarTest {
                     seen["its path"] = bar.status.substringBefore(" | ")
                     rig.close()
                 }
+                // The app waits for a tap in a state that this user does not know. Without this line nobody taps, and a mistake in the app would hang the run and not fail the test.
+                rig.phase in setOf("IDLE", "UNSURE", "CHANGED", "OVER", "READY", "ASKING", "RULES") -> rig.close().also { seen["not expected at step $step"] = "${rig.phase}: ${bar.status}" }
             }
         }
         rig.run()

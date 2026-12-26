@@ -156,7 +156,7 @@ class Recorded(Grid):
         self.app.start(mode='preview', flags=flags, speed='states' if '--l-groups' in flags else 'full')
         plan = self.app.plan(self.shot(names[first]))
         self.assertIn('plan', plan, plan)
-        self.assertEqual((' '.join(plan['board']), plan['first_live_kind']), (letters, 'grid'))
+        self.assertEqual((' '.join(plan['board']), plan['first_live_kind']), (letters, 'l_shield+grid' if '--l-groups' in flags else 'grid'))
         self.assertIn(FIRST, plan['warnings'])
         live = self.shot(names[second])
         answer = self.app.confirm(plan['plan'], lambda: live if second != first else tb.again(live))

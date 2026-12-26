@@ -418,10 +418,10 @@ class Words(unittest.TestCase):
         self.assertIn('its keys are grey (clear the others first)', options.row('--l-groups')['why'])
 
     def test_the_advice_about_the_path_beside_the_l_shapes(self):
-        """L3: 49 random boards with runes for three L shapes: 47 found with no limit, 48 with 64 steps, 48 with 48, 31 with 32, 5 with 20 (review 158). `Move time` gives 57, 45 and 32 steps."""
+        """L3: 120 random boards with runes for three L shapes: 117 found with no limit, 114 with 2.5 s (57 steps), 97 with 2 s (45), 40 with 1.5 s (32)."""
         why = options.row('--l-groups')['why']
         self.assertNotIn('Longer paths make it more often', why)
-        self.assertRegex(why, r'`Move time` 2 s or 2\.5 s finds it as often as no limit\. When the PC finds none, try 2\.5 s, then 2 s\. 1\.5 s finds it much less often$')
+        self.assertRegex(why, r'`Move time` 2\.5 s or more finds it about as often as no limit\. When the PC finds none, try 2\.5 s\. 2 s finds it less often, 1\.5 s much less often$')
         self.assertNotIn('Shorter path', why)   # (work order 168 took that row out of the panel)
         self.assertTrue({'1500', '2000', '2500'} <= set(values(WAVE['--move-time-ms'])))
 

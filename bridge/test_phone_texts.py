@@ -211,12 +211,12 @@ class Texts(unittest.TestCase):
         self.assertIn("'no configuration of ' + o.count + ' separate group(s)", source)
         self.assertIn('`no exact route within ${o.maxMoves} moves and ', source)
         said = lambda why: phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=mech-not-found {why} (no touch sent)')   # noqa: E731
-        for moves, advice in ((120, 'Try Move time 2.5 s, or play by hand.'), (58, 'Try Move time 2.5 s, or play by hand.'), (57, 'Try Move time 2 s, or play by hand.'), (46, 'Try Move time 2 s, or play by hand.'),
-                              (45, 'Play this turn by hand.'), (32, 'Play this turn by hand.')):   # a shorter limit than the one that was set, never a longer one: an enemy can cut the move time
+        for moves, advice in ((120, 'Try Move time 2.5 s, or play by hand.'), (58, 'Try Move time 2.5 s, or play by hand.'), (57, 'Play this turn by hand.'), (45, 'Play this turn by hand.'),
+                              (32, 'Play this turn by hand.')):   # never a longer limit than the one that was set: an enemy can cut the move time. (2 s finds none of the boards that 2.5 s does not find)
             self.assertEqual(said(f'no exact route within {moves} moves and 360000 states (60 configurations tried; NOT a proof)'), f'The PC found no path with so many L shapes. {advice}')
-        profile = core.touch_profile.named(seam.PROFILE)   # the steps that the two choices of the panel give
+        profile = core.touch_profile.named(seam.PROFILE)   # the steps that these choices of the panel give
         self.assertEqual([core.route_limit.max_moves(ms, profile) for ms in (2500, 2000)], [57, 45])
-        self.assertTrue({'2500', '2000'} <= {c['value'] for c in core.options.row('--move-time-ms')['choices']})
+        self.assertIn('2500', {c['value'] for c in core.options.row('--move-time-ms')['choices']})
         self.assertEqual(said('no configuration of 3 separate group(s) fits the colour counts'), 'The PC found no places for 3 L shapes on this board. Play this turn by hand.')
         self.assertEqual(said('no configuration of 1 separate group(s) fits the colour counts'), 'The PC found no places for 1 L shape on this board. Play this turn by hand.')
         for _, words in phone_texts.PROOFS:   # nothing here says `No path makes`

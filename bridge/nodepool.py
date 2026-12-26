@@ -43,6 +43,7 @@ class Pool:
         self.calls = []          # (kind, start, end, how) of the calls since take_calls(): the time table
         self.beside = None       # a function that runs in the thread of the caller while a search runs in its process (seam.py: the readings of the gate check)
         self.last_search = None  # the arguments of the last search: the rules that the solver really got
+        self.searches = []       # (arguments, output) of the searches since take_calls(): a wave under the green grid climbs (spin_one.first_batch_search), and the plan is not always of the last one
         if warm:
             self._ready()
 
@@ -76,15 +77,21 @@ class Pool:
             data = _job(cmd, args, input)
             found = self._read(data, timeout) if reading and self.warm else None
             how = 'warm' if found or self.warm else 'cold'
-            if found is None and not reading and self.beside is not None:
-                found, ended = self._with_beside(cmd, data, timeout)
-            found = found or self._once(cmd, data, timeout, take=not reading)
+            try:
+                if found is None and not reading and self.beside is not None:
+                    found, ended = self._with_beside(cmd, data, timeout)
+                found = found or self._once(cmd, data, timeout, take=not reading)
+            except subprocess.TimeoutExpired:   # its time counts too (work order 166: the last search of a climb is ended by the time)
+                self.calls.append(('read' if reading else 'solve', started, time.perf_counter(), how))
+                raise
             if reading:
                 self.memory[key] = found
                 while len(self.memory) > MEMORY:
                     self.memory.popitem(last=False)
         self.calls.append(('read' if reading else 'solve', started, ended or time.perf_counter(), how))   # the end of the search itself, also when `beside` took longer
         code, out = found
+        if not reading:
+            self.searches.append((args, bytes(out)))
         if check and code:
             raise subprocess.CalledProcessError(code, cmd, out)
         if stdout not in (None, subprocess.PIPE):
@@ -144,8 +151,12 @@ class Pool:
         return proc.returncode, out
 
     def take_calls(self):
-        calls, self.calls = self.calls, []
+        calls, self.calls, self.searches = self.calls, [], []
         return calls
+
+    def played(self, log):
+        """The arguments of the search whose output is LOG, the bytes of the log of a plan (work order 166, review 164 L4); the last search when none is."""
+        return next((args for args, out in reversed(self.searches) if out == log), self.last_search)
 
     def close(self):
         """The waiting processes get the end of their input and leave by themselves."""

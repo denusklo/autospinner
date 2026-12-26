@@ -154,10 +154,14 @@ def check_flags(flags):
 
 
 def bars(frame, arena=False):
-    """The enemy HP bars of FRAME, left to right: [dict(x0, x1, text, upper, lower)]; upper is None without a second bar; '?' is a bar that cannot be read. Every bar of every enemy, as the wave
-    answer of the service sees them (bar_ends.read: the reading of the tools, and in a stage the two ends of a bar that an effect hides)."""
-    show = lambda value: '?' if value == '?' else f'{value}%'   # noqa: E731
-    return [dict(x0=x0, x1=x1, text=show(lower) if upper is None else f'{show(upper)}+{show(lower)}', upper=upper, lower=lower) for x0, x1, lower, upper in bar_ends.read(frame, arena)]
+    """The enemy HP bars of FRAME, left to right: [dict(x0, x1, text, upper, lower, limits)]; upper is None without a second bar; '?' is a bar that cannot be read. Every bar of every enemy, as the wave
+    answer of the service sees them (bar_ends.seen: the reading of the tools, and in a stage the two ends of a bar that an effect hides). LIMITS (work order 167): how far the fill of the active bar goes at
+    least and at most, or None; the text of an active bar without a number shows them (`58-66%`)."""
+    out = []
+    for x0, x1, lower, upper, limits in bar_ends.seen(frame, arena):
+        text = wave_change.show_bar(enemy.active(lower, upper), limits, x1 - x0)
+        out.append(dict(x0=x0, x1=x1, text=text if upper is None else f'{text}+{wave_change.show_bar(lower, None, 0)}', upper=upper, lower=lower, limits=limits))
+    return out
 
 
 def hp_text(found):
@@ -172,6 +176,12 @@ def stack(found):
 
 def readable(found):
     return wave_change.readable(stack(found))
+
+
+def known(found):
+    """True when there is a bar and each active bar of `bars` has a number, or limits that say that it is surely below full (work order 167). That is enough for a plan of auto-wave: the answer after the
+    move says if the bar is lower, or that nobody can say it. Another capture can still help a bar that may be full."""
+    return bool(found) and all('?' not in (b['lower'], b['upper']) or (b['limits'] is not None and b['limits'][1] < b['x1'] - b['x0']) for b in found)
 
 
 def sub_wave(before, after, moved=True):

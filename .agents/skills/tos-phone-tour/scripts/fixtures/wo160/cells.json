@@ -1,0 +1,18 @@
+[
+{"name": "weathered-water", "letter": "w", "mark": "weathered", "source": "arena-run-20261203-193524/b4/fire-ref.png 5,2"},
+{"name": "weathered-wood", "letter": "g", "mark": "weathered", "source": "arena-run-20261203-192938/fire-ref.png 5,1"},
+{"name": "weathered-dark", "letter": "d", "mark": "weathered", "source": "relics-20261204-1121/rank1/w7-ref.png 2,0"},
+{"name": "weathered-heart", "letter": "h", "mark": "weathered", "source": "stamina2-20261203-230904/w2a-ref.png 4,2"},
+{"name": "skull-water", "letter": "w", "mark": "skull", "source": "relic-run/w49.ref.raw 0,0"},
+{"name": "skull-heart", "letter": "h", "mark": "skull", "source": "relic-run/w6a.ref.raw 0,0"},
+{"name": "glass-heart", "letter": "h", "mark": "shield", "source": "gods-night/b/m51.ref.png 2,2"},
+{"name": "curse-dark", "letter": "d", "mark": "curse", "source": "gods-night/b/cd303.ref.raw 2,0"},
+{"name": "fire-dark", "letter": "d", "mark": "fire", "source": "gods-night/b/cd390.ref.raw 0,0"},
+{"name": "bomb-dark", "letter": "d", "mark": "bomb", "source": "gods-night/b/st10.ref.raw 2,1"},
+{"name": "thorn-water", "letter": "w", "mark": "thorn", "source": "high2-20261206-022814/w6.png 0,0"},
+{"name": "frozen", "letter": "?", "mark": "frozen", "source": "relics-20261204-1121/rank1/w4-ref.png 1,2"},
+{"name": "noentry-light", "letter": "l", "mark": "no-entry sign (orange)", "source": "gods-night/b/cd144.ref.raw 1,0"},
+{"name": "glow-light", "letter": "l", "mark": "a burning glow", "source": "high2-20261206-022814/afterw2.png 4,1"},
+{"name": "badge-heart", "letter": "h", "mark": "", "source": "arena-1217/b1/w1.ref.raw 2,1"},
+{"name": "dragon-water", "letter": "w", "mark": "", "source": "gods-night/b/st6.ref.raw 1,4"}
+]

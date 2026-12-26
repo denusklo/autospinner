@@ -156,11 +156,13 @@ GREEN GRID 結界地型 (work order 164, issue #145; replay-proven, NOT phone-pr
 A green glow on the edge of the board and thin white lines over all 30 cells ("6x5 個位置出現結界地型 / 地型內只能首批消除符石 / 地型內的符石 不能轉化或引爆"). spin.sh sees it on the capture and takes it OUT of the picture
 (`grid_board.py`: the grid is one saved picture whose opacity pulses): every reader, the solver, the cell check and the gate then judge the board as any other board, so a real mark under the grid stops as
 always. The log says `GRID 結界地型: taken out of the picture (phase ..)`. Only the FIRST batch clears there: `Grid: only the first batch clears.` in actions.log. A floor of the whole move (`--total-combos N+`)
-is judged by the first batch; without a combo option, and with `--total-combos max`, the tool climbs to the most first-batch combos (`Grid: the most first-batch combos: 5+ gave 5, 6+ gave 7, 8+ has no path`);
-`--first-combos` and `--l-groups` stay as typed. `--overlay grid` says that the enemy text names the grid although the picture does not show it (`The PC sees no green grid on this board.`): the same rule, an
+is judged by the first batch; without a combo option, and with `--total-combos max`, the tool climbs to the most first-batch combos: the rules alone first, then one combo more each time, 26 s for all searches
+together (`Grid: the most first-batch combos: the rules alone gave 5, 6+ gave 7, 8+ not found in the time`: this is no proof that 8 is not possible); `--first-combos` and `--l-groups` stay as typed. `--overlay grid` says that the enemy text names the grid although the picture does not show it (`The PC sees no green grid on this board.`): the same rule, an
 ordinary picture. Stops: `grid_unreadable` (it fades in or out, or something else lies over the board: capture again), `grid_cell_unread` (a rune is not read by hue and symbol; the cells are named),
 `grid_with_mark` (a GO tag, a sign, ice, a glass shield, a shock ... under the grid: no such board was recorded, HAND), `grid_first_batch` (two combo rules that cannot both hold). A Pandora skull, an
-enhanced rune and an eye badge play as their colour. A typed plan with `drag.py --overlay grid` keeps its own, stricter rules (`drag.py --help`).
+enhanced rune and an eye badge play as their colour, also a skull ON an enhanced rune (work order 166: the reader says `Heart+`; the part that the skull leaves free must be the saved enhanced rune).
+The grid is seen at every phase of its pulse, 135 pictures of the battle of 2026-12-26 (work order 166). Not seen under it: a faint outline at the edge of a cell. After the grid is taken out no cell is
+pixel-equal to a saved rune, so that test (work order 52) does not run there. A typed plan with `drag.py --overlay grid` keeps its own, stricter rules (`drag.py --help`).
 
 OUTLINE OF A SHAPE SHIELD THAT THE TEAM IGNORES (work order 90)
 ---------------------------------------------------------------
@@ -262,3 +264,12 @@ CELLS THE ROUTE KEEPS OUT OF, AND THE GATE DECISIONS OF 2026-12-22 (work order 1
 - **A glass rune under GO or END** keeps its shield mark in the plan (`SHIELD_CELLS` lists the mark cell, so `--shield-rule` counts it). The shield reader and the mark reader must name one colour,
   else `shield_colour_differs_under_mark:C,R`.
 - spin.sh now reads the no-entry sign and the lock glow on a board WITHOUT a GO tag too (before, only turn.py passed them to the solver and spin.sh stopped on the reader label `Fire#`).
+
+RUNES THAT THE OWNER SET IN THE APP (work order 160; replay-proven only, NOT proven on the phone)
+------------------------------------------------------------------------------------------------
+You cannot give a colour here: there is no option, no variable and no file for it. Only the service of the app calls the tool with the runes that the owner set, for one plan of one picture, in preview.
+Three kinds of lines come from such a plan. `OWNER_CELLS=3,1:h 0,4:w!` is the first line of the plan log: Heart at 3,1, and Water at 0,4 that the route never touches (`!`). `OWNER_CELL 3,1 Heart: set by
+the owner in the app, for this plan only; the PC reads Badge?Heart/Fire` stands in actions.log, one line for each set rune with what the PC read there. A stop that starts with `owner_cell_mark:C,R NAME`
+says that a reader sees a mark on such a rune (his word names a colour, not a mark; a skull and position brackets are taken only when the route does not touch the rune). Another stop is
+`owner_cell_board:` (no such cell or type, or a plan that does not obey), and before the touch `The board changed after planning: a rune that the owner set ...` (his word is about the pixels of the planning capture).
+Under the green grid 結界地型 no set rune is taken (`grid_with_mark: ... runes that the owner set at C,R`): the grid pulses, so no two captures have the same pixels. The rules are in `owner_cells.py`.

@@ -29,7 +29,8 @@ import turn  # noqa: E402
 FIX = tb.FIX
 DATA = Path(os.environ.get('TOS_CELLS_DATA') or enhanced.DATA)
 model = unittest.skipUnless((DATA / 'models/ACTIVE').is_file() or (DATA / 'model.npz').is_file(), 'no cell model (set TOS_CELLS_DATA)')
-NAMES = ('no_entry_sign', 'lock_glow', 'sticky', 'glass_under_go_end', 'shocked_series', 'shocked_cell', 'l_shield', 'two_match', 'two_match_first', 'two_match_later', 'grid')
+NAMES = ('no_entry_sign', 'lock_glow', 'sticky', 'glass_under_go_end', 'shocked_series', 'shocked_cell', 'l_shield', 'two_match', 'two_match_first', 'two_match_later', 'grid',
+         'owner_cells')   # the last one: work order 161, test_board_service.py
 LOCKED = [(0, 0), (3, 0), (0, 1), (3, 1), (1, 2), (4, 2), (5, 3), (4, 4)]   # the eight locked Wood runes of fixtures/marks/v2
 # kind -> (the recorded board, the flags of the wave, the special cells of the recorded board). The glass board needs the shield decision of its wave, as in spin.sh; the sticky cells in the
 # gallery board leave no plan of 5 first combos in the 20,000 states of these tests, so its wave has the combo policy off.
@@ -65,7 +66,8 @@ class Planned(tb.Http):
         cls.service.bridge.speeds['wide'] = (('--search-ms=0', '--search-states=100000'), None)   # the search of a shocked cell finds no plan in the 20,000 states of the other tests
 
     def kind(self, name):
-        """Preview: the plan has the mark and the user gets a GO. Auto-wave: the same board stops auto for this turn and no GO goes out."""
+        """Preview: the plan has the mark and the user gets a GO. Auto-wave: the same board stops auto for this turn and no GO goes out. Work order 159: with Enemy read OFF the hold is the same,
+        and no word about the icon is necessary to get there."""
         picture, flags = board(name), RECORDED[name][1]
         self.app.start(mode='preview', flags=flags)
         plan = self.app.plan(tb.frame(picture))
@@ -73,10 +75,15 @@ class Planned(tb.Http):
         self.assertEqual((plan['first_live_kind'], plan['auto']), (name, None), plan)
         self.assertTrue(plan['warnings'][0].startswith(f'first live use ({name}): '), plan['warnings'])
         self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.frame(picture))['go'])   # preview: the user tapped Go
+        self.app.start(mode='auto-wave', flags=flags, enemy_read=False)
+        off = self.app.plan(tb.frame(picture))
+        self.assertIn('plan', off, off)
+        self.assertEqual(self.app.confirm(off['plan'], lambda: tb.frame(picture))['refused']['code'], 'auto_stopped')
         self.app.start(mode='auto-wave', flags=flags)
         self.app.post('session/wave', dict(step='same', icon_read=plan['enemy_icon']))
         held = self.app.plan(tb.frame(picture))
         self.assertIn('plan', held, held)
+        self.assertEqual([(k, off[k]) for k in ('first_live_kind', 'auto', 'warnings', 'path')], [(k, held[k]) for k in ('first_live_kind', 'auto', 'warnings', 'path')])
         self.assertEqual(held['first_live_kind'], name)
         self.assertFalse(held['auto']['may_continue'])
         self.assertTrue(held['auto']['reason'].startswith(f'first_live_kind: {name}: '), held['auto'])
@@ -151,8 +158,8 @@ class Planned(tb.Http):
     def test_a_shield_decision_names_the_rules_that_a_wave_step_takes(self):
         """Work order 138, point 3: the refusal `shield_decision` carries the shield rules that the flags permit, each as the flags of a wave step and with its words for the phone."""
         picture = board('glass_under_go_end')
-        for mode in ('preview', 'auto-wave'):
-            self.app.start(mode=mode)
+        for mode, fields in (('preview', {}), ('auto-wave', {}), ('preview', dict(enemy_read=False)), ('auto-wave', dict(enemy_read=False))):   # work order 159: Enemy read OFF asks it too
+            self.app.start(mode=mode, **fields)
             answer = self.app.plan(tb.frame(picture))
             refused = answer['refused']
             self.assertEqual(refused['code'], 'shield_decision', refused)

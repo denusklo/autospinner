@@ -2362,8 +2362,10 @@ class TurnTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             def capture(adb, ref, expires): ref.write_bytes(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes())
-            seen = []
-            def solve(cmd, **kw): seen.append(cmd); return Mock(returncode=1)
+            seen, real = [], spin_one.subprocess.run
+            def solve(cmd, **kw):
+                if '--spin-frame' not in cmd: return real(cmd, **kw)   # work order 166: this board has a skull, so the cell reader looks at it before the solver (turn.skull_marks)
+                seen.append(cmd); return Mock(returncode=1)
             with patch.dict(os.environ, TOS_SERIAL='x', TOS_DRAG_PROFILE='conservative'), patch.object(drag, 'capture_reference', capture), \
                     patch.object(turn, 'enhanced_marks', return_value=({(3, 0): 'd'}, ['cell 3,0: read as Water^, passed to the solver as Dark (rule b: test)'])), \
                     patch.object(spin_one.subprocess, 'run', solve):

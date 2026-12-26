@@ -455,8 +455,8 @@ test('the first phase lies inside the time limit and has half of it: a board of 
   const none = mode(types, ['--l-groups=3', '--max-moves=120'], { started: 0, now: () => 1e6 });
   assert.match(lineOf(none, 'L_GROUPS_WORK'), /^L_GROUPS_WORK states=0 of 12000000 ms=0 stopped_by=time /);
   assert.match(lineOf(none, 'ABORT'), /^ABORT=mech-not-found no exact route within 120 moves and 0 states \(the time limit cut the search; NOT a proof\) \(no touch sent\)$/);
-  const squares = mode(HARD_L, ['--squares=3,a', '--max-moves=20', '--search-states=3000'], { started: 0, now: () => 1e6 });
-  assert.doesNotMatch(squares.join('\n'), /stopped_by=time/, '--squares has no time limit, as before');
+  const twelve = HARD_L.map((t, i) => (i % 5 < 2 ? W : t === W ? F : t)), squares = mode(twelve, ['--squares=3,w', '--max-moves=20', '--search-states=3000'], { started: 0, now: () => 1e6 });   // twelve Water: the search begins
+  assert.match(lineOf(squares, 'ESCALATE'), /^ESCALATE beam=100 maxPath=20 result=(?:met|short) states=[1-9]\d*(?:$|\n)/, '--squares has no time limit, as before');
 });
 
 test('the time limits fit the callers: the app waits for two searches in one plan call, turn.py for one', () => {

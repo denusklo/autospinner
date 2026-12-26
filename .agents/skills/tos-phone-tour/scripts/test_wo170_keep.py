@@ -283,20 +283,24 @@ class Prefer(unittest.TestCase):
         self.assertEqual(spin_one.prefer_first_batch(['--keep=f']), ['--keep=f'])
         self.assertIn('first_batch_options(prefer_first_batch(keep_first_batch(options)))', (HERE / 'spin_one.py').read_text(encoding='utf-8'))
 
-        def climb(plans):   # {floor: (combos of the first batch, wished runes)}
+        def climb(plans, late=()):   # {floor: (combos of the first batch, wished runes)}; LATE: the floors whose search the time ends
             board = '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(NAME[c] for c in row) for y, row in enumerate(OWNER.split('/')))
 
-            def solve(options):
+            def solve(options, seconds):
                 least = int(re.search(r'\d+', options[0])[0]) if options else 0
+                if least in late:
+                    raise subprocess.TimeoutExpired('node', seconds)
                 got = plans.get(least)
                 if got is None:
                     return subprocess.CompletedProcess([], 0, b'[TOS] ABORT=first-combos first=1\n')
                 wish = f'\n[TOS] PREFER=Light (a wish; one of them is worth 0.5 of a combo, and no plan is refused for it)\n[TOS] PREFER_RESULT=l {got[1]} of 10 (first batch {got[1]}) ok' if got[1] is not None else ''
                 return subprocess.CompletedProcess([], 0, f'{board}{wish}\n[TOS] SOLVE ms=1 first={got[0]} combos=9\n[TOS] PATH=0,0 1,0\n[TOS] DRY_RUN=1 (no touch sent)\n'.encode())
-            return int(re.search(rb'first=(\d)', spin_one.first_batch_search(solve, 0)[0].stdout)[1])
-        self.assertEqual(climb({5: (5, None), 6: (6, None)}), 6)          # without a wish: the most combos, as before
-        self.assertEqual(climb({5: (5, 9), 6: (6, 3)}), 5)                # six more Lights are worth more than one combo
-        self.assertEqual(climb({5: (5, 4), 6: (6, 3)}), 6)
+            done, line = spin_one.first_batch_search(solve, 0, spin_one.time.monotonic() + 60)
+            return int(re.search(rb'first=(\d)', done.stdout)[1]), line.partition(': ')[2].partition(': ')[2]
+        self.assertEqual(climb({0: (5, None), 6: (6, None)}), (6, 'the rules alone gave 5, 6+ gave 6, 7+ not found'))          # without a wish: the most combos, as before
+        self.assertEqual(climb({0: (5, 9), 6: (6, 3)}), (5, 'the rules alone gave 5, 6+ gave 6, 7+ not found, the path with 5 clears more of the wished runes'))   # six more Lights are worth more than one combo
+        self.assertEqual(climb({0: (5, 4), 6: (6, 3)}), (6, 'the rules alone gave 5, 6+ gave 6, 7+ not found'))
+        self.assertEqual(climb({0: (5, 9), 6: (6, 3), 7: (7, 2)}, late=(7,)), (5, 'the rules alone gave 5, 6+ gave 6, 7+ not found in the time, the path with 5 clears more of the wished runes'))   # work order 166: the time ends the climb and takes nothing away
 
 
 class Places(unittest.TestCase):

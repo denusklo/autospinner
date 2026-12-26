@@ -24,6 +24,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         if (r.call == "session/start") {
             noRule = null
             held = false
+            another = false
         }
         // Work order 153: `session/rules` carries rules only as the set of the tap on Use that is being done, one time. Without rules it only asks, and only after Rules, Plan or Auto.
         if (r.call == "session/rules") {
@@ -31,10 +32,13 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
             val tap = tapped
             if (views.lastOrNull()?.phase != Phase.SENDING) wrong += "session/rules in ${views.lastOrNull()?.phase}"
             if (set != null && !(tap is Tap.Use && tap.flags == set)) wrong += "session/rules with $set, and the last tap was ${tap?.button}"
-            if (set == null && tap != Tap.Rules && tap != Tap.Plan && tap != Tap.Auto) wrong += "session/rules that only asks, after ${tap?.button}"
+            if (set == null && tap != Tap.Rules && tap != Tap.Plan && tap != Tap.Auto && tap !is BoardTap.Use) wrong += "session/rules that only asks, after ${tap?.button}"
             if (sent) wrong += "a second session/rules for one tap"
             sent = true
-        } else if (r.call != "session/stop" && views.lastOrNull()?.phase in setOf(Phase.RULES, Phase.SENDING)) wrong += "${r.call} in ${views.last().phase}" // End closes the session from each phase
+            if (set != null) another = false
+        } else if (r.call != "session/stop" && views.lastOrNull()?.phase in setOf(Phase.RULES, Phase.SENDING, Phase.BOARD)) wrong += "${r.call} in ${views.last().phase}" // End closes the session from each phase
+        // Work order 162: set cells go only with `plan`, together with the ID of a picture that the service has, never with a new one, and only in preview
+        if ("cells" in r.fields && (r.call != "plan" || "frame" !in r.fields || r.frames.isNotEmpty() || auto)) wrong += "set cells in ${r.call} ${r.fields.keys} with ${r.frames.size} pictures, auto: $auto"
         if (r.call == "session/wave") {
             if (!word) wrong += "a wave step without the word of the user"
             word = false
@@ -45,19 +49,24 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
             if (r.fields["step"] == "next" || (answer == null && icon == null)) noRule = null
             if (answer != null) noRule = icon as String?
             if (icon != noRule) wrong += "a wave step says `$icon` about the enemy icon, and the word of the user is `$noRule`"
-            if (answer == null && ("defender" in r.fields || "flags" in r.fields) && !asked) wrong += "a wave step with a read or a rule, without the question for it"
+            // Work order 162 round 2: the step of a tap on Auto names the rules of the wave exactly when the bar has shown "Another enemy?" and nobody has answered it: that is the answer "the same enemy".
+            val again = answer == null && r.fields["step"] == "same" && auto && another
+            if (again && "flags" !in r.fields) wrong += "auto goes on, and nobody has answered `another enemy?`"
+            if (answer == null && ("defender" in r.fields || "flags" in r.fields) && !asked && !again) wrong += "a wave step with a read or a rule, without the question for it"
+            if (r.fields["step"] == "next" || again) another = false
             answer = null
             asked = false
             held = icon != null
         }
         act(i, r)
     }
-    @Volatile private var word = false // the last tap permits ONE wave step: Yes, or Auto (or Plan, to leave auto, or to make the service forget a word about the enemy) while the wave is known
+    @Volatile private var word = false // the last tap permits ONE wave step: Yes, Use in a panel for the next wave, or Auto (or Plan, to leave auto, or to make the service forget a word about the enemy) while the wave is known
     @Volatile private var auto = false // the service is in auto
     @Volatile private var held = false // the service has a word about the enemy icon: the last wave step said one
     @Volatile private var noRule: String? = null // what the user said about the icon of this wave, with the key of the question about the enemy
     @Volatile private var answer: WaveStep? = null // the last tap was that key: this is what its step says
     @Volatile private var asked = false // the last tap was Yes on a question that the test made with a wave step of its own (Tap.Wave)
+    @Volatile private var another = false // the bar has shown the question "Another enemy?" (`another_enemy`), and no step has answered it
     @Volatile private var tapped: Tap? = null // the last tap of the user that the state machine took
     @Volatile private var sent = false // that tap has had its `session/rules`
     val views = ArrayList<View>()
@@ -81,9 +90,10 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
 
     private val frames = object : FrameSource {
         override fun capture(): Frame = fails {
-            assertTrue("a capture in ${views.last().phase}", views.last().phase in setOf(Phase.PLANNING, Phase.CHECKING, Phase.WATCHING, Phase.STEPPING)) // so: never in RULES or SENDING
+            assertTrue("a capture in ${views.last().phase}", views.last().phase in setOf(Phase.PLANNING, Phase.CHECKING, Phase.WATCHING, Phase.STEPPING)) // so: never in RULES, SENDING or BOARD
             assertNull(views.last().path)
             assertNull("a capture with the panel of the rules on the screen", views.last().panel)
+            assertNull("a capture with the pane `Board` on the screen", views.last().pane)
             picture(++captures)
         }
 
@@ -116,8 +126,11 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
 
     private fun show(view: View) {
         if (view.panel != null && view.phase != Phase.RULES) throw AssertionError("a panel of the rules in ${view.phase}")
+        if ((view.pane != null) != (view.phase == Phase.BOARD) || (view.phase == Phase.BOARD && view.path != null)) throw AssertionError("the pane `Board` in ${view.phase}, or a path beside it")
+        if (view.phase == Phase.OVER && (view.rules != null || view.auto || view.plan != null || view.read != null)) throw AssertionError("OVER with rules, with auto, with a plan or with a question about the enemy") // work order 157
         if (view.phase == Phase.RULES && (view.panel == null || view.path != null || !view.listed)) throw AssertionError("RULES without its panel, with a path, or without a list")
         views += view
+        if (view.code == "another_enemy") another = true
         onView(view)
         // one tap of the list for each view that waits for the user; End when the list is empty
         if (view.phase in WAITING) {
@@ -139,7 +152,8 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     private var failure: Throwable? = null
 
     private fun turnsTap(tap: Tap) {
-        word = tap == Tap.Yes || (views.last().phase != Phase.UNSURE && (tap == Tap.Auto || (tap == Tap.Plan && (auto || held))))
+        word = tap == Tap.Yes || (views.last().phase != Phase.UNSURE && (tap == Tap.Auto || ((tap == Tap.Plan || tap is BoardTap.Use) && (auto || held)))) ||
+            (tap is Tap.Use && views.last().ahead) // work order 157: Use in the panel for the next wave is the word for the step to it; work order 162: Use of the pane goes the way of Plan
         answer = if (tap == Tap.Yes) views.last().read else null
         asked = tap == Tap.Yes && views.last().read == null
         tapped = tap
@@ -160,7 +174,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     override fun close() = service.close()
 
     companion object {
-        val WAITING = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING, Phase.RULES)
+        val WAITING = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.OVER, Phase.READY, Phase.ASKING, Phase.RULES, Phase.BOARD)
 
         /** Answers with the rows in their order. A request that is not the recorded one is an error of the app. */
         fun follow(rows: List<Row>, errors: MutableList<String>, change: (Int, Row) -> Act = { _, row -> Act.Answer(row.status, row.answer) }): (Int, Request) -> Act = { i, r ->

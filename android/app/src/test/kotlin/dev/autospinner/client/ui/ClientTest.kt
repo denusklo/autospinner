@@ -37,6 +37,7 @@ class ClientTest {
     private val clock = Rig.FakeClock()
     private val fingers = Fingers(clock)
     private var noTouch = false
+    private var enemyRead = true
     private var number = 0
     private var open: () -> Hand = { hand }
 
@@ -88,7 +89,7 @@ class ClientTest {
         lateinit var c: Client
         val display = Display { bar, drawing -> c.user(bar, drawing) }
         val service = FakeService(act = act)
-        c = Client(service.bridge(), Form("127.0.0.1", "1", "x".repeat(24), noTouch = noTouch), display, Helpers { open() }, clock, fingers) { lines += it }
+        c = Client(service.bridge(), Form("127.0.0.1", "1", "x".repeat(24), noTouch = noTouch, enemyRead = enemyRead), display, Helpers { open() }, clock, fingers) { lines += it }
         return Triple(c, display, service)
     }
 
@@ -126,6 +127,25 @@ class ClientTest {
         assertTrue("the time from MOVING to the DOWN is in the log", lines.any { it.startsWith("move: sent, DOWN 0 ms after MOVING, DOWN to UP ") })
         assertEquals("work order 137: one line with the times of the helper for the one move of the game", listOf("move: helper: ${Moves.times(times)}"), lines.filter { it.startsWith("move: helper") })
         assertFalse(lines.any { "xxxx" in it || "127.0" in it })
+    }
+
+    @Test
+    fun `Enemy read OFF through the whole app - the start says it to the PC, the first line says it in full one time, and each line has the short word`() {
+        enemyRead = false
+        val off = recorded("enemy_off") // the real service with OFF: start, plan
+        var shown = 0
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else off[i].answer) }) { bar, _ ->
+            when {
+                ++shown > 30 || (shown > 1 && bar.keys[0].tap is Tap.Start) -> close() // the app does another thing, or the start failed: the test must not go on for ever
+                bar.keys[0].tap == Tap.Plan -> assertTrue(key(bar, "Plan")) // the first rest of the session
+                bar.keys[1].tap is Tap.Go -> close()
+            }
+        }
+        service.use { c.run() }
+        assertEquals(listOf("session/start", "plan", "session/stop"), service.calls)
+        assertEquals(false, service.seen.first().fields["enemy_read"])
+        assertEquals(listOf("no ER | Wave 1. Enemy read is OFF: you set the rules"), said.filter { "OFF" in it })
+        assertTrue(said.toString(), said.size >= 5 && said.all { it.startsWith("no ER | ") })
     }
 
     @Test

@@ -10,12 +10,12 @@ import java.io.IOException
 interface Windows {
     /**
      * Returns when the display shows [bar], and nothing is above the board without a [drawing]. The panel of the rules is on the screen exactly while [Bar.panel] is set (work order 153).
-     * An exception: nobody knows what the display shows.
+     * The pane "Board" is there exactly while [Bar.pad] is set (work order 162). An exception: nobody knows what the display shows.
      */
     fun show(bar: Bar, drawing: Drawing?)
 
     /**
-     * Returns when no pixel of the app is on the display. The panel of the rules is REMOVED for it, as the path is. An exception as in [show], also when a window cannot be removed, and
+     * Returns when no pixel of the app is on the display. The panel of the rules and the pane "Board" are REMOVED for it, as the path is. An exception as in [show], also when a window cannot be removed, and
      * also while the bar is folded: the handle stays, and there is no picture.
      */
     fun hide()
@@ -26,7 +26,7 @@ interface Windows {
     /**
      * For a move: takes BOTH windows off the screen, so that no window of the app covers a part of the game and no tap can land on the bar. Returns after the display had the frames to follow.
      * Android has no call that says "the input system has forgotten the window": see `Overlay`. An exception as in [show]. [unhide] or the next [show] brings the bar back.
-     * The panel of the rules leaves too; a panel that cannot be removed is the exception, and no move follows.
+     * The panel of the rules and the pane "Board" leave too; a panel that cannot be removed is the exception, and no move follows.
      * Folded: the handle leaves the screen too, and then the exception comes all the same: no move begins from a folded bar.
      */
     fun away()
@@ -56,6 +56,7 @@ class HiddenFrames(private val windows: Windows, private val source: FrameSource
  * A small square in one bright colour at the left end of the status line. It is there only for this check: a picture that shows it was taken while the bar was on the display, whatever the display said before.
  * The handle of a folded bar has the same square at its left end ([HANDLE], work order 150): a picture that shows the handle is thrown away in the same way.
  * The panel of the rules has its own square too ([RULES], work order 153): the panel is a window above the team and the board, and a picture of it must never be the picture of a plan.
+ * The pane "Board" (work order 162) has the frame of that panel and the SAME square at the same place: one look finds both. The service looks for it too, because that pane has no veil.
  * The places are pixels of the screen (1080x2340).
  */
 object Lamp {
@@ -74,7 +75,7 @@ object Lamp {
     val HANDLE = Mark(Handle.LEFT + 8, Handle.TOP + 8)
 
     /**
-     * The square of the panel of the rules: at its left edge, in the rows of the HP line of the team. The game draws the end of that line there on each recorded frame of a battle and a
+     * The square of the panel of the rules and of the pane "Board": at its left edge, in the rows of the HP line of the team. The game draws the end of that line there on each recorded frame of a battle and a
      * part of a menu on the others. The check wants ALL four points inside [NEAR] levels of the lamp colour in each channel. In the 3,115 recorded frames (65 distinct sets of the four
      * points; `HiddenFramesTest` has them) the frame that comes nearest has a point that is 204 levels away in its worst channel, and the nearest single point is 121 levels away.
      * The same square at the top left corner of the panel would have scenery under it: 1,396 distinct sets, and the nearest frame 126 levels away.
@@ -113,7 +114,7 @@ object Place {
 
     /**
      * The panel of the rules (work order 153): from above the team row down to the bar, with no row between them, so a slip of the finger beside a key lands on a window of the app.
-     * The team row on the recorded frames of a battle (16 frames of 16 folders, by eye): the round marks above the portraits begin at row 980, the portraits at row 1008. The enemy and
+     * The pane "Board" has the same frame. The team row on the recorded frames of a battle (16 frames of 16 folders, by eye): the round marks above the portraits begin at row 980, the portraits at row 1008. The enemy and
      * its keys are above row 970 and stay free.
      */
     const val RULES_TOP = 970

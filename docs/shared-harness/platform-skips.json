@@ -2,6 +2,12 @@
   "note": "Tests that run on some platforms only (work order 135, issue #86; rules: platform.js). Exact names, no patterns; run-tests.js counts and prints them. A test that only needs a small change to run everywhere does not belong here.",
   "skips": [
     {
+      "file": "bridge/test_battle_over_recorded.py",
+      "test": "Session.test_the_first_battle_victory_and_then_a_black_screen",
+      "runsOn": ["win32"],
+      "reason": "this board has a shielded rune, and the saved answer of the owner for it does not count in the clone on the second machine: its evidence has the paths of the Windows PC (work order 134, class D)"
+    },
+    {
       "file": ".agents/skills/tos-phone-tour/scripts/test_fake_session.py",
       "test": "Round2.test_the_unset_lines_take_the_fake_phone_out_of_the_shell",
       "runsOn": ["win32", "linux"],

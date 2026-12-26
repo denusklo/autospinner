@@ -21,7 +21,14 @@ bar at another place), the rule had nothing to compare or compared the wrong thi
 Measured (round 2): on the recorded pairs of frames of ONE wave the whole bar makes `the same wave` out of a `yes` of the tools on 15 (a heart in front of one end of the bar; the picture changed by a
 share of 0.00 to 0.04), and on none of the 1,099 recorded captures after a real wave change or an ended bar.
 
+THE BAR ITSELF IS A WITNESS (work order 167, issue #146). It is the first witness of the rule and no second reading: a new enemy and a new bar stand at 100 percent, so a bar at its place that is lower
+after ONE move and surely below full is the bar of the same enemy, also when a sign turned in front of it or a book flew behind the count (wave_change.by_the_bar, the one place of this). The service
+gives the rule what it needs for that and no tool gives: the limits of the bars (bar_ends.seen), NEAR (only this one move, or nothing, lies between the two frames), and the digits of the counts. These
+can only take the witness away: with another digit an enemy died, and the bar proves nothing. The same digits still prove nothing alone (the notes above).
+
 `again` names what another capture of the same screen can clear. It decides only if the service ASKS for one; that capture is judged from zero, by the same rule.
+
+`another_enemy` (work order 162) is for ONE question to the user, and there the digits of the counts are a witness: no plan, no GO, no judgement and no other answer of this module reads it.
 """
 import bar_ends
 import counter
@@ -30,33 +37,78 @@ import wave_change
 
 # The reasons why the service asks for another capture: code -> (ms to wait before it, the most captures that it asks for, the text for the phone). A spark or a heart hides the end of a bar for 0.1 to
 # 0.4 s (gods-night videos, 10 pictures a second: REPORT, work order 130), so 0.4 s later is another picture. `board_moves` has no number of tries: 30 s after the move the service decides. `too_old` is about
-# the time (core.py, confirm): the live frame was more than 3.0 s old when its checks ended; the number of its tries is the one of the live frames of a plan (core.TRIES).
+# the time (core.py, confirm): the live frame was more than 3.0 s old when its checks ended; the number of its tries is the one of the live frames of a plan (core.TRIES). `grid_hidden` (work order 166) is about
+# the board: the user said that the green grid is there, and the picture does not show it. `grid_doubt`: under the grid the cell reader flags a rune that is a saved plain one; the grid pulses, so another
+# moment reads it right. Two captures: the app takes no smaller number.
 WAIT_MS, LOOKS = 400, 3
+OTHER_SHARE = 0.5   # `another_enemy`: from this share of the enemy picture on it is another enemy, whatever his HP bar says. The largest share inside one wave that the counts do not explain: 0.378 (7,098 recorded pairs)
 AGAIN = {
     'board_moves': (1050, None, 'The board still moves.'),
     'bar_hidden': (WAIT_MS, LOOKS, 'Something is in front of an enemy HP bar. Looking again.'),
     'picture_moves': (WAIT_MS, LOOKS, 'The enemy picture moves. Looking again.'),
     'too_old': (WAIT_MS, None, 'The checks of this picture took too long. Looking again.'),
+    'grid_hidden': (WAIT_MS, 2, 'The picture does not show the green grid. Looking again.'),
+    'grid_doubt': (WAIT_MS, 2, 'A rune is not clear under the green grid. Looking again.'),
 }
 
 
 def _fingerprints(frame, arena):
-    """wave_change.fingerprint as the tools make it, and the same with the HP bars as the service reads them."""
-    plain, seen = wave_change.fingerprint(frame), bar_ends.read(frame, arena)
-    return plain, dict(plain, bars=[[x0, x1, 0 if lower == '?' else lower] for x0, x1, lower, _ in seen], stack=[[lower, upper] for _, _, lower, upper in seen])
+    """wave_change.fingerprint as the tools make it, and the same with the HP bars as the service reads them, and their limits (work order 167)."""
+    plain, seen = wave_change.fingerprint(frame), bar_ends.seen(frame, arena)
+    return plain, dict(plain, bars=[[x0, x1, 0 if lower == '?' else lower] for x0, x1, lower, _, _ in seen], stack=[[lower, upper] for _, _, lower, upper, _ in seen],
+                       limits=[limits for *_, limits in seen])
 
 
-def judge_frames(before, after, arena=False, moved=True):
+def judge_frames(before, after, arena=False, moved=True, near=False, earlier=None):
     """wave_change.Verdict of two frames: the rule of the tools on the HP bars as the service reads them, and nothing else. `note` ('' | 'counter' | 'coins') is what the digits of the two counts would
-    say (the module text); no answer depends on it. ARENA and MOVED as in wave_change.judge."""
+    say (the module text); no answer depends on it. ARENA and MOVED as in wave_change.judge.
+    NEAR (work order 167): the caller knows that nothing but this one move, or nothing at all, lies between the two frames; then the bars are a witness for the same enemy (wave_change.by_the_bar).
+    EARLIER: another capture of the same untouched screen as BEFORE (the planning frame of the move): a sign that turns can hide the end of a bar on one of the two (`_together`).
+    The verdict also has BEFORE (every bar before the move), KNOWN (each of them has a number or limits), NOW (the fingerprint of AFTER) and HELD (only the counts could not be read)."""
     (plain_old, old), (plain_now, now) = _fingerprints(before, arena), _fingerprints(after, arena)
-    verdict = wave_change.judge(old, now, arena=arena, moved=moved)
-    if verdict.changed == 'unsure':   # a bar that only the service calls unreadable (a third one: gods-night/b m42) must not hide that the tools see another wave
+    if near and earlier is not None and not arena:
+        old = _together(old, _fingerprints(earlier, arena)[1])
+    verdict = wave_change.judge(old, now, arena=arena, moved=moved, near=near, digits=counter.same(before, after) if near and not arena else None)
+    if verdict.changed == 'unsure' and not (near and wave_change.surely_damaged(now)):   # a bar that only the service calls unreadable (a third one: gods-night/b m42) must not hide that the tools see another wave
         tools = wave_change.judge(plain_old, plain_now, arena=arena, moved=moved)
         if tools.changed == 'yes':
             verdict = tools
     verdict.note = _note(before, after, verdict, arena)
+    verdict.held = verdict.held and counter.same(before, before) is True   # a stage without counts has nothing to show on another capture
+    verdict.now, verdict.before = now, wave_change.stack_of(old)   # the fingerprint of AFTER (`bar_rests`), and every bar before the move, also those that EARLIER completed
+    verdict.known = wave_change.readable(verdict.before) or (bool(old['limits']) and None not in old['limits'])   # another capture after the move can still say something (`again`)
     return verdict
+
+
+def bar_rests(first, verdict):
+    """Work order 167: True when every enemy HP bar stands on FIRST where it stands on the frame AFTER of VERDICT: two captures of one still board that are 1 s apart or more (the two that settle the
+    screen). A bar that still falls while the team attacks says nothing about the enemy that will stand there: demo703 shows one at 98 percent behind a damage number, and the enemy was dead on the
+    next capture."""
+    return wave_change.bars_rest(_fingerprints(first, False)[1], verdict.now)
+
+
+def _together(last, first):
+    """The fingerprint LAST with the HP bars of one untouched screen from two captures of it: LAST and FIRST, an earlier one (nothing was played between the two). A bar that LAST does not show, or of
+    which it shows a piece, comes from FIRST; a bar without a number has the limits of both. LAST stays as it is when it has a bar that FIRST has not, and where the two speak against each other: then
+    something did change between them, and the later one counts."""
+    near = lambda one, two, room: abs(one[0] - two[0]) <= room and abs(one[1] - two[1]) <= room   # noqa: E731
+    inside = lambda piece, bar: bar[0] - enemy.EDGE_SHIFT <= piece[0] and piece[1] <= bar[1] + enemy.EDGE_SHIFT   # noqa: E731
+    if not all(any(inside(piece, bar) for bar in first['bars']) for piece in last['bars']):
+        return last
+    bars, stack, limits = [], [], []
+    for place, values, known in zip(first['bars'], first['stack'], first['limits']):
+        n = next((n for n, bar in enumerate(last['bars']) if near(bar, place, enemy.CAP_SHIFT)), None)
+        if n is not None:
+            own, room = last['stack'][n], last['limits'][n]
+            both = None if known is None else known if room is None else (max(known[0], room[0]), min(known[1], room[1]))
+            if enemy.active(*own) != '?' or (own[1] is None) != (values[1] is None) or both is None or both[0] > both[1]:
+                place, values, known = last['bars'][n], own, room
+            else:
+                values, known = values if both == known else own, both
+        bars.append(place)
+        stack.append(values)
+        limits.append(known)
+    return dict(last, bars=bars, stack=stack, limits=limits)
 
 
 def _note(before, after, verdict, arena):
@@ -75,16 +127,17 @@ def is_same(verdict):
 def again(before, after, verdict):
     """A code of AGAIN when another capture of the screen of AFTER can give a clear answer in the place of VERDICT, else None. BEFORE, AFTER: the bars (rules.stack). A bar that could not be read on the
     frame BEFORE stays unknown whatever comes later, and what the frame shows clearly (another enemy, a refilled bar, an upper bar that is gone, a full bar without damage, a stepped count) is final."""
-    if is_same(verdict) or not wave_change.readable(before):
+    whole = wave_change.readable(before)
+    if is_same(verdict) or not (whole or getattr(verdict, 'known', False)):
         return None
-    if _pieces(before, after):   # also when the rule calls a piece of a bar `another line-up`
+    if whole and _pieces(before, after):   # also when the rule calls a piece of a bar `another line-up`
         return 'bar_hidden'
     if verdict.changed == 'yes':
         return None
+    if verdict.held or (verdict.code in ('between', 'picture') and verdict.sub_wave == 'same'):   # (work order 167: also with a bar whose limits alone say that it is not higher)
+        return 'picture_moves'
     if not wave_change.readable(after):
         return 'bar_hidden'
-    if verdict.code in ('between', 'picture') and verdict.sub_wave == 'same':
-        return 'picture_moves'
     return None
 
 
@@ -94,3 +147,46 @@ def _pieces(before, after):
     inside = lambda now, old: old[0] - enemy.EDGE_SHIFT <= now[0] and now[1] <= old[1] + enemy.EDGE_SHIFT   # noqa: E731
     shorter = lambda now: not any(abs(now[0] - old[0]) <= enemy.EDGE_SHIFT and abs(now[1] - old[1]) <= enemy.EDGE_SHIFT for old in before)   # noqa: E731
     return len(after) <= len(before) and all(any(inside(now, old) for old in before) for now in after) and (len(after) < len(before) or any(map(shorter, after)))
+
+
+def another_enemy(before, after):
+    """Work order 162 (review 159, M1): does the planning frame AFTER show another enemy than BEFORE, the newest frame that surely shows the enemy of this wave? (True | False | None, why): another one, the
+    same one, not clear. Only for the question of auto-wave with Enemy read OFF (core.Bridge._other_enemy): a wrong answer is one question too many or one too few, and never `the same wave`. A stage only
+    (in the arena the read of the defender holds), and both frames show an enemy HP bar.
+
+    The rule of the tools says it, as `judge_frames` has it. The chest and coin counts are the second witness, because a battle begins with 0 coins and each enemy that dies gives some:
+      * other digits: an enemy died since, or another battle has begun. Another enemy, but for a frame with one bar less (one of several enemies died: the same wave);
+      * the same digits, coins above 0, and each bar at its old place: the same battle, and nobody died. The same enemy, also when its picture is another one (its next bar, a sign that turns in front of it).
+        The FIRST enemy of another battle never has this: its count says 0;
+      * 0 and 0 (two battles of one wave each), or no counts (a practice stage): the pictures alone. A `yes` of the rule with another enemy PICTURE (a sign in front of the end of a bar makes a `yes` by the
+        place alone, with the same picture), or with full bars at other places (`_elsewhere`: small enemies change less than a quarter of the scene; review 159 round 2, R2-L1), or a share of OTHER_SHARE, also
+        when a bar is not full: the user has hit the new enemy by hand before he tapped Auto.
+    Measured on the recorded planning frames of stages, each with the next one, 525 pairs in 221 waves (REPORT, work order 162 round 2): True on 198 of 206 changes, and on 0 of 319 pairs of one wave. The
+    `yes` of the rule alone: on 197, and on 21 of the 319 (15 of them the next bar of a boss)."""
+    verdict, digits = judge_frames(before, after, moved=False), counter.same(before, after)
+    unclear = False if verdict.changed == 'no' else None
+    if verdict.code == 'fewer':
+        return unclear, verdict.reason
+    if digits is False:
+        return True, f'the chest or the coin count is another one ({verdict.reason})'
+    if digits and counter.collected(after) and _stand(before, after):
+        return False, 'the same bar places, and the chest and coin counts did not change'
+    if verdict.share >= (enemy.NEW_SHARE if verdict.changed == 'yes' else OTHER_SHARE) or (verdict.changed == 'yes' and verdict.code == 'place' and _elsewhere(before, after)):
+        return True, verdict.reason
+    return unclear, verdict.reason
+
+
+def _elsewhere(before, after):
+    """True when the full bars of AFTER are another line-up by their places alone: NONE of them stands at the place of a bar of BEFORE, and one has BOTH ends at another place than each old one, or two of them
+    have a new place. A sign in front of a bar moves ONE end of ONE bar. A bar that an effect had hidden as a whole comes back beside the old ones, which stand where they stood: two of the 7,098 recorded pairs
+    of one wave, so one old place is enough for `no`."""
+    old, now = bar_ends.read(before), bar_ends.read(after)
+    far = lambda a, b: abs(a - b) > enemy.EDGE_SHIFT   # noqa: E731
+    new = [n for n in now if all(far(n[0], o[0]) or far(n[1], o[1]) for o in old)]
+    return len(new) == len(now) and (len(new) > 1 or any(all(far(n[0], o[0]) and far(n[1], o[1]) for o in old) for n in new))
+
+
+def _stand(before, after):
+    """True when AFTER has as many enemy HP bars as BEFORE, each at its old place, as the service reads them."""
+    old, now = bar_ends.read(before), bar_ends.read(after)
+    return len(old) == len(now) and all(abs(a[0] - b[0]) <= enemy.EDGE_SHIFT and abs(a[1] - b[1]) <= enemy.EDGE_SHIFT for a, b in zip(old, now))

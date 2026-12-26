@@ -9,7 +9,7 @@ sys.path.insert(0, str(HERE))
 import replay160  # noqa: E402
 
 CASES = {c['name']: c for c in replay160.frames()}
-# a board with GO and END that the tools play by themselves (30 plain runes; the burst of GO at 5,1 reaches the rune at 4,0): the capture for the plan and the one before the touch
+# a board with GO and END that the tools play by themselves (30 plain runes; the burst of GO at 5,0 reaches the rune at 4,0): the capture for the plan and the one before the touch
 CASES['go'] = dict(name='go', file='gods-night/b/m137.ref.png', live='gods-night/b/drag-gate-1797329206351100200.raw', options=[], rules=True)
 WEATHERED, SKULL, CURSE, BADGE = 'probe-stage-20261204-1416/w5-plan', 'relic-run/w4plan', 'gods-night/b/m303b', 'gods-night/b/w1h'   # (no enhanced rune on the first one: the local cell model is not needed)
 HAVE = replay160.shots() is not None and all(name in CASES and all((replay160.shots() / CASES[name][key]).is_file() for key in ('file', 'live')) for name in (WEATHERED, SKULL, CURSE, BADGE, 'go'))

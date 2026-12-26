@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT / 'phone/tools'))
 import fake_device
 import marked_board
 import marks
+import special_cells
 import turn
 
 FIX = ROOT / 'phone/tools/fixtures/goend-108'
@@ -312,8 +313,8 @@ def with_the_tag(out, where, donor):
 
 class RingAgreesWithTheReaders(unittest.TestCase):
     """Review 110, Medium 1: under a GO tag a `median` or `vote` colour is an answer only when the ring of the gem supports THAT colour; a ring that names another colour than the median (or is too
-    thin to say) is NO ANSWER. On a pale Heart the median reader sees only the green burst (the Wood and Light bands). The rule is in marks.go_colour, which turn.mark_info, the veto
-    (marked_board.colour_under) and the gate of the tool all read through."""
+    thin to say) is NO ANSWER. On a pale Heart the median reader sees only the green burst (the Wood and Light bands). The rule is in marks.go_colour, which turn.mark_info and the veto
+    (marked_board.colour_under) read through. The gate (PreTouch._colour_agrees) asks the same ring for a colour of the hue."""
     PALE = ((3, 2), (5, 2), (0, 4), (1, 4))   # real pale enhanced Hearts of the board free-b28 (the crops of order 108)
 
     def test_the_real_go_tag_on_real_pale_hearts_reads_heart_or_nothing(self):
@@ -335,9 +336,19 @@ class RingAgreesWithTheReaders(unittest.TestCase):
         self.assertTrue(seen & {'Light', 'Wood', 'Fire'}, seen)
         self.assertNotIn('Heart', seen - {None})
 
+    def gate(self, letter):
+        """'ok' or the refusal of the gate for the plan letter LETTER at the GO cell 0,0 of the board A (a badge board)."""
+        pre = special_cells.PreTouch(None, review=None, inspector=lambda f: [], route=[(0, 0), (1, 0)], plan_text='')
+        pre.letters = {(0, 0): letter}
+        try:
+            pre._colour_agrees(self.A, (0, 0), tag=True, plan_trust=True)
+        except special_cells.Refused as refused:
+            return str(refused)
+        return 'ok'
+
     def test_a_median_colour_that_the_ring_does_not_support_is_no_answer_in_the_three_places(self):
         """The real pale Heart under the real GO tag (free-b28), with the median reader forced to say Wood (150 pixels of the burst, the case of the review): no answer in go_colour, mark_info,
-        colour_under and the veto; with the true reading restored the same frames pass."""
+        colour_under and the veto, and the gate refuses a typed plan with that letter (round 2, Low: it passed); with the true reading restored the same frames pass."""
         a, b = self.A, self.B
         real = marks.base_colour
         for forced in ('Wood', 'Light'):
@@ -348,12 +359,17 @@ class RingAgreesWithTheReaders(unittest.TestCase):
                     self.assertEqual(marks.go_colour(a, (0, 0))[0], None)
                     self.assertTrue(marks.go_colour(a, (0, 0))[1].startswith('ring_refuses'))
                     self.assertIsNone(marked_board.colour_under(a, 'go', (0, 0)))
-                    with self.assertRaisesRegex(turn.Stop, 'mark_colour_unreadable:0,0'):
+                    with self.assertRaisesRegex(turn.Stop, rf'^mark_colour_unreadable:0,0: ring_refuses the median colour {forced}: the ring of the rune shows \w+ \(0\.\d\d\) and {forced} only 0\.\d\d'):   # round 2, Low: the numbers
                         turn.mark_info(a, [], more=lambda: [b, a])
+                    self.assertRegex(self.gate(turn.LETTER[forced]), rf'^The colour under the GO tag at \(0, 0\) is not sure: the hue says {forced}, but the ring of the rune shows')
                     exempt = {(0, 0): 'Heart', (5, 4): 'Heart'}
                     self.assertRegex(marked_board.check(marks.board(a), b, ((0, 0), (5, 4)), exempt) or '', r'colour under the GO mark at \(0, 0\) reads')
         self.assertEqual(marks.go_colour(a, (0, 0)), ('Heart', 'ring'))
         self.assertEqual(turn.mark_info(a, [], more=lambda: [b, a])['exempt'][(0, 0)], 'Heart')
+        self.assertEqual(self.gate('h'), 'ok')
+        for extra, words in (([], 'there is no further capture'), ([np.zeros_like(a)], 'a further capture does not show the same')):
+            with self.assertRaisesRegex(turn.Stop, f'^mark_colour_unreadable:0,0: only the ring of the rune names a colour.*{words}'):
+                turn.mark_info(a, [], more=lambda: extra)
 
     def test_a_vote_that_the_ring_does_not_support_is_no_answer_too(self):
         real = marks.read_cell

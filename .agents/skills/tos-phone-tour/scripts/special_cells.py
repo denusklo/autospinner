@@ -1232,7 +1232,7 @@ class PreTouch:
                 continue
             if badge_board:
                 # review 89 round 2 (H1): on a badge board the hue of marks.py is wrong under a bracket (Water read as Light) in some phases, so it must not judge the cell.
-                # Work order 107 (issue #8): the colour is read on EVERY capture of the gate by the badge colour or by the symbol of the rune (_bracket_colour); the brackets pulse, the symbol does not.
+                # Work order 107 (issue #8): the colour is read on EVERY capture of the gate by the badge colour or by the symbol of the rune (_bracket_colour); the brackets pulse, the symbol follows the pulse less.
                 self._bracket_colour(frame, cell, self.badge_now.get(cell))
                 continue
             self._colour_agrees(frame, cell, iced=False)   # the hue judges first (its refusals read as before)
@@ -1307,7 +1307,7 @@ class PreTouch:
         planned = self.letters.get(cell)
         if planned is not None and planned != letter:
             raise Refused(f'The plan has {planned} at {cell} but the rune inside the position brackets is {word(letter)} ({" and ".join(sorted(sources))}), read with confidence on this capture. No touch.')
-        self._note(f'position bracket cell {where}: {word(letter)} read with confidence on this capture by the {" and the ".join(sorted(sources))} '
+        self._note(f'position bracket cell {where}: {word(letter)} read with confidence on {self._capture.partition(" (")[0]} by the {" and the ".join(sorted(sources))} '   # one line for each cell AND capture (review 107 round 2: equal readings of two captures gave one line)
                    + (f'(symbol similarity {sim:.2f}, margin {margin:.2f}) ' if symbol else '') + f'and the plan colour agrees; the bracket pulse is no source of the colour')
 
     def _shield_rule(self, seen):
@@ -1492,18 +1492,18 @@ class PreTouch:
             return False
         return int(marks.spark_scores(frame)[cell[1]][cell[0]]) < marks.SPARK_MIN
 
-    def _shock_hand(self, frame, kind, silhouette=()):
-        """Work order 103 round 2 (review 103, Medium): a SHOCKED rune on a black-and-white or dragon board is not protected by any symbol cue (on the one measured shocked Dark every cue says Heart) and the
-        reader gives it the SAME label `Name^` as the dragon glow. So the board is HAND (Refused, with this reason) when (a) the plan names shocked cells (电擊, `--shocked`), or (b) the lightning test
+    def _shock_hand(self, frame, kind, silhouette=None):
+        """Work order 103 round 2 (review 103, Medium): the symbol does not protect a SHOCKED rune on a black-and-white or dragon board (the plain symbol names a shocked Dark on few frames, and one
+        time in three as Heart: symbol_tables.py table 6) and the reader gives it the SAME label `Name^` as the dragon glow. So the board is HAND (Refused, with this reason) when (a) the plan names shocked cells (电擊, `--shocked`), or (b) the lightning test
         of marks (halo_cells: bright blue arcs in the corner zone; none on a recorded dragon or black-and-white board, 31 and 20 frames) sees a cell, or (c) the white-with-blue test (find_shocked)
-        sees a cell that is not a pale Water gem read by its silhouette (the white wash of the glow trips that test on exactly those cells). The enemy skill 電擊 on such a board means HAND."""
-        import marks
+        sees a cell that is not a pale Water gem read by its SILHOUETTE (the white wash of the glow trips that test on exactly those cells; None: a black-and-white board, which has no such gem). The enemy
+        skill 電擊 on such a board means HAND. The words of (b) and (c) are the ones of symbol_runes.shock_refusal."""
+        import symbol_runes
         if self.shocked:
             raise Refused(f'{kind}: the plan names shocked cells ({" ".join(f"{x},{y}" for x, y in self.shocked)}; 電擊): a shocked rune on a {kind.lower()} cannot be read by its symbol (the lightning washes it out). HAND: the commander reads the board. No touch.')
-        lit = sorted(marks.halo_cells(frame) | (marks.find_shocked(frame) - set(silhouette)), key=lambda c: (c[1], c[0]))
-        if lit:
-            raise Refused(f'{kind}: cell(s) {" ".join(f"{x},{y}" for x, y in lit)} look shocked (lightning or white with blue arcs): a shocked rune cannot be read by its symbol and the reader gives it the label of the glow. '
-                          'HAND: the commander reads the board (a 電擊 in the enemy skill means the same). No touch.')
+        why = symbol_runes.shock_refusal(frame, silhouette)
+        if why:
+            raise Refused(f'{kind}: {why}. No touch.')
 
     def _symbol_boards(self, frame, flagged):
         """Work order 96 (item 4, issue #65), order 103 (rounds 1 and 2). Two boards that the colour reader cannot read, read by their SYMBOLS (symbol_runes.py, the CHECKED reading: similarity 0.70, margin 0.40,
@@ -1563,7 +1563,7 @@ class PreTouch:
         if unasked:
             raise Refused('Dragon-enhanced board: no reading for ' + ' '.join(f'{x},{y}' for x, y in unasked) + ' (' + '; '.join(
                 f'{x},{y} {glow[x, y][1]}' + (f', typed {self.letters[x, y]}' if self.letters.get((x, y)) else ', no typed letter') for x, y in unasked)
-                          + '): a cell that nothing reads is a question, flagged by the reader or not, and a typed letter alone does not answer it. Capture again in another glow phase (1 to 2 s later), or read the cell from a full-size capture and answer it. No touch.')
+                          + '): a cell that nothing reads is a question, flagged by the reader or not, and a typed letter alone does not answer it. Capture again in another glow phase (1 to 2 s later): no answer opens a cell that the reader did not flag. No touch.')
         explained = {c for c in flagged_cells if c in confident and c not in pale_without_letter and all(re.fullmatch(r'[A-Za-z]+\^', l) for l in labels[c])}
         if explained:
             known |= explained
@@ -1654,6 +1654,12 @@ class PreTouch:
         seen = marks.base_colour(frame, *cell, skull=skull or cell in marks.analyse(frame).skulls, tag=tag, glow=glow, iced=iced)
         if seen is None and tag:
             seen = marks.read_cell(frame, *cell)[0]   # work order 96: the GO tag hides part of the rune; the hue vote (85 percent) of the rest still names the colour (m400: Water 0.94)
+        if seen is not None and tag and not (skull or cell in marks.analyse(frame).skulls):
+            # Review 110 round 2 (Low): the rule of marks.go_colour. The green burst round the tag can give a median hue (Wood, Light) that the rune does not have; a typed plan with that letter
+            # passed. The colour must also be the one of the ring of the gem. (Not with a Pandora skull: its purple is in the ring.)
+            ok, why = marks.ring_supports(frame, *cell, seen)
+            if not ok:
+                raise Refused(f'The colour under the GO tag at {cell} is not sure: the hue says {seen}, but {why}. No touch. HAND: the commander reads the cell from a full-size capture series.')
         if seen is None and plan_trust and self.letters.get(cell) is not None:
             # Work order 89 (item 6): the GO tag (or the END sparks) hides the colour of a badge rune, and the reader cannot give it. On a badge board whose other cells the reader
             # accepted, and with GO, END and the route checked above, the plan's colour for this cell stands. The commander's rows (b/m37.ref.png: all Water, GO 4,3, END 4,0)

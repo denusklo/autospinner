@@ -55,7 +55,8 @@ class SecondGuard(unittest.TestCase):
 
 class Operator(unittest.TestCase):
     def test_a_stop_that_may_be_the_work_of_the_option_names_it(self):
-        base = '[TOS] NO_END_CELLS=0,1 4,2 (the route may not END)\n[TOS] ABORT=first-combos first=3 required=>=5\n'
+        said = re.search(r"\[TOS\] NO_END_CELLS=' \+ .*? \+ '([^']+)'\);", (ROOT / 'phone/autospin.js').read_text(encoding='utf-8'))   # the words of the solver behind the cells (review 105 round 2, Low: a line typed here stays right when the solver changes)
+        base = f'[TOS] NO_END_CELLS=0,1 4,2{said[1]}\n[TOS] ABORT=first-combos first=3 required=>=5\n'
         with self.assertRaises(turn.Stop) as stop:
             turn.parse_plan(0, base)
         self.assertIn('solver_refused:[TOS] ABORT=first-combos', str(stop.exception))

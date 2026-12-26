@@ -89,7 +89,7 @@ class W1Replay(unittest.TestCase):
                 first, lives, pre = self.replay(move)
                 self.assertEqual((first, set(lives)), ('ok', {'ok'}), (first, lives))
                 self.assertTrue(lives)
-                self.assertTrue(any('read with confidence on this capture' in n for n in pre.notes))
+                self.assertTrue(any('read with confidence on the capture before the touch' in n for n in pre.notes))
 
     def test_a_wrong_plan_letter_at_a_bracket_cell_is_refused_on_every_capture(self):
         for move in ('m90', 'm130'):

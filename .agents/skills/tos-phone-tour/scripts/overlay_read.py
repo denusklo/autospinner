@@ -14,8 +14,8 @@ accepted); the scores below are only text in the refusal line, so that the opera
    enhanced Heart scores 0.54 to 0.61 (plain cells up to 0.47, so the "gap" is not there) and under frost the rim score cannot see a shield at all (a pale off-rim share lowers it);
    the no-entry template is a Water rune with the sign and gives every other colour a plain score by construction (plain Water scores 0.76 to 0.86, the real signs 0.80 and 0.97 to 1.00);
    the shocked test rests on lossless captures and one frame. So every flag on a cell of the route or of the first batch refuses; `flag_evidence` only names the scores.
-   Off the route and the first batch a flag is still taken for the overlay (order 93) EXCEPT a `+` or `%` whose test is not clearly plain (FLAG_TESTS: an unclear shield score between
-   0.55 and 0.70, a sign score of 0.65 or more): such a state can still dissolve in a later batch.
+   Off the route and the first batch a flag is still taken for the overlay (order 93) EXCEPT a `+` or `%` whose test is not clearly plain (FLAG_TESTS: a shield score above 0.55, a sign
+   score of 0.65 or more, or a cell that the sign detector names): such a state can still dissolve in a later batch.
 3. `exposure`: what a cell that cannot be verified may cost. The cells outside the route and the first batch are not compared; a cell of them that the picture READS and that equals the
    typed colour is verified on this frame; the others (`unverified`: hidden by flames or haze) could hold another colour than the plan says. `first_dissolve` replays the route on the typed
    board (the first dissolve of all 300 recorded plans with a board, a route and a first batch is reproduced exactly) and `cascade` follows the dissolves without skyfall through EVERY batch

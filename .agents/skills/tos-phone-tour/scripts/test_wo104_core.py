@@ -2,8 +2,8 @@
 
 The cells come from `fixtures/overlay104/cells.npz` (13 crops of 90x90 pixels, the rune only: no HUD, no name, no number; made by make_wo104_fixtures.py from the boards of 2026-12-16
 and of the send m51): one plain rune of each colour under the grid, a real glass shield (ordinary and on an enhanced Heart), a real no-entry sign on a Water rune, two frost hearts that
-only the symbol reads, a rune under flames, a shocked Water. A synthetic board of 30 such crops is a frame for `overlay_board_check`, the exposure check and `PreTouch._overlay_cells`.
-Skipped tests: none (all 43 run without the main folder; the 25 recorded tests of test_wo104_overlay.py all skip without it).
+only the symbol reads, a rune under flames, a shocked Light (its name in the file is `shocked_water`). A synthetic board of 30 such crops is a frame for `overlay_board_check`, the exposure
+check and `PreTouch._overlay_cells`. Skipped tests: none (all run without the main folder; the recorded tests of test_wo104_overlay.py all skip without it).
 """
 from pathlib import Path
 import re
@@ -286,6 +286,14 @@ class ExposureRules(unittest.TestCase):
         self.assertEqual((risk.judged, risk.refused), (False, True))
         self.assertIn('cannot be judged', risk.why)
 
+    def test_a_shield_count_that_the_typed_board_does_not_give_cannot_be_judged(self):
+        """Review 104 round 3, Low 2: the rule keep_one holds for 0 and for 1 dissolved shields, so only the count of the plan says that the replay is another plan."""
+        text = synthetic_plan(PATH, shields=[(0, 4), (1, 4)], rule='keep_one')
+        self.assertFalse(overlay_read.exposure(text, PATH, {(5, 0)}).refused)
+        risk = overlay_read.exposure(text.replace('cleared 0 of 2', 'cleared 1 of 2'), PATH, {(5, 0)})
+        self.assertEqual((risk.judged, risk.refused), (False, True))
+        self.assertIn('does not reproduce the plan (1, rule keep_one)', risk.why)
+
     def test_a_route_that_does_not_reproduce_the_plan_cannot_be_judged(self):
         wrong = synthetic_plan(PATH, extra='[TOS] FIRST_WAVE_NO_RESULT=no Dark ok\n', first={(0, 0), (1, 0), (2, 0)})
         risk = overlay_read.exposure(wrong, PATH, {(3, 3)})
@@ -314,6 +322,15 @@ class ExposureRules(unittest.TestCase):
         other, boards = self.runs(text, {(3, 3), (1, 4)})
         self.assertNotIn('verdict of the gate frame', other.why)
         self.assertEqual(boards, 6 ** 2)
+
+    def test_a_refused_check_is_never_the_answer_of_a_later_one(self):
+        """Review 104 round 3, Low 2: with a refused enumeration stored like a passed one, the second question passed."""
+        text = synthetic_plan(PATH, shields=[(2, 3)])   # 2,3 with the unverified 3,3 and 4,3: a line of three through the shield
+        for cells in ({(3, 3), (4, 3)}, {(3, 3), (4, 3)}):
+            risk = overlay_read.exposure(text, PATH, cells)
+            self.assertTrue(risk.refused)
+            self.assertIn('the shield rule clear_none breaks', risk.why)
+        self.assertEqual(overlay_read._PASSED, [])
 
     CELLS10 = [(x, y) for y in (0, 1) for x in range(6) if (x, y) not in PATH][:10]   # the shape of m390: ten unverified cells, far from the shield
 
@@ -562,6 +579,15 @@ class Flags(unittest.TestCase):
                         self.run_cells('Fire%', (3, 3), None)
                 else:
                     self.assertEqual(self.run_cells('Fire%', (3, 3), None), {(3, 3)})
+        with patch.object(marks, 'find_noentry', return_value={(3, 3)}), self.assertRaises(special_cells.Refused) as caught:   # the detector alone, with a low score
+            self.run_cells('Fire%', (3, 3), None)
+        self.assertIn('the sign detector names it', str(caught.exception))
+
+    def test_the_refusal_of_a_shocked_flag_carries_the_numbers_of_the_lightning(self):
+        for crop, words in (('shocked_water', 'in 4 corner(s) (shocked cells from 0.09), the shock test names it'), (None, 'lightning arc share 0.00 in 0 corner(s)')):
+            with self.subTest(crop=crop), self.assertRaises(special_cells.Refused) as caught:
+                self.run_cells('Light^', (3, 0), crop, 'grid', keep={(0, 0), (1, 0), (3, 0)})   # 3,0 is a Light, and so is the crop
+            self.assertIn(words, str(caught.exception))
 
 
 class Fixtures(unittest.TestCase):

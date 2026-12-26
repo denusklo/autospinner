@@ -87,7 +87,7 @@ class AskForms(Board):
                 self.flags = {cell: 'Water^' for cell in exempt}
                 given = []
 
-                def match(answers, cell, col, row, colour, similar, states=None, flagged=None, edge=None):
+                def match(answers, cell, col, row, colour, similar, states=None, flagged=None, edge=None, mask=None):
                     given.append(edge)
                     raise turn.Stop('asked')
                 with patch.object(board_answers, 'match', match), patch.object(turn, 'tolerant_cell_match', lambda *a, **k: False):   # each inexact cell goes to rule b

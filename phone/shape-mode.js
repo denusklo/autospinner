@@ -19,8 +19,8 @@ THE SEARCH (order 152 measured the parts, order 163 the score): searchType of pu
   floor only when no other type met it at that rung. The plan names its type.
 
 THE BUDGET is a number of states, so the plan is the same on every run and on every machine. --search-ms=N stands for N x 100 states: 2000 (fast) = 200,000, 8000 (full, the default) = 800,000.
---search-states=N gives the number itself. A time limit stands beside it: TIME_FACTOR x --search-ms (0 = none). It can only cut: the plan is then the best one so far, the log says stopped_by=time, and
-another run can find another plan.
+--search-states=N gives the number itself. A time limit of 4 x --search-ms stands beside it (--search-ms=0: no time limit, and 800,000 states). It can only cut: the plan is then the best one so far, the
+log says stopped_by=time, and another run can find another plan. One state took 6 to 8 microseconds on a quiet PC (200,000 states: 1.2 to 1.5 s) and 15 to 60 on a full one. Above 40 the time limit cuts.
 
 THE STOPS (ABORT=WORD, no plan):
   shape-with-rule   another target or rule beside the shape, with its name

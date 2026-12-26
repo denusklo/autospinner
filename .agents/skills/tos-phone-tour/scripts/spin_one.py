@@ -11,6 +11,7 @@ import numpy as np
 
 import drag
 import marked_board
+import owner_cells as owner_rules
 import route_limit
 import outline_play
 import special_cells
@@ -352,13 +353,37 @@ def capture_gate(folder, arena, frame):
         raise turn.Stop('read_defender: ' + wave_change.capture_line(why))
 
 
-def run(folder, name, flags):
-    """Plan and send ONE move (see _run). Work order 90: the outline scope of special_cells ends with the move (work order 127: the declared sticky cells too)."""
+def owner_planned(frame, outline):
+    """Work order 160: the runes that the owner set in the app (special_cells.OWNER_CELLS), judged on the planning capture before the search as the gate judges them before the touch. Returns
+    ({cell: owner_cells.Look}, {cell: the plain label of the node reader, or None}); a Stop `owner_cell_mark:C,R NAME` when the word of the owner does not cover what the readers see there. ({}, {})
+    without a set cell, and on a board where the solver stops by itself (fog, 淨化印記, a dark board, the outline of a shape)."""
+    owner = special_cells.OWNER_CELLS
+    if not owner:
+        return {}, {}
+    if outline:   # review 90 round 1: a board with an outline that the team ignores is one opened refusal; no evidence exists for a second one on it
+        raise turn.Stop('outline_with_owner_rune: runes that the owner set (' + owner_rules.text(owner) + ') on a board with an outline: the outline must be the ONLY special thing; play this turn by hand')
+    try:
+        looks = special_cells.owner_look(frame)
+    except special_cells.Refused as error:
+        raise turn.Stop(str(error)) from error
+    plain = special_cells.plain_labels(frame)
+    return looks, {cell: plain.get(cell) for cell in owner}
+
+
+def run(folder, name, flags, owner_cells=None):
+    """Plan and send ONE move (see _run). Work order 90: the outline scope of special_cells ends with the move (work order 127: the declared sticky cells too).
+    OWNER_CELLS (work order 160, issue #144): the runes that the owner set in the app, {(column, row): (letter, may the route touch it)} (owner_cells.py). Only the service of the app gives them, by this
+    argument: no option, no environment variable and no file does. Without them every plan and every stop is as before."""
+    try:
+        special_cells.OWNER_CELLS = owner_rules.checked(owner_cells) or None
+    except ValueError as error:
+        raise turn.Stop(str(error)) from error
     try:
         return _run(folder, name, flags)
     finally:
         special_cells.OUTLINE_IGNORED = None
         special_cells.STICKY_DECLARED = None
+        special_cells.OWNER_CELLS = None
 
 
 def _run(folder, name, flags):
@@ -395,9 +420,16 @@ def _run(folder, name, flags):
         outline = outline_decision(team, arena, frame)   # work order 90: before the reader runs
         special_cells.OUTLINE_IGNORED = outline
         options = outline_options(options, outline)
+        owner = special_cells.OWNER_CELLS or {}   # work order 160: the runes that the owner set in the app
+        owner_looks, owner_plain = owner_planned(frame, outline)
+        if owner:
+            out.write((owner_rules.line(owner) + '\n').encode('utf-8'))   # the first line of the plan log, before the solver writes
+            out.flush()
         # Work order 52: an enhanced rune that the one-frame reader calls X^ (confirmed by turn.enhanced_marks) is passed as
         # its base colour; a real shock or any other special cell is not, and the solver stops as before.
         enhanced, enhanced_lines = turn.enhanced_marks(frame)
+        enhanced = {cell: letter for cell, letter in enhanced.items() if cell not in owner}   # work order 160: the colour of the owner replaces it, and the log says so (OWNER_CELL)
+        enhanced_lines = [line for line in enhanced_lines if not line.startswith(tuple(f'cell {x},{y}:' for x, y in owner))]
         frozen, frozen_lines = turn.frozen_marks(frame)   # work order 73: frozen runes (look + the user's answer) go to the solver as `w#`
         shielded, shield_lines = turn.shield_marks(frame)   # work order 74: glass-shield runes (look + the user's answer) go to the solver as `d@`
         turn.require_shield_decision(shielded, options)   # work order 74: shields on the board and no --shield-rule: stop before the solver (plan_handoff:shield_decision)
@@ -424,20 +456,23 @@ def _run(folder, name, flags):
                 raise turn.Stop('sticky_under_mark: ' + _cells_text(both) + ' is also read as a marked rune (shield, enhanced, frozen, GO/END): a sticky rune under another mark is not covered by any evidence. HAND')
             options = turn.sticky_flags(options, sticky)
             special_cells.STICKY_DECLARED = dict(sticky)   # the gate of the send (PreTouch._sticky) judges exactly these cells on every capture; run() clears it
+        if set(owner) & {*shocked, *sticky}:   # a cell that the operator named as shocked or that a declared glow covers has its own rules
+            raise turn.Stop('owner_cell_mark:' + owner_rules.text(set(owner) & {*shocked, *sticky}) + ' glow: a rune that the owner set is a shocked or a sticky rune of this move')
+        options = turn.sticky_flags(options, owner_rules.untouched(owner))   # work order 160: the route never enters a set cell that it must not touch (nothing changes without one)
         shock_lines = shock_lines + sticky_lines
         for line in shock_lines:
             print(line, flush=True)
-        info, info_lines, info_kinds = turn.info_marks(frame)   # work order 77: partly iced runes and runes inside position brackets play as their colour (the user's answers are needed)
+        info, info_lines, info_kinds = turn.info_marks(frame, owner=owner)   # work order 77: partly iced runes and runes inside position brackets play as their colour (the user's answers are needed)
         if series:
             shocked_mark_conflicts(shocked, info)   # review 101: a cell that the series names keeps no mark of another reader
         if set(sticky) & set(info):
             raise turn.Stop('sticky_under_mark: ' + _cells_text(set(sticky) & set(info)) + ' is also an iced rune or inside position brackets: not covered by any evidence. HAND')
         under_marks = turn.shield_under_marks(shielded, route_marked['exempt'])   # work order 127 (issue #79): a glass rune under GO or END keeps its shield mark (`g@`): the plan then lists it in SHIELD_CELLS
         with (folder/'actions.log').open('a', encoding='utf-8') as note:
-            for line in enhanced_lines + frozen_lines + shield_lines + shock_lines + ['NOTE ' + n for n in info_lines]:
+            for line in enhanced_lines + frozen_lines + shield_lines + shock_lines + ['NOTE ' + n for n in info_lines] + (owner_rules.log_lines(owner, owner_looks, owner_plain) if owner_looks else []):
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
         cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log', *([outline_play.NODE_FLAG] if outline else []),
-               *turn.with_info_cells(turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded}), {**under_marks, **info, **shocked_colours, **sticky})]
+               *turn.with_info_cells(turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded}), {**under_marks, **info, **shocked_colours, **sticky, **owner_rules.colours(owner)})]
         result = subprocess.run(cmd, input=turn.frame_input(frame), stdout=out, stderr=subprocess.STDOUT,
                                 timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
     if result.returncode:
@@ -457,15 +492,18 @@ def _run(folder, name, flags):
     except ValueError as e:
         raise turn.Stop(str(e)) from e
     if route_marked['marked']:
-        turn.check_marked_plan(route_marked['marked'], path, labels, plan.read_text(encoding='utf-8-sig'), {})   # work order 80: the route runs from GO to END, the colours under the marks are the plan's
+        turn.check_marked_plan(owner_rules.without(route_marked['marked'], owner), path, labels, plan.read_text(encoding='utf-8-sig'), {})   # work order 80: the route runs from GO to END, the colours under the marks are the plan's
     for cell, colour in info.items():   # work order 77: the plan must play the cell as the colour that was read (the loop variable is not `name`: that is the move name)
         if labels[cell[1] * 6 + cell[0]] != colour:
             raise turn.Stop(f'plan_colour_differs_under_mark:{cell[0]},{cell[1]}')
     shocked_plan_check(shocked_colours, labels, path)
     turn.sticky_plan_check(sticky, labels, path)   # work order 127: the second guard behind --stop-cell and --no-end-cell
+    problem = owner_rules.plan_problem(owner, labels, path)   # work order 160: the same second guard for the set cells
+    if problem:
+        raise turn.Stop(problem)
     before = drag.board(frame)
     accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **sticky, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
-                             spill=turn.spill_of(route_marked['marked']))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
+                             spill=turn.spill_of(route_marked['marked']), owner=owner_plain)   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
     with (folder/'actions.log').open('a', encoding='utf-8') as out:
         for line in accepted:   # one line per cell that was not pixel-identical, with the rule that accepted it
             print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=out)

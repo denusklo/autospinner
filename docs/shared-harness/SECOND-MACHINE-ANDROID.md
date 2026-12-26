@@ -2,7 +2,7 @@
 
 Status: COMPLETE. The Mac mini of the user runs the Gradle tests of `android/` for one commit in about 1 minute, so that Gradle does not load the PC. This page says what a result counts for, how to get one, what is installed there and how to remove it. No address, host name or user name is in a tracked file.
 
-**The owner can play through that machine. Before he plays and after it, do section 9.**
+**The owner plays through that machine: section 9.**
 
 ## 1. What the result counts for
 
@@ -145,7 +145,7 @@ cd ~/.autospinner-android && git -C repo.git worktree remove ../runs/first
 
 The owner can play from outside his home: the app calls the second machine, and that machine sends each connection to the service on the PC (`bridge/PASSTHROUGH.md`). A test run can take this from him. On 2026-12-25 one test with the app in a loop used all 16,384 ports of the machine for minutes, so no program there could open a connection. A run also uses the home network and the processors.
 
-**Before he plays**, on the PC:
+**Since 2026-12-26 the tests go on while he plays** (his decision). The bound of the ports and the ONE lock (both below) keep his way free, and the sign stays off. The sign is for a day when he wants the machine alone. Then, on the PC:
 
 ```
 node docs/shared-harness/remote-android.js --owner-plays on
@@ -155,11 +155,11 @@ The command takes 20 s or more: it looks at that machine until no test run was t
 
 | Last line | Exit | What to do |
 |---|---|---|
-| `OWNER_PLAYS ON since ...: no test run was there for 20 s in a row` | 0 | He can play |
+| `OWNER_PLAYS ON since ...: no test run was there for 20 s in a row` | 0 | He has the machine alone |
 | `OWNER_PLAYS ON since ..., but NOT FREE` | 3 | A test run was there in the last 20 s. The line names what was seen. The command ends nothing. Wait, then look again with `--owner-plays status` (20 s or more) |
 | `OWNER_PLAYS NOT KNOWN` | 3 | No answer, or two ways to read the sign do not agree. Do not tell him that the machine is free. Find out why |
 
-**After he has played:** the same command with `off`. `status` only looks.
+**After it:** the same command with `off`. `status` only looks.
 
 **Only the commander switches the sign** (or the operator of the phone session, when the commander tells him to). A builder never does `on` or `off`. A builder who gets `the owner plays through this machine` waits, and does not try again in a loop.
 
@@ -178,6 +178,7 @@ What the sign does:
 - `remote-run.js` (the Python and Node tests) looks at this file too (work order 156). A call ends `INCOMPLETE` with the same words: nothing of the commit is sent, and no tier starts. A tier that is under way ends itself: its runner gets SIGTERM and ends its test processes.
 - `remote-run.js` also has the bound of 2,000 TCP connections (below): it starts no tier above it or without the number, and a tier ends itself above it. Its test processes then stand still at once and end, by process ID. It does not ask which test ran: the line names the test FILES that ran.
 - A `remote-run.js` from before work order 156 (an older worktree) does NOT look at the sign and has no bound. Use the one of the main folder, or merge master first. The command `--owner-plays` sees a run of such a copy only while it looks.
+- The commands of `macrun.sh` (replays, tables; [SECOND-MACHINE.md](SECOND-MACHINE.md), section 2) stand still while the sign is there, and no new one starts. `--owner-plays` does not name them.
 - It does not touch the program that sends the calls of the owner to the PC, and not its port. That program can stay on all the time.
 
 Two guards work without the sign, for the day when nobody made it:

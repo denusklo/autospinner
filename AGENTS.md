@@ -74,10 +74,20 @@ Run the check that exercises the change, not just a syntax check. For applicatio
 
 Test runs share the machine with the emulator and other panes (work order 78): `run-tests.js` starts every test at below-normal priority and uses logical CPUs minus 2 jobs (`RUN_TESTS_PRIORITY=normal`, `RUN_TESTS_JOBS=N`, `--jobs N` override). During work use `node docs/shared-harness/run-tests.js --changed` (only the test files that can see a changed file; it prints what it skips); run `--full` once at the end of a work order. `--changed` is not the merge check.
 
-**The owner plays through the Mac mini** (work orders 151 and 156; [page](docs/shared-harness/SECOND-MACHINE-ANDROID.md), section 9). Only the commander switches the sign. Before the owner plays: `node docs/shared-harness/remote-android.js --owner-plays on` and exit 0 (it looks for 20 s; `NOT FREE` names what runs there, and nothing is ended: wait, then `--owner-plays status`). After it: `off`. A builder can use `--owner-plays status`, never `on` or `off`.
-While the sign is there, a call of `remote-android.js` or of `remote-run.js` ends `INCOMPLETE` with `the owner plays through this machine`: nothing is sent, and a run under way ends itself. Wait, and do not try again in a loop. ONE test run at a time is on that machine: both programs take the same lock, and a second call waits (`--wait`) and says who has it.
-Use the two programs of the main folder, or merge master first: a copy from before order 151 has no bound of connections, and a `remote-run.js` from before order 156 does not look at the sign (before each call of such a copy: `--owner-plays status`, and call only at `OFF`).
-Nobody starts a test by hand on the Mac mini while the sign is there. A broken test (a mutation) or a loop goes to the Mac mini ONLY on the word of the commander.
+**The heavy work runs on the Mac mini** (the owner, 2026-12-26; issue #147; [page](docs/shared-harness/SECOND-MACHINE.md)). The PC is for the live service, the phone, the merge check, the signing of the app, and short checks (one process, below 30 s).
+
+| Work | Program |
+|---|---|
+| Test tiers and single test files of a commit | `node docs/shared-harness/remote-run.js [COMMIT] [--only NAME]` |
+| Android tests and the debug APK | `node docs/shared-harness/remote-android.js [COMMIT] [--build]` |
+| Replays, tables, experiments, and mutations of Python and Node code | `bash docs/shared-harness/macrun/macrun.sh` (its first lines are the help) |
+
+`python docs/shared-harness/cmpbad.py COMMIT` says which failures of a tier there are new. Before a run that needs a new recording: `node docs/shared-harness/remote-data.js send`.
+
+**The owner plays through that machine, and the work there goes on while he plays** (his decision of 2026-12-26). Three things keep his way free: the bound of TCP connections in each of the three programs, ONE test run at a time (one lock for the first two; a second call waits and says who has it), and the low priority of `macrun.sh`.
+So use the programs of the main folder or merge master first: an older copy has no bound. A test in a loop, and a changed Android test that can open connections without an end, go there ONLY on the word of the commander.
+
+The sign "the owner plays" (`remote-android.js --owner-plays`, [page](docs/shared-harness/SECOND-MACHINE-ANDROID.md), section 9) is off. It is for a day when he wants that machine alone. Only the commander switches it. While it is there, a call of the first two programs ends `INCOMPLETE` with `the owner plays through this machine`, and the commands of `macrun.sh` stand still: wait, do not try again in a loop, and start nothing there by hand.
 
 A changed file that no test reaches makes `--changed` run the full tier (`UNKNOWN DEPENDENCY`).
 

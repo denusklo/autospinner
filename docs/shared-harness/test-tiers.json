@@ -69,7 +69,8 @@
     "docs/shared-harness/test-remote-run.js",
     "docs/shared-harness/test-remote-data.js",
     "docs/shared-harness/test-per-test.js",
-    "docs/shared-harness/test-py-report-ab.js"
+    "docs/shared-harness/test-py-report-ab.js",
+    "docs/shared-harness/macrun/test_macrun.py"
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"

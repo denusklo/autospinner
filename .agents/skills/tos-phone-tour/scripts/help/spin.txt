@@ -235,7 +235,8 @@ dissolve the shocked rune: on a wave with a first-batch rule (電擊 + 首消X: 
 colour X, the series only checks it (a confident series colour that differs from X stops the move: `shocked_colour_differs`; no answer keeps X).
 `--stop-cell` keeps the route from passing through or starting on a shocked cell; on its own the route may END on it (autospin.js: "the swap counts"). Since work order 105 (issue #73) the series path
 also passes `--no-end-cell` for the same cells: the planner then never ends on a shocked cell, so the finger never enters one (an entry is the only touch, and the only swap that moves the rune) and a plan is
-searched for under that rule; the plan can have fewer combos (table in REPORT.md, Work order 105). When no plan exists the tool stops with `ABORT=no-end-cell-route` (shown as `solver_refused`; no time-out).
+searched for under that rule; the plan can have fewer combos (table in REPORT.md, Work order 105). When no plan exists the tool stops with `ABORT=no-end-cell-route` (shown as `solver_refused`; no time-out); when only a floor
+is missed, with the reason of the floor (`ABORT=first-combos` ...) and the note `--no-end-cell ... was on`.
 The stop `plan_shocked_cell:C,R` stays as the second guard: a route that touches a shocked cell stops BEFORE any touch. Run the move again with another target or `--max-moves` (another plan), or HAND.
 Replay-proven (the labelled boards), NOT proven on the phone.
 The gate then needs the SAME series to prove the cells again and compares it with the board (PreTouch); a dry run compares it too (`shocked_series_other_board`). Read a series by hand first:

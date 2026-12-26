@@ -2,10 +2,11 @@
 
 The cells come from `fixtures/overlay104/cells.npz` (13 crops of 90x90 pixels, the rune only: no HUD, no name, no number; made by make_wo104_fixtures.py from the boards of 2026-12-16
 and of the send m51): one plain rune of each colour under the grid, a real glass shield (ordinary and on an enhanced Heart), a real no-entry sign on a Water rune, two frost hearts that
-only the symbol reads, a rune under flames, a shocked Water. A synthetic board of 30 such crops is a frame for `overlay_board_check`, the exposure check and `PreTouch._overlay_cells`.
-Skipped tests: none (all 43 run without the main folder; the 25 recorded tests of test_wo104_overlay.py all skip without it).
+only the symbol reads, a rune under flames, a shocked Light (its name in the file is `shocked_water`). A synthetic board of 30 such crops is a frame for `overlay_board_check`, the exposure
+check and `PreTouch._overlay_cells`. Skipped tests: none (all run without the main folder; the recorded tests of test_wo104_overlay.py all skip without it).
 """
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -133,6 +134,16 @@ class Gate(unittest.TestCase):
         quiet = synthetic_plan(PATH)
         self.assertIn('combo count could differ', self.check(quiet, board_frame(quiet, hidden={(3, 3), (4, 3)})))   # no rule line: logged, not refused
 
+    def test_a_plan_whose_rule_the_first_batch_cannot_judge_refuses_a_hidden_corner(self):
+        """Issue #162 (review 104 round 3, Low 1): the hidden cell 5,4 can complete no line of three after the move, so the window test alone lets each of these plans pass."""
+        for line in ('NO_SOLVABLE_RESULT=Fire:0 ok', 'DISSOLVE_LATER_RESULT=0,3:batch2 of 2 batches, batch 1 colours Wood (no skyfall assumed) ok', 'CLEAR_ALL_TARGET=Heart:3 (every rune of the type)'):
+            with self.subTest(line=line):
+                text = synthetic_plan(PATH, extra=f'[TOS] {line}\n')
+                with self.assertRaises(drag.GuardRefusal) as caught:
+                    self.check(text, board_frame(text, hidden={(5, 4)}))
+                self.assertIn(line.split('=')[0], str(caught.exception))
+                self.assertIn('no unverified cell', self.check(text, board_frame(text)))   # each cell reads: the plan passes as before
+
     def test_a_later_batch_of_the_shield_plan_is_followed_through_the_gate(self):
         """The wrong cell 0,3 (typed Light, unverified) leaves the first batch (the Water line 1,3 2,3 3,3) as planned; after the fall a Fire line 0,3 1,3 2,3 holds the shielded rune 2,3
         (the shield at 2,2 fell on it) and the rule clear_none breaks in batch 2. The first-batch window test said 'damage only' for this plan (review 104, Medium 1)."""
@@ -198,7 +209,7 @@ class ExposureRules(unittest.TestCase):
         self.assertIn('join planned groups', risk.why)
 
     def test_a_window_with_another_first_batch_rule_line_refuses(self):
-        for line in ('[TOS] FIRST_WAVE_NO_RESULT=no Dark ok\n', '[TOS] WANT_GROUP_RESULT=2 groups ok\n', '[TOS] START_PORTRAIT_RESULT=ok\n', '[TOS] PUZZLE_PLAN=x\n', '[TOS] CLEAR_ALL_TARGET=5\n', '[TOS] FIRST_WAVE_TARGET=2\n'):   # the TARGET lines too (28 recorded plans have CLEAR_ALL_TARGET as their only rule line)
+        for line in ('[TOS] FIRST_WAVE_NO_RESULT=no Dark ok\n', '[TOS] L_GROUPS_RESULT=2/2 ok\n', '[TOS] START_PORTRAIT_RESULT=ok\n', '[TOS] PUZZLE_PLAN=x\n', '[TOS] FIRST_WAVE_HAVE_TARGET=Fire:5\n', '[TOS] FIRST_WAVE_TARGET=2\n'):   # the TARGET lines too
             with self.subTest(line=line):
                 risk = overlay_read.exposure(synthetic_plan(PATH, extra=line), PATH, {(3, 3), (4, 3)})
                 self.assertTrue(risk.refused, risk.why)
@@ -207,7 +218,11 @@ class ExposureRules(unittest.TestCase):
     def test_a_rule_about_every_batch_refuses_any_unverified_cell_even_one_that_cannot_complete_a_line(self):
         """Review 104 round 2, Low 1: those lines are judged on the first batch only by the window test; the cascade follows the shield rule only. Stricter: no judgement, refusal."""
         lines = {'EDGE_NO_CLEAR_CELLS': '[TOS] EDGE_NO_CLEAR_CELLS=0,2\n', 'CURSE_CELLS': '[TOS] CURSE_CELLS=0,2\n', 'AVOID_CLEAR_RESULT': '[TOS] AVOID_CLEAR_RESULT=Fire locked_cleared=0 ok\n',
-                 'RESERVE_RESULT': '[TOS] RESERVE_RESULT=Fire:3 ok\n', 'TWO_MATCH': '[TOS] TWO_MATCH=Fire (dissolve at a run of 2)\n', 'KEEP_RESULT': '[TOS] KEEP_RESULT=kept f ok\n'}
+                 'RESERVE_RESULT': '[TOS] RESERVE_RESULT=Fire:3 ok\n', 'TWO_MATCH': '[TOS] TWO_MATCH=Fire (dissolve at a run of 2)\n', 'KEEP_RESULT': '[TOS] KEEP_RESULT=kept f ok\n',
+                 'CURSE_RESULT': '[TOS] CURSE_RESULT=ok\n', 'NO_SOLVABLE_RESULT': '[TOS] NO_SOLVABLE_RESULT=Fire:0 ok\n', 'DISSOLVE_LATER_RESULT': '[TOS] DISSOLVE_LATER_RESULT=0,3:batch2 ok\n',
+                 'CLEAR_ALL_TARGET': '[TOS] CLEAR_ALL_TARGET=Heart:3\n', 'TOTAL_COMBOS_TARGET': '[TOS] TOTAL_COMBOS_TARGET=7 (exactly)\n', 'TOTAL_COMBOS_RESULT': '[TOS] TOTAL_COMBOS_RESULT=7/7 replay ok\n',
+                 'WANT_GROUP_TARGET': '[TOS] WANT_GROUP_TARGET=Water:5\n', 'WANT_GROUP_RESULT': '[TOS] WANT_GROUP_RESULT=Water:5 ok\n', 'CONVERT_TARGET': '[TOS] CONVERT_TARGET=Heart count=3\n',
+                 'CONVERT_RESULT': '[TOS] CONVERT_RESULT=start Heart replay ok\n'}
         self.assertEqual(set(lines), set(overlay_read.EVERY_BATCH_LINES))
         for name, line in lines.items():
             with self.subTest(name):
@@ -219,6 +234,26 @@ class ExposureRules(unittest.TestCase):
                 self.assertFalse(overlay_read.exposure(text, PATH, set()).refused)   # nothing unverified: nothing to judge
         plain = overlay_read.exposure(synthetic_plan(PATH), PATH, {(5, 4)})
         self.assertFalse(plain.refused)
+
+    # The other *_RESULT and *_TARGET lines of the solver. For the first group the window test is enough: a hidden cell can break such a demand only by a line of three in the first batch.
+    FIRST_BATCH = {'FIRST_WAVE_HAVE_TARGET', 'FIRST_WAVE_HAVE_RESULT', 'FIRST_WAVE_HAVE_ENHANCED_TARGET', 'FIRST_WAVE_HAVE_ENHANCED_RESULT', 'FIRST_WAVE_NO_RESULT', 'FIRST_ATTR_COMBOS_TARGET',
+                   'FIRST_ATTR_COMBOS_RESULT', 'MECH_TARGET', 'COLOUR_RUNES_RESULT', 'SQUARES_RESULT', 'L_GROUPS_RESULT', 'SHAPE_TARGET', 'SHAPE_RESULT', 'START_PORTRAIT_RESULT'}
+    OTHER_REASON = {'SHIELD_RESULT': 'its rule is followed through every batch', 'FROZEN_RESULT': 'a frozen rune is in no group, whatever the other runes are', 'PREFER_RESULT': 'a wish, no demand',
+                    'TOUCH_RESULT': 'touches of the columns, no dissolve'}
+
+    def test_each_result_line_of_the_solver_is_in_the_list_or_has_a_reason(self):
+        """Issue #162: KEEP_RESULT was missing in EVERY_BATCH_LINES for some hours. A new line of the solver fails here until somebody decides: into the list (it speaks about every batch, or
+        a hidden cell breaks it with no line of three), or into the tables above."""
+        names, built = set(), set()
+        for file in (HERE.parents[3] / 'phone').glob('*.js'):
+            if not file.name.startswith(('test-', 'bench-')):
+                for name, suffix in re.findall(r'([A-Z][A-Z_]*|\})_(RESULT|TARGET)=', file.read_text(encoding='utf-8')):
+                    names.add(f'{name}_{suffix}') if name != '}' else built.add((file.name, suffix))
+        self.assertEqual(built, {('mech-mode.js', 'RESULT')}, 'a name that the program puts together: SQUARES_RESULT and L_GROUPS_RESULT are in the table')
+        names |= {'SQUARES_RESULT', 'L_GROUPS_RESULT'}
+        listed = {n for n in overlay_read.EVERY_BATCH_LINES if n.endswith(('_RESULT', '_TARGET'))}
+        self.assertEqual(names, listed | self.FIRST_BATCH | set(self.OTHER_REASON))
+        self.assertFalse(listed & (self.FIRST_BATCH | set(self.OTHER_REASON)))
 
     def test_a_shield_decision_whose_total_is_not_the_shield_cells_cannot_be_judged(self):
         text = synthetic_plan(PATH, shields=[(0, 4), (1, 4)])
@@ -251,6 +286,14 @@ class ExposureRules(unittest.TestCase):
         self.assertEqual((risk.judged, risk.refused), (False, True))
         self.assertIn('cannot be judged', risk.why)
 
+    def test_a_shield_count_that_the_typed_board_does_not_give_cannot_be_judged(self):
+        """Review 104 round 3, Low 2: the rule keep_one holds for 0 and for 1 dissolved shields, so only the count of the plan says that the replay is another plan."""
+        text = synthetic_plan(PATH, shields=[(0, 4), (1, 4)], rule='keep_one')
+        self.assertFalse(overlay_read.exposure(text, PATH, {(5, 0)}).refused)
+        risk = overlay_read.exposure(text.replace('cleared 0 of 2', 'cleared 1 of 2'), PATH, {(5, 0)})
+        self.assertEqual((risk.judged, risk.refused), (False, True))
+        self.assertIn('does not reproduce the plan (1, rule keep_one)', risk.why)
+
     def test_a_route_that_does_not_reproduce_the_plan_cannot_be_judged(self):
         wrong = synthetic_plan(PATH, extra='[TOS] FIRST_WAVE_NO_RESULT=no Dark ok\n', first={(0, 0), (1, 0), (2, 0)})
         risk = overlay_read.exposure(wrong, PATH, {(3, 3)})
@@ -279,6 +322,15 @@ class ExposureRules(unittest.TestCase):
         other, boards = self.runs(text, {(3, 3), (1, 4)})
         self.assertNotIn('verdict of the gate frame', other.why)
         self.assertEqual(boards, 6 ** 2)
+
+    def test_a_refused_check_is_never_the_answer_of_a_later_one(self):
+        """Review 104 round 3, Low 2: with a refused enumeration stored like a passed one, the second question passed."""
+        text = synthetic_plan(PATH, shields=[(2, 3)])   # 2,3 with the unverified 3,3 and 4,3: a line of three through the shield
+        for cells in ({(3, 3), (4, 3)}, {(3, 3), (4, 3)}):
+            risk = overlay_read.exposure(text, PATH, cells)
+            self.assertTrue(risk.refused)
+            self.assertIn('the shield rule clear_none breaks', risk.why)
+        self.assertEqual(overlay_read._PASSED, [])
 
     CELLS10 = [(x, y) for y in (0, 1) for x in range(6) if (x, y) not in PATH][:10]   # the shape of m390: ten unverified cells, far from the shield
 
@@ -328,7 +380,7 @@ class ExposureRules(unittest.TestCase):
             'another shield cell': synthetic_plan(PATH, shields=[(1, 4)]),
             'another typed board': synthetic_plan(PATH, shields=[(0, 4)], rows=other_board),
             'another shield rule': synthetic_plan(PATH, shields=[(0, 4)], rule='keep_one'),
-            'another plan line': synthetic_plan(PATH, shields=[(0, 4)], extra='[TOS] WANT_GROUP_RESULT=2 groups ok\n'),
+            'another plan line': synthetic_plan(PATH, shields=[(0, 4)], extra='[TOS] L_GROUPS_RESULT=2/2 ok\n'),
         }
         for label, other in cases.items():
             with self.subTest(label):
@@ -527,6 +579,15 @@ class Flags(unittest.TestCase):
                         self.run_cells('Fire%', (3, 3), None)
                 else:
                     self.assertEqual(self.run_cells('Fire%', (3, 3), None), {(3, 3)})
+        with patch.object(marks, 'find_noentry', return_value={(3, 3)}), self.assertRaises(special_cells.Refused) as caught:   # the detector alone, with a low score
+            self.run_cells('Fire%', (3, 3), None)
+        self.assertIn('the sign detector names it', str(caught.exception))
+
+    def test_the_refusal_of_a_shocked_flag_carries_the_numbers_of_the_lightning(self):
+        for crop, words in (('shocked_water', 'in 4 corner(s) (shocked cells from 0.09), the shock test names it'), (None, 'lightning arc share 0.00 in 0 corner(s)')):
+            with self.subTest(crop=crop), self.assertRaises(special_cells.Refused) as caught:
+                self.run_cells('Light^', (3, 0), crop, 'grid', keep={(0, 0), (1, 0), (3, 0)})   # 3,0 is a Light, and so is the crop
+            self.assertIn(words, str(caught.exception))
 
 
 class Fixtures(unittest.TestCase):

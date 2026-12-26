@@ -138,6 +138,14 @@ class Tables(unittest.TestCase):
         self.assertLess(sr.STRICT_SIM, min(s for s, m in lowest.values()))
         self.assertLess(sr.STRICT_MARGIN, min(m for s, m in lowest.values()))
 
+    def test_each_strict_limit_alone_refuses_a_reading(self):
+        """Review 103 round 2, Low: with one of the two limits at the old number (0.61 or 0.26) no test failed. The real read_checked, with the numbers of the symbol given."""
+        frame = np.zeros((1170, 540, 3), np.uint8)
+        for sim, margin, want in ((0.70, 0.40, ('Light', '')), (0.69, 0.90, (None, 'weak')), (0.95, 0.39, (None, 'weak'))):
+            with self.subTest(sim=sim, margin=margin), mock.patch.object(sr, 'classify_patch', return_value=('l', sim, margin, 'g')):
+                name, _, _, why = sr.read_checked(frame, 0, 0)
+                self.assertEqual((name, why), want)
+
     def test_dark_and_heart_are_told_apart_by_symmetry_with_a_gap_on_plain_cells(self):
         """Heart 0.57 to 0.85 (62 cells) and Dark at most 0.39 (43 cells) on the black-and-white cells and the colour fixtures; the limits sit in the gap. Under the glow a WASHED Dark reaches
         0.54 (no gap to the Heart minimum): there the rim hues are the second cue (GlowFixtures)."""
@@ -470,6 +478,21 @@ class Round2(unittest.TestCase):
         exempt, lines, decided = turn.symbol_exempt(frame)
         self.assertEqual(exempt, {})
         self.assertTrue(any('HAND' in line and '2,2' in line for line in lines), lines)
+
+    def test_white_with_blue_and_no_lightning_on_a_dragon_board_asks_for_a_new_capture_first(self):
+        """Review 103 round 2, Low: in the glow phase e2 the pale Water at 0,2 trips the white-with-blue test; there is no shock on this board, and the words said only HAND."""
+        frame = board_frame(self.boards['e2'])
+        self.assertEqual(marks.halo_cells(frame), set())
+        pre = self.pre(self.plan('e2'))
+        pre._flagged = []
+        with self.assertRaisesRegex(special_cells.Refused, r'^Dragon-enhanced board: cell\(s\) 0,2 look shocked .*no lightning.*Capture again 1 to 2 s later.*HAND') as caught:
+            pre._symbol_boards(frame, set())
+        words = str(caught.exception).removeprefix('Dragon-enhanced board: ').removesuffix('. No touch.')
+        self.assertEqual(sr.describe(frame)[-2:], ['some cells do not read: the gate refuses the board. Capture again 1 to 2 s later', 'the gate refuses the board: ' + words])   # the tool that lesson 23 starts with says the same
+        self.assertIn(words, turn.symbol_exempt(frame)[1][0])
+        self.assertNotIn('Capture again', sr.shock_refusal(self.lightning(), ()))   # lightning: HAND at once
+        self.assertIn('2,2 look shocked', sr.describe(self.lightning())[-1])
+        self.assertEqual(sr.describe(board_frame(self.boards['m1']))[-1], 'every cell reads')
 
     def test_the_white_wash_of_the_pale_water_is_not_taken_for_a_shock(self):
         frame = board_frame(self.boards['m1'])

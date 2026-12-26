@@ -22,9 +22,10 @@ The plain reading (`read_symbol`: similarity 0.6, margin 0.25) is unchanged: the
   1. stricter numbers (similarity 0.70, margin 0.40; the lowest reading that was RIGHT on the 90 labelled cells with the production templates: 0.78 and 0.48);
   2. Dark and Heart are named only when a second cue agrees: the left-right symmetry of the edge map (a heart is symmetric, a crescent moon is not; black-and-white cells and colour fixtures:
      Heart 0.57 to 0.85 on 62 cells, Dark at most 0.39 on 43 cells; work order 107 review: the Dark at 5,4 of 地獄級 W1 measures 0.41 and 0.42 on two captures, limit 0.46: the least room of the three limits). On a WASHED glow Dark the symmetry rises to 0.54 (no gap to the Heart minimum), so under the glow the rim hues are the
-     second cue: a symbol-only Heart needs a rim with no Dark-band hue, a symbol-only Dark needs a Dark-band rim. Review 101 measured a shocked Dark that the symbol alone named a confident
-     Heart (252 of 257 confident frames of one recording; similarity up to 1.0, the symmetry of that washed blob is 0.8): NEITHER cue catches a SHOCKED Dark, a shock is a state of its own
-     (the gate's lightning test names it; the black-and-white path explains only the labels that black and white makes);
+     second cue: a symbol-only Heart needs a rim with no Dark-band hue, a symbol-only Dark needs a Dark-band rim. A SHOCKED Dark (three recordings, 1,225 frames with the board at rest,
+     `symbol_tables.py` table 6) is named by the plain symbol on 57 frames, 18 of them as Heart; the checked reading names it on 15, each time Dark. (Until 2026-12-27 this text said "Heart on
+     252 of 257 frames": those frames came after the move, with a real Heart in the cell.) A shock stays a state of its own (the gate's lightning test names it; the black-and-white path
+     explains only the labels that black and white makes);
   3. a PALE Water gem under the glow (the white wash hides the swirl and the hue) is named by its SILHOUETTE (a drop with a point at the top; IoU with the mean Water gem of the colour
      fixtures) AND the blue of its rim, both. A cell that reads nothing stays a question.
 """
@@ -424,20 +425,39 @@ def decide_badge(frame, cell, candidates):
     return name if name in set(candidates) else None
 
 
+def shock_refusal(frame, silhouette=None):
+    """None, or why a black-and-white board (SILHOUETTE None) or a dragon board (SILHOUETTE: its pale Water cells) is refused for a cell that may be SHOCKED: the words of the gate
+    (special_cells._shock_hand), of the tool path (turn.symbol_exempt) and of `describe`. A pale Water gem that its silhouette does not read trips the white-with-blue test too (the glow phase
+    `e2` of 2026-12-17, cell 0,2): with no lightning on a dragon board the words ask for a new capture first (review 103, Low)."""
+    lit = marks.halo_cells(frame)
+    cells = lit | (marks.find_shocked(frame) - set(silhouette or ()))
+    if not cells:
+        return None
+    where = ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))
+    if silhouette is not None and not lit:
+        return (f'cell(s) {where} look shocked (white with blue, but no lightning): a pale Water gem looks the same in some phases of the glow. Capture again 1 to 2 s later. '
+                'If that capture says the same, or the enemy skill has 電擊: HAND, the commander reads the board')
+    return (f'cell(s) {where} look shocked (lightning or white with blue arcs): a shocked rune cannot be read by its symbol and the reader gives it the label of the glow. '
+            'HAND: the commander reads the board (a 電擊 in the enemy skill means the same)')
+
+
 def describe(frame):
-    """Lines that say what the symbol reader makes of a 540x1170 frame: 'black-and-white', 'dragon' or 'neither', then the 5 rows (a letter per cell; `-` no answer, `!` conflict, `p` the pair rule said no)."""
+    """Lines that say what the symbol reader makes of a 540x1170 frame: 'black-and-white', 'dragon' or 'neither', then the 5 rows (a letter per cell; `-` no answer, `!` conflict, `p` the pair rule said no);
+    a last line `the gate refuses the board: ...` when a cell may be shocked."""
     mono = monochrome_board(frame)
     if mono is not None:
         rows = [''.join(NAME_LETTER[mono[(x, y)][0]] if mono[(x, y)][0] else '-' for x in range(6)) for y in range(5)]
+        why = shock_refusal(frame)
         return ['kind black-and-white', 'rows ' + ' '.join(rows), f'lowest similarity {min(v[1] for v in mono.values()):.2f}, lowest margin {min(v[2] for v in mono.values()):.2f}',
-                'every cell reads' if all(v[0] for v in mono.values()) else 'NOT every cell reads: the board is refused']
+                'every cell reads' if all(v[0] for v in mono.values()) else 'NOT every cell reads: the board is refused'] + ([f'the gate refuses the board: {why}'] if why else [])
     glow = dragon_board(frame)
     if glow is not None:
         sign = {'conflict': '!', 'pair': 'p', 'unreadable': '-'}
         rows = [''.join(NAME_LETTER[glow[(x, y)][0]] if glow[(x, y)][0] else sign[glow[(x, y)][1]] for x in range(6)) for y in range(5)]
         silhouette = sorted(c for c, (n, how) in glow.items() if how == 'silhouette')
+        why = shock_refusal(frame, silhouette)
         return ['kind dragon-enhanced (glow)', 'rows ' + ' '.join(rows), 'by silhouette (needs the typed board to agree): ' + (' '.join(f'{x},{y}' for x, y in silhouette) or 'none'),
-                'every cell reads' if all(v[0] for v in glow.values()) else 'some cells do not read: they stay a question']
+                'every cell reads' if all(v[0] for v in glow.values()) else 'some cells do not read: the gate refuses the board. Capture again 1 to 2 s later'] + ([f'the gate refuses the board: {why}'] if why else [])
     return ['kind neither: this reader says nothing about the board']
 
 

@@ -221,7 +221,7 @@ class GateReplay(unittest.TestCase):
         letter is Water: it passes (test_wo93_position.py replays the seven sends). Before: refused ('another mark' / 'no confident badge colour on this capture')."""
         first, lives, pre = self.gate('m90.plan', 'cd90b.ref.raw', ['drag-gate-1797320430116221200.raw'])
         self.assertEqual((first, lives), ('ok', ['ok']))
-        self.assertTrue(any('read with confidence on this capture' in n for n in pre.notes))   # work order 107: the symbol reads the dim capture itself (93: an earlier capture)
+        self.assertTrue(any('read with confidence on the capture before the touch' in n for n in pre.notes))   # work order 107: the symbol reads the dim capture itself (93: an earlier capture)
 
     def test_run_2_w1_hidden_badge_phase_passes_the_right_plan_and_refuses_the_wrong_one(self):
         """Review 89 round 2 (H1): drag-gate-1797325089179714500.raw (m110): no badge reading at 0,4, the node reader says Water, marks.base_colour says Light. Before work order 89 the RIGHT

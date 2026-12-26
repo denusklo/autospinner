@@ -800,6 +800,20 @@ class SendGuards(unittest.TestCase):
         self.assertEqual(touches, [], said)
         self.assertIn('shocked_refused:Named as shocked but not recognised as shocked', said)
 
+    def test_spin_sh_refuses_a_go_end_board_that_changed_outside_the_marks(self):
+        """Review 108 round 2, Low: with the answer of marked_board.check thrown away in the veto of spin.sh no test failed. ONE changed pixel far from the marks: the comparison of the send leaves
+        some pixels to each cell, so only this veto can refuse the move. The two captures are the ones of a real send (the burst and the sparks differ)."""
+        import test_wo108_marked_board as goend
+        planning, live, _ = goend.pair('arena-c5w2')
+        later = live.copy()
+        later[625, 5] = (later[625, 5].astype(int) + 1) % 256
+        for capture, sent in ((live, True), (later, False)):
+            with self.subTest(sent=sent):
+                run = Path(tempfile.mkdtemp())
+                touches, said = self.send(lambda: spin_one.run(run, 'x', ['--search-ms=0', '--search-states=20000']), planning, capture)
+                self.assertEqual(bool(touches), sent, said)
+        self.assertIn('The GO/END board changed after planning: the board changed outside the GO and END marks: 1 pixels in the cells 0,0', said)
+
     def test_spin_sh_hands_the_sticky_cells_to_the_gate_of_the_send(self):
         """Without the hand-over the gate sees a glow haze that no plan knows, and it refuses the move."""
         run = Path(tempfile.mkdtemp())

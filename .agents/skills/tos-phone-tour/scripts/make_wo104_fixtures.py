@@ -29,7 +29,7 @@ def main():
         out.append(cell(B / 'cd368.ref.raw', *c)); names.append('plain_' + letter)
     for name, path, xy in (('shield_ordinary', B / 'cd390.ref.raw', (2, 0)), ('shield_enhanced_heart', B / 'drag-gate-1797304565450606100.post.raw', (0, 0)),
                            ('noentry_water', S / 'preset-run' / 's4' / 'p2a.ref.raw', (5, 2)), ('frost_heart_symbol_a', B / 'cd375.ref.raw', (5, 2)), ('frost_heart_symbol_b', B / 'cd375.ref.raw', (3, 3)),
-                           ('flames_hidden', B / 'cd391.ref.raw', (0, 2)), ('shocked_water', B / 'm32.ref.png', (4, 0))):
+                           ('flames_hidden', B / 'cd391.ref.raw', (0, 2)), ('shocked_water', B / 'm32.ref.png', (4, 0))):   # `shocked_water` is a shocked LIGHT (review 104): the name in the file stays
         out.append(cell(path, *xy)); names.append(name)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(OUT, cells=np.stack(out), names=np.array(names))

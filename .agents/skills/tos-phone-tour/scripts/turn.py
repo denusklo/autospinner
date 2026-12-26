@@ -1035,7 +1035,8 @@ def spill_masks(spill, left_out=None):
     the rest of the cell is judged as usual, and a strip with more than SPILL_MAX such pixels (a glow, a blob) is not excused. A GO or END cell itself is exempt.
     Work order 110: the colour mask excuses nothing where the rune has the colour of the sparks, so the strip also leaves out the spark SLIVERS (spark_slivers: thin, small patches of added light in the
     colour of the mark, found against the exemplar of the rune, whatever its colour), up to SPILL_MAX pixels. Everything else in the cell is judged as before.
-    LEFT_OUT (work order 110 round 2, review Low): a dict that the masks fill with {cell: sliver pixels left out} so that the caller can log which neighbour needed the new rule."""
+    LEFT_OUT (work order 110 round 2, review Low): a dict that the masks fill with {cell: sliver pixels left out} so that the caller can log which neighbour needed the new rule. A mask runs
+    once for each comparison of its cell: the number is the one of the comparison that left out the most, not the sum of them."""
     parts = {}
     for (sx, sy), kind in spill.items():
         for dx in (-1, 0, 1):
@@ -1051,7 +1052,7 @@ def spill_masks(spill, left_out=None):
     for cell, items in parts.items():
         def make(items=items, where=cell):
             def fn(frame_cell, example):
-                found = np.zeros((90, 90), bool)
+                found, left = np.zeros((90, 90), bool), 0
                 for strip, kind in items:
                     mine = spill_palette(frame_cell, kind) & strip
                     theirs = cv2.dilate(spill_palette(example, kind).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
@@ -1061,8 +1062,9 @@ def spill_masks(spill, left_out=None):
                     slivers = spark_slivers(frame_cell, example, strip, kind)   # work order 110: thin patches in the colours of the mark, whatever the colour of the rune
                     if int(slivers.sum()) <= SPILL_MAX:
                         found |= slivers
-                        if left_out is not None and int(slivers.sum()):
-                            left_out[where] = left_out.get(where, 0) + int(slivers.sum())
+                        left += int(slivers.sum())
+                if left_out is not None and left:
+                    left_out[where] = max(left_out.get(where, 0), left)
                 return cv2.dilate(found.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
             return fn
         out[cell] = make()
@@ -1405,11 +1407,10 @@ def symbol_exempt(frame):   # returns (exempt {cell: name}, lines, badge_cells d
     glow_now = None if mono is not None else symbol_runes.dragon_board(framed)
     if mono is not None or glow_now is not None:
         # work order 103 round 2 (review 103, Medium): a cell that may be SHOCKED (lightning, or white with blue arcs that is not a pale Water read by its silhouette) is HAND on these boards: no
-        # cell is named by its symbol (the shocked rune has the same label as the glow and every symbol cue can say the wrong colour); the old readings and their refusals stand
-        silhouette = {c for c, (name, how) in (glow_now or {}).items() if how == 'silhouette'}
-        lit = sorted(marks.halo_cells(framed) | (marks.find_shocked(framed) - silhouette), key=lambda c: (c[1], c[0]))
-        if lit:
-            return {}, ['black-and-white or dragon board with cell(s) that look shocked (' + ' '.join(f'{x},{y}' for x, y in lit) + '): no cell is read by its symbol (HAND)'], decided
+        # cell is named by its symbol (the shocked rune has the same label as the glow and the symbol can say the wrong colour); the old readings and their refusals stand
+        why = symbol_runes.shock_refusal(framed, None if glow_now is None else {c for c, (name, how) in glow_now.items() if how == 'silhouette'})
+        if why:
+            return {}, [f'black-and-white or dragon board: {why}. No cell is read by its symbol'], decided
     if mono is not None:
         if all(name for name, _, _ in mono.values()):
             out = {cell: name for cell, (name, _, _) in mono.items()}
@@ -1862,9 +1863,9 @@ def mark_info(frame, user_flags=(), more=None):
             raise Stop(str(error)) from error
     exempt, flags, info = {}, [], dict(route=None, locked=[], blocked=[], notes=[], soft={}, plain={})
 
-    def put(cell, name):
+    def put(cell, name, how=''):
         if name is None:
-            raise Stop(f'mark_colour_unreadable:{cell[0]},{cell[1]}')
+            raise Stop(f'mark_colour_unreadable:{cell[0]},{cell[1]}' + (f': {how}' if how else ''))
         if exempt.get(cell, name) != name:
             raise Stop(f'mark_colour_conflict:{cell[0]},{cell[1]}')
         exempt[cell] = name
@@ -1878,9 +1879,9 @@ def mark_info(frame, user_flags=(), more=None):
             # colour stays unread (mark_colour_unreadable). Without further captures (more is None) nothing confirms it.
             extra = more() if more is not None else []
             if not extra or any(marks.find_go(other) != found.go or marks.go_colour(other, found.go)[0] != go_name for other in extra):
-                go_name = None
-        put(found.go, go_name)
-        put(found.end, marks.end_colour(frame, found.end, skull=found.end in found.skulls)[0])   # work order 96, round 3: the vote with the sparks painted out first (the sparks pull the median hue), then the SYMBOL of the rune. OPENED refusal: END on a pale enhanced rune no longer stops here (before round 2: mark_colour_unreadable); the symbol alone names it, no typed board and no PreTouch behind it in this loop. Phone evidence: the hand send of 12-17 (yz-1217 w4g, see REPORT 'round 3').
+                go_name, go_how = None, f'only the ring of the rune names a colour ({go_name}), and a further capture does not show the same' if extra else 'only the ring of the rune names a colour, and there is no further capture'
+        put(found.go, go_name, go_how)   # review 110 round 2, Low: the stop has the numbers of the ring (`ring_refuses the median colour ...`)
+        put(found.end, *marks.end_colour(frame, found.end, skull=found.end in found.skulls))   # work order 96, round 3: the vote with the sparks painted out first (the sparks pull the median hue), then the SYMBOL of the rune. OPENED refusal: END on a pale enhanced rune no longer stops here (before round 2: mark_colour_unreadable); the symbol alone names it, no typed board and no PreTouch behind it in this loop. Phone evidence: the hand send of 12-17 (yz-1217 w4g, see REPORT 'round 3').
         flags += [f'--start={found.go[0]},{found.go[1]}', f'--end={found.end[0]},{found.end[1]}']
         info['route'] = (found.go, found.end)
     # A Pandora skull is NOT accepted here: the fast loop never plays a board with a skull (drag.py may, for a typed plan).
@@ -2007,7 +2008,7 @@ def parse_plan(code, text, min_total_combos=None, frozen=(), shielded=()):
     if refusal:
         # work order 105 (review 105): a stop that is not `no-end-cell-route` may still be the work of the no-end rule (the only plans left under it miss a floor): say so
         noted = re.search(r'^\[TOS\] NO_END_CELLS=(\S+(?: \S+)*?) \(', text, re.M)
-        note = f' [--no-end-cell {noted[1]} was on: the same demand may have a plan that ends on such a cell; the route never touches a shocked rune, so HAND or another target]' if noted and 'ABORT=no-end-cell' not in refusal[0] else ''
+        note = f' [--no-end-cell {noted[1]} was on: the same demand may have a plan that ends on such a cell; the route never touches a shocked or sticky rune (or a cell that you typed), so HAND or another target]' if noted and 'ABORT=no-end-cell' not in refusal[0] else ''
         raise Stop('solver_refused:' + refusal[0][:200] + note)
     if code != 0:
         raise RuntimeError(f'Solver exit {code}.')

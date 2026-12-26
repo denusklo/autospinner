@@ -2,7 +2,7 @@
 
 The rule (special_cells.PreTouch._bracket_colour, a BADGE board): the colour of the rune inside a bracket is read on EVERY capture of the gate (the reference and the capture right before
 the touch) by the eye badge (when its vote is sure) or by the SYMBOL in the middle of the rune (symbol_runes.read_checked); the brackets pulse and take the badge vote with them (m150,
-m170: `Badge?Water/Dark`, vote 0.58 to 0.64 of 0.7), the symbol does not (0.86 to 1.00 on all 26 recorded captures (19 raw, 7 png)). A capture that no source reads is refused, two sources that differ are
+m170: `Badge?Water/Dark`, vote 0.58 to 0.64 of 0.7), the symbol follows the pulse less (0.86 to 1.00 on the 26 captures of the seven sends (19 raw, 7 png), 0.84 on one frame). A capture that no source reads is refused, two sources that differ are
 refused, the colours of all captures must be the same and the plan letter must be that colour.
 
 Two kinds of tests:
@@ -191,6 +191,35 @@ class Gate(GateBase):
         self.assertEqual(results, ['ok'])
         results, _ = self.gate([(self.both('bright'), {})], {**self.PLAN, (0, 4): 'd'}, badge_board=False)
         self.assertIn('The plan has d', results[0])   # the hue or the symbol: either says Water
+        with patch.object(special_cells.PreTouch, '_colour_agrees'):   # a hue that agrees with the wrong letter: the symbol alone refuses it (review 107: without the call of _symbol_vetoes no test failed)
+            results, _ = self.gate([(self.both('bright'), {})], {**self.PLAN, (0, 4): 'd'}, badge_board=False)
+        self.assertIn('the symbol of the rune inside the position brackets is Water', results[0])
+
+    def test_the_plain_symbol_reading_is_no_source(self):
+        """Review 107: with symbol_runes.read_symbol (similarity 0.6, margin 0.25) in place of the checked reading (0.70, 0.40) no test failed."""
+        with patch.object(symbol_runes, 'classify_patch', return_value=('w', 0.65, 0.30, 'd')):
+            self.assertEqual(symbol_runes.read_symbol(self.both('dim'), 0, 4)[0], 'Water')
+            results, _ = self.gate([(self.both('dim'), {})], self.PLAN)
+        self.assertIn('at 0,4 has no confident colour on this capture', results[0])
+
+    def test_a_refusal_names_the_capture_the_reference_or_the_one_before_the_touch(self):
+        """Review 107 round 2: the operator must know if a new reference is necessary or only another send. The real preflight and veto; only the bracket rule judges the picture."""
+        blank = frame_with({(0, 4): np.zeros((90, 90, 3), np.uint8), (5, 4): crop(DARK['dim'])})
+        pre = special_cells.PreTouch(None, review=Path('.'), plan_text='', inspector=lambda f: [])
+        pre.letters, pre._user_kind_handling = dict(self.PLAN), lambda state: (special_cells.ORDINARY_HANDLING, '')
+        pre.badge_now, pre.badge_cells, pre._flagged = {}, ({(1, 4): 'w'}, set()), []
+        judge = lambda frame, cells: pre._position(frame, Found, {(0, 4), (5, 4)}, Seen) and []   # noqa: E731
+        with patch.object(pre, 'known_marks', judge), patch.object(pre, '_read_reference', lambda: blank), self.assertRaises(special_cells.Refused) as caught:
+            pre.preflight()
+        self.assertIn('no confident colour on the reference capture (take a NEW reference, then send again)', str(caught.exception))
+        with patch.object(pre, 'known_marks', judge), patch.object(pre, '_read_reference', lambda: self.both('dim')):
+            pre.preflight()
+            pre.veto(self.both('dim'))   # the same picture: the same reading, and still a line for each capture
+            named = [n.partition(' by the ')[0] for n in pre.notes if n.startswith('position bracket cell')]
+            self.assertEqual(named, [f'position bracket cell {cell} read with confidence on {capture}' for capture in ('the reference capture', 'the capture before the touch') for cell in ('0,4: Water', '5,4: Dark')])
+            with self.assertRaises(special_cells.Refused) as caught:
+                pre.veto(blank)
+        self.assertIn('no confident colour on the capture before the touch (send again)', str(caught.exception))
 
     def test_no_bracket_no_change(self):
         """A board without brackets: the method returns at once, no note, no state."""
@@ -255,6 +284,24 @@ class SymbolDoesNotDecideAlone(GateBase):
             self.assertEqual(results, ['ok'])
             results, _ = self.gate([(self.heart_in_dark(), {(5, 4): 'h'})], {**self.PLAN, (5, 4): 'h'})
             self.assertEqual(results, ['ok'])
+
+    def test_rule_2_holds_for_a_dark_and_for_a_rim_with_too_few_pixels(self):
+        """Review 107 round 2: only the Heart half had a test. A Dark disc (radius 24) inside the real Water rune: the symbol says Dark, the rim is the one of the Water."""
+        dark_in_water = frame_with({(0, 4): disc(crop(WATER['dim']), cv2.imread(str(BADGES / 'badge-eye-dark-01.png')), 24), (5, 4): crop(DARK['dim'])})
+        self.assertEqual(symbol_runes.read_checked(dark_in_water, 0, 4)[0], 'Dark')
+        with patch.object(marks, 'read_cell', return_value=(None, 0.0)):
+            results, _ = self.gate([(dark_in_water, {})], {**self.PLAN, (0, 4): 'd'})
+            self.assertIn('the symbol says Dark but the rim of the rune does not agree', results[0])
+            for pixels, passes in ((symbol_runes.RIM_PIXELS, True), (symbol_runes.RIM_PIXELS - 1, False)):   # the real Dark rune at 5,4: its rim is Dark, only the number of pixels changes
+                with self.subTest(pixels=pixels), patch.object(symbol_runes, 'rim_shares', return_value=(pixels, {'Dark': 1.0})):
+                    results, _ = self.gate([(self.both('dim'), {})], self.PLAN)
+                    self.assertEqual(results[0] == 'ok', passes, results[0])
+
+    def test_rule_3_holds_for_a_symbol_too(self):
+        """Review 107 round 2: the test below has a badge colour and no symbol. Here the symbol is the only source (Fire, a disc inside the Water rune), and the hue of the rune says Water."""
+        with patch.object(marks, 'read_cell', return_value=('Water', 0.90)):
+            results, _ = self.gate([(self.fire_in_water(), {})], {**self.PLAN, (0, 4): 'f'})
+        self.assertIn('the colour is read as Fire (symbol) but the hue of the rune says Water', results[0])
 
     def test_rule_3_a_hue_that_names_another_colour_refuses(self):
         """A flat Water-blue disc over the real Water rune: no symbol, a hue of 1.00 Water. The reader's badge colour says Dark with confidence (a made-up reading): the hue says no."""
@@ -399,8 +446,9 @@ class Recorded(unittest.TestCase):
 @unittest.skipUnless(HAVE, 'the recordings of the main folder are not on this machine')
 class Sweep(unittest.TestCase):
     def test_only_the_known_bracket_frames_of_a_bounded_set_have_brackets(self):
-        """The builder swept 3,873 frames of the main folder (all raw captures and the ref/m/cd pngs) once: brackets only on the frames of 地獄級 W1, 諸神 W9 (5,0 5,3), the emulator tours with
-        p01-like boards and the story stage of 12-17 (0,4 5,4). Here: the 76 other raw references of gods-night/b have none."""
+        """The whole main folder (review 107: 2,835 raw captures and 21,108 pngs) has brackets on 168 frames: 地獄級 W1, 諸神 W9 (5,0 5,3), the emulator tours with p01-like boards, the
+        story stage of 12-17 (0,4 5,4), 27 frames of 2026-07, `diva/h3` to `h9` and `relic9/S7`. Four of them are menu pictures (a false hit at 4,0). Here: the other raw references of gods-night/b
+        have none."""
         known = re.compile(r'^(cd(90|90b|110|130|150|170|190|210)|c44|st14|st15)\.ref\.raw$|^drag-gate-')
         checked = 0
         for path in sorted(B.glob('*.ref.raw')):

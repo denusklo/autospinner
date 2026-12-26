@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeCoveragePlanner, computeMaxFirstRunesBound, computeMaxFirstCombosBound, computeMaxTotalCombosBound } = require('../algorithm.js');
-const { solveDoraParallel } = require('./parallel.js');
+const { solveDoraParallel, solveClearAllParallel } = require('./parallel.js');
 const { trackMarks } = require('./dissolve-later.js');
 
 const LETTERS = 'wfgldh', H = 5, D = 4, KINDS = ['all', 'first', 'later'];
@@ -139,6 +139,16 @@ test('no target of threes is no proof when a colour clears in twos in the first 
   assert.deepStrictEqual(each(() => all([H])), each(() => all([H], { twoMatch: null })));   // a line of five fits: the same targets
   assert.deepStrictEqual(each(() => all([3])), ['no-feasible-target', 'no-feasible-target', 'no-feasible-target']);   // ten Lights and one column: Light needs three, so this is a proof
   assert.deepStrictEqual(each(() => all([3], { twoMatch: [3] })), ['no-target-of-threes', 'no-target-of-threes', 'no-feasible-target']);
+});
+
+test('the clear-all driver of the worker threads gives the same reason', async () => {
+  // Review 168B, L3: autospin.js asks solveClearAllParallel and not TargetPlanner.solve, and nothing looked at its reason. Ten Lights and one column in which runes clear: no line of threes fits.
+  const b = board('lldhhl/lghlwg/wllwwg/dwwlfl/dfhfhl'), options = { clearTypes: [3], sealedColumns: [0, 1, 2, 3, 4], maxPath: 10 };
+  for (const [when, twoMatch, reason] of [['all', [3], 'no-target-of-threes'], ['first', [3], 'no-target-of-threes'], ['later', [3], 'no-feasible-target'], ['all', [H], 'no-feasible-target'], ['all', null, 'no-feasible-target']]) {
+    const old = BoardSimulator.twoMatchWhen;
+    BoardSimulator.twoMatchWhen = when;
+    try { assert.strictEqual((await solveClearAllParallel(b, { ...options, twoMatch }, 2)).reason, reason, `${when} ${twoMatch}`); } finally { BoardSimulator.twoMatchWhen = old; }
+  }
 });
 
 test('ExactRunesSearch counts the first batch, and its answer is the count of the simulator', () => {

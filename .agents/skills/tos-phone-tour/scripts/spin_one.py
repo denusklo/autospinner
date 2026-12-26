@@ -389,6 +389,19 @@ def skulls_of(raw):
     return set(marks.analyse(raw).skulls)
 
 
+def grid_doubt(raw):
+    """[(x, y, label)]: the cells of RAW, a capture under the green grid, that the cell reader flags although the rune without the grid IS a saved plain one of that colour (the limits of rule a). The haze does not
+    come off to the last level, so a number of the reader that lies near its limit can cross it at ONE phase of the pulse (review 166, M1: `Light$`, a fire share of 0.1803, limit 0.18, on one of the 36 pictures of the
+    battle). It explains nothing and passes nothing: the flag stops the board as before. The service asks for another picture, which is judged from zero. [] without the grid or when a reader says nothing."""
+    try:
+        clean, grid = take_grid(raw)
+        flagged = special_cells.inspect(clean) if grid else None
+    except (turn.Stop, special_cells.Refused):
+        return []
+    tiles = turn.tiles(drag.board(clean)) if flagged else []
+    return [(x, y, label) for x, y, label in flagged or [] for name in [re.match('[A-Za-z]*', label)[0]] if name in turn.LETTER and turn.tolerant_cell_match(tiles[6 * y + x], name, turn.atlas(), bottom=y == 4)]
+
+
 def grid_alone(grid, **special):
     """Raise a Stop when a grid board has another special thing (SPECIAL: name -> cells or anything that is true): no board with both was recorded. A Pandora skull, an enhanced rune and an eye badge
     are no such thing: the owner's boards of 2026-12-26 have them."""

@@ -189,6 +189,21 @@ class Pulse(Once):
                     with self.assertRaisesRegex(special_cells.Refused, 'the green grid is at the bright part of its pulse .*Capture again'):
                         gate._overlay_cells(shown, set(), nothing, nothing)
 
+    def test_a_plain_rune_that_the_reader_flags(self):
+        """Review 166, M1: `Light$` on a plain Light rune. spin_one.grid_doubt names it (the service then asks for another picture); a real mark, an enhanced rune and a board without the grid are none."""
+        board, letters = core.BOARDS['plain']
+        self.assertEqual(letters[6 + 4], 'l')
+        shown = frame(board)
+        cell = core.cell(shown, 4, 1)
+        cell[..., 1] = (cell[..., 1] * 0.95).astype(np.uint8)   # the saved rune still, by the limits of rule a
+        self.assertEqual(special_cells.inspect(shown), [(4, 1, 'Light$')])
+        for phase in (-0.7, 0.4, 1.7):
+            self.assertEqual(spin_one.grid_doubt(grid_board.lay(shown, phase)), [(4, 1, 'Light$')], phase)
+            self.assertEqual(spin_one.grid_doubt(grid_board.lay(frame(board), phase)), [], phase)
+        self.assertEqual(spin_one.grid_doubt(shown), [])
+        core.cell(shown, 4, 1)[:] = core.MARKS['partly iced'][0]
+        self.assertEqual(spin_one.grid_doubt(grid_board.lay(shown, 0.4)), [])
+
     def test_the_grid_is_there_also_when_a_part_of_the_wood_is_hidden(self):
         """A bright grid behind falling runes: it IS the grid (never a board read with the haze), and the board is not read."""
         shown = grid_board.lay(frame(core.BOARDS['two'][0]), 1.7)

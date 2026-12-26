@@ -654,9 +654,9 @@ class Bridge:
             wait, most, phone = wave_look.AGAIN[refusal.look]
             return dict(need=dict(frames=most, gap_ms=wait, code=refusal.look, phone=phone, why=refusal.text), auto=self._auto(s))
         merged = rules.check_flags({**s.flags, **flags})
-        shots, hidden = self._grid_first(s, shots, merged)
-        if hidden and self._may_look(s, body, shots):
-            return self._look_for_grid(s, hidden, warnings)
+        shots, fault = self._grid_first(s, shots, merged)
+        if fault and self._may_look(s, body, shots):
+            return self._look_for_grid(s, *fault, warnings)
         warnings, s.said = s.said + warnings, []
         s.looks, frame = 0, shots[0].frame
         s.kept = {name: (shots, received) for name in s.kept}
@@ -743,38 +743,52 @@ class Bridge:
             return str(error)
         return None
 
+    @staticmethod
+    def _grid_doubt(frame):
+        """None, or why another picture of the grid can be better (review 166, M1): the cell reader flags a rune of FRAME that is a saved plain one (spin_one.grid_doubt)."""
+        doubt = spin_one.grid_doubt(frame)
+        return 'the cell reader flags a plain rune under the grid: ' + ', '.join(f'{x},{y}:{label}' for x, y, label in doubt) if doubt else None
+
+    def _grid_fault(self, frame, merged):
+        """None, or (code of wave_look.AGAIN, why): one more picture of the same screen can show the board under the grid better than FRAME."""
+        for code, why in (('grid_hidden', self._grid_hidden(frame, merged)), ('grid_doubt', self._grid_doubt(frame))):
+            if why:
+                return code, why
+        return None
+
     def _grid_first(self, s, shots, merged):
-        """(SHOTS with the first one that shows the grid in front, None), or (SHOTS, why) when none does. Auto-wave keeps its order: its first picture is the one that shows every enemy HP bar."""
-        hidden = self._grid_hidden(shots[0].frame, merged)
-        if hidden and s.mode == 'preview':
+        """(SHOTS with the first one without a fault in front, None), or (SHOTS, the fault of the first one). Auto-wave keeps its order: its first picture is the one that shows every enemy HP bar."""
+        fault = self._grid_fault(shots[0].frame, merged)
+        if fault and s.mode == 'preview':
             for n, shot in enumerate(shots[1:], 1):
-                if self._grid_hidden(shot.frame, merged) is None:
+                if self._grid_fault(shot.frame, merged) is None:
                     return [shot, *shots[:n], *shots[n + 1:]], None
-        return shots, hidden
+        return shots, fault
 
     @staticmethod
     def _may_look(s, body, shots):
         """Once for each plan, and never where the app of today cannot answer `need`: a second one for the same plan (a hidden HP bar, the GO and END marks), and another plan for the same picture."""
         return len(shots) == 1 and not s.looks and body.get('exclude') is None and turn.marks.find_go(shots[0].frame) is None
 
-    def _look_for_grid(self, s, hidden, warnings):
-        """The answer `need`: more pictures of the same screen in one request, as for a hidden HP bar. When they show no grid either, the tools judge the first one as before this order (an ordinary
-        board, with the line GRID_UNSEEN_LINE, or a refusal). WARNINGS: what this picture said about the last move; it goes with the plan."""
+    def _look_for_grid(self, s, code, why, warnings):
+        """The answer `need`: more pictures of the same screen in one request, as for a hidden HP bar. When none is better, the tools judge the first one as before this order (an ordinary board, with the
+        line GRID_UNSEEN_LINE, or a refusal). WARNINGS: what this picture said about the last move; it goes with the plan."""
         s.looks, s.said = s.looks + 1, s.said + warnings
-        self._log(s, f'bridge | plan looks again: grid_hidden: {hidden}')
-        wait, most, phone = wave_look.AGAIN['grid_hidden']
-        return dict(need=dict(frames=most, gap_ms=wait, code='grid_hidden', phone=phone, why=hidden), auto=self._auto(s))
+        self._log(s, f'bridge | plan looks again: {code}: {why}')
+        wait, most, phone = wave_look.AGAIN[code]
+        return dict(need=dict(frames=most, gap_ms=wait, code=code, phone=phone, why=why), auto=self._auto(s))
 
     def _grid_go(self, s, p, frame, refusal):
-        """A live picture that does not show the grid of the plan, and a REFUSAL about its board: it asks for ONE more live picture of the same plan before the plan is closed. That one is judged from
-        zero, with its own ticket."""
-        if refusal.code not in ('board_changed', 'gate_refused') or p['call'].get('overlay') != 'grid' or not p['grid_left'] or p['tries'] >= TRIES:
+        """A REFUSAL of the live picture of a plan that was made under the grid: it asks for ONE more live picture of the same plan before the plan is closed, when the user said that the grid is there and
+        this picture does not show it, or when every cell that it names is a plain rune that the reader flags (`_grid_doubt`). The next picture is judged from zero, with its own ticket."""
+        if p['call'].get('overlay') != 'grid' or not p['grid_left'] or p['tries'] >= TRIES:
             return
-        hidden = self._grid_hidden(frame, {'--overlay': 'grid'})
-        if hidden:
+        hidden = self._grid_hidden(frame, {'--overlay': 'grid'}) if p['grid_said'] and refusal.code in ('board_changed', 'gate_refused') else None
+        doubt = {(x, y) for x, y, _ in spin_one.grid_doubt(frame)} if not hidden and refusal.cells else set()
+        if hidden or doubt and set(refusal.cells) <= doubt:
             p['grid_left'] -= 1
-            refusal.again, refusal.look, refusal.why = 'fresh_frame', 'grid_hidden', Why('grid_go', refusal.text)
-            self._log(s, f'{p["name"]} | the live picture does not show the grid ({hidden}): one more live picture of this plan')
+            refusal.again, refusal.look, refusal.why = ('fresh_frame', 'grid_hidden', Why('grid_go', refusal.text)) if hidden else ('fresh_frame', 'grid_doubt', Why('grid_doubt_go', refusal.text))
+            self._log(s, f'{p["name"]} | ' + (f'the live picture does not show the grid ({hidden})' if hidden else self._grid_doubt(frame)) + ': one more live picture of this plan')
 
     @staticmethod
     def _grid_lines(call, merged):
@@ -1002,7 +1016,7 @@ class Bridge:
         facts, frame = replay_session.plan_facts(text), shots[0].frame
         solve = facts['solve']
         s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=max(shot.stamp for shot in shots), received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, held=None, moves=len(call['path']) - 1,
-                      grid_left=int('--overlay' in merged))   # work order 166: the live pictures without the grid after which the plan stays open (`_grid_go`)
+                      grid_left=1, grid_said='--overlay' in merged)   # work order 166: under the green grid the plan stays open for one more live picture (`_grid_go`)
         # Work order 127 round 2 (review 127, Medium 2): a plan that rests on a kind of board that no live wave has proven (first_live.HELD) says so, and auto-wave stops for this turn: the
         # confirm of an auto-wave session with a stop is refused (`auto_stopped`), so no GO goes out for it. In preview the user sees the path and taps Go himself.
         held = s.plan['first_live'] = first_live.kinds(call, self.solved or (), text)

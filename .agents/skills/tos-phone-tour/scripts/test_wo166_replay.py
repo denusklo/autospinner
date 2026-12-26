@@ -56,6 +56,18 @@ class Battle(unittest.TestCase):
         self.assertLess(min(phases), -0.7)
         self.assertGreater(max(phases), 1.7)
 
+    def test_the_flags_of_the_reader_on_every_picture(self):
+        """Review 166, M1: without the grid the cell reader flags one plain rune on ONE of the 36 pictures (a fire share of 0.1803, limit 0.18). spin_one.grid_doubt names it, and the service asks for another one."""
+        doubts = {}
+        for board, (_, special, files) in made.BATTLE.items():
+            for name in files:
+                clean, _ = spin_one.take_grid(picture(name))
+                flagged = [(x, y, label) for x, y, label in special_cells.inspect(clean) or [] if (x, y) not in special]
+                self.assertEqual(spin_one.grid_doubt(picture(name)), flagged, name)
+                if flagged:
+                    doubts[name.rpartition('/')[0][-4:] + '/' + name.rpartition('/')[2]] = flagged
+        self.assertEqual(doubts, {'7329/t003.ref.raw': [(5, 3, 'Light$')]})
+
     def test_what_is_no_grid(self):
         for name in NOT_THE_GRID:
             if (made.SHOTS / name).is_file():

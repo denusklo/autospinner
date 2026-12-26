@@ -12,8 +12,8 @@ The wood of the board between the runes is known (fixtures/grid/wood.png), so th
 What is left is the board as the game draws it without the grid. Every reader and every rule of the tools judges THAT picture, as on any other board: the node reader, the comparison of each cell with the
 saved runes (turn.ordinary), the marks, the states, the gate (special_cells.PreTouch). Nothing is taken for "the grid" by a name or by a score: a flag that the haze made is gone, a real mark is still there
 (taking the grid out can only make a difference stronger: each pixel is divided by a number below 1). Measured on these pictures (test_wo164_replay.py, test_wo166_replay.py): each of the 1,168 plain runes
-matches a saved one (at most 13 strong pixels, the limit is 45), and the node reader flags no plain rune (with the grid it flags 5 to 12 cells). The same holds for each board with a light that was measured
-without it (`make_wo164_grid.py --without BOARD`).
+matches a saved one (at most 13 strong pixels, the limit is 45), also with a light that was measured without its board (`make_wo164_grid.py --without BOARD`). The node reader flags one of them on one picture
+(with the grid it flags 5 to 12 cells): `Light$` at 5,3, a fire share of 0.1803 with the limit 0.18 (spin_one.grid_doubt).
 
 It refuses, never guesses: the grid is not on the picture (marks.find_overlays), the phase is outside PHASES, or the grid does not explain the wood between the runes (FIT_SHARE).
 """

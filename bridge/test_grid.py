@@ -4,6 +4,7 @@ The boards are fixtures of the tools with the measured picture of the grid laid 
   Preview    a grid board plans, says its two lines, and another picture of the pulse gets the GO; auto-wave holds it (first live kind `grid`)
   Live       a live picture of another board, without the grid, with a new mark or with two runes that changed places gets none
   Look       work order 166: the user said that the grid is there and a picture does not show it: one more look before the plan, one more live picture before the plan is closed
+  Doubt      review 166, M1: under the grid the reader flags a rune that is a saved plain one: one more look, one more live picture, and never a path or a GO with the flag
   Glowing    work order 166: an enhanced rune with a Pandora skull, which the reader flags (`Heart+`): a path and a GO, with and without the grid
   Marked     a real mark under the grid stops the plan
   Recorded   the owner's two boards of 2026-12-26, the board of 2026-12-16 and one of 2026-12-01 as they were recorded: a path, and a GO for another picture of the same board (they skip without the
@@ -175,6 +176,52 @@ class Look(Grid):
         plan = self.planned(0.1)   # the grid was seen, and the user did not say it: as before this order
         answer = self.app.confirm(plan['plan'], lambda: picture(None))
         self.assertEqual((answer['refused']['code'], answer['refused']['again']), ('board_changed', 'new_plan'), answer)
+
+
+class Doubt(Grid):
+    """Review 166, M1: on one of the 36 pictures of the battle the cell reader flagged a plain Light rune (`Light$`, a number 0.0003 above its limit), and the plan and the Go were refused. Here the green of a
+    plain Light rune is 5 percent lower: it still is the saved rune, and the reader flags it."""
+    AT = (4, 1)
+
+    def tinted(self):
+        board = tb.PLAIN.copy()
+        x, y = self.AT
+        self.assertEqual(LETTERS[6 * y + x], 'l')
+        cell = board[90 * y:90 * y + 90, 90 * x:90 * x + 90]
+        cell[..., 1] = (cell[..., 1] * 0.95).astype(np.uint8)
+        return board
+
+    def test_a_plan_asks_for_another_picture_and_takes_the_better_one(self):
+        need = self.planned(0.4, board=self.tinted())
+        self.assertEqual({k: need['need'][k] for k in ('frames', 'gap_ms', 'code', 'phone')}, dict(frames=2, gap_ms=400, code='grid_doubt', phone='A rune is not clear under the green grid. Looking again.'), need)
+        self.assertIn('4,1:Light$', need['need']['why'])
+        plan = self.app.plan(tb.again(picture(0.4, self.tinted()), 2), picture(1.2))   # the first of them has the fault too
+        self.assertEqual((''.join(plan['board']), plan['first_live_kind']), (LETTERS, 'grid'), plan)
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(0.7))['go'])
+
+    def test_the_flag_itself_is_never_overruled(self):
+        self.assertIn('need', self.planned(0.4, board=self.tinted()))
+        answer = self.app.plan(tb.again(picture(0.4, self.tinted()), 2), tb.again(picture(0.9, self.tinted()), 3))
+        self.assertEqual((answer['refused']['code'], answer['refused']['cells']), ('unknown_rune', ['4,1']), answer)
+        ice = cv2.imread(str(KINDS / 'iced-light.png'))   # a real mark on the same cell: refused at once, no other picture
+        self.assertEqual(self.planned(0.4, board=put(tb.PLAIN, *self.AT, ice)).get('refused', {}).get('cells'), ['4,1'])
+        self.assertIn('refused', self.planned(None, board=self.tinted()))   # without the grid: as before this order
+
+    def test_a_live_picture_leaves_the_plan_open_once(self):
+        plan = self.planned(0.1)   # the user did not say that the grid is there: the picture shows it
+        answer = self.app.confirm(plan['plan'], lambda: picture(0.9, self.tinted()))
+        self.assertEqual((answer['go'], answer['refused']['again'], answer['refused']['phone'], answer['again']['code']), (False, 'fresh_frame', 'A rune was not clear under the green grid. Tap Go again.', 'grid_doubt'), answer)
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(1.2))['go'])
+        plan = self.planned(0.1)
+        self.app.confirm(plan['plan'], lambda: picture(0.9, self.tinted()))
+        answer = self.app.confirm(plan['plan'], lambda: picture(1.3, self.tinted()))
+        self.assertEqual((answer['go'], answer['refused']['code'], 'again' in answer), (False, 'answer_missing', False), answer)
+        self.assertEqual(self.app.confirm(plan['plan'], lambda: picture(0.3))['refused']['code'], 'plan_gone')
+        plan = self.planned(0.1)
+        both = put(self.tinted(), 2, 2, cv2.imread(str(KINDS / 'blessed-w4b-12.png')))   # and a real mark on another cell: the plan is closed at once
+        answer = self.app.confirm(plan['plan'], lambda: picture(0.9, both))
+        self.assertEqual((answer['go'], 'again' in answer), (False, False), answer)
+        self.assertEqual(self.app.confirm(plan['plan'], lambda: picture(0.3))['refused']['code'], 'plan_gone')
 
 
 class Glowing(Grid):

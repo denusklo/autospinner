@@ -76,6 +76,7 @@ LATER = {
     'too_old_auto': 'The picture was too old. Auto has stopped: tap Auto to go on.',
     # work order 166: `board_changed` of a live picture that does not show the green grid of the plan. The plan stays open for ONE more live picture (core.Bridge._grid_go)
     'grid_go': 'The picture did not show the green grid. Tap Go again.',
+    'grid_doubt_go': 'A rune was not clear under the green grid. Tap Go again.',   # the same for a plain rune that the reader flags on this picture (review 166, M1)
     # work order 154 (the options design, section 4.5): the refusals of `session/rules`, and of a plan in auto-wave while the rules of the wave are to check. `rules_refused` names the title of
     # the rule in the answer (`The PC does not take this rule: TITLE. The rules did not change.`: core.Bridge.set_rules); this is its text for a flag that has no title
     'rules_refused': 'The PC does not take this rule. The rules did not change.',

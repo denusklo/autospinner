@@ -119,9 +119,10 @@ def is_same(verdict):
 def again(before, after, verdict):
     """A code of AGAIN when another capture of the screen of AFTER can give a clear answer in the place of VERDICT, else None. BEFORE, AFTER: the bars (rules.stack). A bar that could not be read on the
     frame BEFORE stays unknown whatever comes later, and what the frame shows clearly (another enemy, a refilled bar, an upper bar that is gone, a full bar without damage, a stepped count) is final."""
-    if is_same(verdict) or not (wave_change.readable(before) or getattr(verdict, 'known', False)):
+    whole = wave_change.readable(before)
+    if is_same(verdict) or not (whole or getattr(verdict, 'known', False)):
         return None
-    if _pieces(before, after):   # also when the rule calls a piece of a bar `another line-up`
+    if whole and _pieces(before, after):   # also when the rule calls a piece of a bar `another line-up`
         return 'bar_hidden'
     if verdict.changed == 'yes':
         return None

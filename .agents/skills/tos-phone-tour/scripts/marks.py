@@ -867,6 +867,30 @@ def buoy_dimmed(frame):
     return True
 
 
+# Issue #94: on the free custom stage the buoy stands on a BOARD cell (指定位置出現『起動浮標』, 只能在指定起動浮標位置起手). That one rune is at full brightness, the 29 others have the dimmed look of a buoy
+# move, and the same yellow rhombus bobs over the rune, up to half a cell above it. Measured on free-1218/e_buoy s1 to s8 (one board): the rune 211 to 219, the others 103 to 130, yellow pixels of the
+# rhombus 131 to 402 (131 where it fades). For the STATUS line only: no tool plans or sends by it.
+BUOY_CELL_YELLOW = 60
+
+
+def buoy_cell(frame):
+    """The (column, row) of the board cell that shows the 起動浮標, or None."""
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    bright = []
+    for y in range(5):
+        for x in range(6):
+            mean = float(hsv[620 + 90*y:710 + 90*y, 90*x:90*x + 90, 2][_DISC].mean())
+            if mean < BUOY_DIM[0]:
+                return None
+            if mean > BUOY_DIM[1]:
+                bright.append((x, y))
+    if len(bright) != 1:
+        return None
+    x, y = bright[0]
+    h, s, v = (hsv[575 + 90*y:710 + 90*y, 90*x:90*x + 90, i].astype(int) for i in range(3))
+    return bright[0] if ((h >= 18) & (h <= 34) & (s >= 130) & (v >= 190)).sum() >= BUOY_CELL_YELLOW else None
+
+
 def find_locked(frame):
     """{(x, y): 'Wood'} when every Wood rune of the board glows (at least LOCK_MIN_RUNES of them), else {}."""
     wood, glowing = [], []

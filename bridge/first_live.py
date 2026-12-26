@@ -23,6 +23,7 @@ HELD = {
                        'shocked runes read from a series'),
     'shocked_cell': ('the plan has a named shocked cell, --dissolve-later (work order 90; replay-proven only as the others. It names a cell, so it can come in preview only: the entry marks it)',
                      'a shocked rune'),
+    'l_shield': ('the solver got --l-groups: the first batch must make L shapes (work order 75; replay-proven only; the owner sets it with the rule of the panel, work order 158)', 'a rule for L shapes'),
     'grid': ('drag.execute_plan got overlay = grid_board.PLANNED: a board under the green grid 結界地型, planned and judged on the picture with the grid taken out (work order 164, issue #145)',
              'the green grid over it'),
 }
@@ -46,6 +47,7 @@ def kinds(call, options, log):
         'glass_under_go_end': bool(shields and ends & set(shields[1].split())),
         'shocked_series': bool(call.get('shocked_series')),
         'shocked_cell': bool(shocked) and not call.get('shocked_series'),
+        'l_shield': '--l-groups' in names,
         'grid': call.get('overlay') == 'grid',
     }
     return [name for name in HELD if found[name]]

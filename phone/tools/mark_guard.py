@@ -103,7 +103,9 @@ answers is the clean example for the next rune of that colour, tone and look.
 After work order 155 (replay of 2026-12-26; the tables and the rows are in its report): with the edge form of the board, of 11,310 cells of 377 recorded played boards (374
 differ as a whole, 3 shimmer, none is strict) the guard opens 7,659 (67.7 %; with both forms always: 3,770, 33.3 %), and 7 of the 9 plain asked cells. Of the 199 asked
 cells that are not plain and the 46 outline cells, none passes the strong limits, the band and the faint limit, so none opens on any board state. The numbers of the two
-tables above are the numbers with both edge forms (a board with fewer than 12 inexact cells, and every place where the board is not known).
+tables above are the numbers with both edge forms (a board with fewer than 12 inexact cells, and every place where the board is not known). The comparison of the live cell
+itself (round 2) closes none of the 7,659 cells. Of 2,400 made outlines (contrast 8 to 150) on recorded boards rule a stops 1,439 with no answer; a provisional answer opened
+239 of them before round 2 and opens 13 now, each one at the threshold of a test (contrast 78 to 80 on a board that differs as a whole, 9 to 22 on a shimmering board).
 """
 from pathlib import Path
 import sys

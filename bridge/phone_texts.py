@@ -122,6 +122,11 @@ STOPS = {
 STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave.'
 
 
+# Work order 167: `again.phone` of a `result` while an enemy HP bar still falls on a board that stands still. The code of the wish stays `board_moves`: an app waits and sends the next picture.
+# test_phone_texts.py holds it to the rules of the short texts.
+BAR_MOVES = 'An enemy HP bar still moves. Looking again.'
+
+
 TAP_RULES = 'Tap Rules.'   # the name of the key of the app that opens the panel
 _COLOUR = '(Water|Fire|Wood|Light|Dark|Heart)'
 

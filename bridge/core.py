@@ -776,7 +776,7 @@ class Bridge:
         for n, shot in enumerate(shots):
             try:
                 now = rules.bars(shot.frame, self._arena(s, shot.frame))
-                if not rules.readable(now):
+                if not rules.known(now):   # (work order 167: limits are enough, because the answer after the move says when they are not)
                     raise Refusal('enemy_bar_unreadable', 'an enemy HP bar cannot be read on the planning frame: auto-wave does not play what it cannot see end', look='bar_hidden')
                 if s.last is not None:
                     self._still(s, s.last, shot.frame, now)
@@ -790,9 +790,10 @@ class Bridge:
         raise first
 
     def _still(self, s, before, frame, now):
-        """auto-wave: the enemy is the one of the frame BEFORE and no bar rose (nothing was played between the two). NOW: the bars of FRAME (rules.bars)."""
+        """auto-wave: the enemy is the one of the frame BEFORE and no bar rose (nothing was played between the two). NOW: the bars of FRAME (rules.bars). Work order 167: with a sign that turns in front of
+        the enemy a bar below full that stands where it stood says it (wave_change.by_the_bar); a full bar does not."""
         arena = self._arena(s, frame)
-        verdict = wave_look.judge_frames(before, frame, arena=arena, moved=False)
+        verdict = wave_look.judge_frames(before, frame, arena=arena, moved=False, near=True)
         if not wave_look.is_same(verdict):
             self._note(s, 'bridge', verdict)
             if self._only_empty(verdict, now):   # work order 138, point 12: the same enemy, and the only thing wrong is that its bar reads empty
@@ -1117,7 +1118,7 @@ class Bridge:
         except drag.GuardRefusal:   # a flat board region: a black or white screen
             same, changed = False, None
         if not same:
-            m['seen'], m['seen_stamp'] = None if moving else (received, board), shot.stamp
+            m['seen'], m['seen_stamp'], m['still'] = None if moving else (received, board), shot.stamp, frame
         settled = same and received - m['seen'][0] >= STABLE_S and (None in (shot.stamp, m['seen_stamp']) or (shot.stamp - m['seen_stamp']) / 1e9 >= STABLE_S)   # by the arrivals AND by the captures
         since = self.clock.monotonic() - m['at']
         data = None
@@ -1132,8 +1133,13 @@ class Bridge:
                 self._stage('judge', began)
                 return self._not_yet(s, 'the screen has not settled', self._again('board_moves'))
         arena = m['arena'] = m['arena'] or self._arena(s, frame)
-        verdict, seen = wave_look.judge_frames(m['frame'], frame, arena=arena), rules.bars(frame, arena)   # work order 126: one signal, one reading of every HP bar
-        bars = rules.stack(m['bars']), rules.stack(seen)
+        near = settled and since <= GIVE_UP_S   # work order 167: only this one move lies between the two frames. A result that comes later can show what the user played by hand after it
+        verdict, seen = wave_look.judge_frames(m['frame'], frame, arena=arena, near=near, earlier=m['plan'].get('frame')), rules.bars(frame, arena)   # work order 126: one signal, one reading of every HP bar
+        bars = verdict.before, rules.stack(seen)
+        if verdict.by_bar and not wave_look.bar_rests(m['still'], verdict):   # the bar still falls: the next capture is compared with this one
+            m['seen'], m['seen_stamp'], m['still'] = (received, board), shot.stamp, frame
+            self._stage('judge', began)
+            return self._not_yet(s, 'an enemy HP bar still moves', dict(self._again('board_moves'), phone=phone_texts.BAR_MOVES))
         look = wave_look.again(*bars, verdict) if settled and changed and since <= GIVE_UP_S else None
         if look and m['looks'] < wave_look.AGAIN[look][1]:   # work order 130: the board is still, the enemy is not clear: the next capture is judged from zero
             m['looks'] += 1
@@ -1149,11 +1155,11 @@ class Bridge:
             # After an ended bar the picture never decides alone: the service does not know, and the user says it with a wave step (`need_step` below). No reading can make `same` of this.
             # (review 138, L5: `why` does not repeat the reading of the rule that was wrong on the phone; it stays in the STATUS line of actions.log)
             wave, why_wave = 'unknown', f'an enemy HP bar ended ({why_sub}): the same enemy with its next bar, or a new enemy. The pictures cannot tell the two apart'
-        elif wave == 'same' and not all(map(wave_change.readable, bars)):
+        elif wave == 'same' and sub != 'same' and not all(map(wave_change.readable, bars)):   # (work order 167: `same` with a bar without a number comes from its limits)
             # Review 138, M1: with a bar that cannot be read before or after the move the service cannot see a bar end, so the same picture would decide alone here too. In a stage the rule
             # says `the same wave` from the bar places and the picture (in the arena it says `unsure`). The answer is `unknown`, and the user says which enemy stands there.
             wave, why_wave = 'unknown', f'{why_sub}: the service cannot see if a bar ended. The same enemy, or a new one'
-        full = verdict.changed == 'no' and sub == 'unknown' and self._enemy_code(verdict, bars) == 'no_damage'
+        full = verdict.changed == 'no' and sub == 'unknown' and not verdict.proof and self._enemy_code(verdict, bars) == 'no_damage'   # (work order 167: another bar that fell proves the same enemy)
         if full:   # review 138 round 2 (R2-M1): the words of the tools name no new enemy. `why` goes to the log and to the bar of a rest
             why_sub += ', or a NEW enemy with a full bar (a kill in one move looks the same)'
         plan, took = m['plan'], m['took']
@@ -1207,7 +1213,7 @@ class Bridge:
         """The code (phone_texts.STOPS) of a wave or HP-bar answer that stops auto-wave. BARS: every bar before and after the move."""
         if verdict.changed == 'yes':
             return 'wave_changed'
-        if not all(map(wave_change.readable, bars)):
+        if verdict.sub_wave != 'same' and not all(map(wave_change.readable, bars)):
             return 'bar_unreadable'
         if verdict.sub_wave == 'ended':   # work order 138, point 12: the bar of the same enemy reads empty and stands at its place: the next move is the last hit
             alive = verdict.changed == 'no' and verdict.code == 'same' and not verdict.bar_changed and any(enemy.active(lower, upper) == 0 for _, _, lower, upper in bars[1])
@@ -1218,7 +1224,7 @@ class Bridge:
             return 'picture_moved'
         if verdict.sub_wave == 'unknown':
             before, after = ([enemy.active(lower, upper) for _, _, lower, upper in stack] for stack in bars)
-            return 'no_damage' if any(a >= enemy.FRESH_PCT and b >= enemy.FRESH_PCT for a, b in zip(before, after)) else 'bar_unclear'
+            return 'no_damage' if verdict.sub_reason != wave_change.ROSE and any(a >= enemy.FRESH_PCT and b >= enemy.FRESH_PCT for a, b in zip(before, after)) else 'bar_unclear'
         return 'wave_unknown'
 
     def _reader(self):

@@ -28,6 +28,8 @@ Move time, at most                     1 s | 1.5 s | 2 s | 2.5 s | 3 s | 3.5 s |
 
 Each row has one value or none. In the four rows with the colours each colour is its own switch. In the row `Clears in twos` the last two keys say in which batch the marked colours do it: one of them at most, and never without a colour. A mark counts only after the key Use.
 
+The signs: 水 Water, 火 Fire, 木 Wood, 光 Light, 暗 Dark, 心 Heart.
+
 ## Every option
 
 The last column says how many of the recorded commands have the option. A `-` is a setting that the tools have in no command.

@@ -404,6 +404,11 @@ class Choices(unittest.TestCase):
         self.assertEqual(refused.exception.option, '--2-match')
 
 
+def room(text):
+    """The width of TEXT in letters: a Chinese sign is as wide as two of them (review 169, L1)."""
+    return sum(2 if ord(c) > 0x2e80 else 1 for c in text)
+
+
 class Line(unittest.TestCase):
     def test_the_words_of_the_design(self):
         self.assertEqual(options.line({}), 'plain')
@@ -444,6 +449,12 @@ class Line(unittest.TestCase):
         self.assertEqual(options.line({k: v for k, v in flags.items() if k != '--shield-rule'}), 'first 5+ \u00b7 total 8+ \u00b7 must: \u6c34\u706b \u00b7 +3')
         self.assertEqual(options.line({'--first-wave-have': 'w,l,h', '--first-wave-no': 'f,g,d'}), 'must: \u6c34\u5149\u5fc3 \u00b7 never: \u706b\u6728\u6697')   # (with the words of before: `+1`)
 
+    def test_a_sign_counts_as_two(self):
+        """Review 169, L1: three rows of colours in 40 characters were wider than the two lines of the bar, and the end of the status was not visible."""
+        flags = {'--first-wave-have': 'w,f,l,d,h', '--clear-all': 'f,g,l,d,h', '--2-match': 'w,f,g,d,h'}
+        self.assertEqual(options.line(flags), 'must: \u6c34\u706b\u5149\u6697\u5fc3 \u00b7 +2')
+        self.assertEqual(options.line(dict(flags, **{'--clear-all': 'f,g,l'})), 'must: \u6c34\u706b\u5149\u6697\u5fc3 \u00b7 every: \u706b\u6728\u5149 \u00b7 +1')
+
     def test_the_shield_rule_is_always_named(self):
         """Review 153, point 11: `first 8+ . never: 5 colours . +2` hid the shield rule. A wrong shield rule hurts the most (the design, section 5.2): the line names it at each plan."""
         self.assertEqual(options.line({'--first-combos': '8+', '--first-wave-no': 'w,f,g,l,d', '--shield-rule': 'keep_one', '--move-time-ms': '1500'}), 'first 8+ \u00b7 shield: keep 1 \u00b7 +2')
@@ -455,9 +466,10 @@ class Line(unittest.TestCase):
                 flags[row['id']] = max(values(row), key=lambda value: len(options.line({row['id']: value})))   # noqa: B023
                 text = options.line(flags)
                 self.assertIn(options.line({'--shield-rule': shield}), text.split(' \u00b7 '), text)
-                self.assertLessEqual(len(text), options.LINE, text)
+                self.assertLessEqual(room(text), options.LINE, text)
         self.assertEqual(options.line({'--shield-rule': 'keep:1', '--first-wave-have': 'w,f,g,l,d', '--first-wave-no': 'h', '--clear-all': 'w,f,g,d'}), 'must: 5 colours \u00b7 shield: keep:1 \u00b7 +2')   # also a value of another call
-        self.assertEqual(options.line({'--shield-rule': 'keep:1', '--first-wave-have': 'w,f,g,d', '--first-wave-no': 'l,h'}), 'must: \u6c34\u706b\u6728\u6697 \u00b7 never: \u5149\u5fc3 \u00b7 shield: keep:1')   # and it fits
+        self.assertEqual(options.line({'--shield-rule': 'keep:1', '--first-wave-have': 'w,f,g,d', '--first-wave-no': 'l,h'}), 'must: \u6c34\u706b\u6728\u6697 \u00b7 shield: keep:1 \u00b7 +1')   # 39 characters for the three rules, but a sign counts as two
+        self.assertEqual(options.line({'--first-attr-combos': '6', '--shield-rule': 'clear_none', '--clear-all': 'd', '--move-time-ms': '1500'}), 'shield: clear none \u00b7 +3')   # no other rule has room (review 169, L3)
 
     def test_at_most_40_characters(self):
         """The longest text of each row alone, of each two rows, and of all rows."""
@@ -465,12 +477,12 @@ class Line(unittest.TestCase):
         for row in WAVE.values():
             colours = [c['value'] for c in row['choices'] if c['value'] not in row.get('batch', ())]
             sets = [row['join'].join((*c, *when)) for n in range(1, 7) for c in itertools.combinations(colours, n) for when in ((), *((b,) for b in row.get('batch', ())))] if row['kind'] == 'set' else values(row)
-            longest[row['id']] = max(sets, key=lambda value: len(options.line({row['id']: value})))
-            self.assertLessEqual(len(options.line({row['id']: longest[row['id']]})), 30, row['id'])
+            longest[row['id']] = max(sets, key=lambda value: room(options.line({row['id']: value})))
+            self.assertLessEqual(room(options.line({row['id']: longest[row['id']]})), 30, row['id'])
         for n in (2, 3, 4, len(longest)):
             for names in itertools.combinations(longest, n):
                 text = options.line({name: longest[name] for name in names})
-                self.assertLessEqual(len(text), options.LINE, text)
+                self.assertLessEqual(room(text), options.LINE, text)
                 self.assertRegex(text, r'^[a-zL2]')
         self.assertLessEqual(len(options.line({name: 'x' * 80 for name in rules.FLAGS})), options.LINE)
 

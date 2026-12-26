@@ -46,7 +46,7 @@ PAGE, TYPED = HERE / 'OPTIONS-TABLE.md', HERE / 'golden' / 'typed-options.json'
 # Water, Fire, Wood, Light, Dark, Heart: the sign of the game for each one (the owner, 2026-12-26, work order 169). A row of 8 keys has no room for the words: the app broke them on the key.
 COLOURS = (('w', '\u6c34'), ('f', '\u706b'), ('g', '\u6728'), ('l', '\u5149'), ('d', '\u6697'), ('h', '\u5fc3'))
 FIVE = ('w', 'f', 'g', 'l', 'd')              # the five colours of a five-colour shield: Heart is no colour of it
-LINE, PLAIN, JOIN = 40, 'plain', ' \u00b7 '   # `rules.line`: its longest text, its text for no rule, and what stands between two rules
+LINE, PLAIN, JOIN = 40, 'plain', ' \u00b7 '   # `rules.line`: its longest text (a sign counts as two letters: `_room`), its text for no rule, and what stands between two rules
 HP_FLOORS = (35, 40, 50, 60, 70)             # percent of the team HP below which auto-wave stops (35 is the lowest that the service takes)
 ALWAYS = '--shield-rule'                      # the rule that `rules.line` always names when it is set
 LEFT_OUT = ('--move-time-ms', '--beam', '--max-path', '--start', '--end', '--arena')   # typed 469 times in the recorded commands; the PC tools do the same by themselves today (the design, section 2.4)
@@ -337,8 +337,13 @@ def parts(flags):
     return out + ([f'other: {others}'] if others else [])
 
 
+def _room(text):
+    """The room of TEXT in the status line, in letters: a Chinese sign is as wide as two (review 169, L1: three rows of colours pushed the end of the status out of the two lines of the bar)."""
+    return len(text) + sum(ord(c) > 0x2e80 for c in text)
+
+
 def line(flags):
-    """`rules.line`: the rules of a wave in at most 40 characters for the status line of the app; `plain` for no rule. More rules than fit: the first ones and `+N` for the rest.
+    """`rules.line`: the rules of a wave in at most 40 characters (a sign counts as two) for the status line of the app; `plain` for no rule. More rules than fit: the first ones and `+N` for the rest.
     The shield rule is never one of the rest (ALWAYS: a wrong shield rule hurts the most, and the owner must read it at each plan): it stands before the `+N`."""
     texts = parts(flags)
     if not texts:
@@ -347,7 +352,7 @@ def line(flags):
     for kept in range(len(texts), -1, -1):
         shown = texts[:kept] + [t for t in named if t not in texts[:kept]]
         text = JOIN.join(shown) + (f'{JOIN}+{len(texts) - len(shown)}' if len(shown) < len(texts) else '')
-        if shown and (len(text) <= LINE or kept <= 1 and not named):
+        if shown and (_room(text) <= LINE or kept <= 1 and not named):
             return text[:LINE]
 
 
@@ -410,6 +415,7 @@ def page():
         '## The panel, as the app draws it', '', '```', *(''.join((title.ljust(wide[0]), part.ljust(wide[1]), ' | '.join(labels))).rstrip() for title, part, labels in lines), '```', '',
         'Each row has one value or none. In the four rows with the colours each colour is its own switch. In the row `Clears in twos` the last two keys say in which batch the marked colours do it: '
         'one of them at most, and never without a colour. A mark counts only after the key Use.', '',
+        'The signs: ' + ', '.join(f'{sign} {word.capitalize()}' for (_, sign), word in zip(COLOURS, _NAMES)) + '.', '',
         '## Every option', '',
         'The last column says how many of the recorded commands have the option. A `-` is a setting that the tools have in no command.', '',
         '| Option | What it does | In the panel | Good to know, or why not and what brings it | Typed |', '|---|---|---|---|---|', *map(one, (*shown, *others)), ''])

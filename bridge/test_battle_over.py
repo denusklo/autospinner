@@ -17,6 +17,7 @@ import numpy as np  # noqa: E402
 import options  # noqa: E402
 import phone_texts  # noqa: E402
 import rules  # noqa: E402
+import screen  # noqa: E402  (a tool: it finds the name of a card in the words of its page)
 import seam  # noqa: E402
 import turn  # noqa: E402
 
@@ -281,6 +282,25 @@ class NoWord(Moves):
         self.after(plan, blank())
         type(self).screen = {}
         self.open(self.after(plan, frame(other(), bars=None), 31))
+
+
+    def test_the_page_of_a_card_alone_is_a_question(self):
+        """Work order 162 (2026-12-26, 21:59): a dark page without a board, without an HP bar and without a word of the end. After some wins the game shows it for the card that was won, and its loading screen
+        comes before it. A page that the owner opened in a battle ended that battle 30 s after the move: the next plan and `still this wave` were refused, and the rules went away. The words are made up."""
+        page = dict(hp=None, card_name=screen.parse([('貴族伊莉莎白', .99, 380, 50), ('生命力', .99, 130, 950), ('SLv.1', .99, 950, 1200)], [], [])['card_name'])
+        self.assertTrue(page['card_name'])
+        for mode in MODES:
+            with self.subTest(mode):
+                plan = self.moved(mode, RULE)
+                type(self).screen = page
+                self.after(plan, dark())
+                self.open(self.after(plan, dark(2), 31))
+                self.assertEqual((self.app.plan(shot(60, other()))['refused']['code'], self.app.post('session/wave', dict(step='same'))['flags']), ('wave_unsure', RULE))   # the owner says it, and his rules stay
+                plan = self.moved(mode, RULE)   # the order of a win: the word of the loading screen counts for the page after it
+                type(self).screen = dict(settling=True, hp=None)
+                self.after(plan, dark())
+                type(self).screen = page
+                self.over(self.after(plan, dark(2)), mode)
 
 
 class NoWordOff(NoWord):

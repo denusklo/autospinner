@@ -624,7 +624,7 @@ The first battle that the app won (2026-12-26): the frame after VICTORY was blac
 | What says it | From |
 |---|---|
 | the VICTORY banner, the loading screen after the last kill, the result page | the text reading of a frame after the move |
-| no board on the screen (dark, or one flat colour) and no enemy HP bar, and the text reading knows no battle screen, no dialog and no banner of a wave on it | the frame at the decision, 30 s after the move. On the free stage a dim screen says it only with a team HP of 0 (GAME OVER) |
+| no board on the screen (dark, or one flat colour) and no enemy HP bar, and the text reading knows no battle screen, no dialog and no banner of a wave on it | the frame at the decision, 30 s after the move. On the free stage a dim screen says it only with a team HP of 0 (GAME OVER). The page of a card alone never says it (work order 162): the game shows one after some wins, and the owner can open one, so the question stays (`wave_unsure`) |
 | such a screen earlier after the same move, and no battle screen at the decision | a menu or a reward window that came after it |
 
 - A frame with a board whose team HP cannot be read is NOT the end (`wave_unsure`). Of 969 recorded frames after a move 50 have a dark board: 46 after the last kill, 3 with GAME OVER, and the window of a revival, which is a dialog.

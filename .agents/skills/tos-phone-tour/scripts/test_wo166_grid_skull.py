@@ -223,8 +223,12 @@ class Pulse(Once):
             self.assertEqual(spin_one.grid_doubt(grid_board.lay(shown, phase)), [(4, 1, 'Light$')], phase)
             self.assertEqual(spin_one.grid_doubt(grid_board.lay(frame(board), phase)), [], phase)
         self.assertEqual(spin_one.grid_doubt(shown), [])
-        core.cell(shown, 4, 1)[:] = core.MARKS['partly iced'][0]
-        self.assertEqual(spin_one.grid_doubt(grid_board.lay(shown, 0.4)), [])
+        for name, crop in (('an enhanced Heart with a skull', RUNES['heart']), ('an enhanced Dark', dict(turn.enhanced_atlas())['Dark']), ('a glass shield', core.MARKS['glass shield'][0])):
+            core.cell(shown, 4, 1)[:] = crop
+            hazed = grid_board.lay(shown, 0.4)
+            with self.subTest(name):
+                self.assertEqual([(x, y) for x, y, _ in special_cells.inspect(spin_one.take_grid(hazed)[0])], [(4, 1)])   # the reader flags it with the name of a colour (Heart+, Water^)
+                self.assertEqual(spin_one.grid_doubt(hazed), [])
 
     def test_the_grid_is_there_also_when_a_part_of_the_wood_is_hidden(self):
         """A bright grid behind falling runes: it IS the grid (never a board read with the haze), and the board is not read."""

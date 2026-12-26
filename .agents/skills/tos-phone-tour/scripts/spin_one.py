@@ -418,12 +418,87 @@ def grid_changed(raw, live, labels, rule):
     return f'not read as the plan has them: {bad}' if bad else None
 
 
+# Point 3 and point 6 of the order: under the grid only the FIRST batch clears (the enemy text: 地型內只能首批消除符石), so a later batch of a plan is worth nothing.
+FIRST_BATCH_LINE = 'Grid: only the first batch clears.'
+GRID_UNSEEN_LINE = 'The PC sees no green grid on this board.'
+FIRST_FLOORS = (5, 4, 3, 0)   # the first floor of the climb and the way down when no plan meets it (0: the rules of the wave alone), as the combo policy of the solver starts
+CLIMB_S = 15.0                # no new search after this many seconds: a floor that no path meets costs the whole search budget, one that is met about a second
+
+
+def take_overlay(flags):
+    """`--overlay=grid` taken out of FLAGS (it is no solver flag): the word of the user that the enemy text of this wave names 結界地型. Returns (rest, True | False). The picture test sees the grid by
+    itself: this option is for a board on which it does not."""
+    given = [s.partition('=')[2] for s in flags if s.partition('=')[0] == '--overlay']
+    if len(given) > 1 or any(name != grid_board.NAME for name in given):
+        raise ValueError(f'Use --overlay once with the name {grid_board.NAME} ({grid_board.TEXT}).')
+    return [s for s in flags if s.partition('=')[0] != '--overlay'], bool(given)
+
+
+def first_batch_options(options):
+    """(options, floor, lines) for a wave in which only the first batch clears. A floor of the whole move (--total-combos=N+) is a floor of the first batch; without a combo rule, and with `max`, the most
+    first-batch combos are searched (`first_batch_search`), and the combo policy, which ranks the whole move, goes. FLOOR: None = search the options as they are (an exact or a typed first-batch target, a
+    mechanic target: --l-groups and the others speak of the first batch already); a number = climb from this floor of the user (0: no floor of the user)."""
+    typed = {o.partition('=')[0]: o.partition('=')[2] for o in options}
+    if {'--l-groups', '--squares', '--colour-runes'} & set(typed):
+        return options, None, [FIRST_BATCH_LINE]
+    total, first = typed.get('--total-combos'), typed.get('--first-combos')
+    rest = [o for o in options if o.partition('=')[0] not in ('--total-combos', '--combo-policy', '--first-combos')]
+    least = max([0] + [int(v[:-1]) for v in (total, first) if v and v.endswith('+')])
+    lines = [FIRST_BATCH_LINE + (f' The floor of {total} combos for the whole move is judged by the first batch.' if total and total != 'max' else '')]
+    if '--first-runes' in typed:   # solved without a combo target (spin.sh refuses the pair)
+        if least:
+            raise turn.Stop(f'grid_first_batch: only the first batch clears, and --first-runes cannot go with the floor of {least} combos. Take one of the two rules')
+        return rest, None, lines
+    if first and first != 'max' and not first.endswith('+'):   # exactly N in the first batch
+        if least > int(first):
+            raise turn.Stop(f'grid_first_batch: only the first batch clears, so exactly {first} combos in it cannot meet the floor of {least}')
+        return rest + [f'--first-combos={first}'], None, lines
+    if total != 'max' and first != 'max' and least:
+        return rest + [f'--first-combos={least}+'], None, lines
+    return rest, least, lines
+
+
+def first_batch_search(solve, floor):
+    """The plan with the most first-batch combos that a climb finds. SOLVE(options) runs the solver once with more options and returns the finished process (its output as bytes). FLOOR: the floor of the
+    user (never undercut), or 0. It starts at 5+ (4+, 3+, then no floor, when no path meets it) and asks for one more than it got, until no path meets the floor, every rune that can form a group is used, or
+    CLIMB_S is over. (`--first-combos=max` of the solver found 4 combos on two of three grid boards where this climb found 6 and 9.) Returns (the process of the best plan, or of the last try; one line)."""
+    began, best, said = time.monotonic(), None, []
+
+    def ask(least):
+        done = solve([f'--first-combos={least}+'] if least else [])
+        text = (done.stdout or b'').decode('utf-8', 'replace')
+        try:
+            turn.parse_plan(done.returncode, text, frozen=everywhere, shielded=everywhere)
+            got = int(re.search(r'^\[TOS\] SOLVE .*\bfirst=(\d+)', text, re.M)[1])
+        except (turn.Stop, RuntimeError, TypeError):
+            got = None
+        said.append(f'{least}+ gave {got}' if got is not None else f'{least}+ has no path' if least else 'no path')
+        return done, got, text
+    everywhere = [(x, y) for y in range(5) for x in range(6)]
+    for least in [floor] if floor else FIRST_FLOORS:
+        done, got, text = ask(least)
+        if got is not None:
+            best = done
+            break
+    while best is not None and time.monotonic() - began < CLIMB_S:
+        letters = list(special_cells.plan_letters(text).values())
+        if letters and got >= sum(letters.count(c) // 3 for c in set(letters)):
+            said.append('every group of the board')
+            break
+        done, more, text = ask(got + 1)
+        if more is None:
+            break
+        best, got = done, more
+    return best or done, 'Grid: the most first-batch combos: ' + ', '.join(said)
+
+
 def _run(folder, name, flags):
     if not folder.is_dir() or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', name):
         raise ValueError('Expected a run directory and a simple spin name.')
     flags, arena = take_arena(flags)   # work order 90: before any device access
     flags, series_paths = take_shocked_series(flags)   # work order 101: before any device access
     flags, sticky_declared = take_sticky(flags)   # work order 127: before any device access
+    flags, only_first = take_overlay(flags)   # work order 164: before any device access
     if sticky_declared and (series_paths or any(s.startswith('--dissolve-later=') for s in flags)):
         raise ValueError('--sticky and --dissolve-later / --shocked-series are two kinds of stop cells: no board with both was recorded. Use one.')
     entry = named_defender(arena['defender'], ('--sticky',) if sticky_declared else ()) if arena['defender'] else None
@@ -450,6 +525,7 @@ def _run(folder, name, flags):
         turn.no_selection_prompt(frame)   # work order 118 (issue #13): the game waits for the choice of a skill: before any reader, any decision and any plan
         capture_gate(folder, arena, frame)   # work orders 118 and 126: the arena default, then the capture against the last judged frame
         raw, (frame, grid) = frame, take_grid(frame)   # work order 164: every reader below, the solver and turn.ordinary see the board WITHOUT the green grid; RAW is the capture as it came
+        only_first = only_first or grid is not None
         outline = outline_decision(team, arena, frame)   # work order 90: before the reader runs
         special_cells.OUTLINE_IGNORED = outline
         options = outline_options(options, outline)
@@ -492,14 +568,26 @@ def _run(folder, name, flags):
         grid_alone(grid, shocked_runes=shocked, sticky_runes=sticky, iced_runes=info)
         if set(sticky) & set(info):
             raise turn.Stop('sticky_under_mark: ' + _cells_text(set(sticky) & set(info)) + ' is also an iced rune or inside position brackets: not covered by any evidence. HAND')
+        grid_lines, floor = [], None
+        if only_first:   # work order 164: a later batch clears nothing
+            options, floor, grid_lines = first_batch_options(options)
+            grid_lines += [] if grid else [GRID_UNSEEN_LINE]
         under_marks = turn.shield_under_marks(shielded, route_marked['exempt'])   # work order 127 (issue #79): a glass rune under GO or END keeps its shield mark (`g@`): the plan then lists it in SHIELD_CELLS
         with (folder/'actions.log').open('a', encoding='utf-8') as note:
-            for line in enhanced_lines + frozen_lines + shield_lines + shock_lines + ['NOTE ' + n for n in info_lines]:
+            for line in enhanced_lines + frozen_lines + shield_lines + shock_lines + ['NOTE ' + n for n in info_lines] + grid_lines:
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
         cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log', *([outline_play.NODE_FLAG] if outline else []),
                *turn.with_info_cells(turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded}), {**under_marks, **info, **shocked_colours, **sticky})]
-        result = subprocess.run(cmd, input=turn.frame_input(frame), stdout=out, stderr=subprocess.STDOUT,
-                                timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
+        if floor is None:
+            result = subprocess.run(cmd, input=turn.frame_input(frame), stdout=out, stderr=subprocess.STDOUT,
+                                    timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
+        else:   # work order 164: the most first-batch combos; the log of the move is the one of the plan that is played
+            picture = turn.frame_input(frame)
+            result, line = first_batch_search(lambda more: subprocess.run([*cmd, *more], input=picture, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires)), floor)
+            out.write(result.stdout or b'')
+            print(line, flush=True)
+            with (folder/'actions.log').open('a', encoding='utf-8') as note:
+                print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
     if result.returncode:
         return 1  # No touch. Exit 3 is reserved for an uncertain Python drag.
     if outline:   # work order 90: the log line names the decision; a border that the evidence does not cover stops here (before any touch)

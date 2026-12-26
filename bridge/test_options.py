@@ -56,9 +56,46 @@ class Classes(unittest.TestCase):
         never = {*rules.ONE_BOARD, *rules.MECHANIC, *rules.NOT_HERE, *rules.ALWAYS, '--beam', '--max-path', '--move-time-ms', '--shock-bases'}
         self.assertEqual({name: options.cls(name) for name in never if options.cls(name) != 'C'}, {})
         self.assertEqual({name for name in (*rules.FLAGS, *server.FIELDS['session/start']) if options.cls(name) == 'A'},
-                         {'--first-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--shield-rule', '--max-moves', 'team', 'speed', 'hp_floor'})
+                         {'--first-combos', '--total-combos', '--first-wave-have', '--first-wave-no', '--clear-all', '--shield-rule', '--overlay', '--max-moves', 'team', 'speed', 'hp_floor'})
         self.assertEqual(options.cls('use_team_ignores'), 'B')
         self.assertEqual([r['id'] for r in options.wave_rows() if r['group'] == 'path'], ['--max-moves'])   # the ONE rule that is not about the enemy
+
+
+class GreenGrid(unittest.TestCase):
+    """Work order 164, point 6: the row `Green grid 結界地型`, the flag --overlay=grid."""
+    def test_the_row(self):
+        row = next(r for r in options.listing('full', [])['wave'] if r['id'] == '--overlay')
+        self.assertEqual({k: v for k, v in row.items() if k != 'id'}, dict(title='Green grid 結界地型', group='enemy', kind='one', choices=[dict(value='grid', label='only 1st batch clears', short='grid')]))
+        self.assertEqual(options.line({'--overlay': 'grid'}), 'grid')
+        self.assertEqual(options.line({'--first-combos': '5+', '--overlay': 'grid'}), 'first 5+' + options.JOIN + 'grid')
+        self.assertTrue(options.enemy({'--overlay': 'grid'}))   # a word about the enemy: to check after a sign that he may be another one
+        for wrong in ('', 'frost', 'burn', 'grid,frost', 'Grid'):
+            with self.subTest(wrong), self.assertRaises(options.NotTaken):
+                options.check({'--overlay': wrong})
+
+    def test_it_goes_with_every_other_row_and_with_a_mechanic_that_is_solved_alone(self):
+        for name, row in WAVE.items():
+            for value in values(row):
+                flags = {name: value, '--overlay': 'grid'}
+                self.assertEqual(options.check(flags), flags)
+        for name, value in (('--l-groups', '3'), ('--l-groups', '2,d'), ('--squares', '3,a'), ('--colour-runes', 'f,6')):
+            flags = {name: value, '--overlay': 'grid'}
+            self.assertEqual(rules.check_flags(flags), flags)
+            with self.assertRaisesRegex(ValueError, 'solved alone'):   # the rule of a mechanic target stays for every other option
+                rules.check_flags(dict(flags, **{'--first-combos': '5+'}))
+
+    def test_the_list_fits_the_panel_of_the_app(self):
+        """The bounds are the ones of the app (android, net/Options.kt): a list above them is refused whole, and then there is no session."""
+        kotlin = (HERE.parent / 'android/app/src/main/kotlin/dev/autospinner/client/net/Options.kt').read_text(encoding='utf-8')
+        most = {name: int(re.search(rf'const val {name} = (\d+)', kotlin)[1]) for name in ('MOST_LINES', 'MOST_KEYS', 'MOST_TITLE', 'MOST_LABEL')}
+        lines = []
+        for row in options.listing('full', [])['wave']:
+            self.assertTrue(0 < len(row['title']) <= most['MOST_TITLE'], row['id'])
+            keys = [len(list(group)) for _, group in itertools.groupby(row['choices'], key=lambda c: c.get('part'))]   # a new line of keys where `part` changes
+            self.assertLessEqual(max(keys), most['MOST_KEYS'], row['id'])
+            self.assertTrue(all(0 < len(text) <= most['MOST_LABEL'] for c in row['choices'] for text in (c['label'], c.get('part') or 'x')), row['id'])
+            lines += keys
+        self.assertLessEqual(len(lines), most['MOST_LINES'])
 
 
 class Listing(unittest.TestCase):

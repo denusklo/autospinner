@@ -683,7 +683,7 @@ class Bridge:
                 about, answer['icon'] = self._icon(s, icon.result(), merged)
                 if s.plan['first_live'] and s.mode == 'auto-wave':   # work order 138, point 5: every stop of auto-wave takes the word about the icon away, this one too (after the icon was judged with it)
                     self._doubt(s, 'auto-wave stopped for a kind of board without a live proof', sign=False)   # (work order 154: no sign for the rules: the stop is about the board of this frame, whose enemy was just judged)
-                answer['warnings'] = ([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + warnings + about + self._join_text(s)
+                answer['warnings'] = ([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + self._grid_lines(s.plan['call'], merged) + warnings + about + self._join_text(s)
                 # Review 138 round 2 (R2-M1), a TEXT only: the last judged move read `the same wave` with an HP bar that was full before and after it. A kill in ONE move with a next enemy
                 # behind it (the same bar place, a small picture) reads so too, and this path is then a path for the NEW enemy. One more line, the LAST one (the first line can belong to
                 # another sentence that a client reads by its place), one time: with the first plan after that move, in preview. It changes nothing that is played or asked.
@@ -710,6 +710,12 @@ class Bridge:
             shielded = re.search(r'shielded runes at ((?:[0-5],[0-4][ .])+)', refusal.text)
             refusal.more.update(choices=rules.shield_choices(len(shielded[1].split()) if shielded else 0))
         return refusal
+
+    @staticmethod
+    def _grid_lines(call, merged):
+        """Work order 164: the lines of `warnings` for a wave with the green grid (CALL: drag.execute_plan got the grid of the picture; MERGED: the user said `--overlay=grid`)."""
+        seen, said = call.get('overlay') == 'grid', '--overlay' in merged
+        return [spin_one.FIRST_BATCH_LINE] * (seen or said) + [spin_one.GRID_UNSEEN_LINE] * (said and not seen)
 
     @staticmethod
     def _ends(s, exclude, merged, frame):

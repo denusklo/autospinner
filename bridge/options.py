@@ -62,6 +62,8 @@ TABLE = (
          choices=[dict(value='clear_all', label='clear all', short='shield: clear all'), dict(value='keep_one', label='keep 1', short='shield: keep 1'), dict(value='keep:2', label='keep 2', short='shield: keep 2'),
                   dict(value='keep:3', label='keep 3', short='shield: keep 3'), dict(value='clear_none', label='clear none', short='shield: clear none')],
          why='never a default, never a field of a session, never carried to the next wave. `keep:4` to `keep:9` are class B (never typed)'),
+    dict(id='--overlay', cls=A, where='wave', title='Green grid 結界地型', group='enemy', kind='one', word='overlay', choices=[dict(value='grid', label='only 1st batch clears', short='grid')],
+         why='work order 164: the word of the user that the enemy text names 結界地型. The PC sees the grid by itself; the row is for a board on which it does not. It goes with every other row'),
     dict(id='--max-moves', cls=A, where='wave', title='Shorter path', group='path', kind='one', word='path', choices=[dict(value=str(n), label=str(n), short=f'path {n}') for n in (12, 16, 24, 32, 48)],
          why='it can only make the path shorter: the one rule that is about the path and not about the enemy'),
     dict(id='--first-attr-combos', cls=B, where='wave', why='a second combo row when a wave needs it'),

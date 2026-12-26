@@ -222,7 +222,7 @@ test('on Windows the process table is empty (`ps` does not know the options ther
 });
 
 test('outside Windows the process table holds this process with its parent, its start and its command line; no answer of `ps` is null, not an empty table', () => {
-  if (process.platform === 'win32') throw new Skip('`ps` with these options is a program of the other platforms');
+  if (process.platform === 'win32') throw new Skip('planned skip on Windows: `ps` with these options is a program of the other platforms');
   const table = platform.processTable();
   const me = table.find(p => p.pid === process.pid);
   assert.ok(me && me.ppid === process.ppid && /\d{4}$/.test(me.start) && /node/.test(me.command), JSON.stringify(me));
@@ -250,7 +250,7 @@ test('the stand-in for timeout: the exit code of the command, stdin goes through
 
 // Review 135, L2: this part returned early on Windows and printed `ok`. It is a test of its own now, and on Windows it says SKIP.
 test('the stand-in for timeout: 124 when the time runs out, 127 for a program that does not exist', () => {
-  if (process.platform === 'win32') throw new Skip('the signals of perl for Windows are not those of the machines that use the stand-in (it is never on the PATH of the PC)');
+  if (process.platform === 'win32') throw new Skip('planned skip on Windows: the signals of perl for Windows are not those of the machines that use the stand-in (it is never on the PATH of the PC)');
   needPerl();
   assert.strictEqual(timeoutStandIn(['0.5', process.execPath, '-e', 'setTimeout(() => {}, 60000)']).status, 124);
   assert.strictEqual(timeoutStandIn(['60', path.join(SCRATCH, 'no-such-program')]).status, 127);

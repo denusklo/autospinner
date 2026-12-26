@@ -305,14 +305,12 @@ test('the processes that end with a run: the child and all its descendants, no o
   assert.deepStrictEqual(remote.familyOf(99, table), []);
 });
 
-test('one lock: a second call is told who has it, and the lock of a process that has ended is taken', () => {
-  const file = path.join(SCRATCH, 'lock');
-  assert.strictEqual(remote.takeLock(file), '');
-  assert.strictEqual(remote.takeLock(file), `process ${process.pid} holds the lock`);
-  const ended = spawnSync(process.execPath, ['-e', '']).pid;
-  fs.writeFileSync(file, String(ended));
-  assert.strictEqual(remote.takeLock(file), '');
-  assert.strictEqual(fs.readFileSync(file, 'utf8'), String(process.pid));
+test('one lock (issue #140, L4): the program for a run has the lock functions of remote-run.js, whole, and no way of its own; what they do is tested in test-remote-run.js', () => {
+  const tier = require('./remote-run.js');
+  const text = remote.commandThere({ android: 'a' }, { nonce: 'n'.repeat(16), commit: COMMIT, build: false, waitMin: 10, limitMin: 5, silenceSec: 60, lookMs: 10, most: 2000 });
+  const agent = zlib.gunzipSync(Buffer.from(/from\("([^"]+)"/.exec(text)[1], 'base64')).toString();
+  for (const part of [tier.holds, tier.takeFile, tier.takeMachineLock]) assert.ok(agent.includes(tier.bare(`${part}\n`)), part.name);
+  assert.deepStrictEqual([agent.split('takeMachineLock(').length, agent.split("'wx'").length], [3, 2], 'one definition and one call; one place that makes a lock file');
 });
 
 test('wrong settings and arguments are refused', () => {
@@ -336,7 +334,7 @@ test('wrong settings and arguments are refused', () => {
 test('the program for the second machine goes there whole: below the 8,192 characters at which the ssh of Git cuts a command, without its comments, and it can be read', () => {
   const textOf = command => zlib.gunzipSync(Buffer.from(/from\("([^"]+)"/.exec(command)[1], 'base64')).toString();
   const command = remote.commandThere({ android: `a/${'long/'.repeat(20)}folder` }, { nonce: 'n'.repeat(16), commit: COMMIT, build: true, waitMin: 10, limitMin: 5, silenceSec: 60, lookMs: 10, most: 2000 });
-  assert.ok(command.length < 7500, `${command.length} characters: near the refusal at 8,000`);
+  assert.ok(command.length < 7700, `${command.length} characters: near the refusal at 8,000`);   // the next larger change: brotli in place of gzip takes about 800 off
   const text = textOf(command);
   assert.doesNotThrow(() => new vm.Script(text));
   for (const word of ['/**', '   // ', '\n// ', 'async function sign(']) assert.ok(!text.includes(word), word);
@@ -468,7 +466,7 @@ const ownerLines = () => /^# While the owner plays.*\nif .*; fi$/m.exec(PAGE)[0]
 function makeWorld() {
   if (fs.existsSync(HERE)) return;
   const shared = path.join(HERE, 'docs', 'shared-harness');
-  for (const name of ['remote-android.js', 'watch-job.js']) write(path.join(shared, name), fs.readFileSync(path.join(__dirname, name)));
+  for (const name of ['remote-android.js', 'watch-job.js', 'remote-run.js', 'per-test.js', 'tier-names.js', 'platform.js']) write(path.join(shared, name), fs.readFileSync(path.join(__dirname, name)));
   write(path.join(HERE, 'android', 'gradlew'), `exec "${slashes(process.execPath)}" "$(dirname "$0")/GradleWrapperMain.js" "$@"\n`);
   write(path.join(HERE, 'android', 'GradleWrapperMain.js'), STUB);
   write(path.join(HERE, 'android', 'worker.js'), WORKER);
@@ -933,7 +931,7 @@ test('while another call holds the lock there: INCOMPLETE with its process, and 
   makeWorld();
   const lock = path.join(THERE, 'lock');
   fs.writeFileSync(lock, String(process.pid));
-  await incomplete(['--wait', '0'], {}, new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock of that machine \\(an Android run or a test tier of remote-run\\.js: ONE test run at a time there\\)`));
+  await incomplete(['--wait', '0'], {}, new RegExp(`the second machine refused: busy: process ${process.pid} holds the lock of that machine \\(an Android run or a test tier: ONE test run at a time there\\)`));
   assert.deepStrictEqual(left(), ['lock'], 'no worktree was made, and the lock of the other call stays');
   fs.unlinkSync(lock);
 });

@@ -422,8 +422,9 @@ class Closed(unittest.TestCase):
         with patch.object(marks, 'find_overlays', lambda f: {'grid'}):   # (the recorded board: test_wo160_replay.py)
             for cells in (self.EVERY, {(4, 2): (letter((4, 2)), False)}):
                 text, solved = self.stop(frame(), cells)
-                self.assertRegex(text, r'^owner_cell_mark:\d,\d grid: ')
+                self.assertRegex(text, r'^grid_with_mark: under the green grid .* runes that the owner set at \d,\d')   # with work order 164: spin_one.take_grid says it before any reader
                 self.assertEqual(solved, [])
+                self.assertRegex(rules.whole_board(frame(), cells), r'^owner_cell_mark:\d,\d grid: ')                   # the same rule on a picture that comes to the gate
         self.assertIsNone(rules.whole_board(frame(), self.EVERY))
 
     def test_a_dragon_board_with_a_rune_that_nothing_reads(self):

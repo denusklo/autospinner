@@ -97,7 +97,7 @@ class Recorded(unittest.TestCase):
     def test_a_board_under_the_green_grid_takes_no_set_rune(self):
         """3,3 shows a clean Water: the grid is faint there (review 161: no marked cell may pass)."""
         for cells in ({(3, 3): ('w', True)}, {(3, 3): ('w', False)}):
-            self.assertRegex(self.play(GRID, cells).text, '^owner_cell_mark:3,3 grid: ')
+            self.assertRegex(self.play(GRID, cells).text, r'^grid_with_mark: .* runes that the owner set at 3,3\. ')   # with work order 164: spin_one.take_grid says it before any reader
 
     def test_a_frozen_heart_of_the_recording_is_refused(self):
         """Review 161, High: pandora box1 1,2 (`Dark+`): the word `Heart` was taken, with a touch and without one."""

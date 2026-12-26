@@ -288,6 +288,14 @@ class Skull(Once):
             cell[burst] = weathered[burst]
             with self.subTest(name):
                 self.assertEqual(taken(with_rune(board, (0, 0), cell), letters, (0, 0)), '')
+            # review 166, M2: under the grid too. The skull lies above it, so on the board without the grid the skull can score below its limit: rule d took the rune then, and nothing compared the rest.
+            # (Near the edge of the board, where the haze is thick, the badge reader refuses such a rune also without the burst: the stricter side)
+            for at, phase, crop, plays in (((3, 2), 0.2, RUNES[name], True), ((3, 2), 1.8, RUNES[name], True), *((at, phase, cell, False) for at, phase in (((3, 2), 0.2), ((5, 0), 0.2), ((4, 1), 1.8), ((0, 2), 1.0)))):
+                shown = grid_board.lay(with_rune(board, at, crop), phase)
+                core.cell(shown, *at)[turn.skull_mask()] = crop[turn.skull_mask()]
+                with self.subTest(name, at=at, phase=phase, plays=plays):
+                    self.assertIn(at, spin_one.skulls_of(shown))
+                    self.assertEqual(taken(shown, letters, at, LETTER[name]), LETTER[name] if plays else '')
 
     def test_what_goes_to_the_solver(self):
         """Only a rune with a skull that the reader flags because it glows (Heart+); a rune that the reader names by itself stays its reading, and a cell without a skull is not looked at."""

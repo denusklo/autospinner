@@ -1182,7 +1182,9 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         if badges is None:
             badges = special_cells.badges_of(framed)
         if skulls is None:
-            skulls = set(marks.analyse(framed).skulls) if badges.accepted else set()   # a skull on a badge cell: the fast loop never plays a board with a skull (mark_info)
+            # a skull on a badge cell: the fast loop never plays a board with a skull (mark_info). DEAD too (review 166, M2): the skull lies ABOVE the green grid, so on the board without the grid its score can
+            # fall below the limit, and rule d would then take the rune before rule e compares the part that the skull leaves free
+            skulls = set(dead) | (set(marks.analyse(framed).skulls) if badges.accepted else set())
         rule_d = badge_rule(badges, (col, row), label, flagged, skulls)   # work order 85: the kind race_badge (the eye badge): the base colour, by the standing rule of the user
         if rule_d:
             covered.add((col, row))

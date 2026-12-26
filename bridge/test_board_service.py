@@ -311,6 +311,9 @@ class Cells(Pane):
                     self.assertEqual((refused['cells'], refused['phone']), ([at], phone_texts.LATER[text]))
                     self.assertIn(f'owner_cell_mark:{at} dimmed: ', refused['text'])
                     self.assertEqual(answer['reading'], dict(first['reading'], marks={**first['reading']['marks'], at: 'dimmed'}, cells=[cell(at, 'l', touch)]))
+            other = self.set(first, cell(at, 'f'))   # directly after the stop, with another colour: the tools take it, and the name of the stop is gone (it would also keep the record of a played set away)
+            self.assertIn('plan', other, other)
+            self.assertEqual(other['reading'], dict(first['reading'], cells=[cell(at, 'f')]))
             self.assertEqual(self.app.plan(frame='f1')['reading'], first['reading'])
 
     def test_every_other_stop_is_as_before(self):

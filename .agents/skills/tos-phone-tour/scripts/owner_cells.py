@@ -12,14 +12,18 @@ finished plan and PreTouch proves it again before the touch. The rune can still 
 
 What it is not:
   * a word about a MARK. A set cell that the route may touch carries no mark that a reader of the tools NAMES (MARKS); with "Don't touch" only the marks that say so there. No evidence: refused.
-    A mark that NO reader names (a weathered rune, the red tint of one cell) is not seen by this rule: the owner looks at the rune, in preview only.
+    A look that no reader names is no proof that nothing is there (review 161, High: a frozen Heart was read as `Dark+`, and the plan counted on it). So the picture of the rune itself must be one of the
+    looks that are known as harmless, for any colour: plain, enhanced, weathered (`look_of`). Every other look has the name `unclear`.
   * a word about the BOARD. A selection prompt, fog, 淨化印記, a dark board and the outline of a shape stop before or in the solver as without a set cell; a black-and-white board and a dragon board
     with a cell that nothing reads are refused by `whole_board`, also with 30 set cells.
   * a word about ANOTHER cell. turn.ordinary counts and judges the other cells as if the set cell had been read (see its argument `owner`).
   * a word about ANOTHER capture. Before the touch the set cell must show the pixels of the planning capture, on every board (PreTouch._owner_pixels), and the readers must say nothing new about it.
 """
 from collections import namedtuple
+from pathlib import Path
 import re
+
+import numpy as np
 
 NAMES = dict(w='Water', f='Fire', g='Wood', l='Light', d='Dark', h='Heart')
 RIM_PLAIN = 0.35   # the glass-shield rim score up to which a rim is no glass: the number of special_cells.POSITION_SHIELD_MAX (order 107). Work order 160, 61 recorded boards: 82 shielded cells 0.58 to 1.00
@@ -46,11 +50,21 @@ MARKS = {
     'briar': (False, 'the reader names each dark cell so: 0 of 65 recorded cells with this label were one (35 under a dialog, 30 of a black-and-white board)'),
     'hurricane': (False, 'its cell does not match and is no part of a route'),
     'dimmed': (False, 'a Light rune that is dimmed, as the orange no-entry sign does it (7 of 7 recorded signs): its colour would dissolve in no batch'),
+    'unclear': (False, 'the rune has none of the looks that are known as harmless (plain, enhanced, weathered): each recorded frozen rune is far from all of them, and no other proof exists that it dissolves'),
     'skull': (True, 'the mark of Pandora is harmless (user): the rune plays as its colour; 86 of 87 recorded cells had the same pixels on the capture before the touch'),
     'brackets': (True, 'information only, the rune inside plays as its colour (user, 2026-12-12); they pulse, so few captures before the touch show the same pixels (2 of 24)'),
 }
 SIGNS = {'*': 'thorn', '&': 'curse', '$': 'fire', '!': 'briar', '%': 'no-entry', '#': 'ice', '~': 'ice'}   # the suffixes of the node reader (cellLabel of phone/autospin.js); `+` and `^` are judged in `named`
 KINDS = {'frozen': 'frozen', 'iced': 'iced', 'unclear_ice': 'ice', 'blessed': 'shield', 'sticky': 'sticky', 'shot': 'shot'}   # the kinds of state_kinds.py
+# The looks that are known as harmless: a rune that plays as its colour (the rules of the user; a weathered rune: his saved answer). fixtures/wo160/looks.png has one picture of each look and colour (three
+# rows, the columns w f g l d h). Compared is the CORE of the rune: no badge, no skull and no bracket reaches it. Work order 160, 63 recorded boards: the share of the core that differs by more than 40
+# levels from the nearest look is at most 0.05 on 1,182 of 1,183 harmless cells (839 plain, 312 enhanced, 32 weathered) and 0.073 on one (a rune on the red board of 血浴地型). Not harmless and without
+# another name: 0.139 (a burning glow) and more; the 32 frozen cells (all six colours) 0.444 to 0.731.
+LOOKS, LOOK_DIFF, LOOK_MAX = ('plain', 'enhanced', 'weathered'), 40, 0.10
+_yy, _xx = np.mgrid[:90, :90]
+CORE = (np.hypot(_yy - 45, _xx - 45) <= 34) & (_xx <= 50) & (_yy <= 62)
+_BOX = slice(9, 65), slice(9, 53)   # the core and the 2 pixels that a shift can reach
+_KNOWN = []                          # [(look, letter, the box of its picture)], read once
 Look = namedtuple('Look', 'label marks')   # of one set cell on one capture: what the node reader calls it (`plain` for a rune that it does not flag) and the names of MARKS that the readers see
 
 
@@ -90,6 +104,28 @@ def line(owner):
     return 'OWNER_CELLS=' + ' '.join(f'{x},{y}:{owner[(x, y)][0]}' + ('' if owner[(x, y)][1] else '!') for x, y in in_order(owner))
 
 
+def look_of(tile):
+    """(SHARE, LOOK, LETTER) of the harmless look that the 90x90 picture TILE of a cell is nearest to: SHARE of its core differs by more than LOOK_DIFF, after the best shift of up to 2 pixels
+    (turn.cell_difference, the comparison of the cell check). Up to LOOK_MAX it IS that look."""
+    import cv2
+    import turn
+    if tile.shape != (90, 90, 3):
+        raise ValueError(f'Expected the 90x90 picture of a cell, not {tile.shape}.')
+    if not _KNOWN:
+        strip = cv2.imread(str(Path(__file__).resolve().parent / 'fixtures' / 'wo160' / 'looks.png'))
+        if strip is None or strip.shape != (90 * len(LOOKS), 90 * len(NAMES), 3):
+            raise ValueError('fixtures/wo160/looks.png (the looks that are known as harmless) cannot be read')
+        _KNOWN.extend((look, letter, strip[90 * row:90 * row + 90, 90 * column:90 * column + 90][_BOX]) for row, look in enumerate(LOOKS) for column, letter in enumerate(NAMES))
+    core, box, best = CORE[_BOX], tile[_BOX], None
+    for look, letter, example in sorted(_KNOWN, key=lambda one: float(np.abs(box[::4, ::4].astype(int) - one[2][::4, ::4]).mean())):
+        share = float((turn.cell_difference(box, example)[core] > LOOK_DIFF).mean())
+        if best is None or share < best[0]:
+            best = share, look, letter
+        if share <= 0.02:
+            break
+    return best
+
+
 def dimmed(frame, cell):
     """True when the LIGHT rune at CELL is dimmed: the value of its disc is below marks.CLEAN_V (170; work order 127, marks.sign_over). The orange no-entry sign does that, and no other reader names it
     (marks.find_noentry knows the grey sign). Measured: 7 signed cells 135 to 146 (gods-night/b c44-after.png and m144); without the sign, on 61 recorded boards: 129 plain Light runes 182 to 203, 56 enhanced
@@ -99,9 +135,9 @@ def dimmed(frame, cell):
     return marks.disc_stats(frame, *cell)[2] < marks.CLEAN_V
 
 
-def named(cell, label, *, found, seen, rim, badge='', enhanced=(), shocked=(), lightning=(), dim=()):
+def named(cell, label, *, found, seen, rim, look, badge='', enhanced=(), shocked=(), lightning=(), dim=()):
     """The names of MARKS that the readers see on CELL, the most telling first. LABEL: the node reader's word for the cell, or '' for a plain rune. FOUND: marks.analyse; SEEN: state_kinds.recognise;
-    RIM: the glass-shield rim score of the cell; BADGE: why the badge reader does not take the cell ('' when it does or sees no badge); ENHANCED: the cells whose glow is a confirmed enhanced rune (the
+    RIM: the glass-shield rim score of the cell; LOOK: `look_of` its picture; BADGE: why the badge reader does not take the cell ('' when it does or sees no badge); ENHANCED: the cells whose glow is a confirmed enhanced rune (the
     enhanced look plays as its colour, a rule of the user: no mark); SHOCKED, LIGHTNING: marks.find_shocked and marks.halo_cells; DIM: the Light runes that `dimmed` names."""
     kinds = seen.cells.get(cell, [])
     out = {KINDS[s.state] for s in kinds if s.confident and s.state in KINDS}
@@ -126,7 +162,6 @@ def named(cell, label, *, found, seen, rim, badge='', enhanced=(), shocked=(), l
     elif not label.startswith('Badge?'):
         signs = set(re.sub(r'[A-Za-z?]', '', label))
         out |= {SIGNS[s] for s in signs if s in SIGNS}
-        # `+` is a colour that lies near a shield signature. On a rim that is no glass it names nothing: 28 recorded cells, none with a shield (14 weathered runes, 7 under the grid overlay, brackets, skulls)
         if '^' in signs and cell not in enhanced and not out & {'GO', 'shield'}:
             out.add('glow')
     if 'glow or overlay' in badge:
@@ -135,6 +170,11 @@ def named(cell, label, *, found, seen, rim, badge='', enhanced=(), shocked=(), l
         out -= {'ice', 'shocked', 'glow'}
     if cell in dim and not out:   # another mark dims a rune too, and has its own name
         out.add('dimmed')
+    share, shown, _ = look
+    # Nobody named a mark that refuses the cell: then its picture must be a known harmless look. (A skull and the brackets are no excuse: they do not reach the core.) And a `+` without a name, the colour of
+    # a shield signature on a rim that is no glass, is a reader that is not sure: only the weathered look explains it (14 recorded cells)
+    if (share > LOOK_MAX and not out - {'skull', 'brackets'}) or ('+' in label and shown != 'weathered' and not out):
+        out.add('unclear')
     return tuple(name for name in MARKS if name in out)
 
 

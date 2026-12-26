@@ -189,7 +189,8 @@ class Names(unittest.TestCase):
     """The readers of the tools on recorded cells, 12 of them on one plain board."""
     AT = {'weathered-water': (0, 0), 'weathered-wood': (1, 0), 'weathered-dark': (2, 0), 'weathered-heart': (3, 0), 'skull-water': (4, 0), 'skull-heart': (5, 0), 'glass-heart': (0, 2), 'curse-dark': (1, 2),
           'fire-dark': (2, 2), 'bomb-dark': (3, 2), 'frozen': (4, 2), 'noentry-light': (5, 2), 'glow-light': (0, 4), 'badge-heart': (1, 4), 'dragon-water': (2, 4), 'thorn-water': (4, 4)}
-    NAMED = {'skull-water': 'skull', 'skull-heart': 'skull', 'glass-heart': 'shield', 'curse-dark': 'curse', 'fire-dark': 'fire', 'bomb-dark': 'ice', 'frozen': 'frozen', 'glow-light': 'glow', 'thorn-water': 'thorn'}
+    NAMED = {'skull-water': 'skull', 'skull-heart': 'skull', 'glass-heart': 'shield', 'curse-dark': 'curse', 'fire-dark': 'fire', 'bomb-dark': 'ice', 'frozen': 'frozen', 'glow-light': 'glow', 'thorn-water': 'thorn',
+             'noentry-light': 'unclear'}   # (the orange sign over a rune that the owner calls Water; over Light it is `dimmed`)
 
     @classmethod
     def setUpClass(cls):
@@ -224,7 +225,7 @@ class Names(unittest.TestCase):
         self.assertTrue(said.startswith('owner_cell_mark:'), said)
         listed = dict(re.findall(r'([0-5],[0-4]) ([A-Za-z-]+)(?:; |:)', said.split(': the readers see', 1)[0] + ':'))
         self.assertEqual(listed, {f'{self.AT[name][0]},{self.AT[name][1]}': mark for name, mark in self.NAMED.items()})
-        # what no reader names is the word of the owner: weathered runes (three of them with the `+` of a shield signature on a rim that is no glass), a badge, a dragon badge
+        # taken: weathered runes (three of them with the `+` of a shield signature on a rim that is no glass), a badge, a dragon badge: looks that are known as harmless
         open_ = {name for name in self.AT if name not in self.NAMED}
         self.assertEqual({look.marks for look in self.look(True, open_).values()}, {()})
 
@@ -261,14 +262,22 @@ class Names(unittest.TestCase):
         none = SimpleNamespace(go=None, end=None, skulls=set(), noentry={}, locked={}, position={})
         quiet = SimpleNamespace(cells={})
         kind = lambda state, confident=True: SimpleNamespace(cells={(1, 1): [SimpleNamespace(state=state, confident=confident)]})   # noqa: E731
-        name = lambda label='', found=none, seen=quiet, rim=0.1, **more: rules.named((1, 1), label, found=found, seen=seen, rim=rim, **more)   # noqa: E731
+        name = lambda label='', found=none, seen=quiet, rim=0.1, look=(0.0, 'plain', 'w'), **more: rules.named((1, 1), label, found=found, seen=seen, rim=rim, look=look, **more)   # noqa: E731
         for label, mark in (('Water*', 'thorn'), ('Dark&', 'curse'), ('Wood%$', 'no-entry'), ('Fire$', 'fire'), ('Fire#', 'ice'), ('Heart~', 'ice'), ('Wood!', 'briar'), ('Water^', 'glow'), ('Hurricane', 'hurricane'), ('Shock?', 'shocked')):
             self.assertIn(mark, name(label), label)
         for field, value, mark in (('go', (1, 1), 'GO'), ('end', (1, 1), 'END'), ('skulls', {(1, 1)}, 'skull'), ('noentry', {(1, 1): 'Water'}, 'no-entry'), ('locked', {(1, 1): 'Wood'}, 'lock'), ('position', {(1, 1): 'Dark'}, 'brackets')):
             self.assertEqual(name(found=SimpleNamespace(**{**vars(none), field: value})), (mark,))
         for state, mark in (('frozen', 'frozen'), ('iced', 'iced'), ('unclear_ice', 'ice'), ('blessed', 'shield'), ('sticky', 'sticky'), ('shot', 'shot')):
             self.assertEqual((name(seen=kind(state)), name(seen=kind(state, False))), ((mark,), ('glow',)))   # not sure: no name of its own, and never `no mark`
-        self.assertEqual((name('Heart+', rim=0.32), name('Heart+', rim=0.36), name(rim=0.58), name(rim=0.35)), ((), ('shield',), ('shield',), ()))
+        weathered, strange = (0.0, 'weathered', 'd'), (0.44, 'weathered', 'd')   # the smallest distance of a recorded frozen rune
+        self.assertEqual((name('Heart+', rim=0.32, look=weathered), name('Heart+', rim=0.36, look=weathered), name(rim=0.58), name(rim=0.35)), ((), ('shield',), ('shield',), ()))
+        self.assertEqual((name('Dark+'), name('Dark+', look=(0.0, 'enhanced', 'd')), name('Dark+', look=strange)), (('unclear',),) * 3)   # a `+` that nothing explains; a frozen Heart
+        self.assertEqual((name(look=strange), name('Badge?Heart/Fire', look=strange), name('Fire?', look=strange), name(look=(0.101, 'plain', 'w')), name(look=(0.10, 'plain', 'w'))), (('unclear',),) * 4 + ((),))
+        skull, brackets = SimpleNamespace(**{**vars(none), 'skulls': {(1, 1)}}), SimpleNamespace(**{**vars(none), 'position': {(1, 1): 'Dark'}})
+        self.assertEqual((name('Heart+', found=skull), name('Heart+', found=skull, look=strange), name(found=brackets, look=strange)), (('skull',), ('unclear', 'skull'), ('unclear', 'brackets')))   # no excuse for the rune itself
+        self.assertEqual((name('Water*', look=strange), name(look=strange, dim={(1, 1)}), name(seen=kind('frozen'), look=strange)), (('thorn',), ('dimmed',), ('frozen',)))   # one name is enough
+        with self.assertRaises(TypeError):
+            rules.named((1, 1), '', found=none, seen=quiet, rim=0.1)   # no caller can forget the picture
         self.assertEqual((name('Water^', enhanced={(1, 1)}), name('Water^', rim=0.9)), ((), ('shield',)))
         self.assertEqual((name(shocked={(1, 1)}), name('Water^', lightning={(1, 1)}), name(lightning={(1, 1)}), name(lightning={(2, 1)})), (('shocked',), ('shocked', 'glow'), ('glow',), ()))
         self.assertEqual((name('Badge?Water/Dark', badge='a grey skull look (0.17): Pandora skull'), name('Badge?Water/Light', badge='glow or overlay on the rune: saturation 87'), name('Badge?Heart/Fire', badge='best colour Heart has 0.70')),
@@ -281,6 +290,69 @@ class Names(unittest.TestCase):
         self.assertIsNone(rules.refusal({(1, 1): ('w', False)}, {(1, 1): rules.Look('plain', ('brackets',))}))
         self.assertIsNone(rules.refusal({(1, 1): ('w', True)}, {(1, 1): rules.Look('Badge?Heart/Fire', ())}))
         self.assertEqual(rules.RIM_PLAIN, special_cells.POSITION_SHIELD_MAX)
+
+
+class Frozen(unittest.TestCase):
+    """Review 161, High: a frozen Heart under the pink crystal is `Dark+` for the node reader, on a rim that is no glass, and state_kinds has no kind for it. The word `Heart` was taken, and the plan counted
+    a combo that cannot come. fixtures/wo160/frozen.png: every recorded frozen rune, 32 cells of 5 boards in all six colours (24 different pictures)."""
+    TOLD = json.loads((FX / 'wo160' / 'frozen.json').read_text(encoding='utf-8'))
+    PINK = {0, 1, 2, 4, 5, 6, 7}   # `Dark+` for the reader: 13 of the 32 cells
+
+    @classmethod
+    def setUpClass(cls):
+        strip = cv2.imread(str(FX / 'wo160' / 'frozen.png'))
+        cls.picture = [strip[:, 90 * n:90 * n + 90] for n in range(strip.shape[1] // 90)]
+        cls.letters = {one['picture']: one['letter'] for one in cls.TOLD}
+        cls.board = frame()
+        for n, picture in enumerate(cls.picture):
+            put(cls.board, (n % 6, n // 6), picture)
+        cls.read = special_cells.inspect(cls.board)   # one run of the node reader
+
+    def setUp(self):
+        no_answers(self)
+        again = special_cells.inspect
+        kept = patch.object(special_cells, 'inspect', lambda f, *a, **k: self.read if np.array_equal(f, self.board) else again(f, *a, **k))
+        kept.start()
+        self.addCleanup(kept.stop)
+
+    def test_no_recorded_frozen_rune_is_taken_whatever_the_owner_says(self):
+        self.assertEqual((len(self.TOLD), len(self.picture), set(self.letters.values())), (32, 24, set('wfgldh')))
+        cells = {n: (n % 6, n // 6) for n in range(len(self.picture))}
+        for said in (self.letters, dict.fromkeys(cells, 'w')):      # the true colour, and a wrong one
+            for touch in (True, False):
+                with owner({cell: (said[n], touch) for n, cell in cells.items()}), self.assertRaises(special_cells.Refused) as refused:
+                    special_cells.owner_look(self.board)
+                listed = str(refused.exception).removeprefix('owner_cell_mark:').split(': the readers see', 1)[0].split('; ')      # each refused cell with its names
+                names = {n: name for n, name in ((int(x) + 6 * int(y), name) for x, y, name in (re.match('([0-5]),([0-4]) (.*)', one).groups() for one in listed))}
+                self.assertEqual(set(names), set(cells))
+                self.assertEqual({n: name for n, name in names.items() if name != 'frozen'}, {**{n: 'unclear' for n in self.PINK}, 3: 'ice', 8: 'thorn', 9: 'thorn'})
+        labels = {(x, y): label for x, y, label in self.read}
+        self.assertEqual({n for n in names if labels.get((n % 6, n // 6)) == 'Dark+'}, self.PINK)
+        self.assertNotIn((2, 2), labels)   # the frozen Water is a sure plain Water for the node reader: no word of a reader proves that a rune is free
+
+    def test_the_known_looks_are_far_from_every_frozen_rune(self):
+        looks = cv2.imread(str(FX / 'wo160' / 'looks.png'))
+        for row, look in enumerate(rules.LOOKS):
+            for column, name in enumerate('wfgldh'):
+                self.assertEqual(rules.look_of(looks[90 * row:90 * row + 90, 90 * column:90 * column + 90]), (0.0, look, name))
+        shares = {name: rules.look_of(CELL[name]) for name in ('weathered-water', 'weathered-wood', 'weathered-dark', 'weathered-heart', 'skull-water', 'skull-heart', 'badge-heart', 'dragon-water')}
+        self.assertLess(max(share for share, *_ in shares.values()), rules.LOOK_MAX / 2, shares)
+        self.assertEqual({name: (look, colour) for name, (_, look, colour) in shares.items() if look == 'weathered'},
+                         {'weathered-water': ('weathered', 'w'), 'weathered-wood': ('weathered', 'g'), 'weathered-dark': ('weathered', 'd'), 'weathered-heart': ('weathered', 'h')})
+        self.assertGreater(min(rules.look_of(picture)[0] for picture in self.picture), 5 * rules.LOOK_MAX)
+        self.assertGreater(rules.look_of(CELL['glow-light'])[0], rules.LOOK_MAX)   # the nearest look that is not harmless
+        with self.assertRaises(ValueError):
+            rules.look_of(looks[:45, :45])
+
+    def test_three_frozen_hearts_in_a_row_give_no_plan(self):
+        board = frame()
+        for x in (1, 2, 3):
+            put(board, (x, 2), self.picture[0])
+        for touch in (True, False):
+            with tempfile.TemporaryDirectory() as tmp:
+                text, events, solved = spin(tmp, [board], cells={(x, 2): ('h', touch) for x in (1, 2, 3)}, gate=board)
+            self.assertRegex(str(text), '^owner_cell_mark:1,2 unclear; 2,2 unclear; 3,2 unclear: ')
+            self.assertEqual((events, solved), ([], []))
 
 
 class Closed(unittest.TestCase):

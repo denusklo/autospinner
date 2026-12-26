@@ -514,7 +514,7 @@ class PresenterTest {
     }
 
     @Test
-    fun `the question "Another enemy" is whole in two lines - with both switches in front and with each strategy in which it can come`() {
+    fun `the question about another enemy is whole in two lines - with both switches in front and with each strategy in which it can come`() {
         // Work order 162 round 2: the service asks it only with Enemy read OFF and only while no rule is about the enemy (bridge/options.py, `enemy`): then nothing is "to check" and no word about the enemy is gone.
         val question = "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again."
         val signs = "\u6C34\u706B\u6728\u5149\u5FC3" // five signs: the longest colour set (six are "all 6")
@@ -527,7 +527,7 @@ class PresenterTest {
     }
 
     @Test
-    fun `the key Auto waits one second and a half in front of the question "Another enemy" - a double tap on Auto is no answer`() {
+    fun `the key Auto waits one second and a half in front of the question about another enemy - a double tap on Auto is no answer`() {
         // Review 159 round 2, R2-L3. The question comes 0.7 to 2.6 s after the tap on Auto, and the next tap on the same key says "the same enemy": then auto plays.
         val rest = KeyRest(object : Clock {
             override fun now() = now

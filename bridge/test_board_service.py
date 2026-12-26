@@ -55,6 +55,7 @@ WEATHERED = with_cell('weathered-wood', (3, 0))                # the reader of t
 GLOW = te.holding('run8-c2-board.png', (3, 0), 3, 0)           # a glowing rune: the reader of the board says `Water^`, whatever its colour is
 FROZEN = with_cell('frozen-full1', (1, 3))
 SKULL = with_cell('skull-water', (4, 1))
+DIMMED = with_cell('noentry-light', (2, 3))                    # a Light rune under the orange no-entry sign: no reader names the sign, and the PC sees that the rune is dimmed when somebody says Light
 
 
 def with_square(picture, left_out=()):
@@ -292,6 +293,20 @@ class Cells(Pane):
                     self.assertNotIn(at, answer['path'])
                 else:
                     self.assertEqual(self.refused(answer, 'owner_cell_mark')['phone'], phone_texts.LATER['owner_cell_closed'])
+
+    def test_a_mark_that_the_tools_see_with_the_colour_of_the_owner(self):
+        """The orange no-entry sign on a Light rune (work order 160). The answer with the stop has its name; what the PC reads by itself does not change, and the next answer says that again."""
+        self.app.start()
+        first = self.app.plan(tb.frame(DIMMED))
+        self.refused(first, 'unknown_rune')
+        self.assertEqual(first['reading']['marks'], {'2,3': '?'})
+        for touch, text in ((True, 'owner_cell_mark'), (False, 'owner_cell_closed')):
+            answer = self.set(first, cell('2,3', 'l', touch))
+            refused = self.refused(answer, 'owner_cell_mark')
+            self.assertEqual((refused['cells'], refused['phone']), (['2,3'], phone_texts.LATER[text]))
+            self.assertIn('owner_cell_mark:2,3 dimmed: ', refused['text'])
+            self.assertEqual(answer['reading'], dict(first['reading'], marks={'2,3': 'dimmed'}, cells=[cell('2,3', 'l', touch)]))
+        self.assertEqual(self.app.plan(frame='f1')['reading'], first['reading'])
 
     def test_every_other_stop_is_as_before(self):
         """A set cell opens no stop of the wave and no stop about the board: a shield without the decision of the wave, and fog (the reader names it, and no colour from outside goes behind it)."""
@@ -590,6 +605,9 @@ class Golden(Pane):
         self.app.start()
         case('a frozen rune', 'plan', dict(device=device), picture(FROZEN))
         case('a frozen rune is not taken with "Do not touch" either', 'plan', dict(device=device, frame='f1', cells=[cell('1,3', 'f', False)]))
+        self.app.start()
+        case('a Light rune under the orange no-entry sign', 'plan', dict(device=device), picture(DIMMED))
+        case('a mark that the PC sees only with the colour of the owner', 'plan', dict(device=device, frame='f1', cells=[cell('2,3', 'l')]))
         case('the square of the pane on the planning frame', 'plan', dict(device=device), with_square(picture()))
         self.app.plan(picture())
         case('set cells on a frame that is gone', 'plan', dict(device=device, frame='f1', cells=[cell('1,3', 'f')]))

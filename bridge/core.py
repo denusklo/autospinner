@@ -283,7 +283,8 @@ class Bridge:
             if seen is not None:
                 known = self.known.proposals(s.kept[frame_id][0][0].frame, seen, board_answers.review_dir(), self.seam.answers)
                 s.read_as = frame_id, seen
-                answer['reading'] = board_pane.field(frame_id, seen, self.cells, known)
+                named_now = board_pane.said(refused['text']) if refused.get('code') == 'owner_cell_mark' else {}   # the pane shows the name that the stop has, for this answer
+                answer['reading'] = board_pane.field(frame_id, seen._replace(marks={**seen.marks, **named_now}), self.cells, known)
         except Exception as error:
             self._log(s, f'bridge | no reading for the board pane: {type(error).__name__}: {error}')
         self._stage('reading', began)

@@ -39,6 +39,7 @@ import pane_answer  # noqa: E402
 import review_queue  # noqa: E402
 import review_ui  # noqa: E402
 import special_cells  # noqa: E402
+import spin_one  # noqa: E402
 import state_kinds  # noqa: E402
 import symbol_runes  # noqa: E402
 import turn  # noqa: E402
@@ -187,6 +188,23 @@ class Words(unittest.TestCase):
         other[700, 100] ^= 255
         self.assertIsNone(self.look({}, remember_badges=(other, ('[TOS] ORDINARY_CELLS=' + ','.join(PLAIN),), None)))   # what the tools read of another picture says nothing about this one
 
+    def test_a_light_rune_that_is_dimmed(self):
+        """The orange no-entry sign dims a Light rune, and no other reader names it (work order 160). The tools ask it of a Light rune alone, and another mark of the rune has its own name."""
+        with patch.object(owner_cells, 'dimmed', lambda frame, cell: True):
+            seen = self.look({(2, 1): 'Light', (3, 1): 'Water^'}, found=Marks(skulls={(2, 1)}), enhanced={(3, 1): 'l'})
+        light = {cell: 'dimmed' for cell in bp.BOARD if turn.PLAIN[6 * cell[1] + cell[0]] == 'l'}
+        self.assertEqual(seen.marks, {**light, (2, 1): 'skull', (3, 1): 'dimmed'})
+        self.assertEqual((seen.rows[1][2:4], len(light) > 3), ('ll', True))   # it stays Light in `rows`
+
+    def test_the_names_of_a_stop(self):
+        for text, words in (('owner_cell_mark:1,1 skull and brackets; 2,2 dimmed: the readers see a mark on a rune that the owner set. dimmed: not taken', {(1, 1): 'skull', (2, 2): 'dimmed'}),
+                            ('owner_cell_mark:0,0 3,1 5,4 outline: runes that the owner set on a board with the outline of a shape', {(0, 0): 'outline', (3, 1): 'outline', (5, 4): 'outline'}),
+                            ('owner_cell_mark:0,0 black-white: a black-and-white board', {(0, 0): 'black-white'}), ('owner_cell_mark', {}), ('unknown_or_special_cell:2,2', {})):
+            self.assertEqual(bp.said(text), words)
+            self.assertEqual(set(words.values()) - set(bp.WORDS), set())
+        self.assertEqual(bp.field('f1', bp.Look(LETTERS, {(3, 3): '?', (1, 0): 'skull'}), {}, {})['marks'], {'1,0': 'skull', '3,3': '?'})
+        self.assertEqual(list(bp.field('f1', bp.Look(LETTERS, {(3, 3): '?', (1, 0): 'skull'}), {}, {})['marks']), ['1,0', '3,3'])   # in the order of the board
+
     def test_a_board_that_no_set_cell_opens(self):
         """The word of each cell is the name with which the tools refuse every set cell there (owner_cells.whole_board), so the pane says it before the owner sets one."""
         read = {cell: ('Water', 'both') for cell in bp.BOARD}
@@ -196,8 +214,9 @@ class Words(unittest.TestCase):
         with patch.object(symbol_runes, 'dragon_board', lambda frame: read):   # each rune is read: the tools take a set cell there
             self.assertEqual(self.look({}), (LETTERS, {}, False))
         names = set(re.findall(r'owner_cell_mark:\{first\} ([\w-]+):', Path(owner_cells.__file__).read_text(encoding='utf-8')))
-        self.assertEqual(names, {'black-white', 'dragon'})
-        self.assertEqual(names - set(bp.BOARD_WORDS), set())
+        names |= set(re.findall(r"owner_cell_mark:' \+ owner_rules\.text\(.*\) \+ ' ([\w-]+):", Path(spin_one.__file__).read_text(encoding='utf-8')))
+        self.assertEqual(names, {'black-white', 'dragon', 'outline', 'glow'})
+        self.assertEqual(names - set(bp.WORDS), set())
 
     def test_under_the_green_grid(self):
         """Work order 164: the readers of the tools got the picture with the grid taken out, and that one counts here. A Pandora skull lies above the grid: it is looked for on the picture as it came."""

@@ -106,10 +106,11 @@ def distances(frame):
 
 # ---- the reading: what the tools said about the frame ----------------------------------------------------------------------------------
 # The words for the screen of the phone (12 characters at most): word -> the label of the tools that it stands for. The names of the marks are those of the tools (owner_cells.MARKS, work order 160): they
-# decide with the same name if a set cell is taken, so a cell with one of these words is refused with `owner_cell_mark` when the owner sets it as a rune to touch, and a cell with `?` is not. The
-# first line that fits is the word of a cell: the board, then the mark, then a look that is no mark.
+# decide with the same name if a set cell is taken, so a cell with one of these words is refused with `owner_cell_mark` when the owner sets it as a rune to touch. After such a stop each refused cell has the
+# name of the stop (`said`): one mark is seen only when the colour is known (`dimmed`). The first line that fits is the word of a cell: the board, then the mark, then a look that is no mark.
 BOARD_WORDS = {'fog': 'Fog (the reader of the board, state_kinds: fogged)', 'purify': 'PurifyMark (the same two: purify_mark)',
-               'black-white': 'owner_cells.whole_board: a black-and-white board, on which the tools take no set cell', 'dragon': 'owner_cells.whole_board: the same for a board of dragon badges with a rune that nothing reads'}
+               'black-white': 'owner_cells.whole_board: a black-and-white board, on which the tools take no set cell', 'dragon': 'owner_cells.whole_board: the same for a board of dragon badges with a rune that nothing reads',
+               'outline': 'spin_one.owner_planned: the same for the outline of a shape that the team ignores (only after such a stop: `said`)'}
 LOOK_WORDS = {'badge': 'Badge?A/B: an eye badge whose colour the reader of the board is not sure of', 'enhanced': 'turn.enhanced_marks: a glow that is a confirmed enhanced rune (its colour is in `rows`)'}
 WORDS = {**BOARD_WORDS, **{name: f'owner_cells.MARKS: {why}' for name, (_, why) in owner_cells.MARKS.items()}, **LOOK_WORDS}
 DARK = 'Dim'   # the label of each cell of a darkened board (a dialog, a fade): the PC reads no rune there, so there is no reading
@@ -205,11 +206,13 @@ def look(notes, frame, cells=()):
             why = ''   # the red glow of a Heart, as in special_cells.PreTouch._looks
         states = {one.state for one in seen.cells.get(cell, ())}
         word = 'fog' if label == 'Fog' or 'fogged' in states else 'purify' if label == 'PurifyMark' or 'purify_mark' in states else whole[1] if whole else None
-        word = word or next(iter(owner_cells.named(cell, '' if plain or spill else label, rim=float(state_kinds.blessed_score(state_kinds.tile(tiles, x, y))), badge=why, **known)), None)
+        letter = letters.get(cell) or (by_name[label] if plain else UNNAMED)
+        dim = (cell,) if letter == 'l' and owner_cells.dimmed(frame, cell) else ()   # the tools ask this of a Light rune alone
+        word = word or next(iter(owner_cells.named(cell, '' if plain or spill else label, rim=float(state_kinds.blessed_score(state_kinds.tile(tiles, x, y))), badge=why, dim=dim, **known)), None)
         word = word or ('badge' if label.startswith('Badge?') else 'enhanced' if cell in glowing and not spill else None if plain or spill else UNNAMED)
         if word:
             out[cell] = word
-        rows.append(UNNAMED if word == 'frozen' else letters.get(cell) or (by_name[label] if plain else UNNAMED))
+        rows.append(UNNAMED if word == 'frozen' else letter)
     return Look([''.join(rows[a:a + COLUMNS]) for a in range(0, len(BOARD), COLUMNS)], out, bool(under or whole))
 
 
@@ -235,9 +238,18 @@ def together(before, now, cells, unknown=()):
     return Look([''.join(row) for row in rows], {cell: words[cell] for cell in BOARD if cell in words}, now.closed)
 
 
+def said(text):
+    """{cell: word} of the TEXT of a stop `owner_cell_mark:C,R NAME; C,R NAME and NAME: why` (or `C,R C,R NAME: why`): for the answer with this stop alone. It is no part of what the PC reads by itself: the
+    colour of the owner can be the reason (a Light rune that is `dimmed`), and with another colour the same rune can be taken."""
+    head, out = re.match(r'owner_cell_mark:(.*?): ', text), {}
+    for cells, word in re.findall(r'(?:^|; )((?:[0-5],[0-4] )+)([\w-]+)', head[1]) if head else ():
+        out.update({(int(cell[0]), int(cell[2])): word for cell in cells.split()})
+    return out
+
+
 def field(frame_id, seen, cells, known):
     """The field `reading` of an answer."""
-    return dict(frame=frame_id, rows=list(seen.rows), marks={text_of(cell): word for cell, word in seen.marks.items()}, cells=echo(cells),
+    return dict(frame=frame_id, rows=list(seen.rows), marks={text_of(cell): seen.marks[cell] for cell in BOARD if cell in seen.marks}, cells=echo(cells),
                 known=[dict(cell=text_of(cell), base=letter) for cell, letter in known.items()])
 
 

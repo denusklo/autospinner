@@ -107,9 +107,9 @@ class Frames(unittest.TestCase):
         self.assertEqual(taps.launch_result([1, 2], frame(G / 'm66-after.png')), {'launched': 1, 'planned': 2, 'still_charged': [2], 'charged_now': [2]})
 
     def test_no_reading_of_the_saved_frames_lies_between_the_limits(self):
-        """The readings of slots 1 and 2 on the after and reference frames of gods-night: none between DARK_MAX and GLOW_MIN (a bounded set: the frames of one folder)."""
+        """The readings of slots 1 and 2 on every fifth of the 400 after and reference frames of gods-night: none between DARK_MAX and GLOW_MIN (none on all 400 frames, 2026-12-27: 26 s)."""
         seen = 0
-        for path in sorted(G.glob('m*-after.png')) + sorted((G / 'b').glob('m*.ref.png')):
+        for path in (sorted(G.glob('m*-after.png')) + sorted((G / 'b').glob('m*.ref.png')))[::5]:
             image = cv2.imread(str(path))
             if image is None:
                 continue
@@ -122,7 +122,7 @@ class Frames(unittest.TestCase):
                     continue
                 seen += 1
                 self.assertFalse(taps.DARK_MAX < shares[slot] < taps.GLOW_MIN, (path.name, slot, shares[slot]))
-        self.assertGreater(seen, 400)
+        self.assertGreater(seen, 100)
 
     def test_an_unsure_reading_gives_no_launch_result(self):
         import numpy as np
@@ -146,6 +146,17 @@ class Frames(unittest.TestCase):
         text = status.line({'enemy_cd': None}, board='ordinary', changed='no', state='battle', charged=[2])
         self.assertIn(' charged=2', text)
         self.assertNotIn('charged=', status.line({'enemy_cd': None}, board='ordinary', changed='no', state='battle', charged=[]))   # unchanged lines stay unchanged
+
+
+class StatusUnsure(unittest.TestCase):
+    def test_status_says_when_the_picture_does_not_decide(self):
+        """Review 89 round 3 (L3): an unsure frame printed no charged= at all, as a frame on which nothing glows."""
+        import numpy as np
+        edge = np.zeros((1170, 540, 3), np.uint8)
+        self.assertEqual(status.charged_slots(edge), [])
+        edge[488:489, 0:90] = (40, 40, 220)   # 0.042 on slot 1: between the limits
+        self.assertEqual(status.charged_slots(edge), ['?'])
+        self.assertIn(' charged=?', status.line({'enemy_cd': None}, board='ordinary', changed='no', state='battle', charged=status.charged_slots(edge)))
 
 
 if __name__ == '__main__':

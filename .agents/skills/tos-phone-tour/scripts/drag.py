@@ -1700,7 +1700,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
              5: 'MOVE TOO LONG: the drag took (almost) the whole move time, the game may have ended the move early and the taps were dropped. Look at the phone and compare the board with BOARD_AFTER_ROW.'}[code]
     if ended:
         state, detail = f'The move was played: {ended}. The board did not settle because the screen went on.', ''
-    launched = tap_tools.launch_text(attempt.launch)
+    launched = tap_tools.launch_text(attempt.launch, expected=attempt.taps_done > 0)   # issue #38: ` unsure` when taps were sent and the picture does not decide
     note = f' LAUNCH{launched} (portrait glow picture test, not the tap stream; no retry by the tool)' if launched else ''
     if excepted and attempt.down:
         note += f' EXCEPTION MOVE purify_mark at {excepted}: tell the user.'

@@ -11,7 +11,8 @@
 --part I/N does every N-th line; each part that runs at the same time needs a copy of its own. --seconds S takes no new frame after S seconds, and the same command again goes on where it stopped (it
 skips the frames of --out). All processes run below normal priority.
 --without leaves saved answers out of the copy (the start of each ID): what would be open if the user had not given them?
-The real answers of the user are refused as DIR and as the place of the LIST that --list writes and of the --out file, under each spelling of their path. A copy with a link in it is refused too.
+The real answers of the user are refused as DIR and as the place of the LIST that --list writes and of the --out file, under each spelling of their path. A copy with a link in it is refused too,
+also a hard link (a file with a second name). The tool does not start when git does not name the main folder of the project: then it cannot know the real answers.
 
 An answer here is what the design of the editor (section 4.2) gives to an answer of the app: a provisional record for one cell of the planning frame, with the colour that the reader gave, normal or
 enhanced, and no special handling. The record names a model of judge-policy.json (a judge record: it counts store-wide, as when the table was made; a record of the source `app` of work order 145
@@ -21,6 +22,10 @@ phone. The records go into the copy only, and the copy is put back after each fr
 The stand-in is put where the two readers of the answers take their list (judge_store.current -> usable -> listed -> base_decide; before work order 145 that place was judge_store.decide). Only the
 policy is replaced. Every rule behind it is the real one: the store, rule b, KnownStates, and the mark guard of work order 148 (a provisional `normal` or `enhanced` counts only for a picture that
 looks like a clean rune that the user confirmed), so a row of pass (2) says what the tools of today do with an answer that the policy lets count.
+
+What is not as in a battle (review 136, L3): in the passes (1) and (2) the clock stands still, so a GO there says nothing about the limits of time (the age of a capture, the life of a frame ID).
+A plan that needs several captures (GO and END marks) gets the one recorded picture several times. Pass (2) does not write the line of each use of an answer. Pass (4) has the real clock and writes
+these lines. The text reader of the screen is a stand-in in every pass (class Desk).
 """
 import argparse
 from collections import Counter, defaultdict
@@ -82,19 +87,34 @@ def same_place(one, other):
         return Path(one) == Path(other)
 
 
+def main_data():
+    """`phone/datasets` of the main folder of the project, as git names it (replay_session.main_folder). A ValueError when that folder is no main folder of this project: a copy of the source tree in no
+    Git folder, or in the folder of another project, does not know where the real answers are, so nothing can be refused there (review 165 round 2, L1)."""
+    main = replay_session.main_folder()
+    if not (main / '.git').exists() or not (main / 'phone' / 'datasets' / 'review').is_dir():
+        raise ValueError(f'git does not name the main folder of this project here ({main} has no .git or no answers of the user), so this tool cannot know the real answers: start it in the repository')
+    return main / 'phone' / 'datasets'
+
+
 def in_real_answers(path):
     """True when PATH, a file or a folder, also a new one, is a folder with the real answers of the user, lies in one, or holds one. These are `review` and `labelled` of this checkout and of its main
-    folder (review_queue.real_stores), and of the folder that --copy reads: replay_session.main_folder asks git, so it finds that one from a copy of the tree without its `.git` file too (L3)."""
+    folder (review_queue.real_stores), and of the folder that --copy reads: git names it, so it is found from a copy of the tree without its `.git` file too (L3)."""
     path = Path(path).resolve()
-    stores = {*review_queue.real_stores(), (replay_session.main_folder() / 'phone' / 'datasets' / 'review').resolve()}
+    stores = {*review_queue.real_stores(), (main_data() / 'review').resolve()}
     real = [folder for store in stores for folder in (store, store.parent / 'labelled')]
     return any(same_place(here, folder) for folder in real for here in (path, *path.parents)) or any(same_place(path, above) for folder in real for above in folder.parents)
 
 
+def is_link(path):
+    """True for a symbolic link, a junction of Windows, and a file with more than one name (a hard link: what is written into it is in the other file too; review 165 round 2, L2)."""
+    path = Path(path)
+    return path.is_symlink() or path.is_junction() or path.is_file() and path.stat().st_nlink > 1
+
+
 def links_in(folder):
-    """FOLDER when it is a link (a symbolic link, or a junction of Windows), else each link in it, at any place. No link is followed."""
+    """FOLDER when it is a link (is_link), else each link in it, at any place. No link is followed."""
     folder = Path(folder)
-    if folder.is_symlink() or folder.is_junction():
+    if is_link(folder):
         yield folder
     elif folder.is_dir():
         for name in folder.iterdir():
@@ -117,7 +137,7 @@ def no_real_store(folder, words):
 def copy_store(to, without=''):
     """`review` and `labelled` of the main folder in TO. The originals are only read. WITHOUT: the starts of the IDs of the answers that the copy does not have (in both sheets), joined by commas."""
     no_real_store(to, '--copy names the real answers of the user: give a folder outside of them')
-    real, to = replay_session.main_folder() / 'phone' / 'datasets', Path(to)
+    real, to = main_data(), Path(to)
     for name in ('review', 'labelled'):
         shutil.copytree(real / name, to / name)
     for start in filter(None, without.split(',')):
@@ -158,8 +178,9 @@ def stand_in():
 
 # ---- the recorded planning frames ----------------------------------------------------------------------------------------------------
 def recorded(shots):
-    """Every planning frame of the phone in the run folders: the reference of a spin.sh move or of a drag with a typed plan (actions.log), and the frames of turn.py (turns.jsonl)."""
-    for top in reduced_table.folders(shots):
+    """Every planning frame of the phone in the run folders: the reference of a spin.sh move or of a drag with a typed plan (actions.log), the frames of turn.py (turns.jsonl), and the frames that the app
+    sent (the folder `bridge`: a session of the service has the form of a spin.sh run)."""
+    for top in (*reduced_table.folders(shots), shots / 'bridge'):
         for root, below, names in os.walk(top):
             below.sort()
             folder, place = Path(root), Path(root).relative_to(shots).as_posix()
@@ -167,7 +188,7 @@ def recorded(shots):
                 for t in replay_session.parse_actions(folder):
                     if t.ref and (folder / t.ref).is_file():
                         live = folder / t.gate['id'] if t.gate and (folder / t.gate['id']).is_file() else None
-                        yield dict(name=f'{place}/{t.name}', file=f'{place}/{t.ref}', kind='spin.sh' if t.kind == 'spin' else 'typed plan', options=t.options, then=replay_session.live_state(t),
+                        yield dict(name=f'{place}/{t.name}', file=f'{place}/{t.ref}', kind='the app' if top.name == 'bridge' else 'spin.sh' if t.kind == 'spin' else 'typed plan', options=t.options, then=replay_session.live_state(t),
                                    live=live and live.relative_to(shots).as_posix())
             if 'turns.jsonl' in names:
                 for line in (folder / 'turns.jsonl').read_text(encoding='utf-8').splitlines():
@@ -317,12 +338,12 @@ class Desk:
         return left
 
     def ask(self, case, rules=True):
-        """The answer of the service for the planning frame of CASE in a new session."""
+        """The answer of the service for the planning frame of CASE in a new session, with the rules of that session (`flags`) and the recorded options that were left out (`left`)."""
         raw = pixels(self.shots / case['file'])
         left = self.start(case, rules)
         if replay_client.arena(raw) or 'defender' in self.fields:   # the first wave of the arena, or a defender that the operator named: the user has read the enemy
             self.app.read(self.another(raw), self.fields.get('defender', 'unlisted'))
-        return dict(self.told(lambda: self.app.plan(raw), raw), left=left)
+        return dict(self.told(lambda: self.app.plan(raw), raw), left=left, flags=self.fields['flags'])
 
     def told(self, call, raw=None):
         """The answer of CALL as one row: a path, or the refusal with its cells; and what the saved answers did for it."""
@@ -388,8 +409,15 @@ class Answers:
             cv2.imwrite(str(path), drag.raw_frame(raw))
         return path
 
+    def still_a_copy(self):
+        """A RuntimeError when a link came to the place of a folder or a sheet of the copy while the run goes on (review 165 round 2, L3): the run ends, and nothing is written or deleted through it."""
+        link = next((place for place in (*self.before, *self.sheets) if is_link(place)), None)
+        if link:   # no ValueError: main() takes one for a request that the service refuses, and goes on
+            raise RuntimeError(f'{link} is a link now: nothing was written or deleted there. Make a new copy with --copy')
+
     def clear(self):
         """The copy as it was."""
+        self.still_a_copy()
         for path, content in self.sheets.items():
             if path.read_bytes() != content:
                 path.write_bytes(content)
@@ -401,6 +429,7 @@ class Answers:
     def give(self, picture, cell, colour, state):
         """An answer for CELL of the frame PICTURE. dict(refused: why the store takes no such record; today: why judge-policy.json lets it not count on a phone); '' where it does. The store says `the user
         answered the same rune` also when it cannot compare the frame of an old answer with this one (judge_store.same_rune, unreadable=True): then no record is taken for this place of ANY board."""
+        self.still_a_copy()
         (self.review.parent / OPEN).touch()
         _, (key,) = self.make(picture.parent, [cell], image=picture.name, review=self.review, reask=True)
         record = judge_store.make_record(key, MODEL, dict(base=colour, states=[state], handling=review_queue.ORDINARY, confidence=1, reason='work order 136: as an answer of the app'))
@@ -449,7 +478,7 @@ def first(desk, case):
     if row['code'] not in ('path', *ASKED):   # another stop comes first: what is behind it, without the rules of the wave?
         behind = desk.ask(case, rules=False)
         if behind['code'] != row['code']:
-            row['behind'] = {k: behind[k] for k in ('code', 'text', 'check', 'cells', 'by_answer')}
+            row['behind'] = {k: behind[k] for k in ('code', 'text', 'check', 'cells', 'by_answer', 'flags')}
     if row['code'] in ASKED or (row.get('behind') or {}).get('code') in ASKED:
         with contextlib.suppress(special_cells.Refused):   # every cell that the reader does not take for a plain rune
             row['flagged'] = [(f'{x},{y}', label) for x, y, label in special_cells.inspect(drag.raw_frame(pixels(desk.shots / case['file']))) or []]
@@ -465,7 +494,7 @@ def tried(desk, answers, case, chains, most=MOST):
     """(2) What the answers of the app open on the frame of CASE (a row of --frames that `asked` names). One row for each of CHAINS, with at most MOST rounds of answers."""
     raw, live = pixels(desk.shots / case['file']), pixels(desk.shots / case['live']) if case['live'] else None
     start = desk.ask(case, rules=case['code'] in ASKED)
-    row = dict({k: case.get(k) for k in ('name', 'file', 'kind', 'then', 'board', 'flagged')}, start=start)
+    row = dict({k: case.get(k) for k in ('name', 'file', 'kind', 'then', 'board', 'flagged')}, first=case['code'], start=start)
     if (start['code'], start['text']) != (asked(case)['code'], asked(case)['text']):
         yield dict(row, chain=None)   # not the stop of (1)
         return
@@ -641,6 +670,9 @@ def table_tried(rows):
     for row in rows:
         if row['chain']:
             frames.setdefault(row['name'], dict(row))[row['chain']] = row['rounds']
+    part = sorted(name for name, row in frames.items() if not set(CHAINS) <= set(row))
+    if part:
+        print(f'\nNOT complete: {len(part)} frames do not have each of the answers {", ".join(CHAINS)} (the same command again goes on there): {part}')
     frames = list(frames.values())
     came = lambda mine, name, n: counted(row[name][n]['came'] for row in mine if name in row)   # noqa: E731
     lines = []
@@ -651,6 +683,11 @@ def table_tried(rows):
             lines.append((check, look, f'{len(mine)} ({boards(mine)})', state, came(mine, state, 0), came(mine, state, -1), counted(sum(len(r['answers']) for r in rounds) for rounds in opened),
                           counted(f'{c["code"]} on {c["live"]}' for c in confirmed), came(mine, f'wrong {state}', 0)))
     table(f'(2) An answer for the named cell, {len(frames)} frames ({boards(frames)} boards)', ('check', 'the reader says', 'frames (boards)', 'answer', 'after the first answer', 'at the end', 'answers until the path: frames', 'check before the touch', 'control: a colour that the reader did not give'), lines)
+    first = [row['first'] for row in frames if 'first' in row]
+    print(f'\nHow the plan of these frames ends with the recorded rules: {counted(first)}. A frame with another end than {" or ".join(ASKED)} names a rune only without the rules of the wave')
+    ends = lambda row: [row[state][-1]['came'] for state in ('normal', 'enhanced') if state in row]   # noqa: E731
+    open_ = sorted(row['name'] for row in frames if 'path' not in ends(row) and any(came in (f'no record: {CLOSED}', 'next cell') for came in ends(row)))
+    print(f'NOT decided with this store: {len(open_)} frames: the store takes no record for one cell ({CLOSED}), or the last answer that --most allows named one more cell: {open_}')
     lines, used = [], defaultdict(set)
     for state in ('normal', 'enhanced'):
         rounds = [(row['name'], r) for row in frames for r in row.get(state, ())]
@@ -725,6 +762,8 @@ def main(argv=None):
     for option, file in (('--list', a.list), ('--out', a.out)):   # review 165, L2: these two are files that the operator names
         if file and in_real_answers(file):
             raise ValueError(f'{option} names a file in the real answers of the user: give a file outside of them')
+        if file and is_link(file):
+            raise ValueError(f'{option} names a link, or a file with a second name: this tool writes into the file, so give a new one')
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     if a.tables:
         tables([row for path in a.tables for row in rows_of(path)])
@@ -756,16 +795,17 @@ def main(argv=None):
             out.write(json.dumps(row, ensure_ascii=False) + '\n')
         if line:
             print(line, flush=True)
-    with tempfile.TemporaryDirectory(prefix='editor-') as tmp, answers_from(a.store) as review:
+    with answers_from(a.store) as review, tempfile.TemporaryDirectory(prefix='editor-', dir=review.parent) as tmp:   # beside the copy: a run that is cut leaves nothing in the temp folder of the machine
         runs, pictures = Path(tmp) / 'runs', Path(tmp) / 'pictures'
         runs.mkdir(), pictures.mkdir()
         with Desk(shots, review, runs, clock=clocks.Steady() if a.time else None) as desk:
             answers = Answers(review, pictures) if a.answers or a.time else None
             chains = lambda case: [name for name in (CHAINS if a.answers else (None,)) if (case['name'], name) not in done]   # noqa: E731
             left = [case for case in todo[part::parts] if chains(case)]
+            cut = False   # the time ran out between two answers for one frame
             for n, case in enumerate(left):
                 if clock.monotonic() > end:
-                    print(f'STOPPED by --seconds: {len(left) - n} frames of this part are left')
+                    print(f'STOPPED by --seconds: {len(left) - n + cut} frames of this part are left')
                     break
                 try:
                     if a.frames:
@@ -775,6 +815,7 @@ def main(argv=None):
                         for row in tried(desk, answers, case, chains(case), a.most):
                             keep(row, f'{row["name"]} {row["start"]["check"]} {row["start"]["cells"]} {row["chain"]}: {[r["came"] for r in row.get("rounds", ())]}')
                             if clock.monotonic() > end:
+                                cut = row['chain'] not in (None, chains(case)[-1])
                                 break
                     elif a.saved:
                         found = list(saved(review)) if case['name'] == SHEET else in_force(shots, review, case)
@@ -784,6 +825,9 @@ def main(argv=None):
                             keep(row, f'{row["frame"]} round {row["round"]}: {row["what"]}: {row["code"]} {row["wall_ms"]} ms, load {row["busy"]} % {row.get("text", "")}')
                 except ValueError as error:   # a request that the service does not take: the tables count these frames
                     keep(dict(name=case['name'], failed=str(error)[:300]), f'{case["name"]} FAILED: {error}')
+            else:
+                if cut:   # the last frame of the part
+                    print('STOPPED by --seconds: 1 frame of this part is left')
     return 0
 
 

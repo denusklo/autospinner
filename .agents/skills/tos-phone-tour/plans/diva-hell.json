@@ -48,7 +48,7 @@
    "Exit 3, 4 or 5 of a drag, or no reaction: stop, inspect, never resend.",
    "A skill dialog is open after a move: press 取消.",
    "Fewer hits than planned on a wave that must die in this move (W3, W6, a frozen bar): stop and report, do not move again.",
-   "W6 alive after an enemy 90% attack: no kill attempt at low HP; heal first (Hearts, 冰結傀儡 RCV x4) and kill only at gauge 0 or less.",
+   "W6 alive after an enemy 90% attack: no kill attempt at low HP; heal first (Hearts, 冰結傀儡 RCV x4) and kill only at gauge 0 or less. For 2 turns after the cast of 數據解析 the team RCV is 0 (card text): nothing heals then.",
    "launched=n below the planned launches (still_charged lists the slots): read the banner, tell the commander; the tool never retries a tap."
   ],
   "hand": [
@@ -1177,7 +1177,7 @@
     "hand": [],
     "stop": [
      "Fewer launches than planned: stop and report (m98, m138); no second cast, no second move.",
-     "No move below FULL HP (the kill can cost 30 to 50% of max HP and 嗜血屠刀 90% ends the run below 90%): heal first (Hearts, 冰結傀儡 RCV x4)."
+     "No move below FULL HP (the kill can cost 30 to 50% of max HP and 嗜血屠刀 90% ends the run below 90%): heal first (Hearts, 冰結傀儡 RCV x4). For 2 turns after the cast of 數據解析 the team RCV is 0 (card text): nothing heals then."
     ]
    },
    "sheet": {
@@ -1218,7 +1218,7 @@
      },
      {
       "case": "hp_limit",
-      "rule": "Move only at FULL HP (heal first: Hearts, 冰結傀儡 RCV x4): a kill at a gauge above 0 costs that percent of max HP and 嗜血屠刀 90% ends the run below 90% HP. Stop and tell the commander below 100%."
+      "rule": "Move only at FULL HP (heal first: Hearts, 冰結傀儡 RCV x4; for 2 turns after the cast of 數據解析 the team RCV is 0 by its card text and nothing heals): a kill at a gauge above 0 costs that percent of max HP and 嗜血屠刀 90% ends the run below 90% HP. Stop and tell the commander below 100%."
      },
      {
       "case": "other",

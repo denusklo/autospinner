@@ -4,7 +4,7 @@ cell check and the gate are the real ones. No recordings of the phone, no saved 
   Words       what a refusal says, read from texts that the tools themselves make here
   Recorded    which planning frames of a run folder count, and how often
   Copy        the copy of the saved answers: the real ones are refused under each name, also as the place of an output file, a copy with a link in it is refused, and no writer of the tools can reach
-              the real ones
+              the real ones. The main folder that git names is made up for the whole file (setUpModule), so the tests need no answers of the user on this machine
   Opened      an answer for the named cell and the plan again: which stops it opens, and which it does not. Since the merge of work orders 145 and 148 (round 2 of this order): the stand-in of the
               policy is at the place where the readers ask the policy, and the real mark guard decides after it (a clean rune of the user for this look, no flag of the reader)
   Learned     point 5 of the order: what a CONFIRMED answer changes for the cell check (turn.ordinary) of another board
@@ -113,6 +113,19 @@ def no_guard():
     return stack
 
 
+def main_of(folder, answers=True):
+    """A made-up main folder of the project: a `.git`, and (ANSWERS) an answer store."""
+    (Path(folder) / '.git').mkdir(parents=True, exist_ok=True)
+    if answers:
+        (Path(folder) / 'phone' / 'datasets' / 'review').mkdir(parents=True, exist_ok=True)
+    return Path(folder)
+
+
+def setUpModule():
+    main = main_of(unittest.enterModuleContext(tempfile.TemporaryDirectory()))
+    unittest.enterModuleContext(patch.object(replay_session, 'main_folder', lambda: main))
+
+
 def spellings(folder):
     """Other names that the system takes for FOLDER, and that Path.resolve keeps: the four of review 165 (L1). Windows: `\\\\?\\` in front, and the share of the drive. The Mac: another case, and the data
     volume in front. Only the names that this machine knows."""
@@ -186,10 +199,13 @@ class Recorded(unittest.TestCase):
                 w1__ref__raw=tb.frame(), drag_gate_7__raw=tb.frame(), w2__ref__raw=tb.frame(), w3__ref__raw=tb.frame(tb.other_board()), big__png=native)
             run('run-b', [typed.format('x', 'early'), 'x | guarded spin --total-combos=7+ | x.log'], x__ref__raw=tb.frame())   # the person planned first, then the tool
             run('fake-c', ['w1 | guarded spin --dry | w1.log'], w1__ref__raw=tb.frame())
+            run('bridge/session-1', ['t001 | guarded spin --combo-policy=auto | t001.log'], t001__ref__raw=tb.frame(spotted((2, 2))))   # a session of the service: the app sent the frame
             loop = shots / 'run-a' / 'turn-loop-1'
             picture(loop, 'turn-001', tb.PLAIN)
             (loop / 'turns.jsonl').write_text(json.dumps(dict(turn=1, image='turn-001.png', flags=['--beam=800'], reason='max_turns')) + '\n', encoding='utf-8')
             rows = {row['name']: row for row in et.listed(shots)}
+        app = rows.pop('bridge/session-1/t001')
+        self.assertEqual((app['kind'], app['options']), ('the app', ['--combo-policy=auto']))
         self.assertEqual(set(rows), {'run-a/w1', 'run-a/w2', 'run-a/w3', 'run-b/x', 'run-a/turn-loop-1/turn-001'})   # no fake phone, no native picture, no frame that was not kept
         self.assertEqual({name: row['board'] for name, row in rows.items()},
                          {'run-a/w1': 'run-a/w1', 'run-a/w2': 'run-a/w1', 'run-a/w3': 'run-a/w3', 'run-b/x': 'run-a/w1', 'run-a/turn-loop-1/turn-001': 'run-a/w1'})   # one board in three folders
@@ -216,7 +232,7 @@ class Copy(unittest.TestCase):
     def checkout(self):
         """A made-up checkout stands for the real one, and review_queue.real_stores finds its store as it finds the real one. The main folder that --copy reads is made up too. No service starts
         (`self.desk` stands for it). A test that starts with this never names the real answers of the user. Returns the store."""
-        real, main = store(self.tmp / 'home' / 'phone' / 'datasets'), store(self.tmp / 'main' / 'phone' / 'datasets')
+        real, main = store(self.tmp / 'home' / 'phone' / 'datasets'), store(main_of(self.tmp / 'main', answers=False) / 'phone' / 'datasets')
         for review in (real, main):
             (review.parent / 'labelled').mkdir()
             (review.parent / 'labelled' / 'labels.csv').write_text('sample\n', encoding='utf-8')
@@ -313,7 +329,8 @@ class Copy(unittest.TestCase):
         sheet = self.link(copy / 'labels.csv', real / 'labels.csv')
         if not sheet:
             shutil.copyfile(real / 'labels.csv', copy / 'labels.csv')
-        with patch.object(et, 'links_in', lambda folder: iter(())), et.answers_from(copy.parent) as review:
+        looks = patch.object(et, 'links_in', lambda folder: iter(())), patch.object(et.Answers, 'still_a_copy', lambda self: None)   # the look at the start, and the one before each write
+        with looks[0], looks[1], et.answers_from(copy.parent) as review:
             answers = et.Answers(review, self.tmp)
             (real / 'items' / 'asked-by-the-user').mkdir()
             with (real / 'labels.csv').open('a', encoding='utf-8') as labels:
@@ -323,6 +340,87 @@ class Copy(unittest.TestCase):
         self.assertEqual('answered-by-the-user' in (real / 'labels.csv').read_text(encoding='utf-8'), not sheet)
         with self.assertRaisesRegex(ValueError, 'is a link'), et.answers_from(copy.parent):
             self.fail('a copy with a link was taken')
+
+    def test_a_file_with_a_second_name_is_a_link(self):
+        """Review 165 round 2, L2: a hard link. Each use of an answer added a line to the real sheet, and `--list` made the real sheet empty. Every user can make one, on Windows too."""
+        real = self.checkout()
+        (real / 'items' / 'one').mkdir()
+        (real / 'items' / 'one' / 'item.json').write_text('{}', encoding='utf-8')
+        for number, name in enumerate(('review/labels.csv', 'review/provisional-use.jsonl', 'review/items/one/item.json', 'labelled/labels.csv')):
+            copy, there = store(self.tmp / f'copy{number}').parent, real.parent / name
+            there.touch()
+            (copy / name).parent.mkdir(parents=True, exist_ok=True)
+            (copy / name).unlink(missing_ok=True)
+            os.link(there, copy / name)
+            self.refused(copy, 'is a link, and this tool writes and deletes in a copy', ('--frames', '--answers', '--saved', '--time'))
+        copy, second = store(self.tmp / 'copy').parent, self.tmp / 'second.jsonl'
+        os.link(real / 'labels.csv', second)
+        before = self.there()
+        for typed in (['--list', str(second)], ['--answers', str(self.rows), '--store', str(copy), '--out', str(second)]):
+            with self.subTest(typed[0]), self.assertRaisesRegex(ValueError, f'{typed[0] if typed[0] == "--list" else "--out"} names a link, or a file with a second name'):
+                et.main(typed)
+            self.assertEqual(self.there(), before)
+        self.desk.assert_not_called()
+
+    def test_a_tree_that_git_does_not_know_refuses_each_command(self):
+        """Review 165 round 2, L1: a copy of the source tree in no Git folder, and one in the folder of another project. There the tool did not know the real answers, and took them as --store."""
+        real = self.checkout()
+        for name, main in (('no Git folder', self.tmp / 'exported'), ('another project', main_of(self.tmp / 'other-project', answers=False))):
+            main.mkdir(exist_ok=True)
+            with self.subTest(name), patch.object(replay_session, 'main_folder', lambda: main), patch.object(review_queue, 'real_stores', lambda: {main / 'phone' / 'datasets' / 'review'}):
+                for folder in (real.parent, self.tmp / 'new'):
+                    self.refused(folder, 'git does not name the main folder of this project here')
+                with self.assertRaisesRegex(ValueError, 'git does not name the main folder of this project here'):
+                    et.main(['--list', str(self.out)])
+        self.assertFalse(self.out.exists())
+
+    def test_a_link_that_comes_during_a_run_ends_it(self):
+        """Review 165 round 2, L3: the look at the start did not see it, and the clean-up deleted in the real store what the user asked in that time. The run ends: it does not go on with the next frame."""
+        real = self.checkout()
+        copy = store(self.tmp / 'copy')
+        (real / 'items' / 'asked-by-the-user').mkdir()
+        before = content(real), sorted(real.rglob('*'))
+
+        def tried(desk, answers, case, chains, most):
+            shutil.rmtree(copy / 'items')
+            self.link(copy / 'items', real / 'items')
+            for act in (answers.clear, lambda: answers.give(picture(self.tmp / 'run', 'asked', tb.PLAIN), '2,2', 'water', 'normal')):
+                with self.assertRaisesRegex(RuntimeError, 'is a link now'):
+                    act()
+            answers.clear()
+        with patch.object(et, 'tried', tried), self.assertRaisesRegex(RuntimeError, 'items is a link now: nothing was written or deleted there'):
+            et.main(['--answers', str(self.rows), '--store', str(copy.parent), '--out', str(self.out)])
+        self.assertEqual((content(real), sorted(real.rglob('*'))), before)
+        self.assertFalse(self.out.exists())
+
+    def test_a_run_that_the_time_cuts_says_so_and_leaves_nothing_in_the_temp_folder(self):
+        """Review 136 round 2, N2: when --seconds ran out between two answers for the LAST frame, nothing said so, and a loop script took the part for complete. The same command again completes it."""
+        self.checkout()
+        copy = store(self.tmp / 'copy').parent
+        frame = dict(name='a', file='a.raw', code='unknown_rune', cells=[['0,0', 'Fire']], text='', check='cell check')
+        self.rows.write_text(''.join(json.dumps(dict(frame, name=name)) + '\n' for name in 'ab'), encoding='utf-8')
+        now = [0.0]
+
+        def tried(desk, answers, case, chains, most):
+            for name in chains:
+                now[0] += 1
+                yield dict(name=case['name'], board=case['name'], first='unknown_rune', start=frame, chain=name, rounds=[dict(came='same cell', answers=[dict(cell='0,0', refused='', today='')], doors=[], then={})])
+        clock = type('Clock', (), dict(monotonic=lambda self: now[0]))
+        command = ['--answers', str(self.rows), '--store', str(copy), '--out', str(self.out), '--seconds']
+
+        def run(seconds):
+            said = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+            with patch.object(et, 'tried', tried), patch.object(et.clocks, 'Steady', clock), contextlib.redirect_stdout(said):
+                et.main([*command, str(seconds)])
+            said.seek(0)
+            with contextlib.redirect_stdout(io.StringIO()) as tables:
+                et.tables(et.rows_of(self.out))
+            return [line for line in said.read().splitlines() if 'STOPPED' in line], 'NOT complete: 1 frames' in tables.getvalue()
+        self.assertEqual(run(1.5), (['STOPPED by --seconds: 2 frames of this part are left'], True))     # two of the four answers for the first frame
+        self.assertEqual(run(3.5), (['STOPPED by --seconds: 1 frame of this part is left'], True))       # the first frame is complete, two answers for the last one
+        self.assertEqual(run(1.5), ([], False))                                                          # the time is over after the last answer: the part is complete
+        runs = self.desk.call_args[0][2]
+        self.assertEqual((runs.parent.parent, runs.parent.name[:7], sorted(p.name for p in copy.iterdir())), (copy.resolve(), 'editor-', ['review']))   # R1, L7: beside the copy, and gone
 
     def test_no_command_puts_its_rows_into_the_real_answers(self):
         """Review 165, L2: --list and --out are files that the operator names. `--list` made the sheet of the answers empty, and `--out` put foreign lines into the store."""
@@ -372,7 +470,7 @@ class Copy(unittest.TestCase):
             pass
 
     def test_a_copy_with_and_without_one_answer(self):
-        main = self.tmp / 'main'
+        main = main_of(self.tmp / 'main', answers=False)
         review, portable = store(main / 'phone' / 'datasets'), main / 'phone' / 'datasets' / 'labelled'
         path = picture(self.tmp / 'run', 'old', tb.PLAIN)
         keys = {}
@@ -380,7 +478,7 @@ class Copy(unittest.TestCase):
             keys[base] = told_by_user(review, path, cell, base, 'enhanced', handling)
             row = review_queue.sheet(review)[keys[base]]
             labelled.publish_crop(portable, review_queue.item(review, keys[base]), review / 'items' / keys[base] / 'crop.png', base=base, state='enhanced', handling=handling, name='', source=labelled.RUNE_PAGE, when=row['time'])
-        before = {name.removeprefix('phone/datasets/'): value for name, value in content(main).items()}
+        before = content(main / 'phone' / 'datasets')
         with patch.object(replay_session, 'main_folder', lambda: main):
             et.copy_store(self.tmp / 'whole')
             et.copy_store(self.tmp / 'less', keys['fire'][:12])
@@ -434,10 +532,10 @@ class Opened(unittest.TestCase):
         The answer `enhanced` opened it too before work order 148. Now the mark guard wants a clean ENHANCED rune of the user that looks like the cell, and a plain rune never looks like one."""
         before = content(self.review)
         case = et.first(self.desk, self.case('spot', live='run/live.raw'))
-        self.assertEqual((case['code'], case['check'], case['cells'], case['planned'], case['flagged']), ('unknown_rune', 'cell check', [('2,2', 'Water')], True, []), case)
+        self.assertEqual((case['code'], case['check'], case['cells'], case['planned'], case['flagged'], case['flags']), ('unknown_rune', 'cell check', [('2,2', 'Water')], True, [], {'--first-combos': '3+'}), case)
         rows = list(et.tried(self.desk, self.answers, case, ('normal', 'enhanced', 'wrong normal')))
         row = {one['chain']: one['rounds'] for one in rows}
-        self.assertEqual(list(row), ['normal', 'enhanced', 'wrong normal'])
+        self.assertEqual((list(row), {one['first'] for one in rows}), (['normal', 'enhanced', 'wrong normal'], {'unknown_rune'}))
         for state in ('normal', 'enhanced'):
             self.assertEqual([(one['cell'], one['colour'], one['refused']) for one in row[state][0]['answers']], [('2,2', 'water', '')])
         self.assertEqual([r['came'] for r in row['normal']], ['path'], row['normal'])
@@ -507,6 +605,7 @@ class Opened(unittest.TestCase):
         self.assertFalse(session.folder.exists())   # 2 MB for each plan
         self.desk.start(dict(options=['--first-combos=5+']), rules=False)
         self.assertEqual(self.desk.session.flags, {'--shield-rule': 'keep_one'})
+        self.assertEqual(self.desk.ask(self.case('thorn'), rules=False)['flags'], {'--shield-rule': 'keep_one'})   # review 136, L1: the row says the rule that this script has set
 
     def test_the_next_cell(self):
         start = self.start('two')
@@ -670,6 +769,17 @@ class Tables(unittest.TestCase):
         self.assertIn('| reader | X^ | 1 (1) | enhanced | path 1 | path 1 | 1 1 | go on the recorded live capture 1 | path 1 |', text)
         self.assertIn('| enhanced | it names ../enhanced .. | 1 |', text)
         self.assertIn("NOT the stop of (1) when it was asked again: ['b']", text)
+        self.assertNotIn('NOT complete', text)
+        self.assertIn('NOT decided with this store: 0 frames', text)
+
+    def test_what_the_outcomes_do_not_show(self):
+        """Review 136, L1 and L4: a frame that stops on something else first, and a frame that this store cannot decide (no path, and no "never")."""
+        start = dict(code='unknown_rune', text='', check='cell check', cells=[['1,1', 'Water']])
+        rows = [dict(name=name, board=name, first=first, start=start, chain=chain, rounds=[dict(came=came, answers=[], doors=[], then=dict(confirm=dict(code='go', live='x')))])
+                for name, first, came in (('a', 'no_plan', 'path'), ('b', 'unknown_rune', 'same cell'), ('c', 'shield_decision', f'no record: {et.CLOSED}'), ('d', 'unknown_rune', 'next cell')) for chain in et.CHAINS]
+        text = self.printed(rows)
+        self.assertIn('ends with the recorded rules: unknown_rune 2, no_plan 1, shield_decision 1. A frame with another end', text)
+        self.assertRegex(text, r"NOT decided with this store: 2 frames: .*: \['c', 'd'\]")
 
     def test_the_saved_answers_beside_the_reader(self):
         self.assertEqual(et.beside('heart', 'Water^', False), dict(reader='Water^', sure=False, says='other colour'))

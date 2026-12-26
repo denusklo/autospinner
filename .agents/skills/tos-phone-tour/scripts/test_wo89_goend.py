@@ -4,6 +4,7 @@ Replay-proven on the recorded frames (main folder phone/screenshots, read only; 
   gods-night/b/c37.ref.raw and its gate capture (諸神 W4 m37: GO 4,3, END 4,0, all Water; the commander sent it with the exception rule),
   arena-1214/cmd b2w5, b3w1, b4w2, b5w2 (arena 12-14, the commander's rows NAME.board are the expected colours).
 The 地獄級 W5 move (m97, GO 0,0, END 0,1) passed the gate without a hand-off already (the board had no hidden colour); its frame is not in the replay set.
+The review store of these tests has no answer (issue #38): the rule for GO and END needs none. The tests of this gate that need no recording are in test_wo108_gate.py and test_wo108_marked_board.py.
 NOT proven here: a move through the tool path on the phone (m37 landed with the exception rule; see the report of work order 89).
 """
 import os
@@ -21,6 +22,7 @@ ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / 'phone/tools'))
 import marks
 import special_cells
+from test_wo89_position import empty_store
 
 
 def main_shots():
@@ -32,7 +34,6 @@ def main_shots():
 
 
 SHOTS = main_shots()
-REVIEW = SHOTS.parent / 'datasets' / 'review' if SHOTS else None
 NAMES = dict(w='Water', f='Fire', g='Wood', l='Light', d='Dark', h='Heart')
 # (GO, END) read from the pictures by the commander (test_badge_real_frames.GO_END) and by marks.py on the gods frame
 CASES = {'arena-1214/cmd/b2w5': ((1, 0), (4, 4)), 'arena-1214/cmd/b3w1': ((3, 3), (1, 4)), 'arena-1214/cmd/b4w2': ((3, 4), (5, 1)), 'arena-1214/cmd/b5w2': ((3, 0), (2, 1))}
@@ -58,12 +59,15 @@ def plan_text_of(rows):
     return '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(NAMES[c] for c in row) for y, row in enumerate(rows))
 
 
-@unittest.skipIf(SHOTS is None or not (REVIEW / 'labels.csv').is_file(), 'the recordings of 2026-12-14 and 2026-12-15 and the review store are not on this machine')
+@unittest.skipIf(SHOTS is None, 'the recordings of 2026-12-14 and 2026-12-15 are not on this machine')
 class GoEnd(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.review = empty_store(tmp.name)
         cls.old_data = os.environ.get('TOS_CELLS_DATA')
-        os.environ['TOS_CELLS_DATA'] = str(REVIEW.parent / 'cells')   # the classifier of the main folder (a builder worktree has none)
+        os.environ['TOS_CELLS_DATA'] = str(SHOTS.parent / 'datasets' / 'cells')   # the classifier of the main folder (a builder worktree has none)
         cls.inspect = special_cells.inspect
         real = special_cells._REAL_INSPECT
         special_cells.inspect = lambda frame, timeout=120, detail=False: real(frame, timeout=max(timeout, 120), detail=detail)
@@ -87,7 +91,7 @@ class GoEnd(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ref = Path(tmp) / 'ref.raw'
             ref.write_bytes(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes())
-            pre = special_cells.PreTouch(ref, review=REVIEW, inspector=special_cells.inspect, badger=special_cells.badges_of, route=route, plan_text=plan_text_of(rows))
+            pre = special_cells.PreTouch(ref, review=self.review, inspector=special_cells.inspect, badger=special_cells.badges_of, route=route, plan_text=plan_text_of(rows))
             first = run(pre.preflight)
             return first, [run(lambda live=live: pre.veto(live)) for live in lives], pre
 
@@ -138,7 +142,7 @@ class GoEnd(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ref = Path(tmp) / 'ref.raw'
             ref.write_bytes(cv2.cvtColor(raw_frame(SHOTS / 'gods-night/b/c37.ref.raw'), cv2.COLOR_BGR2RGB).tobytes())
-            pre = special_cells.PreTouch(ref, review=REVIEW, inspector=special_cells.inspect, badger=badger, route=route, plan_text=plan_text_of([['w'] * 6 for _ in range(5)]))
+            pre = special_cells.PreTouch(ref, review=self.review, inspector=special_cells.inspect, badger=badger, route=route, plan_text=plan_text_of([['w'] * 6 for _ in range(5)]))
             try:
                 pre.preflight()
                 return 'ok'
@@ -175,7 +179,7 @@ class GoEnd(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ref = Path(tmp) / 'ref.raw'
             ref.write_bytes(cv2.cvtColor(raw_frame(SHOTS / 'gods-night/b/c37.ref.raw'), cv2.COLOR_BGR2RGB).tobytes())
-            pre = special_cells.PreTouch(ref, review=REVIEW, inspector=special_cells.inspect, badger=lambda f: tweak(special_cells.badges_of(f)), route=route, plan_text=plan_text_of(rows))
+            pre = special_cells.PreTouch(ref, review=self.review, inspector=special_cells.inspect, badger=lambda f: tweak(special_cells.badges_of(f)), route=route, plan_text=plan_text_of(rows))
             with self.assertRaisesRegex(special_cells.Refused, r'plan has f at \(4, 0\) but the rune under the mark is Water'):
                 pre.preflight()
 
@@ -185,7 +189,7 @@ class GoEnd(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ref = Path(tmp) / 'ref.raw'
             ref.write_bytes(cv2.cvtColor(raw_frame(SHOTS / f'{name}.ref.raw'), cv2.COLOR_BGR2RGB).tobytes())
-            pre = special_cells.PreTouch(ref, review=REVIEW, inspector=special_cells.inspect, badger=special_cells.badges_of, route=path_between(go, end), plan_text='')
+            pre = special_cells.PreTouch(ref, review=self.review, inspector=special_cells.inspect, badger=special_cells.badges_of, route=path_between(go, end), plan_text='')
             with self.assertRaises(special_cells.Refused) as caught:
                 pre.preflight()
             self.assertTrue('not readable' in str(caught.exception) or 'badge' in str(caught.exception).lower(), str(caught.exception))

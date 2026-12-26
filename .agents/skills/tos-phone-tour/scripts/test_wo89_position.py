@@ -5,9 +5,12 @@ Replay-proven on the recorded frames (main folder phone/screenshots, read only; 
     item of the same cell (fed37789ce34) that blocked it;
   - the gate replays of the two phone moves that the commander had to send by hand: 為歌姬獻上喝采 W1 m90 (gods-night/b/cd90b.ref.raw and the dim-phase gate capture)
     and 諸神的決裂 W9 bar 2 m44 (c44.ref.raw and its gate captures).
+The gate replays read a store of their own, made of the fixture (issue #38): never the store of the user, and no provisional answer of a judge. The tests of this gate that need no recording
+are in test_wo107_position.py (the brackets) and test_wo108_gate.py, test_wo108_marked_board.py (GO and END).
 NOT proven here: a live move through the tool path (the moves above landed with the commander's exception rule; see the report of work order 89).
 """
 import csv
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -46,11 +49,53 @@ def main_shots():
 SHOTS = main_shots()
 P01 = SHOTS / 'emulator' / 'tour2' / 'p01.png' if SHOTS else None
 B = SHOTS / 'gods-night' / 'b' if SHOTS else None
-REVIEW = (SHOTS.parent / 'datasets' / 'review') if SHOTS else None
 
 
 def raw_frame(path):
     return cv2.cvtColor(np.frombuffer(Path(path).read_bytes(), np.uint8).reshape(1170, 540, 3), cv2.COLOR_RGB2BGR)
+
+
+def empty_store(root):
+    """A review store without an answer in the folder ROOT."""
+    review = Path(root) / 'review'
+    (Path(root) / 'labelled').mkdir()
+    for sub in ('items', 'questions'):
+        (review / sub).mkdir(parents=True)
+    return review
+
+
+def fill_store(review, frame, answered_question=False):
+    """The sheet with the question row (empty, or answered with free text) and the user's rune answer; items and the recognition summary of the answer. FRAME: the emulator frame P01.
+    Returns the IDs of the answer and of the question. An item is named by the hash of its JSON, and the JSON holds the path of its frame: on the PC of the recordings the IDs are ANSWER and
+    QUESTION, on another machine they are others."""
+    ids = {}
+    for key, meta in ((ANSWER, 'answer-item.json'), (QUESTION, 'question-item.json')):
+        data = json.loads((FIX / meta).read_text(encoding='utf-8'))
+        data['files'] = {'pre': str(frame)}
+        text = json.dumps(data)
+        ids[key] = sha256(text.encode('utf-8')).hexdigest()
+        folder = review / 'items' / ids[key]
+        folder.mkdir()
+        (folder / 'item.json').write_text(text, encoding='utf-8')
+        shutil.copy(FIX / 'crop.png', folder / 'crop.png')
+    summary = (FIX / 'question-summary.md').read_text(encoding='utf-8').replace(ANSWER, ids[ANSWER])
+    (review / 'questions' / f'question-{q.prompt_version(ids[ANSWER])[:24]}.md').write_text(summary, encoding='utf-8')   # a summary is named by the hash of its items
+    with (FIX / 'labels.csv').open(encoding='utf-8', newline='') as handle:
+        rows = [[ids.get(row[0], row[0]), *row[1:]] for row in csv.reader(handle)]
+    head = rows[0]
+    for row in rows[1:]:
+        if row[0] == ids[ANSWER]:
+            row[head.index('evidence')] = str(frame)
+    if answered_question:
+        for row in rows[1:]:
+            if row[0] == ids[QUESTION]:
+                row[head.index('answer')] = 'the brackets are information marks'
+                row[head.index('who')] = 'user'
+                row[head.index('time')] = '2026-12-12T16:00:00+00:00'
+                row[head.index('source')] = 'user'
+    with (review / 'labels.csv').open('w', encoding='utf-8', newline='') as handle:
+        csv.writer(handle, lineterminator=chr(10)).writerows(rows)
+    return ids[ANSWER], ids[QUESTION]
 
 
 class Store(unittest.TestCase):
@@ -59,33 +104,10 @@ class Store(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.review = self.root / 'review'
-        (self.root / 'labelled').mkdir()
-        for sub in ('items', 'questions'):
-            (self.review / sub).mkdir(parents=True)
+        self.review = empty_store(self.root)
 
     def build(self, frame, answered_question=False):
-        """The sheet with the question row (empty, or answered with free text) and the user's rune answer; items and the recognition summary of the answer."""
-        for key, meta in ((ANSWER, 'answer-item.json'), (QUESTION, 'question-item.json')):
-            folder = self.review / 'items' / key
-            folder.mkdir()
-            data = json.loads((FIX / meta).read_text(encoding='utf-8'))
-            data['files'] = {'pre': str(frame)}
-            (folder / 'item.json').write_text(json.dumps(data), encoding='utf-8')
-            shutil.copy(FIX / 'crop.png', folder / 'crop.png')
-        shutil.copy(FIX / 'question-summary.md', self.review / 'questions' / 'question-c4ed0b07e1c409f008bf1430.md')
-        with (FIX / 'labels.csv').open(encoding='utf-8', newline='') as handle:
-            rows = list(csv.reader(handle))
-        if answered_question:
-            head = rows[0]
-            for row in rows[1:]:
-                if row[0] == QUESTION:
-                    row[head.index('answer')] = 'the brackets are information marks'
-                    row[head.index('who')] = 'user'
-                    row[head.index('time')] = '2026-12-12T16:00:00+00:00'
-                    row[head.index('source')] = 'user'
-        with (self.review / 'labels.csv').open('w', encoding='utf-8', newline='') as handle:
-            csv.writer(handle, lineterminator=chr(10)).writerows(rows)
+        self.answer, self.question = fill_store(self.review, frame, answered_question)
 
 
 @unittest.skipIf(P01 is None or not P01.is_file(), 'the emulator frame p01.png of 2026-12-12 is not on this machine')
@@ -105,18 +127,18 @@ class RealRow(Store):
         self.build(P01)
         index = q.QuestionIndex(self.review)
         sheet = q.sheet(self.review)
-        meta = q.item(self.review, QUESTION)
-        self.assertFalse(index.recognition(QUESTION, meta))
-        self.assertTrue(index.open_question(QUESTION, meta, sheet[QUESTION]))
-        self.assertFalse(index.open_question(QUESTION, meta, dict(sheet[QUESTION], answer='x')))
-        self.assertFalse(index.open_question(ANSWER, q.item(self.review, ANSWER), sheet[ANSWER]))   # a rune question is not a free-text question
+        meta, row = q.item(self.review, self.question), sheet[self.question]
+        self.assertFalse(index.recognition(self.question, meta))
+        self.assertTrue(index.open_question(self.question, meta, row))
+        self.assertFalse(index.open_question(self.question, meta, dict(row, answer='x')))
+        self.assertFalse(index.open_question(self.answer, q.item(self.review, self.answer), sheet[self.answer]))   # a rune question is not a free-text question
 
     def test_the_persist_path_no_longer_stops_on_the_open_question(self):
         """`labelled.persist` returned False without a word (current_rune_page: the peer item was an open free-text question): the labelled row was never written."""
         self.build(P01)
-        line = q.sheet(self.review)[ANSWER]
+        line = q.sheet(self.review)[self.answer]
         questions = q.QuestionIndex(self.review)
-        self.assertTrue(labelled.current_rune_page(self.review, line, q.item(self.review, ANSWER), questions))
+        self.assertTrue(labelled.current_rune_page(self.review, line, q.item(self.review, self.answer), questions))
 
     def test_other_states_are_unchanged(self):
         self.build(P01)
@@ -154,13 +176,17 @@ class DimPhase(unittest.TestCase):
                 self.assertGreaterEqual(corners, 3, f'{path.name} {cell}: only the old rule may fire here')
 
 
-@unittest.skipIf(B is None or REVIEW is None or not (REVIEW / 'labels.csv').is_file(), 'the real review store and the recordings are not on this machine')
+@unittest.skipIf(B is None or not P01.is_file(), 'the recordings are not on this machine')
 class GateReplay(unittest.TestCase):
     """The gate of work order 89 on the recorded captures of the two moves that the commander sent by hand."""
     @classmethod
     def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.review = empty_store(tmp.name)
+        fill_store(cls.review, P01)
         cls.old_data = os.environ.get('TOS_CELLS_DATA')
-        os.environ['TOS_CELLS_DATA'] = str(REVIEW.parent / 'cells')   # the classifier of the main folder (a builder worktree has none)
+        os.environ['TOS_CELLS_DATA'] = str(SHOTS.parent / 'datasets' / 'cells')   # the classifier of the main folder (a builder worktree has none)
         cls.inspect = special_cells.inspect
         real = special_cells._REAL_INSPECT
         special_cells.inspect = lambda frame, timeout=120, detail=False: real(frame, timeout=max(timeout, 120), detail=detail)
@@ -185,7 +211,7 @@ class GateReplay(unittest.TestCase):
             path = Path(tmp) / 'ref.raw'
             here = base or B
             path.write_bytes(cv2.cvtColor(raw_frame(here / ref), cv2.COLOR_BGR2RGB).tobytes())
-            pre = special_cells.PreTouch(path, review=REVIEW, inspector=special_cells.inspect, badger=special_cells.badges_of, plan_text=plan_text if plan_text is not None else (here / plan).read_text(encoding='utf-8'))
+            pre = special_cells.PreTouch(path, review=self.review, inspector=special_cells.inspect, badger=special_cells.badges_of, plan_text=plan_text if plan_text is not None else (here / plan).read_text(encoding='utf-8'))
             first = run(pre.preflight)
             return first, [run(lambda name=name: pre.veto(raw_frame(here / name))) for name in lives], pre
 

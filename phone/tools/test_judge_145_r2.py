@@ -12,6 +12,7 @@ The Low rows: a key that is two times in the policy file (L1), an open entry tha
 the app (L3), no file of the bridge confirms (L4), two answers of one item never share a time stamp (L5), the text of a second withdraw (L6).
 Temp review folders only: no phone, no model call (a fake judge), no service. The first two files: test_judge_145_app.py, test_judge_145_order.py.
 """
+import ast
 import contextlib
 import io
 import json
@@ -35,6 +36,18 @@ from test_judge_145_app import App, SHIPPED, SESSION, board_answers
 
 STICKY = dict(base='fire', states=('sticky',), handling='do not touch')
 EVERY_DEVICE = (PHONE, EMULATOR, FAKE, {})
+
+
+def not_run(source, name):
+    """'' when the test file with the text SOURCE runs its test NAME; else why not: it is not there, it or its class has a decorator (a skip, an expected failure), or it or a setUp can skip it."""
+    found = [(owner, part) for owner in ast.parse(source).body if isinstance(owner, ast.ClassDef) for part in owner.body if isinstance(part, ast.FunctionDef) and part.name == name]
+    if len(found) != 1:
+        return f'{name} is there {len(found)} times'
+    owner, test = found[0]
+    if owner.decorator_list or test.decorator_list:
+        return f'{name} or its class has a decorator'
+    text = ''.join(ast.get_source_segment(source, part) for part in owner.body if part is test or isinstance(part, ast.FunctionDef) and part.name in ('setUp', 'setUpClass'))
+    return f'{name} or its setUp can skip it' if 'skip' in text.lower() else ''
 
 
 class Stops(SecondCapture, App):
@@ -300,7 +313,7 @@ class PolicyFile(App):
         """The confirm of a provisional answer is the act of the user on the PC (pane, page, terminal). The service of the phone app must never do it for him.
 
         Work order 165: ONE file has ONE call. editor_table.py is the measuring tool of work order 136, no part of the service. It works on a COPY of the answers, and its call writes an old record
-        again with the status `provisional`: it confirms nothing. It refuses the real answers before it writes; the proof is a test, and this scan fails when that test is gone."""
+        again with the status `provisional`: it confirms nothing. It refuses the real answers before it writes; the proof is a test, and this scan fails when that test is gone or is skipped."""
         bridge = Path(__file__).resolve().parents[2] / 'bridge'
         files = [path for path in bridge.glob('*.py') if not path.name.startswith('test_')]
         self.assertGreaterEqual(len(files), 2)
@@ -309,7 +322,17 @@ class PolicyFile(App):
         tool = [line.strip() for line in found.pop('editor_table.py')]
         self.assertEqual({name: lines for name, lines in found.items() if lines}, {})
         self.assertEqual(tool, ["judge_store.set_status(answers.review, old, 'provisional')"])
-        self.assertIn('    def test_the_tool_refuses_the_real_answers_before_it_writes(self):\n', (bridge / 'test_editor_table.py').read_text(encoding='utf-8'))
+        proof = (bridge / 'test_editor_table.py').read_text(encoding='utf-8')
+        self.assertEqual(not_run(proof, 'test_the_tool_refuses_the_real_answers_before_it_writes'), '')
+
+    def test_the_scan_sees_a_proof_that_does_not_run(self):
+        """Issue #139 (review 165, L4): with `@unittest.skip` above the proof the scan passed."""
+        source = 'class Copy(unittest.TestCase):\n    def setUp(self):\n        self.tmp = 1\n\n    def test_proof(self):\n        self.assertTrue(self.tmp)\n'
+        self.assertEqual(not_run(source, 'test_proof'), '')
+        for old, new in (('def test_proof', 'def proof'), ('    def test_proof', "    @unittest.skip('later')\n    def test_proof"), ('class Copy', '@unittest.skipIf(True, "x")\nclass Copy'),
+                         ('    def test_proof', '    @unittest.expectedFailure\n    def test_proof'), ('self.tmp = 1', "self.skipTest('later')"), ('self.assertTrue(self.tmp)', "raise unittest.SkipTest('later')")):
+            with self.subTest(new):
+                self.assertNotEqual(not_run(source.replace(old, new), 'test_proof'), '')
 
 
 class Stamp(App):

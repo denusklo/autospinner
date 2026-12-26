@@ -1,6 +1,7 @@
 """Work order 66 (backlog C2): with TOS_EVAL_SANDBOX set, no tool writes into the user's real review store. No phone."""
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -38,6 +39,23 @@ class Sandbox(unittest.TestCase):
                     q.store(bad)
             own = Path(self.tmp.name) / 'own-review'
             self.assertEqual(q.store(own), own)
+
+    def test_a_copy_of_the_tree_without_its_git_file_knows_the_main_folder(self):
+        """Issue #139 (review 165, L3): reviewers and builders make scratch copies of the source tree inside the repository or a worktree. There every writer took the real store for another one."""
+        repo = Path(self.tmp.name) / 'repo'
+        copy = repo / 'scratch' / 'tree'
+        copy.mkdir(parents=True)
+        subprocess.run(['git', 'init', '-q', str(repo)], check=True, capture_output=True)
+        real = repo / 'phone/datasets/review'
+        with patch.object(q, 'REPO', copy), patch.dict(os.environ, MARK):
+            self.assertEqual(q.real_stores(), {real.resolve(), (copy / 'phone/datasets/review').resolve()})
+            with self.assertRaisesRegex(q.SandboxRefused, 'TOS_EVAL_SANDBOX'):
+                q.store(real)
+            with self.assertRaises(q.SandboxRefused):
+                q.guard_data(repo / 'phone/datasets/labelled')
+        alone = Path(self.tmp.name) / 'alone'      # a copy in no repository: only its own folder
+        alone.mkdir()
+        self.assertEqual(q.real_stores(alone), {(alone / 'phone/datasets/review').resolve()})
 
     def test_without_the_marker_or_with_zero_nothing_changes(self):
         for value in (None, '', '0'):

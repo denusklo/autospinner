@@ -323,10 +323,10 @@ def planned_combos(text):
 
 
 def charged_slots(small):
-    """The attacker slots whose portrait glows on this frame (taps.glowing_slots), [] when the frame has no portrait row to read."""
+    """The attacker slots whose portrait glows on this frame (taps.glowing_slots), [] when the frame has no portrait row to read, ['?'] when a portrait lies between dark and glowing (issue #38)."""
     try:
         import taps
-        return [] if taps.unsure_slots(small) else taps.glowing_slots(small)
+        return ['?'] if taps.unsure_slots(small) else taps.glowing_slots(small)
     except (ImportError, ValueError, IndexError):
         return []
 
@@ -430,7 +430,7 @@ def load(path):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     p.add_argument('frame', nargs='?', type=Path)
-    p.add_argument('--charged', action='store_true', help='Work order 89: add charged=SLOTS (the attacker portraits that glow). Only for a 心動值 team (1-29): another team gives false readings.')
+    p.add_argument('--charged', action='store_true', help='Work order 89: add charged=SLOTS (the attacker portraits that glow; ? when the picture does not decide). Only for a 心動值 team (1-29): another team gives false readings.')
     p.add_argument('--capture', action='store_true', help='Capture a native frame (read only, like drag.py) instead of reading FRAME.')
     p.add_argument('--ref', type=Path, help='Frame before the move (for changed=).')
     p.add_argument('--wave', type=parse_wave_arg, metavar='N[/TOTAL]', help='The wave of the move before (see wave=n/total above).')

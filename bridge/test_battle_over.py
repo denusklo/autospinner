@@ -549,12 +549,17 @@ class Carried(Started):
         if front != 'bar':
             out[438:458, 48:456] = base.cv2.imread(str(HERE / 'golden' / 'bars-old-new.png'))[n:n + 20]
         if front == 'number':
-            for _, x1, *_ in bar_ends.read(out):
-                out[438:460, x1 - 14:x1 + 2] = (205, 190, 255)
+            self.no_number(out)
         if front in ('left', 'right'):
             x = bar_ends.read(out)[0][0] - 14 if front == 'left' else bar_ends.read(out)[-1][1] - 8
             out[438:460, x:x + 22] = (205, 190, 255)
         return raw(out)
+
+    def no_number(self, out):
+        """OUT with a sign in front of the last part of each HP bar."""
+        for _, x1, *_ in bar_ends.read(out):
+            out[438:460, x1 - 14:x1 + 2] = (205, 190, 255)
+        return out
 
     def auto_after(self, first, *then, pair):
         """The answer of auto-wave: a preview plan on the old enemy with a rule, the tap on Auto, the picture FIRST (no HP bar of it can be read, so the service asks for three more), and then the pictures THEN."""
@@ -596,6 +601,12 @@ class Carried(Started):
         self.app.start()
         self.app.rules(RULE)
         self.assertEqual([self.app.plan(self.enemy(**picture))['rules_now']['open'] for picture in ({}, dict(new=True, front='number'), {})], [False, False, True])
+
+    def test_a_sign_in_front_of_the_next_bar(self):
+        """Issue #138, L2, behind a sign (gods-night/b m55): the bar was at 60 percent, a sign stands in front of the next one, and then it is clear and full: an HP bar ended."""
+        self.app.start()
+        self.app.rules(RULE)
+        self.assertEqual([self.app.plan(picture)['rules_now']['open'] for picture in (shot(60), raw(self.no_number(filled(100).copy())), shot(100))], [False, False, True])
 
     def test_a_sign_in_front_of_the_bar_of_the_same_enemy(self):
         """The same signs in front of the enemy of the wave: auto-wave goes on, as before."""

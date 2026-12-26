@@ -1068,7 +1068,7 @@ class Bridge:
             another = next((verdict for verdict in verdicts if verdict.changed == 'yes' or verdict.sub_wave == 'ended' and not self._only_empty(verdict, now)), None)   # (a bar that reads empty with the enemy behind it is no other phase)
             if another:
                 self._doubt(s, f'the planning frame shows another enemy than the last frame of this wave: {another.reason}' if another.changed == 'yes' else f'an enemy HP bar ended since the last frame of this wave: {another.sub_reason}')
-            elif verdicts[0].before and verdicts[0].changed == 'unsure':
+            elif verdicts[0].before and (verdicts[0].changed == 'unsure' or not rules.known(now)):   # (a bar without a number: nobody could see after it that the bar before it ended)
                 s.unclear = frame if keep else s.unclear
                 return
         if keep and now:   # without a bar it shows no enemy at all

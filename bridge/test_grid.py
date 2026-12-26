@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -58,8 +59,10 @@ def of_board(name, x, y):
 
 
 class Grid(tb.Http):
+    QUICK = {'--total-combos': '3+'}   # one search: without a floor of the user the tools climb to the most combos of the first batch, five to eight searches (class FirstBatch)
+
     def planned(self, phase=0.1, flags=None, board=None, mode='preview'):
-        self.app.start(mode=mode, flags=flags or {})
+        self.app.start(mode=mode, flags=self.QUICK if flags is None else flags)
         return self.app.plan(picture(phase, board))
 
     def log(self):
@@ -119,7 +122,7 @@ class Live(Grid):
 
 
 class Look(Grid):
-    RULE = {'--overlay': 'grid'}
+    RULE = {'--overlay': 'grid', **Grid.QUICK}
 
     def test_a_planning_picture_without_the_grid_asks_for_another_look(self):
         for name, first in (('no grid', None), ('a grid that fades in', -1.15)):
@@ -176,6 +179,18 @@ class Look(Grid):
         plan = self.planned(0.1)   # the grid was seen, and the user did not say it: as before this order
         answer = self.app.confirm(plan['plan'], lambda: picture(None))
         self.assertEqual((answer['refused']['code'], answer['refused']['again']), ('board_changed', 'new_plan'), answer)
+        self.planned(None, flags=self.RULE)   # the user said it, and no picture showed it: the plan was not made under the grid, so a live picture without the grid is nothing special
+        plan = self.app.plan(tb.again(picture(None), 2), tb.again(picture(None), 3))
+        answer = self.app.confirm(plan['plan'], lambda: picture(None, tb.other_board()))
+        self.assertEqual((answer['refused']['code'], answer['refused']['again'], 'again' in answer), ('board_changed', 'new_plan', False), answer)
+
+    def test_auto_wave_keeps_the_order_of_its_pictures(self):
+        """Its first picture is the one that shows every enemy HP bar (core.Bridge._before_plan), so a later one that shows the grid does not go in front of it."""
+        shots = [SimpleNamespace(frame=seam.decode(picture(phase))[1]) for phase in (None, 0.4)]
+        for mode, first in (('preview', 1), ('auto-wave', 0)):
+            got, fault = self.bridge._grid_first(SimpleNamespace(mode=mode), shots, self.RULE)
+            self.assertIs(got[0], shots[first], mode)
+            self.assertEqual(fault and fault[0], 'grid_hidden' if mode == 'auto-wave' else None)
 
 
 class Doubt(Grid):
@@ -239,7 +254,7 @@ class Glowing(Grid):
                     plan = self.planned(first, board=board)
                     self.assertIn('plan', plan, plan)
                     self.assertEqual(plan['board'][at[1]][at[0]], letter)
-                    self.assertRegex(self.log(), rf'cell {at[0]},{at[1]} \w+: accepted by rule e \(a Pandora skull on an enhanced rune')
+                    self.assertRegex(self.log(), rf'cell {at[0]},{at[1]} \w+: accepted by rule (?:e \(a Pandora skull on an enhanced rune|c \()')   # c: a PC with the labelled runes and the cell model knows the Wood
                     self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(live, board) if first is not None else tb.again(picture(None, board)))['go'])
 
     def test_a_skull_rune_with_another_mark_gets_none(self):
@@ -321,6 +336,8 @@ class Recorded(Grid):
 
 
 class FirstBatch(Grid):
+    QUICK = {}
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

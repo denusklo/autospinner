@@ -169,6 +169,28 @@ class Pulse(Once):
                         with self.assertRaisesRegex(Stop, '^grid_unreadable: '):
                             spin_one.take_grid(shown)
 
+    def test_a_phase_that_no_picture_has(self):
+        """A grid that fades in is not the bright grid (its edge is dim). One that is brighter than any recorded one is seen, and stops: never a board read with the haze."""
+        board = core.BOARDS['plain'][0]
+        self.assertFalse(grid_board.on_wood(frame(board)))   # no grid at all: the wood fits the model, at phase -3.4
+        self.assertFalse(grid_board.on_wood(grid_board.lay(frame(board), -1.6)))
+        shown = grid_board.lay(frame(board), 2.6)
+        self.assertGreater(marks.overlay_scores(shown)['grid_value'], marks.GRID_VALUE)
+        self.assertTrue(grid_board.seen(shown))
+        with self.assertRaisesRegex(Stop, '^grid_unreadable: .*fades in or out'):
+            spin_one.take_grid(shown)
+
+    def test_a_pixel_above_the_pulse_and_one_below_it(self):
+        """A small change of 12x12 pixels on one rune, brighter and darker: both lie outside the pulse, at the dark and at the bright moment."""
+        board = core.BOARDS['plain'][0]
+        for planning, live in ((-0.7, 1.7), (1.7, -0.7), (0.2, 0.5)):
+            first = grid_board.lay(frame(board), planning)
+            for name, level in (('brighter', 255), ('darker', 0)):
+                changed = frame(board)
+                core.cell(changed, 2, 2)[20:32, 40:52] = level
+                with self.subTest(name, planning=planning, live=live):
+                    self.assertRegex(grid_board.check(first, grid_board.lay(changed, live)) or '', 'pixels changed by more than the pulse of the grid explains, in the cells 2,2')
+
     def test_a_typed_plan_takes_the_dim_grid_only(self):
         """Review 166, M3: the rules of `drag.py --overlay grid` for what the haze hides were measured on the grid up to GRID_VALUE. Off the route a real mark passed on a brighter one."""
         board, letters = core.BOARDS['plain']

@@ -85,9 +85,9 @@ def seen(frame):
 
 def on_wood(frame):
     """True when the wood between the runes of FRAME shows the picture of the grid at a phase of its pulse. For marks.find_overlays, which asks it only where the green edge is too bright to tell the grid
-    from a beam. It says that the grid is there, not that the board can be read: `look` wants FIT_SHARE."""
+    from a beam. It says that the grid is there, not that the board can be read: `look` wants FIT_SHARE and a phase of the recorded pulse (a grid brighter than any recorded one is seen here, and stops there)."""
     phase, share = _phase(marks.board(frame))
-    return PHASES[0] <= phase <= PHASES[1] and share >= SEEN_SHARE
+    return phase >= PHASES[0] and share >= SEEN_SHARE
 
 
 def _phase(board):

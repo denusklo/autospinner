@@ -31,9 +31,12 @@ while (( $# )); do
     --team) pattern='^[a-z0-9][a-z0-9-]{0,47}$' ;;   # work order 87: the team profile (teams/ID.json): route limit cap, default flags, move time default; one TEAM line
     --first-combos) pattern="^($target|max)$" ;;
     --first-attr-combos|--first-runes) pattern="^${target}$" ;;
+    --overlay) pattern='^grid$' ;;   # work order 164: the enemy text of the wave names 結界地型 (the green grid): only the first batch clears. The tool sees the grid by itself; this is for a board on which it does not
     --total-combos) pattern="^(0?[1-9]|[1-9][0-9])[+]$|^max$" ;;   # work order 70: combos of ALL waves of the drag, not the first batch
     --combo-policy) pattern='^(auto|off)$' ;;
     --first-wave-no|--first-wave-have|--first-wave-have-enhanced|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;
+    --2-match) pattern="^($letters|$color(,$color)*)$" ;;   # work order 168: 2消, the colours that the team clears in twos
+    --2-match-when) pattern='^(all|first|later)$' ;;   # work order 168: in every batch (without the option), in the first batch only, or in each batch but the first
     --shield-rule) pattern='^(clear_all|keep_one|keep:[1-9]|clear_none)$' ;;   # work order 74: the decision of the wave for the glass-shield (加護) runes
     --stop-rows) pattern='^[0-4](,[0-4]){0,4}$' ;;
     --stop-cell|--enhanced-cell) pattern='^[0-5],[0-4](\+[0-5],[0-4]){0,29}$' ;;
@@ -68,11 +71,12 @@ done
 if has --first-runes && { has --first-combos || has --first-attr-combos; }; then
   die 'Cannot combine --first-runes with --first-combos or --first-attr-combos. Select the required target.'
 fi
+if has --2-match-when && ! has --2-match; then die 'Use --2-match-when with --2-match (the colours that clear in twos).'; fi
 # Work order 75: a mechanic target (--l-groups, --squares, --colour-runes) is solved alone: one of them, and no other target or search option.
 mech=0; for k in --l-groups --squares --colour-runes; do if has "$k"; then mech=$((mech+1)); fi; done
 if (( mech > 1 )); then die 'Use one of --l-groups, --squares, --colour-runes.'; fi
 if (( mech == 1 )); then
-  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky; do
+  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --2-match --2-match-when --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky; do
     ! has "$k" || die "A mechanic target is solved alone: remove $k."
   done
 fi

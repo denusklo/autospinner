@@ -20,16 +20,19 @@ TYPES = rf'({LETTERS}|{COLOUR}(,{COLOUR})*)'
 # --defender and --use-team-ignores (fields of the session), --shocked-series (it names files; a series over HTTP is not built).
 FLAGS = {
     '--first-combos': rf'({TARGET}|max)', '--first-attr-combos': TARGET, '--first-runes': TARGET, '--total-combos': r'(0?[1-9]|[1-9][0-9])[+]|max',
-    '--combo-policy': r'(auto|off)', '--first-wave-no': TYPES, '--first-wave-have': TYPES, '--first-wave-have-enhanced': TYPES, '--clear-all': TYPES,
+    '--combo-policy': r'(auto|off)', '--2-match': rf'{TYPES}(,(first|later))?', '--2-match-when': r'(all|first|later)', '--first-wave-no': TYPES, '--first-wave-have': TYPES, '--first-wave-have-enhanced': TYPES, '--clear-all': TYPES,
     '--shield-rule': r'(clear_all|keep_one|keep:[1-9]|clear_none)', '--stop-rows': r'[0-4](,[0-4]){0,4}', '--stop-cell': rf'{CELL}(\+{CELL}){{0,29}}',
     '--enhanced-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--no-end-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--dissolve-later': rf'{CELL}(\+{CELL}){{0,5}}',
     '--start': CELL, '--end': CELL, '--beam': r'[0-9]{2,4}', '--move-time-ms': r'[1-9][0-9]{3,4}', '--max-path': r'[0-9]{1,2}',
     '--max-moves': r'([1-9]|[1-9][0-9]|1[0-2][0-9])', '--shock-bases': LETTERS, '--l-groups': r'[1-3](,[wfgldh])?', '--squares': r'[34],[wfgldha]',
-    '--colour-runes': r'[wfgldh],([1-9]|[12][0-9]|30)'}
+    '--colour-runes': r'[wfgldh],([1-9]|[12][0-9]|30)',
+    '--overlay': r'grid'}   # work order 164: the enemy text names 結界地型, so only the first batch clears (spin_one.take_overlay; no option of the solver)
+# (Work order 168: `--2-match` can end with `first` or `later` here, and spin.sh does not take that: the panel has the two as keys of the row of the colours, and a row has ONE value. `check_flags`
+# keeps this one form, `typed` makes the two options of spin.sh of it.)
 ONE_BOARD = ('--stop-cell', '--enhanced-cell', '--no-end-cell', '--dissolve-later', '--start', '--end')   # they name cells: true for one board only
 MECHANIC = ('--l-groups', '--squares', '--colour-runes')
 PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--beam', '--max-path', *MECHANIC)
-WITH_MECHANIC = ('--move-time-ms', '--max-moves', '--shield-rule')
+WITH_MECHANIC = ('--move-time-ms', '--max-moves', '--shield-rule', '--overlay')
 SESSION = ('--team', '--arena', '--defender', '--use-team-ignores')   # options of spin.sh that are fields of a session here
 ALWAYS = ('--dry', '--no-final', '--team-incomplete-ok')                  # options of spin.sh that the service decides itself (it is always dry; it takes a complete team profile only)
 # Work order 127 round 2: the options of spin.sh that open a kind of board and that the app cannot set. A stop of the tools tells the operator to run them ("run again with --sticky"); the
@@ -73,8 +76,24 @@ def app_text(text, code, phone):
     return f'{kept}{"" if kept.endswith(".") else "."} In the app: {phone}'
 
 
+def twos(value):
+    """(the colours, in which batches) of a value of `--2-match`: `w,h,first` is ('w,h', 'first'), `w,h` is ('w,h', 'all')."""
+    colours, _, last = value.rpartition(',')
+    return (colours, last) if last in ('first', 'later') else (value, 'all')
+
+
+def typed(flags):
+    """FLAGS (as `check_flags` gives them) as options of spin.sh: `--2-match=w,h,first` is `--2-match=w,h` and `--2-match-when=first` there."""
+    out = {}
+    for name, value in flags.items():
+        out[name], when = twos(value) if name == '--2-match' else (value, 'all')
+        if when != 'all':
+            out['--2-match-when'] = when
+    return out
+
+
 def check_flags(flags):
-    """FLAGS ({name: text}) as they are, or a ValueError: the rules of spin.sh."""
+    """FLAGS ({name: text}), or a ValueError: the rules of spin.sh. They stay as they are, but for one thing: `--2-match-when` goes into the value of `--2-match` (work order 168), the form of the panel."""
     if not isinstance(flags, dict):
         raise ValueError('flags: an object of flag names and texts')
     for name, value in flags.items():
@@ -87,7 +106,16 @@ def check_flags(flags):
     alone = [f for f in flags if f in MECHANIC]
     if alone and set(flags) - {alone[0], *WITH_MECHANIC}:
         raise ValueError(f'flags: {alone[0]} is solved alone')
-    return dict(flags)
+    out = dict(flags)
+    when = out.pop('--2-match-when', None)
+    if when is not None:
+        if '--2-match' not in out:
+            raise ValueError('flags: --2-match-when needs --2-match, the colours')
+        if twos(out['--2-match'])[1] != 'all':
+            raise ValueError('flags: --2-match names its batches already, and --2-match-when names them again')
+        if when != 'all':
+            out['--2-match'] += f',{when}'
+    return out
 
 
 def bars(frame, arena=False):

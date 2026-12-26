@@ -151,7 +151,7 @@ def _rows(text):
 
 def first_dissolve(plan_text, path=None):
     """(board after the move, shielded cells after the move, first batch) of the plan's typed board: the held rune is swapped along PATH, then every row or column run of three or
-    more is the first batch. None when the plan has no typed board or no route."""
+    more is the first batch. None when the plan has no typed board or no route. (Not for a plan with 2消, the line TWO_MATCH: `_exposure` refuses an unverified cell of such a plan and does not use this answer.)"""
     letters = _rows(plan_text)
     if not letters:
         return None

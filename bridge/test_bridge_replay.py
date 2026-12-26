@@ -101,7 +101,22 @@ class Recorded(unittest.TestCase):
                 self.assertIsNotNone(replay_client.rules_of(self.cases[name][2]), name)
                 row, = replay_client.by_rules(self.app, [self.cases[name]])
                 self.assertEqual((row['start']['code'], row['same'], row['rules']['said']), ('plan', True, row['flags']), row)
-        self.assertIsNone(replay_client.rules_of(self.cases['relic-run/w3c'][2]))   # `--first-combos=max` is no choice of the app: not in this table
+        self.assertEqual(replay_client.rules_of(self.cases['relic-run/w3c'][2]), (dict(flags={'--first-combos': 'max'}), {'--first-combos': 'max'}))   # a choice since work order 158
+        self.assertIsNone(replay_client.rules_of(self.cases['relic-run/w5go'][2]))   # `--beam` is no choice of the app: not in this table
+
+    def test_the_set_of_the_panel_gives_the_path_of_the_typed_command(self):
+        """Work order 158: two recorded commands with rows that the list did not have before (combos that are not Heart; the move time, in the arena). The typed options with
+        `session/start`, and the set of the panel with `session/rules` after a plain start: the same path, and the solver got the same options. The whole table: `python bridge/options.py --by-rules`."""
+        import options
+        self.few()
+        typed = {'story-1217/k8': ['--first-attr-combos=5+'], 'arena-1215/b8/w4a': ['--move-time-ms=1500', '--clear-all=g', '--combo-policy=auto']}
+        todo = [(name.rpartition('/')[0], name.rpartition('/')[2], options_, SHOTS / f'{name}.ref.raw') for name, options_ in typed.items()]
+        if not all(path.is_file() for *_, path in todo):
+            self.skipTest('the recordings of these two commands are not on this machine')
+        rows = options.by_rules(self.service, self.app, todo)
+        self.assertEqual([(r['name'], r['start']['code'], r['verdict'], r['solver'], r['rules']['line']) for r in rows],
+                         [('story-1217/k8', 'plan', 'same path', True, 'first 5+ non-Heart'), ('arena-1215/b8/w4a', 'plan', 'same path', True, 'every: \u6728 \u00b7 time 1.5 s')], rows)
+        self.assertEqual(rows[1]['rules']['got']['--max-moves'], '32')   # the move time of 1.5 s
 
     def test_the_live_frame_of_another_send(self):
         _, folder, turn = self.cases['arena-1209/t2']

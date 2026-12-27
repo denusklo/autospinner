@@ -142,6 +142,7 @@ STOPS = {
 # Review 138 round 2 (R2-M1): the last line of `warnings` of the first preview plan after a move that read `the same wave` with an HP bar that was full before and after it (core.make_plan). No
 # code: it is a warning, not a refusal and not a stop. test_phone_texts.py holds it to the rules of the short texts.
 STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave.'
+WAS_FULL = 'The HP bar was full after the last move: no damage, or a NEW enemy. New: tap Next wave.'   # issue #137, R3-L1: the same line when each bar of the planning picture is surely lower: he played by hand since then
 # Issue #152. HP_BEFORE (L2): the words of the stop `hard_hit` after the first move of a battle: the HP that the service compares with is from the battle before, perhaps from another team. OLD_RULES (L9): a line of
 # `warnings` of the first plan after a read of the arena that followed the end of a battle: that step keeps the rules. `{}` is their line, as in `rules_now`.
 HP_BEFORE = 'The team HP is much lower than in the battle before. Look at it, then tap Auto.'

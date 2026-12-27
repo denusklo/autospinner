@@ -2833,6 +2833,10 @@ class NotSeen(Http):
         answer = self.held('preview', lambda: three(other_board()), ('unknown', 'unknown'), 'an enemy HP bar cannot be read before the move', first=three)
         self.assertIn('the service cannot see if a bar ended', answer['why'][0])
         self.assertIn('plan', self.app.plan(three(other_board()), wave_step=dict(step='same')))
+        veiled = filled(80).copy()   # issue #137, R2-L2: a sign over the end of the fill, BEFORE the move only
+        veiled[438:460, 270:413] = (205, 190, 255)
+        self.assertEqual([rules.readable(rules.bars(picture)) for picture in (veiled, filled(60))], [False, True])
+        self.held('preview', lambda: raw(filled(60), other_board()), ('unknown', 'unknown'), 'an enemy HP bar cannot be read before the move', first=lambda: raw(veiled))
 
     def test_a_picture_between_the_limits(self):
         """(Work order 167: with a bar that did not fall. A lower bar is the bar of the same enemy: test_same_enemy.py.)"""
@@ -2859,6 +2863,10 @@ class NotSeen(Http):
                 for _ in range(2):
                     self.assertIn(why, self.refused(self.app.plan(after()))['text'])
                 self.assertIn('plan', self.app.plan(after(), wave_step=dict(step='same')))
+        self.app.start()   # issue #137, R2-L2: the same picture, and a bar that cannot be read: nobody can see if it ended
+        self.go(raw(three_bars()), raw(three_bars()))
+        for _ in range(2):
+            self.assertIn('(wave no: the same bars and the same picture; HP bar unknown', self.refused(self.app.plan(raw(three_bars(), other_board())))['text'])
 
     def test_a_frame_that_reads_the_same_wave_needs_no_step(self):
         """As before: the same wave with readable bars. A lower bar goes on by the frame ID; a bar that is full before and after is `unknown` for the HP bars and stops auto-wave, and preview
@@ -2928,6 +2936,18 @@ class StillFull(Http):
         first = self.app.plan(self.shot(100, other_board()))
         second = self.app.plan(self.shot(100, other_board()))
         self.assertEqual((first['warnings'][-1], second['warnings']), (self.LINE, [self.ICON]), second)
+
+    def test_the_bar_of_the_planning_picture_is_lower(self):
+        """Issue #137, R3-L1: he played by hand after that move, so the bar is not full any more. The line said `is still full`. It stays, because a NEW enemy can stand there too, and its words are true."""
+        was, moved = phone_texts.WAS_FULL, (lambda percent: self.shot(percent, other_board()))
+        self.moved()
+        self.assertEqual(self.app.plan(moved(60), wave_step=dict(step='same'))['warnings'], [self.ICON, was])
+        self.assertEqual(self.app.plan(moved(60))['warnings'], [self.ICON])   # one time
+        self.moved()
+        plan = self.app.plan(raw(three_bars(), other_board()), wave_step=dict(step='same'))   # a bar that nobody can read is not surely lower
+        self.assertEqual(plan['warnings'][-1], self.LINE)
+        self.assertLessEqual(len(was), 90)
+        self.assertRegex(was, r'^The HP bar was full after the last move: no damage, or a NEW enemy\. New: tap Next wave\.$')
 
     def test_it_is_the_only_new_line(self):
         """With rules that leave no other sentence (the icon is covered by the flags of the wave) only the sentence about the rules stands beside the line; a plan that is refused first does not use it up. When he has

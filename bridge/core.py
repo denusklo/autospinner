@@ -904,8 +904,9 @@ class Bridge:
                 # behind it (the same bar place, a small picture) reads so too, and this path is then a path for the NEW enemy. One more line, the LAST one (the first line can belong to
                 # another sentence that a client reads by its place), one time: with the first plan after that move, in preview. It changes nothing that is played or asked.
                 full, s.still_full = s.still_full, False
-                if full and s.mode == 'preview':
-                    answer['warnings'].append(phone_texts.STILL_FULL)
+                full = [phone_texts.WAS_FULL if self._lower(s, frame) else phone_texts.STILL_FULL] if full else []
+                if s.mode == 'preview':
+                    answer['warnings'] += full
                 # Work order 154: the FIRST line, when the rules of the wave are to check (after `_join_text`: it can be the sign). The app of work order 153 reads this sentence by its place:
                 # it drops `warnings[0]` exactly when `rules_now.open` is true. So nothing stands in front of it, and the line of order 138 round 3 above stays the last one.
                 # Work order 171: then what became of 2消 for one turn: in front of the long sentence of the first live kind, which is cut at the end of the bar.
@@ -913,7 +914,7 @@ class Bridge:
                 answer['warnings'] = self._rules_warning(s) + ([phone_texts.TURN[turn_word]] if turn_word else []) + answer['warnings']
                 if s.mode == 'preview':   # work order 172, the switch "no Go" of the app: which of these lines only inform, and what an earlier plan said that nobody has read
                     answer['infos'] = plan_result.infos(answer['warnings'], runes)
-                    unread = self._unread(s, answer['plan'], body.get('exclude'), frame, warnings + text + [phone_texts.STILL_FULL] * full)
+                    unread = self._unread(s, answer['plan'], body.get('exclude'), frame, warnings + text + full)
                     answer.update({'unread': unread} if unread else {})
             except Refusal:
                 s.plan = None
@@ -921,15 +922,18 @@ class Bridge:
             answer['enemy_icon'] = s.icon_now
         return answer
 
+    def _lower(self, s, frame):
+        """True when each enemy HP bar on FRAME, a planning picture, is surely below full."""
+        bars = [enemy.active(lower, upper) for _, _, lower, upper in rules.stack(rules.bars(frame, self._arena(s, frame)))]
+        return bool(bars) and all(bar != '?' and bar < enemy.FRESH_PCT for bar in bars)
+
     def _unread(self, s, plan, exclude, frame, lines):
         """Work order 172, for the switch "no Go" of the app. LINES, what the preview plan PLAN says about the last move, come one time, with the first plan after it. The app can lose that answer, and the user can cut
         it with Stop: then nobody has read them, and with the switch his next tap on Plan would play. So the later plans have them in `unread` (never in `warnings`: for each other app nothing changes), until the app
         names a plan that had them (a ticket, or `exclude`): that one was on its screen. The next GO, the step `next`, a read and a new session end them too, and the line about the full HP bar ends when each bar on
         FRAME, the planning picture, is surely lower."""
         name, old = s.told or (None, [])
-        bars = [enemy.active(lower, upper) for _, _, lower, upper in rules.stack(rules.bars(frame, self._arena(s, frame)))]
-        lower = bool(bars) and all(bar != '?' and bar < enemy.FRESH_PCT for bar in bars)
-        answered = {phone_texts.STILL_FULL: lower, phone_texts.OTHER_ENEMY: s.other is None}   # by the picture; the second one also by a wave step or a set of rules
+        answered = {phone_texts.STILL_FULL: self._lower(s, frame), phone_texts.OTHER_ENEMY: s.other is None}   # by the picture; the second one also by a wave step or a set of rules
         old = [line for line in old if name not in (exclude or ()) and line not in lines and not answered.get(line)]
         old, s.news = [line for line in old if line not in s.news] + s.news, []   # and what this picture says to such an app alone
         s.told = plan, old + lines

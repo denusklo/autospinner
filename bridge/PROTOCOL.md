@@ -262,7 +262,7 @@ An app with the switch plays without Go only when `infos` is there, each line of
 | `after the last move: ...` | needs his eye | the text of the screen: low HP, a hard hit, no battle screen. Auto-wave stops |
 | `水火 14/16` | informs | the count of his own wish. Auto-wave plays |
 | `火 stays 93%` | informs | the chance of his own rule. Auto-wave plays |
-| `The enemy HP bar is still full: ...` | needs his eye | maybe a NEW enemy. Auto-wave stops (`no_damage`) |
+| `The enemy HP bar is still full: ...`, and `The HP bar was full after the last move: ...` when it is lower on the planning picture (issue #137) | needs his eye | maybe a NEW enemy. Auto-wave stops (`no_damage`) |
 | `The battle before is over. Its rules still count: LINE.` (one time, after the read of the next defender in the arena) | needs his eye | a rule that he set for the battle before makes this path |
 | each other line | needs his eye | nobody has judged it |
 

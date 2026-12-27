@@ -239,7 +239,7 @@ def _too_few(found):
 
 # (the line of autospin.js that proves it, the text from its match). The colours and the numbers are those of the line. test_phone_texts.py reads autospin.js: a new proof there needs its text here.
 def _other_limit(steps):
-    """What to try when the search for the shapes (measured with L; T and + find theirs more often) found no path of at most STEPS steps (work order 166). It has the same budget for each limit, and a shorter one looks at other paths: of 120 random boards with runes for
+    """What to try when the search for the shapes (the numbers are those of L; work order 177: T and + were found on each of 180 boards with no limit) found no path of at most STEPS steps (work order 166). It has the same budget for each limit, and a shorter one looks at other paths: of 120 random boards with runes for
     three L shapes it found 117 with no limit (120 steps), 114 with `Move time` 2.5 s (57 steps), 97 with 2 s and 40 with 1.5 s. The 2.5 s found all three boards that no limit finds, and 2 s none of the six that
     2.5 s does not find. So 2.5 s is the only advice, and never a LONGER time than the one that is set: an enemy can cut the move time, and a team can have a limit of its own."""
     return 'Try Move time 2.5 s, or play by hand.' if steps > 57 else 'Play this turn by hand.'

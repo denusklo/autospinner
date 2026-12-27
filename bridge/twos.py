@@ -28,6 +28,7 @@ class Twos:
         self.coins = False    # a frame of this battle has shown more than 0 coins
         self.check = ''       # why 2消 is to check: it was said in another battle than the one that the frames show now
         self.word = ''        # what the next plans say about 2消 for one turn (`says`)
+        self.fresh = False    # the step `next` was made, and no picture came since then
 
     @staticmethod
     def one_turn(flags):
@@ -39,6 +40,7 @@ class Twos:
         another battle (`check`): that one ended with its battle."""
         battle = None if self.check else self.older if self.one_turn(before) else before.get(NAME)
         self.check = self.word = ''
+        self.coins = self.coins and not self.fresh   # he says it for what stands there now, and nobody has seen that yet: 0 coins there are no sign (review 171, L2)
         self.older = battle if self.on and self.one_turn(flags) and battle is not None and not _same(battle, flags[NAME]) else None
 
     def stays(self, flags, over):
@@ -52,7 +54,7 @@ class Twos:
         stays, turn, other = self.stays(flags, over), self.one_turn(flags), over or bool(self.check)
         self.word = '' if other or turn and not stays else 'back' if turn else self.word   # (a turn that ends here without one below it: the client has the line of it, `ends`)
         self.coins = self.coins and not other   # else its first frame is one of another battle
-        self.older, self.check = None, ''
+        self.older, self.check, self.fresh = None, '', True
         return stays
 
     def played(self, flags, changed):
@@ -75,6 +77,7 @@ class Twos:
         0 coins all the time (the owner's battles of 2026-12-26), so another enemy beside 0 coins says nothing. A battle in which no coin was seen gives no sign: 2消 stands on the bar."""
         if not self.on:
             return ''
+        self.fresh = False
         if counter.collected(frame):
             self.coins = True
         elif self.coins and counter.begins(frame):

@@ -177,6 +177,7 @@ class Turn(Stay):
         self.say({TWO: 'w'})
         self.say({TWO: 'h,turn'})
         self.counts(self.step('next'), {TWO: 'w'}, '2\u6d88: \u6c34', {TWO: 'w'})
+        self.counts(self.step('next', flags={TWO: 'h,turn'}), {TWO: 'h,turn'}, TURN, ends=TURN)   # a step that names the rules: exactly those count, and the older one is not below them (review 171, P8)
 
     def test_clear_and_another_one_leave_nothing_below(self):
         self.app.start()
@@ -317,6 +318,25 @@ class AnotherBattle(Stay):
             look(self, coins(0))
             self.assertTrue(self._open())
             self.counts(self.say({TWO: 'h,turn'}), {TWO: 'h,turn'}, TURN, ends=TURN)
+
+    def test_the_turn_is_played_before_he_looks_at_it(self):
+        """The move uses the turn up. The older one was said for the battle before, so the question stays open for it, and without an older one nothing is left to ask (review 171, P17)."""
+        for older, left, text in (('w', {TWO: 'w'}, '2\u6d88: \u6c34'), (None, {}, 'plain')):
+            plan = self.moved(flags={TWO: 'h,turn'})
+            self.session.twos.older, self.session.twos.check = older, 'another battle has begun'
+            self.counts(self.judged(plan), left, text, ends=text if older else None, opened=bool(older))
+
+    def test_a_set_after_the_step_and_before_a_picture(self):
+        """The service did not see the end of the battle. In the new one he taps Next wave, marks 2消 and taps Use: that set is for what stands there now, so its 0 coins are no sign (review 171, L2)."""
+        for seen, opened in ((False, False), (True, True)):   # with a picture of the wave between the two the set can be one of that battle, and the fall after it is the sign
+            self.app.start(flags={TWO: 'w'})
+            look(self, coins(120))
+            self.step('next')
+            if seen:
+                look(self, coins(125))
+            self.say({TWO: 'h'})
+            look(self, coins(0))
+            self.assertIs(self._open(), opened)
 
     def test_a_step_that_names_the_rules_of_a_new_battle(self):
         """The service saw the end of the battle, and the step has the whole set: the 0 coins of the first picture are no sign."""

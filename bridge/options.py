@@ -127,7 +127,7 @@ TABLE = (
          does='A line of TWO runes of a marked colour is a combo: in every batch, or with `1st only` in the first batch only. It counts for the whole battle, also after `Next wave` (a team skill). With `1 turn` '
               'it counts for one played move and then goes away by itself (the skill of a card); a 2\u6d88 of the battle that you had before comes back then. It is what your team can do, not what the enemy wants.',
          why='Mark it only when the team can do it: the path counts on these combos. No live wave has proven it yet: Auto holds, and you look at the path and tap Go. A new enemy does not put it in doubt. '
-             'It goes away when the battle ends, and at Start. The PC does not always see a move that you play by hand: then take the marks of this row away yourself. It goes with every other rule but the L shapes. '
+             'It goes away when the battle ends, and at Start. The PC does not always see a move that you play by hand: then mark this row as it was before the card. It goes with every other rule but the L shapes. '
              'Under the green grid it counts in the first batch, the only one that clears there. A colour under the no-entry sign cannot clear in twos: the PC then says so. An app from before 2026-12-28 has '
              '`not 1st` in the place of `1 turn`, and there 2\u6d88 goes at Next wave'),
     dict(id='--shield-rule', cls=A, where='wave', title='Shielded runes', group='enemy', kind='one', word='shield:',

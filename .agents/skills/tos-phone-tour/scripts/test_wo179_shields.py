@@ -200,7 +200,8 @@ class Places(unittest.TestCase):
         """Only the first batch clears there: the two demands of the whole move speak of it, and the climb for the most first-batch combos ends at the number."""
         self.assertEqual(shield_counts.first_batch(['--type-runes=w,6', '--most-combos=4', '--equal-groups=w,f', '--first-runes=13', '--keep=h']), ['--type-runes=w,6,first', '--most-combos=4,first', '--equal-groups=w,f', '--first-runes=13', '--keep=h'])
         self.assertEqual(shield_counts.first_batch(['--most-combos=4,first']), ['--most-combos=4,first'])
-        self.assertIn('first_batch_options(shield_counts.first_batch(', (HERE / 'spin_one.py').read_text(encoding='utf-8'))
+        source = (HERE / 'spin_one.py').read_text(encoding='utf-8')
+        self.assertLess(source.index('options = shield_counts.first_batch(options)'), source.index('options, floor, grid_lines = first_batch_options('))
 
         def solve(more, seconds):
             text = solved(BOARD, '--most-combos=3,first', '--type-runes=h,6,first', *more)

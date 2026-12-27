@@ -728,7 +728,8 @@ def _run(folder, name, flags):
         options = shield_counts.bright(options, frame, [*owner, *frozen, *shielded, *route_marked['exempt'], *shocked, *sticky, *info], enhanced)   # work order 179: the enhanced runes, for a wave that asks for them
         grid_lines, floor, keep = [], None, kept_colours(options)
         if only_first:   # work order 164: a later batch clears nothing
-            options, floor, grid_lines = first_batch_options(shield_counts.first_batch(prefer_first_batch(keep_first_batch(options))))   # (work order 179: the demands of a shield count in the first batch too)
+            options = shield_counts.first_batch(options)   # work order 179: the runes and the combos of a shield count in the first batch too
+            options, floor, grid_lines = first_batch_options(prefer_first_batch(keep_first_batch(options)))
             grid_lines += [TWOS_LATER_LINE] if '--2-match-when=later' in options else []
             grid_lines += [] if grid else [GRID_UNSEEN_LINE]
         under_marks = turn.shield_under_marks(shielded, route_marked['exempt'])   # work order 127 (issue #79): a glass rune under GO or END keeps its shield mark (`g@`): the plan then lists it in SHIELD_CELLS

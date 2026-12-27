@@ -44,7 +44,7 @@ import kotlin.concurrent.withLock
  *   the PC and nothing for the helper can start while only the handle is on the screen, and auto and a move are never folded. A fold is a Stop too: the word about the enemy is gone ([doubt]).
  *   Unfold shows the view that the bar had, and starts nothing.
  * - Auto: when the service refuses a live picture and asks for another one of the same screen (`again` beside `refused`), the app takes a new ticket and a new picture, inside the number of tries that the
- *   service names ([more]). The touch needs the GO for the newest picture, as each touch.
+ *   service names ([more]). The touch needs the GO for the newest picture, as each touch. The move of a tap on Plan that nobody looks at ([NoGo.unseen]) does the same; after its last picture the path waits for Go.
  * - The rules of a wave (work order 153; DESIGN-OPTIONS sections 4 and 5). The service owns the list of what can be chosen ([options], asked at each session start and kept only here) and
  *   the rules themselves. [Tap.Rules] opens the panel ([Phase.RULES]) only at rest with a known wave. In that phase the worker waits for a tap and does nothing else: no picture, no
  *   plan, no ticket, no touch, no call. The marks of the panel ([draft]) are no rules. There is one call of [Bridge.rules], in [ruled]; it carries rules only after [Tap.Use], and the open
@@ -108,7 +108,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var icon: String? = null // "no rule": the label of the enemy icon for which the user said it, while it counts. It is what the service has (`s.icon`) after each wave step of the app
     private var stale = false // the app dropped the word, and the service can still have it: the service forgets it at the next wave step, and no plan on a new picture is asked before that step
     private var gone = false // the word was dropped, and no view at rest has said it yet
-    private var doubtful = false // auto: a live picture of this plan was refused with a code that doubts the enemy, and the service asked for one more. Only a GO for a later picture takes this doubt away
+    private var doubtful = false // a live picture of this plan was refused with a code that doubts the enemy, and the service asked for one more ([more]). Only a GO for a later picture takes this doubt away
     private var flags = emptyMap<String, String>() // the rules of this wave, as the service has them
     private var options: Options? = null // the list of the service for this session; null: the service has none, and the app has no key Strategy
     private var renew = false // the service said that its list is another one now (`options_changed`): the next tap on Rules asks for it first
@@ -781,6 +781,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      * Ticket, live picture, confirm. Returns the GO, or null when the plan waits for another Go of the user (preview). Every other end is thrown.
      * Auto (work order 137): a refusal that has `again` beside it does not end the turns. The app waits the time that the service names, takes a NEW ticket and a NEW picture, and confirms again, as
      * often as [more] permits. The service judges each picture from zero, and only its GO for the newest one comes back from here.
+     * So does the move of a tap on Plan that nobody looks at ([NoGo.unseen]). A finger on the game between two pictures ends it as a Stop does. When the last picture gets no GO, the path waits for Go ([shut]).
      */
     private fun permit(p: Plan): Permit? {
         var again: Again? = null
@@ -790,6 +791,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             if (again != null) {
                 clock.sleep(again.afterMs.toLong())
                 if (halted()) throw stopped()
+                if (noGo.touched()) throw handCame(TAP_AGAIN)
             }
             val asked = clock.now() // the 3.0 s run from the request of THIS ticket
             val ticket = bridge.ticket(p.id, ::halted)
@@ -804,13 +806,15 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             } catch (f: Fault) {
                 if (f.kind != Fault.Kind.REFUSED) notSent(f)
                 owed = null // no GO
-                again = if (auto) more(f, lives) else null
+                again = if (auto || noGo.unseen) more(f, lives) else null
                 if (again != null) {
                     if (f.code !in KEPT) doubtful = true // until a GO: when no GO comes, the word about the enemy is gone ([rest])
                     continue
                 }
                 if (auto || f.again != FRESH) throw f
                 weigh(f)
+                if (doubtful) doubt() // an earlier picture of this plan: no GO came after it
+                doubtful = false
                 if (options != null) f.rules?.let(::counts) // as in [replan]
                 if (noGo.unseen) shut = p.id // nobody has seen this path yet: from here on only Go plays it
                 plan = p // the service keeps it open for another picture: that needs another Go of the user
@@ -821,7 +825,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     }
 
     /**
-     * Auto: the wish of the service for one more live picture of the same plan after the refusal [f] of picture number [lives], or null: then auto ends, as before work order 130.
+     * Auto, and the move of a tap on Plan that nobody looks at: the wish of the service for one more live picture of the same plan after the refusal [f] of picture number [lives], or null: then auto ends, as before
+     * work order 130, and that move waits for Go.
      * The bounds are those of the service, and the app takes none of them on trust: the refusal must say `fresh_frame`, the wish must name a reason that this app knows ([LOOKS]), its count must be the
      * count of the app, and one more picture must still be inside its number of tries, which is never above [MOST_LIVES].
      */
@@ -843,7 +848,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         show(Phase.MOVING, "MOVING: hands off")
         if (clock.now() > downBefore) notSent(tooLate())
         if (halted()) notSent(stopped())
-        if (noGo.touched()) notSent(handCame(" Tap Plan again.")) // a finger that comes later than this look is one that the player sees (`ui/Moves.kt`: from before it until the DOWN)
+        if (noGo.touched()) notSent(handCame(TAP_AGAIN)) // a finger that comes later than this look is one that the player sees (`ui/Moves.kt`: from before it until the DOWN)
         // From here on a Stop waits for the UP.
         owed = Report(p.id, "uncertain")
         unsure = true // until `watch` hears the wave
@@ -1120,6 +1125,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         /** The phases from a tap on Plan to its move ([GoNow.turn]). */
         val TURN = setOf(Phase.STEPPING, Phase.PLANNING, Phase.CHECKING, Phase.MOVING)
         const val TOUCHED = "You touched the game: nothing was played"
+        const val TAP_AGAIN = " Tap Plan again."
         const val NOT_KNOWN = "$STRATEGY: not known. Tap $STRATEGY"
         const val SET_ONE = "Tap $STRATEGY to set your spin strategy"
         const val NO_KEY = "The PC has a list of rules that this app cannot show: there is no key $STRATEGY"
@@ -1130,7 +1136,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val STEP_FIRST = setOf("hp_bar_ended", "wave_unsure")
         const val MOST_LIVES = 5 // bridge/PROTOCOL.md: "A plan takes at most 5 live frames" (`TRIES` in bridge/core.py). A wish that names more is not followed
 
-        /** The reasons of the service for one more live picture in auto (`again.code` of a confirm; bridge/PROTOCOL.md, "Another capture"). A wish with another code is not followed. */
+        /** The reasons of the service for one more live picture ([more]; `again.code` of a confirm; bridge/PROTOCOL.md, "Another capture"). A wish with another code is not followed. */
         val LOOKS = setOf("bar_hidden", "picture_moves", "too_old")
 
         /**

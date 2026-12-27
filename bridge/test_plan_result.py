@@ -403,14 +403,173 @@ class NobodyLooks(tb.Http):
         self.assertEqual((refused['refused']['code'], refused['refused']['phone']), ('last_hit', phone_texts.LATER['last_hit']), refused)
         self.assertIsNone(self.session.move)
 
-    def test_a_live_picture_that_does_not_show_the_enemy_clearly(self):
-        """Nothing is tried again by itself. The plan stays open for his Go, and the rules about the enemy are to check."""
+    # ---- the looks: when a picture does not surely show the enemy, the service asks for another one as in auto-wave, with the same limits. The word of the tap waits, and one sure picture is necessary
+    def live(self, plan, picture):
+        """The answer to one live picture of the tap, with its own ticket."""
+        return self.app.confirm(plan['plan'], picture, nobody_looks=True)
+
+    def unclear(self, answer, n, code='bar_hidden'):
+        """ANSWER, to live picture number N: no GO, and the wish of auto-wave for another one. Nothing is said about the enemy yet."""
+        said, wish = answer['refused'], answer['again']
+        self.assertEqual((answer['go'], said['code'], said['phone'], said['again'], answer['auto'], answer['rules_now']['open'], self.session.move), (False, 'wave_not_same', phone_texts.SAME_GO, 'fresh_frame', None, False, None), answer)
+        self.assertEqual(wish, dict(code=code, phone=tb.wave_look.AGAIN[code][2], after_ms=400, of=tb.core.TRIES, **{'try': n}), answer)
+
+    def test_the_looks_at_the_plan_are_those_of_auto_wave(self):
+        """After a move that was judged. S: the enemy of this wave. M: another picture behind the same damaged bar (his picture moves, or another enemy stands there: not sure). H: no HP bar. N: surely another enemy.
+        The same pictures in auto-wave and for one tap on Plan: the same wish for three more, and a path without a line for his eye exactly where auto-wave has a plan."""
+        board = tb.other_board()
+        show = dict(S=lambda: self.old(60, board), M=lambda: self.new(60, board), H=lambda: tb.frame(board, bars=None), N=lambda: self.new(100, board))
+        for first, more, wish, plays in (('N', '', None, False), ('M', 'MSM', 'picture_moves', True), ('M', 'MMM', 'picture_moves', False), ('M', 'MNS', 'picture_moves', False), ('H', 'MHS', 'bar_hidden', True)):
+            for auto in (True, False):
+                with self.subTest(first + more, auto=auto):
+                    if auto:
+                        self.auto()
+                    else:
+                        self.app.start(**self.OFF)
+                    self.judged(self.go(self.old(), self.old()), show['S']())
+                    word = {} if auto else dict(nobody_looks=True)
+                    answer = self.app.plan(show[first](), **word)
+                    need = answer.get('need')
+                    self.assertEqual(need and (need['code'], need['frames'], need['gap_ms'], need['phone']), wish and (wish, 3, 400, tb.wave_look.AGAIN[wish][2]), answer)
+                    answer = self.app.plan(*(show[kind]() for kind in more), **word) if need else answer
+                    self.assertEqual('plan' in answer and 'unread' not in answer, plays, answer)
+                    if not auto and plays:
+                        self.clean(answer)
+                        self.assertEqual(answer['enemy_hp'], '60%')
+                        self.assertTrue(self.live(answer, show['S'])['go'])
+                    elif not auto:
+                        self.waits(answer, phone_texts.OTHER_ENEMY, show[(more or first)[0]])
+
+    def test_each_tap_on_plan_has_its_own_looks(self):
+        """A Stop between the wish and the three pictures: the next tap looks again too (a tap on Auto does, by its wave step), and the picture of the tap before it is never planned."""
+        self.app.start(**self.OFF)
+        for picture in (self.none, self.none, tb.heart):
+            self.assertEqual(self.app.plan(picture(), nobody_looks=True)['need']['code'], 'bar_hidden')
+        plan = self.app.plan(self.old(70), nobody_looks=True)
+        self.assertEqual(plan['enemy_hp'], '70%')
+        self.clean(plan)
+        self.app.start(**self.OFF)   # without the field: one round for each plan, as before
+        self.assertIn('plan', self.app.plan(self.none()))
+
+    def test_the_looks_at_the_live_picture(self):
+        """The enemy is not clear on one live picture, or on four: the next one that surely shows him gets the GO, and nothing is left to ask."""
+        after = lambda: self.old(60, tb.other_board())   # noqa: E731
+        for (flags, reads), code, picture, times in zip(self.WAVES * 2, ('bar_hidden', 'picture_moves') * 2, (self.none, lambda: self.new(80)) * 2, (4, 1, 1, 4)):
+            with self.subTest(flags, reads=reads, code=code, times=times):
+                self.wave(flags, reads)
+                plan = self.alone(self.old)
+                for n in range(1, times + 1):
+                    self.unclear(self.live(plan, picture), n, code)
+                self.assertTrue(self.live(plan, self.old)['go'])
+                self.assertEqual(self.judged(plan['plan'], after())['wave'], 'same')
+                self.clean(self.alone(after))   # also the word about the icon counts, and the rules
+        self.wave(self.RULE, False)
+        self.assertTrue(self.app.confirm(self.app.plan(self.old())['plan'], self.none)['go'])   # without the field: he saw the path and tapped Go
+
+    def test_a_second_look_never_plays_on_another_enemy(self):
+        """Each live picture is compared with the planning picture, from zero. HIT: the new enemy has lost HP already, so no picture of him is `surely another`, and two pictures of him show one enemy."""
+        full, hit, rose = self.new, lambda: self.new(80), lambda: self.old(95)
+        for (flags, reads), lives in zip(self.WAVES * 3, ((self.none, full), (hit,) * tb.core.TRIES, (hit, full), (self.none, rose), (self.none, hit, self.none, hit, hit), (hit, hit, full))):
+            with self.subTest(flags, reads=reads, lives=len(lives)):
+                self.wave(flags, reads)
+                plan = self.alone(self.old)
+                self.clean(plan)
+                for n, live in enumerate(lives, 1):
+                    answer = self.live(plan, live)
+                    self.assertEqual((answer['go'], answer['refused']['code'], self.session.move, 'again' in answer), (False, 'wave_not_same', None, n < len(lives)), answer)
+                self.assertEqual(answer['rules_now']['open'], bool(flags))
+                sure = len(lives) < tb.core.TRIES
+                self.assertEqual((answer['refused']['phone'], answer['refused']['again']), (phone_texts.SAME_PLAN, 'look') if sure else (phone_texts.SAME_GO, 'fresh_frame'), answer)
+                for live in (lives[-1], self.old):   # and no later picture opens it
+                    self.assertEqual(self.live(plan, live)['refused']['code'], 'plan_gone' if sure else 'look_first')
+                plan = self.alone(lives[-1])   # nor does the next tap
+                self.assertIn(phone_texts.OTHER_ENEMY, plan['unread'], plan)
+                self.assertEqual(self.live(plan, lives[-1])['refused']['code'], 'look_first')
+
+    def test_after_the_last_live_picture_only_his_go_plays_the_path(self):
+        """Five live pictures, as in auto-wave. Then the plan is still open for his Go, and the looks count as ONE of its live frames: Go has the four others, as before."""
+        def late():
+            self.clock.forward(3.01)
+            return self.old()
+        for flags, reads in self.WAVES:
+            with self.subTest(flags, reads=reads):
+                self.wave(flags, reads)
+                plan = self.alone(self.old)
+                for n in range(1, tb.core.TRIES):
+                    self.unclear(self.live(plan, self.none), n)
+                last = self.live(plan, self.none)
+                self.assertEqual((last['go'], last['refused']['phone'], last['refused']['again'], last.get('again'), last['rules_now']['open']), (False, phone_texts.SAME_GO, 'fresh_frame', None, bool(flags)), last)
+                self.assertEqual(self.live(plan, self.old)['refused']['code'], 'look_first')   # also in a wave without a rule
+                for n in range(2, tb.core.TRIES):
+                    answer = self.app.confirm(plan['plan'], late)
+                    self.assertEqual((answer['refused']['code'], answer['refused']['phone'], answer['again']['try']), ('capture_too_old', phone_texts.LATER['too_old_go'], n), answer)
+                if flags:
+                    self.assertTrue(self.app.confirm(plan['plan'], self.old)['go'])
+                else:
+                    self.assertEqual(self.app.confirm(plan['plan'], late)['refused']['again'], 'new_plan')
+
+    def test_each_live_picture_has_its_own_three_seconds(self):
+        """The 3.0 s run from the ticket of the newest picture. A picture that was only too late is asked for again too; one from before its ticket is not: something is wrong with the capture."""
+        def late():
+            self.clock.forward(3.01)
+            return self.old()
+        self.wave({}, False)
+        plan = self.alone(self.old)
+        self.unclear(self.live(plan, self.none), 1)
+        self.clock.forward(5)
+        answer = self.live(plan, late)
+        self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['phone'], answer['refused']['again'], answer['again']['code'], answer['again']['try']), (False, 'capture_too_old', phone_texts.LATER['too_old_go'], 'fresh_frame', 'too_old', 2), answer)
+        answer = self.live(plan, self.old)
+        self.assertEqual((answer['go'], answer['age_ms']), (True, 0), answer)
+        self.app.result(plan['plan'], None, touch='not_sent')
+        plan = self.alone(self.old)
+        self.unclear(self.live(plan, self.none), 1)
+        old = tb.replay_client.taken(self.old(), self.clock.stamp())
+        self.clock.forward(0.9)
+        answer = self.live(plan, lambda: old)
+        self.assertEqual((answer['refused']['code'], answer.get('again')), ('capture_too_old', None), answer)
+        self.assertEqual(self.live(plan, self.old)['refused']['code'], 'look_first')
+
+    def test_what_comes_between_two_live_pictures(self):
+        """A wave step, the rules, another tap on Plan, a call that is refused, a ticket that is not the newest: the live picture after it gets no GO, also with the same enemy on it."""
+        acts = dict(same=lambda: self.app.post('session/wave', dict(step='same')), next=lambda: self.app.post('session/wave', dict(step='next')), rules=lambda: self.app.rules({'--total-combos': '6+'}),
+                    tap=lambda: self.app.plan(self.old(), nobody_looks=True), refused=lambda: self.app.post('result', dict(plan='0' * 16, touch='not_sent')))
+        for name, act in (*acts.items(), ('ticket', None)):
+            with self.subTest(name):
+                self.wave({}, False)
+                plan = self.alone(self.old)
+                self.unclear(self.live(plan, self.none), 1)
+                if act:
+                    act()
+                else:
+                    self.assertEqual(self.app.confirm(plan['plan'], self.old, nobody_looks=True, ticket='0' * 16)['refused']['code'], 'ticket')
+                self.assertEqual(self.live(plan, self.old)['refused']['code'], 'look_first' if name in ('refused', 'ticket') else 'plan_gone')
+                self.assertIsNone(self.session.move)
+
+    def test_a_look_without_a_sure_picture_is_a_sign(self):
+        """The rules about the enemy are to check, and his word about the icon is gone, as soon as no sure picture can come any more: another tap comes, his Go comes, or the last live pictures were only too late."""
+        def late():
+            self.clock.forward(3.01)
+            return self.old()
         self.wave(self.RULE, False)
         plan = self.alone(self.old)
-        refused = self.app.confirm(plan['plan'], self.none, nobody_looks=True)
-        self.assertEqual((refused['refused']['code'], refused['refused']['phone'], refused['refused']['again'], refused['rules_now']['open']), ('wave_not_same', phone_texts.SAME_GO, 'fresh_frame', True), refused)
-        self.assertEqual(self.app.confirm(plan['plan'], self.old, nobody_looks=True)['refused']['code'], 'look_first')   # the rules are open now
+        self.unclear(self.live(plan, self.none), 1)
+        self.assertTrue(self.alone(self.old)['rules_now']['open'])
+        self.wave(self.RULE, False)
+        plan = self.alone(self.old)
+        self.unclear(self.live(plan, self.none), 1)
         self.assertTrue(self.app.confirm(plan['plan'], self.old)['go'])
+        self.assertTrue(self.judged(plan['plan'], self.old(60, tb.other_board()))['rules_now']['open'])
+        for first in (self.none, late):
+            self.wave(self.RULE, False)
+            plan = self.alone(self.old)
+            for live in (first, *(late,) * (tb.core.TRIES - 1)):
+                answer = self.live(plan, live)
+            self.assertEqual((answer['refused']['code'], answer['refused']['phone'], answer.get('again'), answer['rules_now']['open']), ('capture_too_old', phone_texts.LATER['too_old_go'], None, first is self.none), answer)
+        self.wave({}, True)
+        plan = self.alone(self.old)
+        self.unclear(self.live(plan, self.none), 1)
+        self.assertTrue([line for line in self.alone(self.old)['warnings'] if 'enemy icon' in line])
 
     def test_another_enemy_on_the_planning_picture(self):
         """Also one whose bar is not full: a wave with a rule read `unsure` there and said nothing (p19, row 5). And with Enemy read ON, after `No rule`, nothing compared the enemy at all (row 6)."""

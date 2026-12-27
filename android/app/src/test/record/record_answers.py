@@ -11,7 +11,7 @@ Run it again after a change of bridge/PROTOCOL.md: the tests compare every reque
 The scenes of the rules of a wave (work order 153, issue #134): `rules` and `rules_open` are conversations of the app, `rules_more` has the other answers of `session/rules`. They need a service with the list
 of options (`features: options` in `health`). `rules` also writes ../resources/bridge/options.json, the whole answer of `GET /v1/options`.
 
-The scenes of the switch "no Go" (work order 172): `no_go`, `no_go_eye`, `no_go_new`. They need `infos` in the answer of a plan, and the session of an app that knows how long 2消 counts.
+The scenes of the switch "no Go" (work order 172): `no_go`, `no_go_eye`, `no_go_new`, `no_go_again`. They need `infos` in the answer of a plan, and the session of an app that knows how long 2消 counts.
 
 The scenes of 2消 for the battle or for one turn (work order 171): `twos_battle`, `twos_off`, `twos_turn`, `twos_rule`, `twos_end`, `twos_lost`, `twos_end_lost`, `twos_go_lost`, `twos_unseen`, `twos_other`. They need a service with `twos_stay` in `features`. Each of
 them also writes options_twos.json, the answer of `GET /v1/options?twos_stay`.
@@ -592,6 +592,40 @@ def no_go_new(t):
     t.say('session/stop')
 
 
+def no_go_again(t):
+    """One tap on Plan with the switch "no Go" looks again as auto does (TASK-REL5-B). A wave with a rule about the enemy, and the enemy is always the same one. (1) A tap whose pictures are clear. (2) On the planning
+    picture of the next tap his picture moves: three more, and the second one shows him surely. The first live picture has no HP bar, on the second one his picture moves, the third one gets the GO. (3) The live
+    pictures of the third tap have no HP bar: four wishes, and after the fifth one only his Go plays the path."""
+    use, texts = stay(t, enemy_read=False), fixtures.phone_texts
+    if not use:
+        return False
+    use(TOTAL)
+    clear, moves, bare = (lambda n: raw(filled(80 - 20 * n), other(n))), (lambda n: raw(filled(80 - 20 * n, art=200), other(n))), (lambda n: frame(other(n), bars=None))
+
+    def wish(answer, code, n):
+        said, again = answer['refused'], answer['again']
+        assert (said['code'], said['again'], said['phone'], again['code'], again['try'], again['of']) == ('wave_not_same', 'fresh_frame', texts.SAME_GO, code, n, 5) and not answer['rules_now']['open'], answer
+
+    for n in range(3):
+        plan = t.plan(clear(n) if n != 1 else moves(n), **ALONE)
+        if n == 1:
+            assert (plan['need']['code'], plan['need']['frames']) == ('picture_moves', 3), plan
+            plan = t.plan(moves(n), clear(n), moves(n), **ALONE)
+        assert (plan['warnings'], 'unread' in plan, plan['rules_now']['open']) == ([], False, False), plan
+        if n == 1:
+            wish(t.confirm(plan, bare(n), **ALONE), 'bar_hidden', 1)
+            wish(t.confirm(plan, moves(n), **ALONE), 'picture_moves', 2)
+        elif n == 2:
+            for k in range(1, 5):
+                wish(t.confirm(plan, bare(n), **ALONE), 'bar_hidden', k)
+            last = t.confirm(plan, bare(n), **ALONE)
+            assert (last['refused']['phone'], last['refused']['again'], last.get('again'), last['rules_now']['open']) == (texts.SAME_GO, 'fresh_frame', None, True), last
+        said = t.move(plan, clear(n), clear(n + 1), word=ALONE if n < 2 else None)
+        assert (said['wave'], said['sub_wave']) == ('same', 'same'), said
+        t.plan(frame=said['frame_ids'][-1])   # the path that comes by itself: he taps Stop, and then Plan
+    t.say('session/stop')
+
+
 def rejected(t):
     """A flag that the service does not know (400), and a session that another start has ended."""
     t.start(flags={'--dry': ''})
@@ -960,7 +994,7 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
               enemy_bar_ended=enemy_bar(80, 99, 'ended', 'unknown'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
               auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, enemy_off=enemy_off,
-              enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, clears=clears, no_go=no_go, no_go_eye=no_go_eye, no_go_new=no_go_new, rules=rules, rules_open=rules_open, rules_more=rules_more, twos_battle=twos_battle, twos_off=twos_off,
+              enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, clears=clears, no_go=no_go, no_go_eye=no_go_eye, no_go_new=no_go_new, no_go_again=no_go_again, rules=rules, rules_open=rules_open, rules_more=rules_more, twos_battle=twos_battle, twos_off=twos_off,
               twos_turn=twos_turn, twos_rule=twos_rule, twos_end=twos_end, twos_lost=twos_lost, twos_end_lost=twos_end_lost,
               twos_go_lost=twos_go_lost, twos_unseen=twos_unseen, twos_other=twos_other)
 SCENES |= dict(turned_battle=turned_battle, turned_turn=turned_turn, turned_both=turned_both)

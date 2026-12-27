@@ -358,8 +358,8 @@ class Bridge:
 
     def _not_seen_again(self, s):
         """Issue #138, L2: a live frame did not surely show the enemy of the plan (`wave_not_same`), and the service asked for another one (`held`). A plan or a wave step comes in its place: nobody has seen him
-        again, so this is the sign that the refusal alone was not (`_refused`)."""
-        if s.plan and s.plan['held'] in ('bar_hidden', 'picture_moves'):
+        again, so this is the sign that the refusal alone was not (`_refused`). For a move that nobody looks at (`unclear`) the end of the looks and a Go of the user are such an end too (`confirm`)."""
+        if s.plan and (s.plan['held'] in ('bar_hidden', 'picture_moves') or s.plan['unclear']):
             self._doubt(s, 'a live frame did not surely show the enemy of the plan, and the next one did not come')
 
     def _arrive(self, s, name, sent):
@@ -801,6 +801,8 @@ class Bridge:
         self.cells, self.unlooked = cells, self._nobody_looks(s, body)
         if self.unlooked and (cells or body.get('frame') is not None or body.get('exclude')):
             raise BadRequest('nobody_looks: only a plan on new pictures, without cells and without exclude')
+        if self.unlooked and len(frames) == 1:   # a new tap on Plan (the answer to a `need` has two frames or more): it has its own looks, as a tap on Auto after its wave step
+            s.looks, s.cut = 0, None
         self._device(body)
         known = body.get('frame')
         if known is None:
@@ -1429,7 +1431,7 @@ class Bridge:
         facts, frame = replay_session.plan_facts(text), shots[0].frame
         solve = facts['solve']
         s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=max(shot.stamp for shot in shots), received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, held=None, moves=len(call['path']) - 1, cells=self.cells,
-                      grid_left=1, grid_said='--overlay' in merged, unlooked=self.unlooked, looks=False)   # work order 166: under the green grid the plan stays open for one more live picture (`_grid_go`)
+                      grid_left=1, grid_said='--overlay' in merged, unlooked=self.unlooked, looks=False, live=False, unclear=False)   # work order 166: under the green grid the plan stays open for one more live picture (`_grid_go`)
         # Work order 127 round 2 (review 127, Medium 2): a plan that rests on a kind of board that no live wave has proven (first_live.HELD) says so, and auto-wave stops for this turn: the
         # confirm of an auto-wave session with a stop is refused (`auto_stopped`), so no GO goes out for it. In preview the user sees the path and taps Go himself.
         held = s.plan['first_live'] = first_live.kinds(call, self.solved or (), text)
@@ -1510,8 +1512,12 @@ class Bridge:
         if s.mode == 'auto-wave':
             self._rules_check(s)   # work order 154: no GO in auto-wave either (a sign without a stop: a request of another call that was not valid)
         self.unlooked = self._nobody_looks(s, body)
-        if self.unlooked and (not p['unlooked'] or p['looks'] or self._rules_open(s)):   # as `auto_stopped` above: the plan was not asked for such a move, or its answer needs the eye of the user
+        if self.unlooked and (not p['unlooked'] or p['looks'] or p['live'] and not held or self._rules_open(s)):   # as `auto_stopped` above: the plan was not asked for such a move, its answer needs the eye of the user, or the service has not asked for one more live frame
             raise Refusal('look_first', 'nobody looked at this path, and it needs the eye of the user before its move. No touch.', cells=[])
+        if self.unlooked:
+            p['live'] = True
+        else:
+            self._not_seen_again(s)   # his Go comes in the place of the live frame that the service asked for
         if ticket is None or not isinstance(body.get('ticket'), str) or not secrets.compare_digest(body['ticket'].encode(), ticket[0].encode()):
             raise Refusal('ticket', 'no open ticket for this frame: ask for a ticket, then capture', 'fresh_frame')
         age = body.get('captured_ms_ago')
@@ -1527,8 +1533,13 @@ class Bridge:
             return self._gate(s, p, ticket[1], self._decode(s, frames[0]))
         except Refusal as refusal:
             asked = s.mode == 'auto-wave' and bool(refusal.look)   # the service asks for another capture, and the app takes it by itself (`again` beside the refusal)
-            if refusal.again == 'fresh_frame' and p['tries'] < TRIES:
-                p['held'] = refusal.look if not self.unlooked or refusal.code == 'capture_too_old' else None   # (nothing is tried again by itself there: an unclear enemy is a sign for the rules at once)
+            if refusal.again == 'fresh_frame' and (p['tries'] < TRIES or self.unlooked):
+                p['held'] = refusal.look if p['tries'] < TRIES else None
+                if self.unlooked:   # the service looks again as in auto-wave, with the same limits. After the last look only his Go plays this path, and all the looks count as ONE of its live frames
+                    p['unclear'] = p['unclear'] or refusal.look in ('bar_hidden', 'picture_moves')
+                    if not p['held']:
+                        p['tries'] = 1
+                        self._not_seen_again(s)   # also when the last live frame was only too late
                 if refusal.code == 'capture_too_old' and not asked:   # review 137: `Capturing again.` is not true here. Preview: the plan waits for another Go. Auto-wave: it has stopped
                     refusal.why = Why('too_old_auto', refusal.text) if s.mode == 'auto-wave' else Why('too_old_go', refusal.text)
                 raise
@@ -1560,7 +1571,7 @@ class Bridge:
                 refusal.again = 'fresh_frame' if refusal.look else refusal.again
                 if self.unlooked and refusal.code == 'wave_not_same':   # its words for a user who taps the keys himself
                     refusal.why = Why(refusal.code, refusal.text)
-                    refusal.why.words = phone_texts.SAME_GO if refusal.look and p['tries'] < TRIES else phone_texts.SAME_PLAN
+                    refusal.why.words = phone_texts.SAME_GO if refusal.look else phone_texts.SAME_PLAN
                 raise
             began = self._stage('rules', began)
         # Same pixels, same verdict: a frame with a label has a time stamp, and `_arrive` has seen that this one is newer.

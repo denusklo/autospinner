@@ -6,6 +6,7 @@ import dev.autospinner.client.net.ByHand
 import dev.autospinner.client.net.Request
 import dev.autospinner.client.net.Row
 import dev.autospinner.client.net.Settings
+import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.net.recorded
 import dev.autospinner.client.ui.Bar
 import dev.autospinner.client.ui.Form
@@ -22,8 +23,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Work order 172, issue #166, the switch "no Go": NOTHING PLAYS WITHOUT A TAP ON PLAN, AND ONE TAP IS ONE MOVE AT MOST. Through the real client, the real state machine and the real bar. The conversations `no_go` and
- * `no_go_eye` are recorded with the real service (../../../../../../record/record_answers.py); [AnyOrder] gives their answers in each order that a test needs. `NoGoPaneTest` has the whole app, with its windows, its
+ * Work order 172, issue #166, the switch "no Go": NOTHING PLAYS WITHOUT A TAP ON PLAN, AND ONE TAP IS ONE MOVE AT MOST. Through the real client, the real state machine and the real bar. The conversations `no_go`,
+ * `no_go_eye`, `no_go_new` and `no_go_again` are recorded with the real service (../../../../../../record/record_answers.py); [AnyOrder] gives their answers in each order that a test needs. `NoGoPaneTest` has the whole app, with its windows, its
  * fingers and the half second of its keys.
  * The rig checks in EACH test: a move in preview is the word of one tap on Go, or on Plan with the switch on, and no tap has a second move.
  */
@@ -398,6 +399,197 @@ class NoGoTest {
         val turn = listOf("0 PLANNING", "0 CHECKING", "0 MOVING")
         assertEquals(alive.keys.associateWith { it in turn || it.endsWith("IDLE") }, alive)
         assertTrue("$alive", alive.keys.containsAll(turn + listOf("1 WATCHING", "1 PLANNING", "1 READY", "1 CHECKING", "1 MOVING", "2 WATCHING", "2 PLANNING", "2 READY", "2 STEPPING")))
+    }
+
+    // ---- another picture before the path waits for Go: as in auto, with the same limits
+
+    private val looks = recorded("no_go_again")
+    private val looking = "Something is in front of an enemy HP bar. Looking again."
+
+    /**
+     * The refusal of live picture number [n] of a tap on Plan at rest, as the real service sends it, with its wish for another picture: the reason [look], and the count [tries]. [look] null: without a wish, as after the
+     * last one. [open]: the rules are to check now. The wave is the plain one of [AnyOrder].
+     */
+    private fun unclear(n: Int, look: String? = "bar_hidden", code: String = "wave_not_same", hint: String = "fresh_frame", tries: String = "\"try\": $n, \"of\": 5", open: Boolean = false): String {
+        val real = looks.first { it.call == "confirm" && "\"refused\"" in it.answer && ("\"try\": 1, \"of\": 5" in it.answer || (look == null && "\"again\": {" !in it.answer)) && ("\"again\": {" in it.answer) == (look != null) }
+        return real.answer.replace(Regex("\"rules_now\": \\{.*?\"ends\": [^}]*}"), if (open) AnyOrder.PLAIN.replace("\"open\": false", "\"open\": true") else AnyOrder.PLAIN)
+            .replace("\"code\": \"bar_hidden\"", "\"code\": \"$look\"").replace("\"code\": \"wave_not_same\"", "\"code\": \"$code\"").replace("\"try\": 1, \"of\": 5", tries).replace("\"again\": \"fresh_frame\"", "\"again\": \"$hint\"")
+    }
+
+    private fun Rig.confirms() = service.seen.filter { it.call == "confirm" }
+
+    @Test
+    fun `a live picture that is not clear - a new ticket and a new picture as in auto, and the one move comes after the GO for the newest one`() {
+        for (times in 1..4) {
+            lateinit var here: Rig
+            val at = Collections.synchronizedList(ArrayList<Pair<String, Long>>()) // each call, and when it came
+            val shown = ArrayList<Pair<String?, Int>>() // each view of CHECKING: the words of the service, and the moves so far
+            val reasons = listOf("bar_hidden", "picture_moves", "too_old", "bar_hidden")
+            val rig = play(switch(true), AnyOrder(confirm = { n, a -> if (n > times) a else unclear(n, reasons[n - 1]) }, comes = { call, _ -> false.also { at += call to here.clock.now() } }), start, press("Plan"), { v ->
+                assertEquals("the next path waits, and nothing is left to ask", listOf(Phase.READY, null, null), listOf(v.phase, v.code, v.go.why))
+                Tap.End
+            }) {
+                here = this
+                onView = { v -> if (v.phase == Phase.CHECKING) shown += v.said to plays.size }
+            }
+            assertEquals(1, rig.plays.size)
+            assertEquals("the bar says why the app looks again, and nothing is played before the GO", listOf<Pair<String?, Int>>(null to 0) + List(times) { looking to 0 }, shown)
+            assertEquals("the PC hears each time that nobody looks", List<Any?>(times + 1) { true }, rig.confirms().map { it.fields[WORD] })
+            assertEquals("each one is a new picture", times + 1, rig.confirms().map { it.frames.single().toList() }.toSet().size)
+            assertEquals("and has a ticket of its own", List(times + 1) { listOf("ticket", "confirm") }.flatten(), rig.service.calls.dropWhile { it != "ticket" }.takeWhile { it != "result" })
+            val (tickets, confirms) = listOf("ticket", "confirm").map { call -> at.filter { it.first == call }.map { it.second } }
+            assertEquals("the app waits the time that the service names", List(times) { 400L }, (1..times).map { tickets[it] - confirms[it - 1] })
+        }
+    }
+
+    @Test
+    fun `a wish for another live picture is followed only inside the bounds of auto - else the path waits or the app rests, and nothing is played by itself`() {
+        val cases = mapOf(
+            "a reason that this app does not know" to unclear(1, "glow_moves"), "the reason of a result, not of a confirm" to unclear(1, "board_moves"), "the reason of the green grid" to unclear(1, "grid_hidden"),
+            "the count of the service is not the count of the app" to unclear(2), "this was the last try" to unclear(1, tries = "\"try\": 1, \"of\": 1"), "more tries than a plan can have" to unclear(1, tries = "\"try\": 1, \"of\": 6"),
+            "no wish" to unclear(1, null),
+        )
+        for ((what, refusal) in cases) {
+            val rig = play(switch(true), AnyOrder(confirm = { n, a -> if (n == 1) refusal else a }), start, press("Plan"), { v ->
+                assertEquals(what, listOf(Phase.READY, "wave_not_same", WhyGo.REFUSED, null), listOf(v.phase, v.code, v.go.why, key(v, "Plan")))
+                press("Go")(v)
+            }, { Tap.End })
+            assertEquals(what, listOf(1, listOf<Any?>(true, null)), listOf(rig.plays.size, rig.confirms().map { it.fields[WORD] }))
+        }
+        for (hint in listOf("look", "new_plan")) {
+            val rig = play(switch(true), AnyOrder(confirm = { _, _ -> unclear(1, hint = hint) }), start, press("Plan"), { v ->
+                assertEquals(hint, listOf(Phase.IDLE, "wave_not_same"), listOf(v.phase, v.code))
+                Tap.End
+            })
+            assertEquals(hint, listOf(0, 1), listOf(rig.plays.size, rig.confirms().size))
+        }
+        // the app counts its own live pictures: a service that says "1 of 5" again and again gets no second try for the same count
+        val same = play(switch(true), AnyOrder(confirm = { _, _ -> unclear(1) }), start, press("Plan"), { Tap.End })
+        assertEquals(listOf(0, 2), listOf(same.plays.size, same.confirms().size))
+        // in front of a path he looked: Go, and Plan there, wait for another tap as before, whatever stands beside the refusal
+        for (label in listOf("Go", "Plan")) {
+            val rig = play(switch(true), AnyOrder(confirm = { n, a -> if (n == 2) unclear(1) else a }), start, press("Plan"), press(label), { v ->
+                assertEquals(label, listOf(Phase.READY, "wave_not_same", null), listOf(v.phase, v.code, v.go.why))
+                Tap.End
+            })
+            assertEquals(label, listOf(1, listOf<Any?>(true, null)), listOf(rig.plays.size, rig.confirms().map { it.fields[WORD] }))
+        }
+    }
+
+    @Test
+    fun `after the fifth live picture - nothing is played, Plan is dead in front of the path, and only Go plays it`() {
+        for (open in listOf(false, true)) {
+            lateinit var here: Rig
+            val rig = play(switch(true), AnyOrder(confirm = { n, a -> if (n < 5) unclear(n) else if (n == 5) unclear(5, null, open = open) else a }), start, press("Plan"), { v ->
+                assertEquals(listOf(Phase.READY, "wave_not_same", if (open) WhyGo.STRATEGY else WhyGo.REFUSED, 0), listOf(v.phase, v.code, v.go.why, here.plays.size))
+                val words = "Is it still the same enemy? The same one: tap Go. A new one: tap Next wave. 6 combos, first 5"
+                assertEquals("no Go | W1 \u00B7 " + if (open) "strategy? plain | Check the strategy before Go. $words" else "plain | Look, then tap Go. $words", bar(v).status)
+                assertNull(key(v, "Plan"))
+                assertFalse("and its tap counts for nothing", here.turns.tap(Tap.Go(v.plan!!.id, byPlan = true)) || here.turns.tap(Tap.Plan))
+                press("Go")(v)
+            }, { Tap.End }) { here = this }
+            assertEquals(listOf(1, List<Any?>(5) { true } + null, setOf<Any?>("plan-1")), listOf(rig.plays.size, rig.confirms().map { it.fields[WORD] }, rig.confirms().map { it.fields["plan"] }.toSet()))
+        }
+    }
+
+    @Test
+    fun `between two live pictures - a finger on the game, a Stop and a Fold end the turn and nothing is played, and Next wave and Strategy are dead`() {
+        for (what in listOf("finger", "Stop", "Fold")) for (at in listOf("the wait", "ticket", "confirm")) {
+            val name = "$what in $at"
+            lateinit var here: Rig
+            var waits = 0
+            var counts = true
+            fun comes() {
+                if (what == "finger") hands.incrementAndGet() else counts = here.turns.tap(if (what == "Stop") Tap.Stop else Tap.Fold)
+            }
+            val rig = play(switch(true), AnyOrder(confirm = { n, a -> if (n == 1) unclear(1) else a }, comes = { call, n -> false.also { if (call == at && n == 2) comes() } }), start, press("Plan"), { v ->
+                val words = if (what == "finger") "You touched the game: nothing was played. Tap Plan again." else "Stopped [stopped]"
+                assertEquals(name, listOf(Phase.IDLE, 0, "no Go | W1 \u00B7 plain | $words"), listOf(v.phase, here.plays.size, bar(v).status))
+                assertEquals("$name: no second picture goes to the PC", if (at == "the wait") 1 else 2, here.service.calls.count { it == "ticket" })
+                press("Plan")(v)
+            }, { Tap.End }) {
+                here = this
+                onView = { v ->
+                    if (v.phase == Phase.CHECKING && v.said != null && waits++ == 0) {
+                        for (dead in listOf(Tap.Wave(WaveStep(next = true)), Tap.Rules, Tap.Plan, Tap.Auto, Tap.Go(v.plan?.id ?: "plan-1"))) assertFalse("${dead.button}", turns.tap(dead))
+                        for (label in listOf("Next wave", "Strategy", "Plan", "Go", "Auto")) assertNull(label, key(v, label))
+                        if (at == "the wait") comes()
+                    }
+                }
+            }
+            assertTrue("$name: the tap counts", counts)
+            assertEquals("$name: one move, for the tap after it", listOf(1, 1), listOf(rig.plays.size, waits))
+            if (what == "finger" && at != "the wait") assertEquals("$name: the PC hears it", "not_sent", rig.told().first())
+        }
+    }
+
+    @Test
+    fun `each live picture has its own three seconds - and a slow one, a late GO, a lost answer and a picture that cannot be taken end the turn without a touch`() {
+        // each picture takes 2.5 s: more than 3 s since the first ticket, and less since the ticket of the newest one
+        val long = play(switch(true), AnyOrder(confirm = { n, a -> if (n == 1) unclear(1) else a }), start, press("Plan"), { Tap.End }) {
+            val good = picture
+            picture = { i -> good(i).also { clock.pass(2_370) } }
+        }
+        assertEquals(listOf(1, 2), listOf(long.plays.size, long.confirms().size))
+        class Case(val code: String, val confirms: Int, val told: List<String>, val comes: (String, Int) -> Boolean = { _, _ -> false }, val set: Rig.() -> Unit = {})
+        val cases = listOf(
+            Case("too_late", 1, emptyList()) {
+                val good = picture
+                picture = { i -> good(i).also { if (i == 3) clock.pass(3_000) } } // 1: the plan, 2: the first live picture
+            },
+            Case("too_late", 2, listOf("not_sent")) { onView = { v -> if (v.phase == Phase.MOVING) clock.pass(3_000) } },
+            Case("no_connection", 2, listOf("not_sent"), { call, n -> call == "confirm" && n == 2 }),
+            Case("no_capture", 1, emptyList()) {
+                val good = picture
+                picture = { i -> if (i == 3) throw java.io.IOException("the helper is gone") else good(i) }
+            },
+        )
+        for ((i, case) in cases.withIndex()) {
+            val rig = play(switch(true), AnyOrder(confirm = { n, a -> if (n == 1) unclear(1) else a }, comes = case.comes), start, press("Plan"), { v ->
+                assertEquals("$i", listOf(Phase.IDLE, case.code), listOf(v.phase, v.code))
+                Tap.End
+            }) { case.set(this) }
+            assertEquals("$i ${case.code}", listOf(0, case.confirms, case.told), listOf(rig.plays.size, rig.confirms().size, rig.told()))
+        }
+    }
+
+    @Test
+    fun `no rule still counts after a second look that sees the enemy - and it is gone when no live picture saw him, also when the last one was only too late`() {
+        val icon = "the enemy icon reads `unknown` and the flags of this wave do not cover it: read the enemy text and set the flags"
+        fun ends(confirm: (Int, String) -> String): View {
+            lateinit var end: View
+            play(switch(true), AnyOrder(plan = { n, a -> if (n == 1) a.warn(icon) else a }, confirm = confirm), { Tap.Start(Settings()) }, press("Plan"), press("Enemy read"), press("No rule"), press("Plan"), { v -> Tap.End.also { end = v } })
+            return end
+        }
+        fun seen(v: View) = listOf(v.phase, v.code, v.word, v.dropped)
+        assertEquals(listOf(Phase.READY, null, true, false), seen(ends { n, a -> if (n == 1) unclear(1) else a }))
+        assertEquals(listOf(Phase.READY, "capture_too_old", false, true), seen(ends { n, _ -> if (n == 1) unclear(1) else unclear(2, null, code = "capture_too_old") }))
+        assertEquals(listOf(Phase.READY, "capture_too_old", true, false), seen(ends { n, _ -> if (n == 1) unclear(1, "too_old", code = "capture_too_old") else unclear(2, null, code = "capture_too_old") }))
+    }
+
+    @Test
+    fun `the real service - a tap on Plan looks again at the plan and at the live picture, and after the fifth live picture only Go plays the path`() {
+        lateinit var here: Rig
+        val shown = ArrayList<String>() // why the app looks again
+        val moved = "The enemy picture moves. Looking again."
+        fun waits(moves: Int) = { v: View ->
+            assertEquals("the path that comes by itself", listOf(Phase.READY, null, moves), listOf(v.phase, v.go.why, here.plays.size))
+            press("Stop")(v)
+        }
+        val mark = { v: View -> Tap.Mark("--total-combos", "5+").also { assertTrue(v.panel!!.takes(it.id, it.value)) } }
+        val rig = play(switch(true), Rig.follow(looks, errors), start, press("Strategy"), mark, press("Use"), press("Plan"), waits(1), press("Plan"), waits(2), press("Plan"), { v ->
+            assertEquals(listOf(Phase.READY, "wave_not_same", WhyGo.STRATEGY, null, 2), listOf(v.phase, v.code, v.go.why, key(v, "Plan"), here.plays.size))
+            assertTrue(bar(v).status, "Is it still the same enemy? The same one: tap Go." in bar(v).status)
+            press("Go")(v)
+        }, { v ->
+            assertEquals("nobody has seen the enemy surely, so the strategy stays to check", listOf(Phase.READY, WhyGo.STRATEGY, 3), listOf(v.phase, v.go.why, here.plays.size))
+            Tap.End
+        }) {
+            here = this
+            onView = { v -> if (v.phase == Phase.PLANNING || v.phase == Phase.CHECKING) v.said?.let { shown += it } }
+        }
+        assertEquals(listOf(3, looks.map { it.call }), listOf(rig.plays.size, rig.service.calls))
+        assertEquals(listOf(moved, looking, moved) + List(4) { looking }, shown)
     }
 
     // ---- the switch

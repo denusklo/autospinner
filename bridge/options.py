@@ -602,13 +602,14 @@ def page():
         f'- With the wider searches of the PC in the place of `--beam` and `--max-path` it is {made["search"]}. The path is then not always the same one.',
         f'- The largest gap is `--use-team-ignores`: {times["--use-team-ignores"]} commands. {times["--defender"]} of them also name the enemy of the arena.', '',
         '## The panel, as the app draws it', '', '```', *(''.join((title.ljust(wide[0]), part.ljust(wide[1]), ' | '.join(labels))).rstrip() for title, part, labels in lines), '```', '',
-        'Each row has one value or none. In the five rows with the colours each colour is its own switch. A colour stands in one of the rows `Never clear` and `Not in 1st batch`, not in both. `1st only` in the row '
+        'Each row has one value or none. In the seven rows with the colours each colour is its own switch. A colour stands in one of the rows `Never clear` and `Not in 1st batch`, not in both. `1st only` in the row '
         '`Clears in twos` says in which batch the marked colours count, `1 turn` says how long 2\u6d88 counts (the two can go together), and `most` in the row `Clear a colour` makes a wish of the rule. None of these '
         'keys goes without a colour. A mark counts only after the key Use.', '',
-        'The row `First runes turn` has a number and no keyboard. A tap on the number marks the row, or takes the mark away. `\u2212` and `+` change the number and mark the row. The number stays there when the row '
-        'has no mark, and then it counts nothing.', '',
+        'The rows `First runes turn`, `Runes, 1st batch` and `Combos, at most` have a number and no keyboard. A tap on the number marks the row, or takes the mark away. `\u2212` and `+` change the number and mark the row. '
+        'The number stays there when the row has no mark, and then it counts nothing.', '',
         'The row `Shape alone` has three groups of keys: the shape, the number and the rune type. Mark the shape first: the other keys are grey before that. The number begins with 1. The rune type can stay without a mark: '
-        'then each type counts, and Heart comes last. A second tap on the shape takes the whole row away.', '',
+        'then each type counts, and Heart comes last. A second tap on the shape takes the whole row away. The row `Many runes of one colour` has two such groups: the colour first, and the number begins with 6.', '',
+        'The last five rows are for the shields that count runes, groups or combos (work order 179). They go together with each other and with nearly every other row. `Equal groups` needs two colours or more.', '',
         'The signs: ' + ', '.join(f'{sign} {word.capitalize()}' for (_, sign), word in zip(COLOURS, _NAMES)) + '.', '',
         '## Every option', '',
         'The last column says how many of the recorded commands have the option. A `-` is a setting that the tools have in no command.', '',

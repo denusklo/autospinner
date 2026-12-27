@@ -36,11 +36,13 @@ Equal groups, 1st batch                 水 | 火 | 木 | 光 | 暗 | 心
 Combos, at most                         − | 4 | +
 ```
 
-Each row has one value or none. In the five rows with the colours each colour is its own switch. A colour stands in one of the rows `Never clear` and `Not in 1st batch`, not in both. `1st only` in the row `Clears in twos` says in which batch the marked colours count, `1 turn` says how long 2消 counts (the two can go together), and `most` in the row `Clear a colour` makes a wish of the rule. None of these keys goes without a colour. A mark counts only after the key Use.
+Each row has one value or none. In the seven rows with the colours each colour is its own switch. A colour stands in one of the rows `Never clear` and `Not in 1st batch`, not in both. `1st only` in the row `Clears in twos` says in which batch the marked colours count, `1 turn` says how long 2消 counts (the two can go together), and `most` in the row `Clear a colour` makes a wish of the rule. None of these keys goes without a colour. A mark counts only after the key Use.
 
-The row `First runes turn` has a number and no keyboard. A tap on the number marks the row, or takes the mark away. `−` and `+` change the number and mark the row. The number stays there when the row has no mark, and then it counts nothing.
+The rows `First runes turn`, `Runes, 1st batch` and `Combos, at most` have a number and no keyboard. A tap on the number marks the row, or takes the mark away. `−` and `+` change the number and mark the row. The number stays there when the row has no mark, and then it counts nothing.
 
-The row `Shape alone` has three groups of keys: the shape, the number and the rune type. Mark the shape first: the other keys are grey before that. The number begins with 1. The rune type can stay without a mark: then each type counts, and Heart comes last. A second tap on the shape takes the whole row away.
+The row `Shape alone` has three groups of keys: the shape, the number and the rune type. Mark the shape first: the other keys are grey before that. The number begins with 1. The rune type can stay without a mark: then each type counts, and Heart comes last. A second tap on the shape takes the whole row away. The row `Many runes of one colour` has two such groups: the colour first, and the number begins with 6.
+
+The last five rows are for the shields that count runes, groups or combos (work order 179). They go together with each other and with nearly every other row. `Equal groups` needs two colours or more.
 
 The signs: 水 Water, 火 Fire, 木 Wood, 光 Light, 暗 Dark, 心 Heart.
 

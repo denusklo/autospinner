@@ -784,7 +784,7 @@ class Page(unittest.TestCase):
         self.assertEqual(made, dict(all=715, typed=521, read=551, search=597))   # (17 fewer than before work order 168: 15 commands with --max-moves=32 and 2 with --first-combos=3+; 4 more with the row for enhanced runes, work order 179)
         text = options.PAGE.read_text(encoding='utf-8')
         self.assertIn('The app can make 521 of them as they were typed. It can make 551 when the PC reads the arena', text)
-        self.assertIn(f'in 15 lines of keys. The panel scrolls and has room for {LONG[0]["MOST_LINES"]} lines.', text)
+        self.assertIn(f'in 22 lines of keys. The panel scrolls and has room for {LONG[0]["MOST_LINES"]} lines.', text)
 
     def test_nothing_private_in_the_kept_options(self):
         """The file is in a public repository: the options only, no folder, no name of a move, no path."""

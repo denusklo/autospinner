@@ -725,7 +725,7 @@ def _run(folder, name, flags):
                 raise turn.Stop('turned_with_outline: runes that turn on a board with an outline that the team ignores: the outline must be the ONLY special thing; play this turn by hand')
             unturned = turned_runes.still(frame, [*owner, *enhanced, *dead, *frozen, *shielded, *route_marked['exempt'], *shocked, *sticky, *info], kept_colours(options) if only_first else '')
             options = options + turned_runes.flag(unturned)
-        options = shield_counts.bright(options, frame, [*owner, *enhanced, *dead, *frozen, *shielded, *route_marked['exempt'], *shocked, *sticky, *info])   # work order 179: the enhanced runes, for a wave that asks for them
+        options = shield_counts.bright(options, frame, [*owner, *frozen, *shielded, *route_marked['exempt'], *shocked, *sticky, *info], enhanced)   # work order 179: the enhanced runes, for a wave that asks for them
         grid_lines, floor, keep = [], None, kept_colours(options)
         if only_first:   # work order 164: a later batch clears nothing
             options, floor, grid_lines = first_batch_options(shield_counts.first_batch(prefer_first_batch(keep_first_batch(options))))   # (work order 179: the demands of a shield count in the first batch too)

@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ import plan_replay
 import replay_session
 import shield_counts
 import spin_one
+import special_cells
 import turn
 import turned_runes
 
@@ -98,6 +100,15 @@ class Count(unittest.TestCase):
         self.assertIn('enhanced runes in the first batch: Wood 0, Heart ', self.refused(text.replace('ENHANCED_CELLS=0,0:Wood 1,0:Heart 2,1:Wood', 'ENHANCED_CELLS=1,0:Heart 5,0:Fire'), *options))
         self.assertIn('enhanced runes in the first batch: Wood 0, Heart 0', self.refused(re.sub(r'(?m)^\[TOS\] ENHANCED_CELLS=.*\n', '', text), *options))
         self.assertIn('Water 0', self.refused(text, '--first-wave-have-enhanced=w'))
+        # the tools named one Wood and one Heart rune, and the solver also knows a second Wood: that one is no enhanced rune then
+        self.assertIsNone(shield_counts.counted([options[0], BRIGHT, '--enhanced-only'], text))
+        only = self.refused(text, options[0], '--enhanced-cell=5,0', '--enhanced-only')
+        self.assertIn('enhanced runes in the first batch: Wood 0, Heart 0', only)
+
+    def test_only_the_cells_that_the_tools_name_are_enhanced(self):
+        text = solved('ghddgf/hdgdwg/ghglhh/wwhlhl/lhdggh', '--first-wave-have-enhanced=g', '--enhanced-cell=2,1', '--enhanced-only')
+        self.assertIn('[TOS] ENHANCED_CELLS=2,1:Wood (', text)
+        self.assertIsNone(shield_counts.counted(['--first-wave-have-enhanced=g', '--enhanced-cell=2,1', '--enhanced-only'], text))
 
     def test_a_plan_that_was_asked_for_something_else(self):
         self.assertEqual(self.refused(self.logs['--most-combos=3']), 'the solver was asked for --most-combos, and the wave is not')
@@ -122,22 +133,25 @@ class Count(unittest.TestCase):
 
 class Bright(unittest.TestCase):
     """The enhanced runes that the tools read on the planning picture go to the solver, only for a wave that asks for them."""
-    def given(self, options, seen, special=()):
+    def given(self, options, seen, special=(), marked=(), badges=()):
         looked = []
 
         def letters(frame, cells):
             looked.extend(cells)
             return {cell: dict(letter='g', name='Wood') for cell in seen if cell in cells}
-        with patch.object(turn, 'enhanced_letters', letters):
-            return shield_counts.bright(options, 'a picture', special), looked
+        with patch.object(turn, 'enhanced_letters', letters), patch.object(special_cells, 'badges_of', lambda frame: SimpleNamespace(accepted={cell: 'g' for cell in badges})):
+            return shield_counts.bright(options, 'a picture', special, marked), looked
 
     def test_only_with_the_demand(self):
         self.assertEqual(self.given(['--first-combos=5+'], [(1, 1)]), (['--first-combos=5+'], []))
         out, looked = self.given(['--first-wave-have-enhanced=g'], [(4, 1), (1, 1), (0, 3)], special=[(1, 1)])
-        self.assertEqual(out, ['--first-wave-have-enhanced=g', '--enhanced-cell=4,1+0,3'])   # not the cell with a mark of its own
+        self.assertEqual(out, ['--first-wave-have-enhanced=g', '--enhanced-only', '--enhanced-cell=4,1+0,3'])   # not the cell with a mark of its own
         self.assertEqual((len(looked), (1, 1) in looked), (29, False))
-        self.assertEqual(self.given(['--first-wave-have-enhanced=g', '--enhanced-cell=4,1'], [(4, 1), (0, 3)])[0], ['--first-wave-have-enhanced=g', '--enhanced-cell=4,1+0,3'])   # each cell one time
-        self.assertEqual(self.given(['--first-wave-have-enhanced=g'], [])[0], ['--first-wave-have-enhanced=g'])
+        self.assertEqual(self.given(['--first-wave-have-enhanced=g', '--enhanced-cell=4,1'], [(4, 1), (0, 3)])[0], ['--first-wave-have-enhanced=g', '--enhanced-only', '--enhanced-cell=4,1+0,3'])   # each cell one time
+        self.assertEqual(self.given(['--first-wave-have-enhanced=g'], [], marked={(2, 2): 'd'}, badges=[(5, 4), (1, 1)], special=[(1, 1)])[0], ['--first-wave-have-enhanced=g', '--enhanced-only', '--enhanced-cell=2,2+5,4'])
+        self.assertEqual(self.given(['--first-wave-have-enhanced=g'], [])[0], ['--first-wave-have-enhanced=g', '--enhanced-only'])   # the reader names none: then none is one, whatever the solver sees
+        marks = turn.merge_mark_cells(['--first-wave-have-enhanced=g', '--enhanced-cell=2,2+5,4'], {(2, 2): 'd', (0, 1): 'f'})   # what spin_one passes at the end: each cell one time
+        self.assertEqual(marks, ['--first-wave-have-enhanced=g', '--enhanced-cell=2,2+5,4+0,1', '--mark-cells=0,1:f+2,2:d'])
 
     def test_spin_one_asks_it_before_the_solver(self):
         source = (HERE / 'spin_one.py').read_text(encoding='utf-8')

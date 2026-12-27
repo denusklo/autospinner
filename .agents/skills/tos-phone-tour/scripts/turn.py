@@ -1816,11 +1816,12 @@ def merge_mark_cells(flags, marks):
         out.append(f)
     out = out if merged else out + ['--mark-cells=' + extra]
     if plain and any(f.startswith('--first-wave-have-enhanced=') for f in flags):
-        cells = '+'.join(f'{x},{y}' for (x, y) in sorted(plain))
         typed = [i for i, f in enumerate(out) if f.startswith('--enhanced-cell=')]
-        if typed:
+        named = out[typed[0]].partition('=')[2].split('+') if typed else []
+        cells = '+'.join(cell for cell in (f'{x},{y}' for (x, y) in sorted(plain)) if cell not in named)   # work order 179: each cell one time (the solver takes 30 at most)
+        if typed and cells:
             out[typed[0]] += '+' + cells
-        else:
+        elif cells:
             out.append('--enhanced-cell=' + cells)
     return out
 

@@ -10,7 +10,7 @@
   counted(options, text)     the second look at the finished plan, by code that is not the search (plan_replay): a plan that does not meet one of them, or that says another number, is a Stop before any touch
   first_batch(options)       the options of a wave in which only the first batch clears
   bright(options, frame)     the enhanced runes of the planning picture for --first-wave-have-enhanced. The reader of the solver has no look for an enhanced Wood rune, and it stops at an enhanced Dark one. The reader
-                             of the tools knows both (the one that accepts such a rune in each plan: turn.enhanced_letters)
+                             of the tools knows both (the one that accepts such a rune in each plan: turn.enhanced_letters), so it alone says it: `--enhanced-only`
   after_move(text, frame)    after the move: which of the demands the plan met, with its numbers, and if the board that the game shows is the one of the plan. The line of actions.log that decides if a live move
                              proves such a rule (bridge/first_live.py)
 """
@@ -35,23 +35,28 @@ def first_batch(options):
     return [o + FIRST if o.partition('=')[0] in ('--type-runes', '--most-combos') and not o.endswith(FIRST) else o for o in options]
 
 
-def bright(options, frame, special=()):
-    """OPTIONS with the enhanced runes of FRAME as `--enhanced-cell`, for a wave that asks for them; else OPTIONS as they are. SPECIAL: the cells with a mark of their own (frozen, shielded, set by the owner, ...), and
-    the enhanced ones that the caller passes himself."""
+def bright(options, frame, special=(), marked=()):
+    """OPTIONS with the enhanced runes of FRAME as `--enhanced-cell`, for a wave that asks for them; else OPTIONS as they are. They are the cells that the user typed, those that the caller has confirmed (MARKED), those
+    that the reader of the tools names, and the enhanced race runes (the eye badge). No other rune is one for the solver. SPECIAL: the cells with a mark of their own (frozen, shielded, set by the owner, ...): never."""
     if '--first-wave-have-enhanced' not in asked(options):
         return options
-    typed = [cell for o in options if o.startswith('--enhanced-cell=') for cell in o.partition('=')[2].split('+')]
-    seen = turn.enhanced_letters(frame, [(x, y) for y in range(5) for x in range(6) if (x, y) not in set(map(tuple, special)) and f'{x},{y}' not in typed])
-    cells = typed + [f'{x},{y}' for x, y in sorted(seen, key=lambda c: (c[1], c[0]))]
-    return [o for o in options if not o.startswith('--enhanced-cell=')] + (['--enhanced-cell=' + '+'.join(cells)] if cells else [])
+    import special_cells
+    special, cells = set(map(tuple, special)), {tuple(map(int, cell.split(','))) for o in options if o.startswith('--enhanced-cell=') for cell in o.partition('=')[2].split('+')} | set(map(tuple, marked))
+    rest = [(x, y) for y in range(5) for x in range(6) if (x, y) not in special | cells]
+    cells |= set(turn.enhanced_letters(frame, rest)) | {tuple(cell) for cell in special_cells.badges_of(frame).accepted if tuple(cell) in rest}
+    named = '+'.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))
+    return [o for o in options if not o.startswith('--enhanced-cell=')] + ['--enhanced-only'] + (['--enhanced-cell=' + named] if named else [])
 
 
-def _enhanced(text):
-    """The cells of the enhanced runes when the finger lifts, or None: the plan log TEXT does not name them. They are those of its line ENHANCED_CELLS, carried along its path: a mark moves with its rune."""
+def _enhanced(text, options=()):
+    """The cells of the enhanced runes when the finger lifts, or None: the plan log TEXT does not name them. They are those of its line ENHANCED_CELLS, carried along its path: a mark moves with its rune. With
+    `--enhanced-only` in OPTIONS (`bright`): only those that the tools named."""
     said, path = re.search(r'^\[TOS\] ENHANCED_CELLS=((?:\d,\d:\w+ ?)+)', text, re.M), re.search(r'^\[TOS\] PATH=(.*)$', text, re.M)
     if said is None or path is None:
         return None
     here = {tuple(map(int, cell.partition(':')[0].split(','))) for cell in said[1].split()}
+    if '--enhanced-only' in options:
+        here &= {tuple(map(int, cell.split(','))) for o in options if o.startswith('--enhanced-cell=') for cell in o.partition('=')[2].split('+')}
     board = {(x, y): (x, y) in here for y in range(5) for x in range(6)}
     return {cell for cell, mark in plan_replay.moved(board, [tuple(map(int, cell.split(','))) for cell in path[1].split()]).items() if mark}
 
@@ -78,7 +83,7 @@ def judged(options, text):
             solve = re.search(r'^\[TOS\] SOLVE .*\bfirstRunes=(\d+)', text, re.M)
             out.append((n >= least if value.endswith('+') else n == least, f'{n} runes in the first batch ({"at least " if value.endswith("+") else ""}{least} asked for)', solve is not None and int(solve[1]) == n))
         elif name == '--first-wave-have-enhanced':
-            marks = _enhanced(text)
+            marks = _enhanced(text, options)
             n = {c: sum(cell in (marks or ()) for letter, cells in first if letter == c for cell in cells) for c in colours}
             out.append((marks is not None and all(n.values()), 'enhanced runes in the first batch: ' + ', '.join(f'{NAMES[c]} {k}' for c, k in n.items()),
                         dict(re.findall(r'(\w+):(\d+)', _said(text, 'FIRST_WAVE_HAVE_ENHANCED_RESULT') or '')) == {NAMES[c]: str(k) for c, k in n.items()}))

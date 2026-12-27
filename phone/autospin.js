@@ -145,7 +145,8 @@
  *   node phone/autospin.js --first-wave-have-enhanced=w,f,g,l,d   # work order 61: each listed colour must clear an ENHANCED rune in
  *                                                # the first wave (enemy skill 3233). The reader sees enhanced Water, Fire, Light,
  *                                                # Dark, Heart (signatures); mark others with --enhanced-cell x,y (repeatable, or x,y+x,y; a
- *                                                # board file uses the suffix e). Not with --first-combos max, --rearrange or --convert.
+ *                                                # board file uses the suffix e). --enhanced-only: only the marked cells are enhanced, whatever the reader sees (the tools read them: work order 179).
+ *                                                # Not with --first-combos max, --rearrange or --convert.
  *   node phone/autospin.js --first-wave-no=f,g   # first wave must NOT dissolve
  *                                                # Fire or Wood; those types may
  *                                                # still dissolve after gravity
@@ -2671,7 +2672,7 @@ async function mainSolve() {
   if (args.some(s => s.startsWith('--turn-frame') || s.startsWith('--spin-frame'))) {
     // This mode has no capture fallback, manual overrides, prompts or live options.
     if (!args.includes('--dry') || !args.includes(spinFrame ? '--spin-frame' : '--turn-frame') || !args.every(s =>
-      (spinFrame ? ['--dry', '--spin-frame', '--raw-board-log', '--no-final', '--work-log', '--outline-ignored'] :
+      (spinFrame ? ['--dry', '--spin-frame', '--raw-board-log', '--no-final', '--work-log', '--outline-ignored', '--enhanced-only'] :
         ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells', '--cell-rgb', '--work-log', '--outline-ignored']).includes(s) ||
       (spinFrame && /^--(?:(?:start|end)=[0-5],[0-4]|shock-bases=[wfgldh](?:,[wfgldh])*)$/.test(s)) ||
       // Work order 44 (turn.py, from marks.py): pinned start/end of a GO/END shield, plain-colour override of the cells
@@ -2985,6 +2986,7 @@ async function mainSolve() {
       cells[p.y][p.x].flags = (cells[p.y][p.x].flags ?? 0) | CELL_FLAGS.NO_PICKUP | CELL_FLAGS.NO_SWAP;
     }
     if (dissolveLaterCells.length) console.log('[TOS] DISSOLVE_LATER_CELLS=' + dissolveLaterCells.map(p => `${p.x},${p.y}`).join(' ') + ' (the rune of each cell must dissolve in batch 2 or later; the route never enters it)');
+    if (process.argv.includes('--enhanced-only')) for (const c of cells.flat()) c.enhanced = false;   // work order 179: the caller has read the enhanced runes himself (shield_counts.bright), and only the cells that he names are
     for (const p of cellListArg('--enhanced-cell')) cells[p.y][p.x].enhanced = true;
     const touchEndsCells = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => { if (((c.flags ?? 0) & CELL_FLAGS.TOUCH_ENDS) !== 0) touchEndsCells.push(`${gx},${gy}`); }));

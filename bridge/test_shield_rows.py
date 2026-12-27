@@ -1,5 +1,5 @@
 """Work order 179 (issue #183): the five rows of the shields that count runes, groups or combos, below the rows of before in the list of an app whose panel scrolls (PROTOCOL.md, "The long list"):
-`Runes, 1st batch`, `Enhanced runes, 1st batch`, `Many runes of one colour`, `Same number of groups, 1st batch`, `Combos, at most`.
+`Runes, 1st batch`, `Enhanced runes, 1st batch`, `Many runes of one colour`, `Equal groups, 1st batch`, `Combos, at most`.
 The rows as the service gives them, and the three lists of before; what a value can be, what goes together; the words of the status line; and over HTTP, with the frames of test_bridge.py (made up: no recording, no
 device): the plans, Auto (each one waits for Go), the green grid, what is no path, the line of the log after a move. The searches: phone/test-shield-demands.js. The second count: test_wo179_shields.py of the tour skill."""
 from hashlib import sha256
@@ -75,7 +75,7 @@ class Lists(unittest.TestCase):
             {'id': BRIGHT, 'title': 'Enhanced runes, 1st batch', 'group': 'enemy', 'kind': 'set', 'join': ',', 'short': 'enhanced', 'choices': colours},
             {'id': TYPE, 'title': 'Many runes of one colour', 'group': 'enemy', 'kind': 'picks', 'join': ',', 'picks': [{'id': 'type'}, {'id': 'number', 'begin': '6'}],
              'choices': [*({**c, 'pick': 'type'} for c in colours), *({'value': n, 'label': n, 'pick': 'number', 'part': part} for part, some in (('at least', '5 6 9 10 12'), ('or', '15 20 25 30')) for n in some.split())]},
-            {'id': EQUAL, 'title': 'Same number of groups, 1st batch', 'group': 'enemy', 'kind': 'set', 'join': ',', 'short': 'equal', 'choices': colours},
+            {'id': EQUAL, 'title': 'Equal groups, 1st batch', 'group': 'enemy', 'kind': 'set', 'join': ',', 'short': 'equal', 'choices': colours},
             {'id': MOST, 'title': 'Combos, at most', 'group': 'enemy', 'kind': 'number', 'before': '', 'least': 1, 'most': 20, 'begin': 4, 'join': ',', 'short': 'combos', 'choices': []}])
 
     def test_each_other_list_stays_as_it_is(self):   # the hash of the whole text: a change of one letter is a change for an app that is out there (test_shape_row.py has the same ones)
@@ -107,7 +107,7 @@ class Sets(unittest.TestCase):
             for value in bad:
                 with self.subTest(name, value=value):
                     self.assertEqual(refusal({name: value, '--overlay': 'grid'}, **KNOWS)[0], name)
-        self.assertEqual(refusal({EQUAL: 'w'}, **KNOWS), (EQUAL, "Mark two colours or more for 'Same number of groups'."))   # the list cannot say it, so the panel lets him mark one
+        self.assertEqual(refusal({EQUAL: 'w'}, **KNOWS), (EQUAL, "Mark two colours or more for 'Equal groups'."))   # the list cannot say it, so the panel lets him mark one
         for name in ROWS:
             self.assertLessEqual(len(f'The PC does not take this rule: {options.title(name)}. The rules did not change.'), 90)
 
@@ -128,7 +128,7 @@ class Sets(unittest.TestCase):
         for flags, words in (({MOST: '4', '--first-combos': '5+'}, "At most 4 combos, and 'Combos, first batch' asks for more."), ({MOST: '1', '--total-combos': '5+'}, "At most 1 combo, and 'Combos, whole move' asks for more."),
                              ({MOST: '5', '--first-attr-combos': '6'}, "At most 5 combos, and 'Non-Heart combos, 1st batch' asks for more."), ({MOST: '9', '--first-combos': 'max'}, "'Try most' goes without 'Combos, at most'."),
                              ({MOST: '9', '--total-combos': 'max'}, "'Combos, whole move: most' goes without 'Combos, at most'."), ({TYPE: 'h,6', '--keep': 'w,h'}, "One colour cannot be in 'Many runes' and in 'Never clear'."),
-                             ({EQUAL: 'w,f', '--first-wave-no': 'f'}, "One colour cannot be in 'Same number of groups' and in 'Not in 1st batch'."), ({TYPE: 'w,6', '--shape-groups': 'L,1'}, 'A shape goes alone: clear the other rules first.')):
+                             ({EQUAL: 'w,f', '--first-wave-no': 'f'}, "One colour cannot be in 'Equal groups' and in 'Not in 1st batch'."), ({TYPE: 'w,6', '--shape-groups': 'L,1'}, 'A shape goes alone: clear the other rules first.')):
             self.assertEqual(refusal(flags, **KNOWS)[1], words)
         for flags in ({MOST: '5', '--first-combos': '5+'}, {MOST: '4', '--first-combos': '4'}, {TYPE: 'w,6', '--first-wave-no': 'w'}, {TYPE: 'w,6', '--keep': 'f'}, dict(list(mine.items())[1:])):   # (Water in a later batch only: the solver looks for it)
             self.assertIsNone(refusal(flags, **KNOWS), flags)
@@ -253,7 +253,7 @@ class Plans(Http):
         few, name = turn.PLAIN.count(rare), turn.NAMES[rare]
         self.assertLess(few, 3)
         self.app.start(**KNOWS)
-        for flags, phone in (({TYPE: 'l,10'}, 'Light >= 10 is not possible: the board has 9 Light runes. Tap Rules.'), ({EQUAL: ','.join(sorted(('w', rare), key='wfgldh'.index))}, f'Same number of groups: the board has only {few} {name} rune{"" if few == 1 else "s"}. Tap Rules.'),
+        for flags, phone in (({TYPE: 'l,10'}, 'Light >= 10 is not possible: the board has 9 Light runes. Tap Rules.'), ({EQUAL: ','.join(sorted(('w', rare), key='wfgldh'.index))}, f'Equal groups: the board has only {few} {name} rune{"" if few == 1 else "s"}. Tap Rules.'),
                              ({MOST: '1', '--first-wave-have': 'w,l'}, '2 colours must clear: that is 2 combos at least, and 1 may come. Tap Rules.'), ({RUNES: '30'}, None)):
             with self.subTest(flags):
                 self.use(flags)
@@ -293,7 +293,7 @@ class Calls(Http):
                     self.assertEqual(self.use(marks)['rules_now']['flags'], marks)   # Use sends them back
         self.app.start(**KNOWS)
         refused = self.use({EQUAL: 'w'})['refused']
-        self.assertEqual((refused['code'], refused['option'], refused['phone']), ('rules_refused', EQUAL, "Mark two colours or more for 'Same number of groups'."), refused)
+        self.assertEqual((refused['code'], refused['option'], refused['phone']), ('rules_refused', EQUAL, "Mark two colours or more for 'Equal groups'."), refused)
         refused = self.use({MOST: '4', '--first-combos': '5+'})['refused']
         self.assertEqual((refused['option'], refused['phone']), (MOST, "At most 4 combos, and 'Combos, first batch' asks for more."), refused)
 

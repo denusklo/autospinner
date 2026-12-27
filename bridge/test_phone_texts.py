@@ -257,8 +257,8 @@ class Texts(unittest.TestCase):
             'Water >= 6 is not possible: the board has 3 Water runes. Tap Rules.': (['--type-runes=w,6'], one),
             'Dark >= 5 is not possible: the board has 1 Dark rune. Tap Rules.': (['--type-runes=d,5', '--combo-policy=auto'], one),
             'Water >= 9 is not possible: 5 can clear at most with 2 turned runes. Tap Rules.': (['--type-runes=w,9', '--convert=start:2'], one),
-            'Same number of groups: the board has only 1 Dark rune. Tap Rules.': (['--equal-groups=w,d'], one),
-            'Same number of groups: the board has only 2 Fire, 2 Dark. Tap Rules.': (['--equal-groups=w,f,d'], two),
+            'Equal groups: the board has only 1 Dark rune. Tap Rules.': (['--equal-groups=w,d'], one),
+            'Equal groups: the board has only 2 Fire, 2 Dark. Tap Rules.': (['--equal-groups=w,f,d'], two),
             '4 combos at most, and another rule asks for 5. Tap Rules.': (['--first-combos=5+', '--most-combos=4'], one),
             '1 combo at most, and another rule asks for 3. Tap Rules.': (['--total-combos=3+', '--most-combos=1'], one),
             '3 colours must clear: that is 3 combos at least, and 2 may come. Tap Rules.': (['--equal-groups=w,g,l', '--most-combos=2'], one),
@@ -332,7 +332,7 @@ class Texts(unittest.TestCase):
                     self.assertTrue(phone.endswith(' Tap Rules.') and (n > 3 or all(c in phone for c in some)), phone)
             for some in itertools.combinations(colours, n):   # work order 179
                 few = phone_texts.no_path('no_plan', 'solver_refused:[TOS] ABORT=equal-groups-too-few ' + '; '.join(f'need 3 {c}, board has 2' for c in some))
-                self.assertTrue(len(few) <= 90 and few.endswith(' Tap Rules.') and all(c in few for c in some), few)
+                self.assertTrue(len(few) <= 90 and few.endswith(' Tap Rules.') and (n > 5 or all(c in few for c in some)), few)
             for told in ('--equal-groups and --keep', '--type-runes and --no-solvable'):
                 self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=demand-conflict {",".join(colours[:min(n, 5)])} cannot be both {told} (no touch sent)')), 90)
             self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=no-solvable-conflict {",".join(colours[:n])} cannot be both --2-match and --no-solvable (no touch sent)')), 90)

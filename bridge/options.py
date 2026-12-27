@@ -62,7 +62,6 @@ COMES = {
     '#48': 'a live proof first: issue #48',
     '#3': 'a live proof first: issue #3',
     '#24': 'the look of a shot rune first (issue #24), then a longer panel',
-    'number': 'a key for a typed number in the panel: no order yet',
     'line': 'a longer panel: no order yet',
     'row': 'nothing: the panel has it, in another row',
     'later': 'not planned: only when a battle shows that it is missing',
@@ -198,7 +197,7 @@ TABLE = (
          does='At least N runes of the marked colour clear in the whole move, in all groups together (enemy text: \u2265N \u7c92 X \u7b26\u77f3\u76fe).',
          why='A path with all of them in the first batch comes first, because that batch is certain. When the board has too few of these runes the PC says so at once. Auto holds until one live move has proven it: look at the '
              'path and tap Go'),
-    dict(id='--equal-groups', cls=A, where='wave', room='long_list', title='Same number of groups, 1st batch', group='enemy', kind='set', join=',', short='equal', equal='=', two="Mark two colours or more for 'Same number of groups'.",
+    dict(id='--equal-groups', cls=A, where='wave', room='long_list', title='Equal groups, 1st batch', group='enemy', kind='set', join=',', short='equal', equal='=', two="Mark two colours or more for 'Equal groups'.",
          choices=_colours(), does='The first batch has the same number of groups of each marked colour, one at least (enemy text: \u9023\u64ca\u76f8\u7b49\u76fe, for example \u6c34\u706b).',
          why='Mark two colours or more. Other colours can clear too, as many as they like. Auto holds until one live move has proven it: look at the path and tap Go'),
     dict(id='--most-combos', cls=A, where='wave', room='long_list', title='Combos, at most', group='enemy', kind='number', before='', least=1, most=20, begin=4, join=',', short='combos', say=('combos <= {}',), choices=[],
@@ -270,7 +269,7 @@ NOT_TOGETHER = (
     # Work order 179: the shields that count. (Each other pair goes together. Two pairs hang on the numbers: `apart`.)
     *(dict(ids=['--first-runes', name], rule='both', phone="'Runes, 1st batch' goes without a number of combos in that batch.") for name in ('--first-combos', '--first-attr-combos')),   # spin.sh and rules.check_flags refuse it too
     dict(ids=['--first-wave-have-enhanced', '--convert'], rule='both', phone="'Enhanced runes' goes without 'First runes turn'."),   # ABORT=convert-combined
-    *(dict(ids=[one, two], rule='same_value', phone=f"One colour cannot be in '{name}' and in '{row}'.") for one, name in (('--first-wave-have-enhanced', 'Enhanced runes'), ('--equal-groups', 'Same number of groups'))
+    *(dict(ids=[one, two], rule='same_value', phone=f"One colour cannot be in '{name}' and in '{row}'.") for one, name in (('--first-wave-have-enhanced', 'Enhanced runes'), ('--equal-groups', 'Equal groups'))
       for two, row in (('--keep', 'Never clear'), ('--first-wave-no', 'Not in 1st batch'))),
     dict(ids=['--type-runes', '--keep'], rule='same_value', phone="One colour cannot be in 'Many runes' and in 'Never clear'."),
     *(dict(ids=['--shape-groups', name], rule='both', phone=_SHAPE_ALONE) for name in ('--first-runes', '--first-wave-have-enhanced', '--type-runes', '--equal-groups', '--most-combos')),

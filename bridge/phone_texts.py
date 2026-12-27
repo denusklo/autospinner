@@ -269,7 +269,7 @@ def _few_shapes(m):
 def _few_groups(found):
     """Work order 179: the same number of groups cannot be, because of the colours FOUND [(colour, number of runes)]: they have too few runes for one group."""
     texts = ([f'only {_runes(found[0][1], found[0][0])}'] if len(found) == 1 else [f'only {", ".join(f"{number} {colour}" for colour, number in found)}', f'too few {", ".join(colour for colour, _ in found)} runes', 'too few of these runes'])
-    return next(text for text in (f'Same number of groups: the board has {said}. {TAP_RULES}' for said in texts) if len(text) <= 90)
+    return next(text for text in (f'Equal groups: the board has {said}. {TAP_RULES}' for said in texts) if len(text) <= 90)
 
 
 _SHAPE = r'ABORT=mech-not-found (?:(?P<shape>[T+]) shape: )?'

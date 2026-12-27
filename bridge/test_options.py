@@ -69,7 +69,7 @@ class Classes(unittest.TestCase):
         self.assertEqual({name: options.cls(name) for name in never if options.cls(name) != 'C'}, {})
         self.assertEqual({name for name in (*rules.FLAGS, *server.FIELDS['session/start']) if options.cls(name) == 'A'},
                          {'--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--first-wave-no', '--clear-all', '--2-match', '--convert', '--shield-rule', '--l-groups', '--shape-groups', '--overlay',
-                          '--move-time-ms', 'team', 'speed', 'hp_floor'})
+                          '--move-time-ms', *SHIELDS, 'team', 'speed', 'hp_floor'})   # (the five of work order 179: the owner asked for them, issue #183, and Auto holds)
         self.assertEqual(options.cls('use_team_ignores'), 'B')
         self.assertEqual([(r['id'], r['group']) for r in options.wave_rows(turned_runes=True) if r['group'] != 'enemy'], [('--2-match', 'team'), ('--convert', 'team'), ('--move-time-ms', 'path')])   # the rules that are not about the enemy: what the team can do, and the one that only makes the path shorter (`PathRows`)
 
@@ -664,7 +664,7 @@ class Line(unittest.TestCase):
 
     def test_a_rule_that_the_list_does_not_offer_is_never_left_out(self):
         """Another client can set a flag with the calls of before. The line counts it, and such a wave is never `plain`."""
-        self.assertEqual(options.line({'--first-runes': '9+'}), 'other: 1')
+        self.assertEqual(options.line({'--stop-rows': '0'}), 'other: 1')
         self.assertEqual(options.line({'--first-wave-no': 'fire', '--beam': '800', '--start': '0,0'}), 'never 1st: \u706b \u00b7 other: 2')
         self.assertEqual(options.line({'--first-combos': '3+', '--shield-rule': 'keep:1'}), 'first 3+ \u00b7 shield: keep:1')   # a value of another call that is no choice
         self.assertEqual(options.line({'--max-moves': '32'}), 'path 32')   # (it had a row until work order 168; issue #151: an older call can still set it, and the line says what it is)
@@ -781,7 +781,7 @@ class Page(unittest.TestCase):
         self.assertEqual({name for name in found if options.row(name) is None}, set())   # no typed option without a row
         with patch.object(options, 'teams', lambda: ['1-28']):
             made = options.counts(self.KEPT['sets'])
-        self.assertEqual(made, dict(all=715, typed=517, read=547, search=593))   # (17 fewer than before work order 168: 15 commands with --max-moves=32 and 2 with --first-combos=3+)
+        self.assertEqual(made, dict(all=715, typed=521, read=551, search=597))   # (17 fewer than before work order 168: 15 commands with --max-moves=32 and 2 with --first-combos=3+; 4 more with the row for enhanced runes, work order 179)
         text = options.PAGE.read_text(encoding='utf-8')
         self.assertIn('The app can make 517 of them as they were typed. It can make 547 when the PC reads the arena', text)
         self.assertIn(f'in 15 lines of keys. The panel scrolls and has room for {LONG[0]["MOST_LINES"]} lines.', text)
@@ -824,7 +824,7 @@ class Recorded(unittest.TestCase):
                            '--2-match=h', '--2-match=heart,water', '--2-match-when=first', '--first-wave-no=f', '--first-wave-no=dark,light', '--keep=f', '--prefer=f,w', '--move-time-ms=1500', '--move-time-ms=5000', '--team=1-28', '--dry', '--no-final', '--combo-policy=auto'):
                 self.assertTrue(options.covered(option), option)
             for option in ('--first-combos=3+', '--first-combos=11+', '--max-moves=32', '--2-match=x', '--2-match-when=x', '--first-wave-no=x', '--keep=x', '--move-time-ms=1600', '--move-time-ms=6000', '--team=1-29', '--combo-policy=off', '--use-team-ignores', '--defender=unlisted', '--arena', '--beam=800',
-                           '--first-runes=5+', '--start=0,0', '--clear-all=', '--sticky'):
+                           '--first-runes=2', '--start=0,0', '--clear-all=', '--sticky'):
                 self.assertFalse(options.covered(option), option)
 
     def test_the_set_of_the_panel_for_a_typed_command(self):

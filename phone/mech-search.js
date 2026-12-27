@@ -51,9 +51,13 @@ function rotations(cells) {
   return [...seen.values()];
 }
 const L_BASE = [[0, 0], [0, 1], [0, 2], [1, 2], [2, 2]];   // X.. / X.. / XXX
+const T_BASE = [[0, 0], [1, 0], [2, 0], [1, 1], [1, 2]];   // XXX / .X. / .X.
+const PLUS_BASE = [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]];   // .X. / XXX / .X.
 const square = k => Array.from({ length: k * k }, (_, i) => [i % k, (i / k) | 0]);
 const SHAPES = {
   L: rotations(L_BASE),
+  T: rotations(T_BASE),       // four directions
+  '+': rotations(PLUS_BASE),  // one
   square3: [square(3)],
   square4: [square(4)],
 };
@@ -90,11 +94,14 @@ function firstGroups(flat) {
   return BoardSimulator.findComboGroups(toBoard(flat)).map(g => ({ type: g.type, cells: g.cells.map(([x, y]) => y * WIDTH + x).sort((a, b) => a - b) }));
 }
 
-// The groups of the first batch whose cell set is exactly one placement of SHAPE (SHAPES key), optionally of one colour.
+// What `colour` can say: null (each type), one type, or a list of types.
+const typesOf = colour => (colour === null ? [0, 1, 2, 3, 4, 5] : [].concat(colour));
+
+// The groups of the first batch whose cell set is exactly one placement of SHAPE (SHAPES key), optionally of one colour (or of a list of them).
 function shapeGroups(flat, shape, colour = null) {
   const keys = new Set(placements(SHAPES[shape]).map(p => p.key));
-  const groups = firstGroups(flat);
-  const hits = groups.filter(g => (colour === null || g.type === colour) && keys.has(g.cells.join(',')));
+  const groups = firstGroups(flat), wanted = typesOf(colour);
+  const hits = groups.filter(g => wanted.includes(g.type) && keys.has(g.cells.join(',')));
   return { hits, groups };
 }
 
@@ -123,11 +130,12 @@ function assignCost(have, targets, boundary) {
 
 // Candidate configurations: COUNT disjoint placements, each with a colour; two placements of one colour must not touch (their groups would merge)
 // and the board must hold enough runes of the colour. Ranked by the greedy cost on the start board, ties by the placement order (deterministic).
-function configurations(types, rots, count, colourFilter, limit) {
+// EACH: how many colourings of one set of placements count, the cheapest first. One for L. The + has 12 places and few sets of them, so there the next colourings are what is left to try (work order 177).
+function configurations(types, rots, count, colourFilter, limit, each = 1) {
   const counts = colourCounts(types);
   const size = rots[0].length;
   const places = placements(rots);
-  const colours = colourFilter === null ? [0, 1, 2, 3, 4, 5] : [colourFilter];
+  const colours = typesOf(colourFilter);
   const have = colours.map(c => types.reduce((bits, t, i) => t === c ? bits | (1 << i) : bits, 0));
   const bits = p => p.cells.reduce((b, i) => b | (1 << i), 0);
   const pbits = places.map(bits);
@@ -149,8 +157,7 @@ function configurations(types, rots, count, colourFilter, limit) {
   leaves.sort((a, b) => a.lower - b.lower || (a.pick < b.pick ? -1 : a.pick > b.pick ? 1 : 0));
   // the colours of the best-looking placement sets (brute force over the colour of each placement, at most 6^3)
   for (const { pick: chosen } of leaves.slice(0, Math.max(limit * 12, 200))) {
-    let best = null;
-    const assign = [];
+    const found = [], assign = [];
     const go = k => {
       if (k === count) {
         const perColour = new Map();
@@ -161,7 +168,7 @@ function configurations(types, rots, count, colourFilter, limit) {
           for (let a = 0; a < js.length; a++) for (let b = a + 1; b < js.length; b++) if (adjacent(places[chosen[js[a]]].cells, places[chosen[js[b]]].cells)) return;
           cost += js.length === 1 ? single[chosen[js[0]]][ci] : assignCost(have[ci], js.flatMap(j => places[chosen[j]].cells), []);
         }
-        if (best === null || cost < best.cost) best = { cost, colours: assign.map(ci => colours[ci]) };
+        found.push({ cost, colours: assign.map(ci => colours[ci]) });
         return;
       }
       for (let ci = 0; ci < colours.length; ci++) {
@@ -170,7 +177,7 @@ function configurations(types, rots, count, colourFilter, limit) {
       }
     };
     go(0);
-    if (best) out.push({ placements: chosen.map(i => places[i]), colours: best.colours, cost: best.cost, order: chosen.slice() });
+    for (const one of found.sort((a, b) => a.cost - b.cost).slice(0, each)) out.push({ placements: chosen.map(i => places[i]), colours: one.colours, cost: one.cost, order: chosen.slice() });   // (a stable sort: of equal ones the first)
   }
   out.sort((a, b) => a.cost - b.cost || (a.order < b.order ? -1 : a.order > b.order ? 1 : 0));
   return out.slice(0, limit);
@@ -218,19 +225,19 @@ function beamToConfiguration(types, config, o) {
   return { path: null, states: used };
 }
 
-// planShapes(types, {shape: 'L'|'square3'|'square4', count, colour: 0..5|null, maxMoves, beam, states, configs, late})
+// planShapes(types, {shape: a name of SHAPES, count, colour: 0..5 | [types] | null, maxMoves, beam, states, configs, each, late})
 // -> {path, hits, groups, states, config} or {path: null, why, states, late}. `hits` are the matching first-batch groups of the replayed route. late(): the time limit is reached (it can only cut).
 function planShapes(types, opt) {
-  const o = { count: 1, colour: null, maxMoves: 30, beam: 300, states: 600000, configs: 60, late: () => false, ...opt };
+  const o = { count: 1, colour: null, maxMoves: 30, beam: 300, states: 600000, configs: 60, each: 1, late: () => false, ...opt };
   if (!(o.shape in SHAPES)) throw Error('unknown shape ' + o.shape);
   const rots = SHAPES[o.shape];
   const counts = colourCounts(types);
   const size = rots[0].length;
-  const colours = o.colour === null ? [0, 1, 2, 3, 4, 5] : [o.colour];
+  const colours = typesOf(o.colour), named = o.colour === null ? 'any colour' : colours.map(c => NAMES[c]).join(', ');
   const possible = colours.reduce((n, c) => n + Math.floor(counts[c] / size), 0);
-  if (possible < o.count) return { path: null, why: `count: the board holds ${counts.map((n, c) => `${NAMES[c]} ${n}`).join(', ')}: at most ${possible} group(s) of ${size} runes of ${o.colour === null ? 'any colour' : NAMES[o.colour]} can form (a proof by colour counts)`, states: 0, proven: true };
+  if (possible < o.count) return { path: null, why: `count: the board holds ${counts.map((n, c) => `${NAMES[c]} ${n}`).join(', ')}: at most ${possible} group(s) of ${size} runes of ${named} can form (a proof by colour counts)`, states: 0, proven: true };
   // the board may already meet the target without a move: no (a drag is at least one swap; a zero-move plan is not a drag)
-  const configs = configurations(types, rots, o.count, o.colour, o.configs);
+  const configs = configurations(types, rots, o.count, o.colour, o.configs, o.each);
   if (!configs.length) return { path: null, why: 'no configuration of ' + o.count + ' separate group(s) fits the colour counts', states: 0, proven: true };
   let total = 0;
   // one configuration gets what a beam needs to reach the full route length (beam x 3 children x moves); more configurations are tried as far as the budget goes
@@ -382,9 +389,9 @@ function beamBeside(types, config, o) {
  */
 const MORE_RUNGS = [[100, 60], [300, 60], [300, 999], [1000, 60], [1000, 999]];
 function moreCombos(types, found, opt) {
-  const o = { count: 1, colour: null, maxMoves: 30, states: 12000000, configs: 60, rungs: MORE_RUNGS, late: () => false, onPlan: () => {}, ...opt };
+  const o = { count: 1, colour: null, maxMoves: 30, states: 12000000, configs: 60, each: 1, rungs: MORE_RUNGS, late: () => false, onPlan: () => {}, ...opt };
   if (o.late()) return { best: found, states: 0, over: 'time' };
-  const counts = colourCounts(types), size = SHAPES[o.shape][0].length, configs = configurations(types, SHAPES[o.shape], o.count, o.colour, o.configs);
+  const counts = colourCounts(types), size = SHAPES[o.shape][0].length, configs = configurations(types, SHAPES[o.shape], o.count, o.colour, o.configs, o.each);
   // no first batch with the groups of a configuration has more combos: each other combo takes three runes of one colour that no group holds
   const most = configs.map(c => o.count + counts.reduce((sum, n, colour) => sum + Math.floor(Math.max(0, n - size * c.colours.filter(x => x === colour).length) / 3), 0));
   const walk = path => path.map(i => ({ x: i % WIDTH, y: (i / WIDTH) | 0 }));

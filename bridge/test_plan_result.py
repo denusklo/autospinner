@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import test_bridge as tb  # noqa: E402  (first: it sets the import path of the tools)
 import board_pane  # noqa: E402
+import core  # noqa: E402
 import cv2  # noqa: E402
 import drag  # noqa: E402
 import first_live  # noqa: E402

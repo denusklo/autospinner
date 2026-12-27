@@ -159,7 +159,7 @@ def read_panel(reader, image):
     return out
 
 
-ICON_GAP = 7         # px: a gap this wide separates the pack icon from the number (digits are 2 to 3 px apart)
+ICON_GAP = 11        # px: a wider gap separates the pack icon from the number. On the recorded screens digits are 3 to 8 px apart, and the icon 15 to 20 px (issue #35: with 7 a 12 was read as 2)
 
 
 def count_digits(image, cx, ey):

@@ -291,7 +291,7 @@ class Plans(Http):
 
 class Calls(Http):
     def test_the_word_and_the_list(self):
-        self.assertEqual(self.app.get('health')['features'], ['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks', 'long_list'])
+        self.assertEqual(self.app.get('health')['features'], ['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks', 'long_list', 'use_count'])
         self.assertEqual(self.app.get(LIST)['options'], json.loads(json.dumps(options.listing('full', **KNOWS))))
         for wrong in ('options?long_list', 'options?twos_stay&long_list', 'options?twos_stay&long_list&turned_runes', 'options?twos_stay&turned_runes&long_list=1'):
             with self.subTest(wrong), self.assertRaisesRegex(ValueError, '^404'):

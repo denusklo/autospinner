@@ -463,7 +463,7 @@ OFF is for each of the three questions: `icon_unnamed`, `icon_uncovered` (an ico
 
 The service owns the list of what an app can offer as a choice. An app has no table of options: it draws what `GET /v1/options` gives, and it sends back values that the list gave. The one table is `options.py`: each option of `spin.sh` and each field of a session start has a class there (A: a choice of the app; B: later; C: never), and a test fails for an option without a class.
 
-`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes", "nobody_looks", "long_list"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes", "nobody_looks", "long_list", "use_count"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
 
 #### `GET /v1/options`
 
@@ -532,6 +532,7 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 - Without `flags` the call changes nothing, is never refused and answers with the rules that count (`options` is not read then). An app uses it after a lost answer.
 - The answer: `{wave, mode, flags, rules, rules_now, auto}`.
 - It is the look of the user at the rules, and **never the word "it is still this wave"**. That word is a wave step `same`.
+- **`"wave": 2, "use": 7` beside `flags` (issue #138): which Use this is.** `wave`: the wave that the app shows. `use`: a count of the session that grows with each tap on Use, from 1. A request that the app gave up can come later on its old connection. Without the two numbers the service takes it as the newest word. Send both, or none, and only when `features` has the word `use_count`: a service of before answers an unknown field with status 400. The question without `flags` does not read them.
 
 | An accepted set changes | It does not change |
 |---|---|
@@ -543,6 +544,7 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 
 | Refusal (in this order; nothing of the table above changes) | When | `phone` |
 |---|---|---|
+| `rules_refused`, without `option` | `use` is not higher than the highest one that came in this session (also with a set that was refused), or `wave` is not the wave of the session | "That Use came late or was for another wave: it changed no rule. Check the rules." |
 | `options_changed` | `options` is not the version that the service has now, or it is missing | "The list of rules on the PC is new. Tap Rules again." |
 | `result_missing` | a move is open and no frame after it was judged | as in `plan` |
 | `wave_step` | the service waits for a wave step: the wave changed, or (work order 138) an HP bar ended, or the frame after the last move did not show surely the same enemy. The code is the same for each such state, so it does NOT say that the wave changed; `phone` is the text of the state. A `plan` request keeps its own codes (`wave_step` only for a wave that changed, `hp_bar_ended`, `wave_unsure`) | the text of the state |
@@ -586,7 +588,7 @@ After an ended HP bar on a wave with a rule, the taps of the app are: Auto (the 
 - **An app of before with this service** does not call `options` or `session/rules` and does not read the new fields. It can meet `rules_check`: it sets rules with `Use rule` (a wave step with `flags`), and after a sign auto-wave waits. It shows `phone` and stops. Its ways on: preview (Plan and Go, with the warning), the next wave, or a new session. `Use rule` does not come again for the same icon, because the flags hold its rule.
 - **A new app with a service of before:** `health` has no `features`, and `GET /v1/options` gets 404.
 - **The list changed** (the service was started again with another table, or a team profile changed): `options_changed`. Ask for the list again. What the app of today does: a service that was started again has no session of before, so the app starts a new one, and each start asks for the list. When only the list changed (a team profile), Use gets `options_changed`, no rule changes, and the next tap on Rules asks for the list first.
-- **A lost answer of `session/rules`:** do not send it again. Ask with the call without `flags`: the answer is the truth.
+- **A lost answer of `session/rules`:** do not send it again. Ask with the call without `flags`: the answer is the truth. The lost request can still come after that: `wave` and `use` keep it out when the user tapped Use again.
 - `bridge.jsonl` has each `session/rules` call, as every call. `actions.log` gets a line `bridge | rules | wave=N mode=... flags={...}` for each accepted set, and none for the question.
 
 #### 2消 for the battle or for one turn (work order 171)
@@ -798,4 +800,4 @@ The read is a step of its own. The user reads the text of the enemy and closes t
 
 A name without a frame, a name at `session/start` and a wave step inside `plan` record nothing. Never send the read without the user: the name says that a person read the text.
 
-`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes", "nobody_looks", "long_list"]}`. It needs the token too. `features`: see "The options", "The board pane", "2消 for the battle or for one turn", "轉化 in the panel" and "The long list".
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes", "nobody_looks", "long_list", "use_count"]}`. It needs the token too. `features`: see "The options", "The board pane", "2消 for the battle or for one turn", "轉化 in the panel" and "The long list".

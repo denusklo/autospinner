@@ -182,6 +182,8 @@ def not_yet(kinds):
 TURN = dict(kept='Was the last move played? 2\u6d88 (1 turn) still counts.', over='2\u6d88 (1 turn) is over.',
             back='2\u6d88 (1 turn) is over: the 2\u6d88 of the battle counts again.')
 OTHER_BATTLE = 'Another battle has begun. Check 2\u6d88 (tap Strategy, then Use), then tap Auto.'
+# Issue #138, L3: the words of `rules_refused` for a set of rules that is not the newest word of the user (core.set_rules).
+LATE_USE = 'That Use came late or was for another wave: it changed no rule. Check the rules.'
 
 
 def _both(two, turned):

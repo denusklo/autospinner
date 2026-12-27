@@ -192,6 +192,7 @@ class Session:
         self.hp_before = False     # issue #152, L2: `last_hp` is from the battle before this one
         self.icon_now = None       # the enemy icon on the last planning frame
         self.played = None         # (board, route) of the last move that was sent
+        self.use = 0               # issue #138: the number of the newest `session/rules` with a set that came (`use`, a count of the app)
         self.rules_sign = None     # work order 154: the first sign since the user last said the rules of this wave that the enemy may be another one (a text), or None: `_rules_open`
         self.met = None            # work order 157: the newest frame of this wave on which the enemy of its rules stood (a planning frame, a judged frame, the frame of a read): `_met_another`
         self.unclear = None        # the planning frame after `met` that did not surely show him (`_met_another`)
@@ -755,9 +756,11 @@ class Bridge:
 
         An accepted set: the rules of the wave; the open plan is void (its ticket gets `plan_gone`), also when the set is the one of before; the word about the enemy icon is gone (it was `no
         rule beside THESE rules`); the rules are not to check any more; in auto-wave a stop `rules_changed` (only a wave step starts auto-wave again, as after every stop).
+        An app that sends `wave` and `use` with its set says which Use it is: one that comes after a newer one, or for another wave, is refused before all else (issue #138, L3: the app gave up on it, and
+        the network delivered it later).
         A refusal changes no rule and no plan: `options_changed`, `result_missing`, `wave_step`, `rules_refused`, in this order. As every refusal that is not in rules.KEEPS_WORD it stops
         auto-wave and takes the word about the icon away (an app drops its own word at a code that its list does not keep)."""
-        flags, version = body.get('flags'), body.get('options')
+        flags, version, wave, use = body.get('flags'), body.get('options'), body.get('wave'), body.get('use')
         if version is not None and (not isinstance(version, str) or len(version) > 64):
             raise BadRequest('options: the version of the list of options (GET /v1/options)')
         if flags is None:
@@ -766,6 +769,14 @@ class Bridge:
             options.valid(flags)
         except ValueError as error:
             raise BadRequest(str(error)) from error
+        if (wave, use) != (None, None):
+            if not (type(wave) is type(use) is int and min(wave, use) > 0):
+                raise BadRequest('wave and use: two whole numbers from 1 (the wave that the app shows, and a count that grows with each Use)')
+            late, s.use = wave != s.wave or use <= s.use, max(use, s.use)
+            if late:
+                why = Why('rules_refused', f'this set of rules (use {use}, wave {wave}) is not the newest word of the user: the newest use is {s.use}, and it is wave {s.wave}')
+                why.words = phone_texts.LATE_USE
+                raise Refusal('rules_refused', f'{why}. Nothing changed', cells=[], why=why)
         if version != self.options(**s.twos.asks)['version']:
             raise Refusal('options_changed', 'options: this is not the version of the list that the service has now (GET /v1/options gives it). Nothing changed', cells=[])
         if s.move:

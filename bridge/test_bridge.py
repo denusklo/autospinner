@@ -1273,7 +1273,7 @@ class WaveRules(Http):
 
     def test_the_list_and_the_feature(self):
         health = self.app.get('health')
-        self.assertEqual(health, dict(service='bridge', protocol=1, features=['options', 'board']))
+        self.assertEqual(health, dict(service='bridge', protocol=1, features=['options', 'board', 'twos_stay']))
         self.assertLess(len(json.dumps(health)), 1000)   # the limit of `Test connection` in the app
         found = self.app.get('options')
         self.assertEqual((found['service'], found['protocol'], found['options']), ('bridge', 1, options.listing('full')))

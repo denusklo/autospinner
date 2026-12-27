@@ -105,7 +105,8 @@ class Presenter(private val clock: Clock) {
 
     /**
      * The panel, in RULES only: each entry of the list in its order, each choice with the label of the service. No name of an option is in this code. A value that cannot go with a
-     * marked one has no tap. The head names the rules that COUNT (the line of the service); the marks are only marks until Use. A panel for the next wave says so: that wave starts with none.
+     * marked one has no tap. The head names the rules that COUNT (the line of the service); the marks are only marks until Use. A panel for the next wave says so: that wave starts with none, or with the
+     * rules that stay, and only these have a mark (work order 171).
      */
     private fun panel(v: View, form: Form): Panel? {
         val draft = v.panel?.takeIf { v.phase == Phase.RULES && !v.folded } ?: return null
@@ -113,7 +114,7 @@ class Presenter(private val clock: Clock) {
             PanelRow(entry.title, entry.lines.map { line -> PanelLine(line.first().part, line.map { c -> PanelKey(c.label, Tap.Mark(entry.id, c.value).takeIf { draft.takes(entry.id, c.value) }, draft.marked(entry.id, c.value)) }) })
         }
         val counts = v.rules?.let { (if (it.open) "$CHECK " else "") + it.line } ?: "?"
-        val whose = if (v.ahead) "$STRATEGY for the next wave (${v.wave + 1}): it starts with none" else "$STRATEGY of wave ${v.wave} | counts now: $counts"
+        val whose = if (v.ahead) "$STRATEGY for the next wave (${v.wave + 1}): " + (if (v.rules?.stays.isNullOrEmpty()) "it starts with none" else "what stays is marked") else "$STRATEGY of wave ${v.wave} | counts now: $counts"
         val head = "$whose | search: ${if (form.fast) "Fast" else "Full"}" + if (form.team.isEmpty()) "" else ", team ${form.team}"
         val note = draft.conflict?.let { it.phone ?: APART } ?: draft.unlisted.size.takeIf { it > 0 }?.let { "$it of the rules that count ${if (it == 1) "is" else "are"} not in this list: Use takes ${if (it == 1) "it" else "them"} away." } ?: v.news.takeIf { v.ahead }
         return Panel(head, note, rows)

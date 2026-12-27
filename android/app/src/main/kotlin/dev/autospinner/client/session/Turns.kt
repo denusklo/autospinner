@@ -176,7 +176,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
                 if (f.code in STEP_FIRST) unsure = true // review 153, L9: only a wave step opens the way, and the short text says "tap Plan, then Yes"
                 if (f.code == "enemy_rule" || f.code == "read_defender") enemy = f.enemy
                 if (f.code == ANOTHER) strange = true
-                if (options != null && !over) rules = f.rules ?: rules?.takeIf { f.code != CHECK } ?: rules?.copy(open = true) // the line of the refusal; `rules_check` without one says at least that they are to check
+                if (options != null && !over) f.rules?.let(::counts) ?: run { rules = rules?.takeIf { f.code != CHECK } ?: rules?.copy(open = true) } // the line of the refusal; `rules_check` without one says at least that they are to check
                 if (f.kind == Fault.Kind.REJECTED && f.text.startsWith("session:")) session = false // the service has another session, or none
                 rest(f.text, f, look = f.kind == Fault.Kind.LOST || (f.kind == Fault.Kind.REFUSED && f.again == "look"))
             } catch (e: Throwable) { // also an Error: a worker that dies in silence leaves a dead Stop
@@ -312,7 +312,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         board.begin(bridge.board)
         val started = bridge.start(settings, ::halted)
         session = true
-        rules = started.rules
+        started.rules?.let(::counts)
         wave = started.wave
         limitMs = minOf(started.captureAgeMs.toLong(), LIMIT_MS)
         serviceMode = PREVIEW
@@ -392,6 +392,15 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     // ---- the rules of the wave (work order 153)
 
+    /**
+     * What an answer of the service says about the rules that count. From a service that changes them by itself ([Rules.flags], work order 171) the SET goes with the line: a rule for one turn is gone after its
+     * move, and the panel, Use and "Use rule" must not bring an old mark back.
+     */
+    private fun counts(said: Rules) {
+        rules = said
+        said.flags?.let { flags = it }
+    }
+
     /** True while the way on is the step to the next wave (the battle is over, or the wave has changed): a panel that is opened then is for that wave (work order 157). */
     private val ahead get() = over || changed
 
@@ -404,7 +413,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     /**
      * The panel. First what the app must know for it: the list, when the service said that it has another one, and the rules, when an answer was lost. The marks begin as the rules that
      * the service has. An open plan stays as it is: Back gives it back.
-     * For the next wave ([ahead]) there is no mark: each wave starts with no rule, and the rules of the wave before are not looked at. Nothing is sent before Use.
+     * For the next wave ([ahead]) only the rules that stay have a mark ([Rules.stays]; from most services, and after a battle, none): each other rule goes with this wave. Nothing is sent before Use.
      */
     private fun panel() {
         if (renew) {
@@ -419,7 +428,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             }
         }
         if (!known && !ahead && ruled(null) == null) return
-        draft = Draft.of(options!!, if (ahead) emptyMap() else flags)
+        draft = Draft.of(options!!, if (ahead) rules?.stays.orEmpty() else flags) // (over: [battleEnds] took the rules away)
         show(Phase.RULES, choose())
     }
 
@@ -511,7 +520,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             bridge.rules(set, options!!.version) { ended() }
         } catch (f: Fault) {
             if (f.kind == Fault.Kind.REFUSED && f.code == "wave_step") { // nothing changed at the service. Not thrown: the loop of [run] reads this code as "the wave has changed"
-                f.rules?.let { rules = it }
+                f.rules?.let(::counts)
                 unsure = true // [rest] takes the word about the enemy away
                 rest(f.text, f, look = true)
                 return null
@@ -526,7 +535,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         }
         if (said.wave != wave || (serviceMode != null && said.mode != serviceMode) || (set != null && said.flags != set)) throw otherSession()
         flags = said.flags
-        rules = said.rules
+        counts(said.rules)
         known = true
         return said
     }
@@ -576,7 +585,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         stale = false
         flags = said.flags
         if (options != null) {
-            rules = said.rules // the rules of the wave after this step, in the words of the service
+            said.rules?.let(::counts) // the rules of the wave after this step, in the words of the service
             known = true
         }
         if (step.next && step.defender == null) textRead = false
@@ -640,7 +649,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      */
     private fun checked(p: Plan, asked: Next = Next(null)): Plan {
         if (p.wave != wave) throw otherSession()
-        if (options != null) rules = p.rules
+        if (options != null) p.rules?.let(::counts)
         if (p.runes.toSet() != asked.cells.orEmpty().toSet() || (asked.cells != null && (p.reading == null || p.frame != asked.frame))) {
             board.answered(null) // the reading is not about the runes of the owner either
             throw Fault(Fault.Kind.LOST, "other_runes", OTHER_RUNES, phone = OTHER_RUNES)
@@ -838,11 +847,11 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             } catch (f: Fault) {
                 if (f.code == "plan_gone") {
                     owed = null // it was judged, and that answer did not arrive
-                    throw Fault(Fault.Kind.LOST, f.code, "The result of the last move is not known. Look at the game")
+                    throw Fault(Fault.Kind.LOST, f.code, "The result of the last move is not known. Look at the game", rules = f.rules)
                 }
                 throw f
             }
-            if (options != null) said.rules?.let { rules = it } // a judgement that is not ready can leave the line out
+            if (options != null) said.rules?.let(::counts) // a judgement that is not ready can leave the line out
             if (said.againMs == null) {
                 owed = null
                 unsure = said.wave != "changed" && (!said.settled || said.wave != "same")
@@ -898,15 +907,18 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         enemy = null
     }
 
-    /** The line of the rules that go with the step to the next wave: those of this wave, or of the battle that ended. Null: there are none. */
-    private fun had(): String? = if (over) cleared else rules?.line?.takeIf { flags.isNotEmpty() }
+    /** The line of the rules that go with the step to the next wave: those of this wave without the ones that stay ([Rules.ends]), or all of the battle that ended. Null: there are none. */
+    private fun had(): String? = if (over) cleared else rules?.let { if (it.flags != null) it.ends else it.line.takeIf { flags.isNotEmpty() } }
 
     /**
-     * The line with which a wave begins that has no rule, for its first view at rest: what was cleared ([had]: the line of the rules of the wave before, or of the [battle] before), and which key
-     * sets a strategy. Never a rule that goes away in silence. Null: the wave has a rule, or the service has no list (then there is no such key).
+     * The line with which a wave begins, for its first view at rest: what was cleared ([had]: the line of the rules of the wave before, or of the [battle] before), and, for a wave without a rule, which key
+     * sets a strategy. Never a rule that goes away in silence, also when another one stays (work order 171). Null: nothing went and the wave has a rule, or the service has no list (then there is no such key).
      */
-    private fun begins(battle: Boolean, had: String?): String? =
-        if (options == null || flags.isNotEmpty()) null else if (had == null) SET_ONE else "${if (battle) "New battle" else "New wave"}. Cleared: $had. $SET_ONE"
+    private fun begins(battle: Boolean, had: String?): String? {
+        val tap = SET_ONE.takeIf { flags.isEmpty() }
+        if (options == null || (tap == null && rules?.flags == null)) return null // a service whose rules never stay: these are the rules of a step that named them
+        return listOfNotNull(had?.let { "${if (battle) "New battle" else "New wave"}. Cleared: $it." }, tap).joinToString(" ").ifEmpty { null }
+    }
 
     // ---- small parts
 

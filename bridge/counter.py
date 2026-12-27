@@ -16,6 +16,7 @@ ROWS = slice(102, 130)                 # of the 540x1170 frame
 CHESTS, COINS = slice(34, 64), slice(96, 190)   # the columns of the white number (chests) and of the yellow one (coins); the picture of a coin is between them
 TOP, HIGH, WIDE = (108, 110), (15, 17), (4, 12)   # the box of a digit: its first row, its height, its width
 MOVED = 40                             # change of a colour channel that makes a pixel another one (the recorder changes a still pixel by 1 or 2)
+ZERO_AT, ZERO_HOLE = (101, 103), 9     # the first column of the first digit (102 on 183 recorded frames), and the least height of the hole of a 0 (measured 10; 7 and less for each other digit)
 SAME = 4                               # pixels of the digits that may differ: measured 0 for equal numbers, 60 and more for two different ones (REPORT, work order 130)
 
 
@@ -33,6 +34,21 @@ def collected(frame):
     no count that can be read. For ONE question only (wave_look.another_enemy)."""
     digits = _digits(enemy.small_frame(frame)[ROWS][:, COINS].astype(int), False)
     return digits is not None and cv2.connectedComponents(digits.astype(np.uint8), connectivity=8)[0] > 2   # the first part is what is no digit
+
+
+def begins(frame):
+    """True when the coin count of FRAME is 0: ONE digit, at the place of the first one, with the high hole of a 0 (10 rows; the holes of 4, 6, 8 and 9 have 7 at most). False: another count, or none that can
+    be read. A battle begins with 0 coins, and the count never falls inside a battle (work order 171, twos.py). A number above 0 does not begin with a 0, so a digit that something hides makes no 0 of it."""
+    digits = _digits(enemy.small_frame(frame)[ROWS][:, COINS].astype(int), False)
+    if digits is None:
+        return False
+    count, _, boxes, _ = cv2.connectedComponentsWithStats(digits.astype(np.uint8), connectivity=8)
+    if count != 2 or not ZERO_AT[0] <= boxes[1][0] + COINS.start <= ZERO_AT[1]:
+        return False
+    x, y, wide, high, _ = boxes[1]
+    ground = np.pad(1 - digits[y:y + high, x:x + wide].astype(np.uint8), 1, constant_values=1)   # the picture around the digit is the first part, a hole in it another one
+    holes = cv2.connectedComponentsWithStats(ground, connectivity=4)[2][2:]
+    return len(holes) == 1 and bool(holes[0][3] >= ZERO_HOLE)
 
 
 def same(before, after):

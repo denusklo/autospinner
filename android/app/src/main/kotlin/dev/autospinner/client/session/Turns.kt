@@ -689,7 +689,10 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val said = if (p.runes.isEmpty()) p.warnings else p.warnings.filterNot { it.startsWith(YOUR_RUNES) }
         val rest = if (open) said.filterNot { TO_CHECK in it } else said
         val warnings = if (hint == null) rest else rest.filter { Answers.icon(it) == null } + hint
-        show(Phase.READY, (listOfNotNull(note?.text, p.caution, p.brief, CHECK_RULES.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + warnings).joinToString(". "), note, used = used)
+        val turn = warnings.filter { ONE_TURN in it } // directly behind the combos (review 171, M1): the path can count on that rule, and the bar cuts the end of a long text
+        val check = if (said.any { OTHER_BATTLE in it }) CHECK_TWOS else CHECK_RULES
+        val texts = listOfNotNull(note?.text, p.caution, p.brief) + turn + listOfNotNull(check.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + (warnings - turn.toSet())
+        show(Phase.READY, texts.reduce { a, b -> a + (if (a.endsWith(".")) " " else ". ") + b }, note, used = used)
     }
 
     private fun replan() {
@@ -829,6 +832,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             bridge.result(report.plan, report.touch, null, null)
         } catch (f: Fault) {
             if (f.code != "plan_gone") throw f // plan_gone: there was no GO
+            if (options != null) f.rules?.let(::counts) // this refusal does not come to [run], and it can say that the rules are to check
         }
         owed = null
         return null
@@ -1040,6 +1044,9 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val RULES_SET = "$STRATEGY set. Tap Plan or Auto"
         const val NEXT_PATH = "The move was played. Tap Plan for the next path"
         const val CHECK_RULES = "Check it: tap $STRATEGY" // behind `strategy?` in the head. Short: with the longest line of the rules (40 characters), a first live use and the combos it is still whole on the bar
+        const val OTHER_BATTLE = "another battle has begun" // in the warning of [TO_CHECK]: 2消 was set for the battle before (bridge/PROTOCOL.md, "Another battle that the service did not see begin")
+        const val CHECK_TWOS = "Another battle: check 2\u6D88" // then, in the place of [CHECK_RULES]
+        const val ONE_TURN = "(1 turn)" // in the warning that says what became of a rule for one turn (`TURN` in bridge/phone_texts.py)
         const val TAP_CHOICES = "tap the choices. Then Use"
         const val NOT_KNOWN = "$STRATEGY: not known. Tap $STRATEGY"
         const val SET_ONE = "Tap $STRATEGY to set your spin strategy"

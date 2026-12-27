@@ -11,7 +11,7 @@ Run it again after a change of bridge/PROTOCOL.md: the tests compare every reque
 The scenes of the rules of a wave (work order 153, issue #134): `rules` and `rules_open` are conversations of the app, `rules_more` has the other answers of `session/rules`. They need a service with the list
 of options (`features: options` in `health`). `rules` also writes ../resources/bridge/options.json, the whole answer of `GET /v1/options`.
 
-The scenes of 2消 for the battle or for one turn (work order 171): `twos_battle`, `twos_off`, `twos_turn`, `twos_rule`, `twos_end`, `twos_lost`, `twos_unseen`. They need a service with `twos_stay` in `features`. Each of
+The scenes of 2消 for the battle or for one turn (work order 171): `twos_battle`, `twos_off`, `twos_turn`, `twos_rule`, `twos_end`, `twos_lost`, `twos_end_lost`, `twos_go_lost`, `twos_unseen`, `twos_other`. They need a service with `twos_stay` in `features`. Each of
 them also writes options_twos.json, the answer of `GET /v1/options?twos_stay`.
 """
 import json
@@ -732,20 +732,69 @@ def twos_lost(t):
     t.say('session/stop')
 
 
-def twos_unseen(t):
-    """A dialog is on the screen after the touch, and the board is the same: nobody knows if the move was played. 2消 for one turn stays, and the next plan says so."""
+def twos_end_lost(t):
+    """The last move uses the turn up and ends the battle, and that answer is lost. After it only refusals come, so only they say which rules count."""
     use = stay(t, enemy_read=False)
     if not use:
         return False
     use({TWO: 'h,turn'})
+    plan, then = t.plan(raw(filled(80))), lambda: frame(other(), **NEW_WAVE)
+    fixtures.Http.screen = dict(victory=True)
+    said = t.move(plan, raw(filled(80)), then())
+    assert said['battle_over'] and said['rules_now']['flags'] == {}, said
+    gone = t.say('result', [then()], plan=plan['plan'], touch='sent', down_to_up_ms=plan['touch']['ms'])
+    assert gone['refused']['code'] == 'plan_gone' and gone['rules_now']['flags'] == {}, gone
+    assert t.step('same')['refused']['code'] == 'battle_over'
+    fixtures.Http.screen = {}
+    assert t.step('next')['flags'] == {}
+    t.say('session/stop')
+
+
+def twos_go_lost(t):
+    """The check refuses a Go, and that answer is lost: the app says `not_sent`. The refusal `plan_gone` has the rules, and they are to check since the refused Go."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    use({**TOTAL, TWO: 'h'})
+    plan = t.plan(raw(filled(80)))
+    refused = t.confirm(plan, raw(filled(80), other(3)))
+    assert refused['refused']['code'] == 'board_changed' and refused['rules_now']['open'], refused
+    gone = t.say('result', plan=plan['plan'], touch='not_sent')
+    assert gone['refused']['code'] == 'plan_gone' and gone['rules_now']['open'], gone
+    t.say('session/stop')
+
+
+def twos_unseen(t):
+    """A dialog is on the screen after the touch, and the board is the same: nobody knows if the move was played. 2消 for one turn stays, and the next plan says so. The rule about the enemy beside it is to check then."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    both = {**TOTAL, TWO: 'h,turn'}
+    use(both)
     plan = t.plan(raw(filled(80)))
     fixtures.Http.screen = dict(dialog=['OK'])
     said = t.move(plan, raw(filled(80)), raw(filled(80)))
     fixtures.Http.screen = {}
-    assert said['wave'] == 'unknown' and not said['board_changed'] and said['rules_now']['flags'] == {TWO: 'h,turn'}, said
+    assert said['wave'] == 'unknown' and not said['board_changed'] and said['rules_now']['flags'] == both, said
     t.step('same')
     plan = t.plan(raw(filled(80)))
-    assert plan['warnings'][0] == SAYS['kept'], plan
+    assert plan['rules_now']['open'] and plan['warnings'][1] == SAYS['kept'], plan
+    t.say('session/stop')
+
+
+def twos_other(t):
+    """Another battle that the service did not see begin: the coin count of the stage starts again. The next path says it, auto stops with that reason, and Use with the same marks closes it."""
+    use, coins = stay(t, enemy_read=False), lambda number: raw(filled(80, count=(0, number)))
+    if not use:
+        return False
+    use({TWO: 'h'})
+    t.plan(coins(120))
+    plan = t.plan(coins(0))
+    assert plan['rules_now']['open'] and plan['warnings'][0].endswith('another battle has begun'), plan
+    t.step('same', 'auto-wave')
+    refused = t.plan(coins(0))
+    assert refused['refused']['code'] == 'rules_check' and refused['refused']['phone'] == fixtures.phone_texts.OTHER_BATTLE, refused
+    assert not use({TWO: 'h'})['open']
     t.say('session/stop')
 
 
@@ -756,7 +805,8 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               enemy_bar_ended=enemy_bar(80, 99, 'ended', 'unknown'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
               auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, enemy_off=enemy_off,
               enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, rules=rules, rules_open=rules_open, rules_more=rules_more, twos_battle=twos_battle, twos_off=twos_off,
-              twos_turn=twos_turn, twos_rule=twos_rule, twos_end=twos_end, twos_lost=twos_lost, twos_unseen=twos_unseen)
+              twos_turn=twos_turn, twos_rule=twos_rule, twos_end=twos_end, twos_lost=twos_lost, twos_end_lost=twos_end_lost,
+              twos_go_lost=twos_go_lost, twos_unseen=twos_unseen, twos_other=twos_other)
 
 
 def live(folder):

@@ -130,7 +130,7 @@ class Presenter(private val clock: Clock) {
         val no = (if (form.noTouch) "NO TOUCH | " else "") + if (form.enemyRead) "" else "$NO_ER | "
         if (v.phase == Phase.MOVING) return no + "MOVING: hands off"
         // The short text that the answer of the service had (`refused.phone`, `auto.phone`, `again.phone`). The table of the app is only for a code that came without one (an older service).
-        val short = (NAMED[v.code]?.takeIf { v.listed } ?: v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }?.let { if (v.listed) it.replace(OLD_NAME, "ap $STRATEGY") else it }
+        val short = (NAMED[v.code]?.takeIf { v.listed && v.said?.startsWith(OTHER_BATTLE) != true } ?: v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }?.let { if (v.listed) it.replace(OLD_NAME, "ap $STRATEGY") else it }
         var text = when {
             v.phase == Phase.STARTING -> "Starting. Allow root when the phone asks"
             short != null && v.phase == Phase.READY -> listOfNotNull(v.plan!!.caution?.plus("."), short, v.plan.brief).joinToString(" ")
@@ -299,6 +299,9 @@ class Presenter(private val clock: Clock) {
             "rules_check" to "The enemy may have changed. Tap $STRATEGY, then Use, then Auto.",
             "shield_decision" to "Shielded runes: tap $STRATEGY and choose the shield rule.",
         )
+
+        /** How the text of the service for `rules_check` begins when another battle has begun and 2消 was set for the one before: it names its reason and the key itself (review 171, L1). */
+        private const val OTHER_BATTLE = "Another battle"
 
         /**
          * How a text of the service names the key of the panel ("Tap Rules.", `TAP_RULES` in bridge/phone_texts.py): the name of before work order 157. Only the app knows the name of its key, so the

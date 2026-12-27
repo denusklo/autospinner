@@ -58,10 +58,10 @@ class TwosStayTest {
     private fun mark(id: String, value: String) = { v: View -> Tap.Mark(id, value).also { assertTrue("$id=$value", v.panel!!.takes(id, value)) } }
 
     /** What the bar says, without the plan time. */
-    private fun bar(v: View) = Presenter(object : Clock {
+    private fun bar(v: View, form: Form = Form(noTouch = false)) = Presenter(object : Clock {
         override fun now() = 0L
         override fun sleep(ms: Long) = Unit
-    }).bar(v, Form(noTouch = false))
+    }).bar(v, form)
 
     /** The panel is on the screen with exactly these marks. */
     private fun marks(v: View, flags: Map<String, String>) {
@@ -184,18 +184,63 @@ class TwosStayTest {
     }
 
     @Test
-    fun `nobody saw if the move was played - the turn stays, the bar shows it, and the next plan says so in front of the long words`() {
-        play("twos_unseen", user = arrayOf(start, rules, mark(two, "h"), mark(two, "turn"), use, { Tap.Plan }, go, { v ->
-            assertEquals(listOf(Phase.UNSURE, "$heart (1 turn)"), listOf(v.phase, v.rules!!.line))
+    fun `the answer about the last move is lost, and then only refusals come - they bring the set too, so nothing is cleared that was gone already`() {
+        val rows = recorded("twos_end_lost")
+        val lost = rows.indexOfFirst { it.call == "result" } + 1
+        play("twos_end_lost", { i, row -> if (i == lost) Act.Die else Act.Answer(row.status, row.answer) }, start, rules, mark(two, "h"), mark(two, "turn"), use, { Tap.Plan }, go, { Tap.Plan }, yes, { v ->
+            assertEquals(listOf(Phase.UNSURE, "plan_gone", "plain"), listOf(v.phase, v.code, v.rules!!.line))
+            Tap.Plan
+        }, yes, { v ->
+            assertEquals(Phase.OVER, v.phase)
+            next(v)
+        }, yes, { v ->
+            assertEquals("W2 \u00B7 plain | Tap Strategy to set your spin strategy", bar(v).status)
+            Tap.End
+        })
+    }
+
+    @Test
+    fun `a Go whose refusal is lost - the refusal after it says that the rules are to check, and the bar shows it at once`() {
+        play("twos_go_lost", { _, row -> if (row.call == "confirm") Act.Die else Act.Answer(row.status, row.answer) }, start, rules, mark(total.first, total.second), mark(two, "h"), use, { Tap.Plan }, go, { v ->
+            assertEquals(Phase.IDLE, v.phase)
+            assertTrue(bar(v).status, bar(v).status.startsWith("W1 \u00B7 strategy? total 5+ \u00B7 $heart | "))
+            Tap.End
+        })
+    }
+
+    @Test
+    fun `nobody saw if the move was played - the turn stays, and the bar asks directly behind the combos, in front of the word about the rules`() {
+        play("twos_unseen", user = arrayOf(start, rules, mark(total.first, total.second), mark(two, "h"), mark(two, "turn"), use, { Tap.Plan }, go, { v ->
+            assertEquals(listOf(Phase.UNSURE, "total 5+ \u00B7 $heart (1 turn)"), listOf(v.phase, v.rules!!.line))
             Tap.Plan
         }, yes, { v ->
             assertEquals(Phase.READY, v.phase)
-            val status = bar(v).status
-            assertTrue(status, status.startsWith("W1 \u00B7 $heart (1 turn) | First live use (two_match): look at the path before Go. ${v.plan!!.brief}. The PC did not see if the last move was played"))
+            val text = "First live use (two_match): look at the path before Go. ${v.plan!!.brief}. Was the last move played? 2\u6D88 (1 turn) still counts. Check it: tap Strategy. first live use"
+            assertTrue("one full stop between two sentences: ${v.text}", v.text.startsWith(text))
+            val status = bar(v, Form(noTouch = false, enemyRead = false)).status
+            assertTrue(status, status.startsWith("no ER | W1 \u00B7 strategy? total 5+ \u00B7 $heart (1 turn) | ${text.substringBefore(" 2\u6D88 (1 turn) still")}"))
             Tap.Rules
         }, { v ->
-            marks(v, mapOf(two to "h,turn"))
+            marks(v, mapOf(total, two to "h,turn"))
             Tap.Back
+        }))
+    }
+
+    @Test
+    fun `another battle that the PC did not see begin - the path and the stop of auto name it, and Use with the same marks closes it`() {
+        play("twos_other", user = arrayOf(start, rules, mark(two, "h"), use, { Tap.Plan }, { Tap.Stop }, { Tap.Plan }, { v ->
+            val status = bar(v).status
+            assertTrue(status, status.startsWith("W1 \u00B7 strategy? $heart | First live use (two_match): look at the path before Go. ${v.plan!!.brief}. Another battle: check 2\u6D88. "))
+            Tap.Auto
+        }, { v ->
+            assertEquals("W1 \u00B7 strategy? $heart | Look at the game. Another battle has begun. Check 2\u6D88 (tap Strategy, then Use), then tap Auto.", bar(v).status)
+            Tap.Rules
+        }, { v ->
+            marks(v, mapOf(two to "h"))
+            use(v)
+        }, { v ->
+            assertEquals("W1 \u00B7 $heart | Strategy set. Tap Plan or Auto", bar(v).status)
+            Tap.End
         }))
     }
 

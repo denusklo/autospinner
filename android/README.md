@@ -399,6 +399,7 @@ You asked for it on 2026-12-27 (issue #166). The switch is in the panel **Strate
 
 - **One tap changes it.** Use is not necessary, and Back keeps it. The bar says "no Go is ON: Plan plays the path at once, one move for each tap". It stays until you change it: over waves, over battles, and after Close overlay and Start overlay. While it is on, each line of the bar begins with `no Go`, and the key Plan has the word LIVE.
 - **Plan:** the PC makes the path, checks a new picture, and the finger moves at once. You do not see the path first; the line at the top says what it clears. Each check of a Go is there.
+- **With the switch on, a tap on Plan has the same checks as Auto**, because nobody looks at the path: the HP bars and the picture of the enemy against the last move, the text on the screen after it, and the stops after a move. What is not clear makes the path wait for Go. After a refused check only Go plays that path.
 - **One tap is one move.** After the move the next path comes by itself and waits on the board. A tap on Plan plays it. (Go does the same.) Nothing moves before you tap.
 - **Sometimes the path waits for Go all the same.** Plan is grey then, and the bar says why:
   - you set a rune (Board);

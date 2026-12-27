@@ -1715,7 +1715,7 @@ class WaveRules(Http):
             self.app.start()
             self.assertEqual(self.app.rules({'--keep': six})['flags'], {'--keep': six})
             answer = self.app.plan(self.shot())
-            self.assertEqual((answer['refused']['code'], answer['refused']['phone']), ('no_plan', 'No path: you keep all six types, so no rune can clear. Tap Rules.'), answer)
+            self.assertEqual((answer['refused']['code'], answer['refused']['phone']), ('no_plan', 'No path: all six types are marked, so no rune can clear. Tap Rules.'), answer)
             self.assertNotIn('LADDER', ''.join(p.read_text(encoding='utf-8') for p in self.session.folder.glob('t*.log')))
         self.app.start()
         self.app.rules({'--keep': 'l'})

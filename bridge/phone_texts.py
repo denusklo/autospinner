@@ -258,11 +258,11 @@ PROOFS = (
     (r'ABORT=convert-no-start ', lambda m: 'Runes turn, and no plain rune is there to start on. Play this turn by hand.'),
     (r'ABORT=convert-replay ', lambda m: TOOLS['turned_count']),   # (no proof: the last look of the solver at its own plan found another count, as `turned_count` of the tools does)
     (r'ABORT=convert-start-marked ', lambda m: 'The start rune has a mark: the PC does not know what turns there. Play this turn by hand.'),
-    # work order 170: the rune types that stay on the board (`Never clear`)
-    (r'ABORT=keep-all ', lambda m: f'No path: you keep all six types, so no rune can clear. {TAP_RULES}'),
-    (r'ABORT=keep-too-few ', lambda m: f'No path: the runes that you do not keep are too few for a combo. {TAP_RULES}'),
-    (r'ABORT=keep-count at most (\d+) combo\(s\) (in the first batch|in all batches)', lambda m: f'With the kept runes only {m[1]} combo{"" if m[1] == "1" else "s"}{" in the 1st batch" if "first" in m[2] else ""} are possible at most. {TAP_RULES}' if m[1] != '1'
-     else f'With the kept runes only 1 combo{" in the 1st batch" if "first" in m[2] else ""} is possible. {TAP_RULES}'),
+    # work order 170: the rune types that stay on the board (`Never clear`). Work order 177: the types of `Not in 1st batch` count in each of these lines too, so the words are true for one row and for both
+    (r'ABORT=keep-all ', lambda m: f'No path: all six types are marked, so no rune can clear. {TAP_RULES}'),
+    (r'ABORT=(?:keep-too-few|first-wave-no-too-few) ', lambda m: f'No path: the runes that can clear in the 1st batch are too few for a combo. {TAP_RULES}'),   # (the second one is the service itself: core.Bridge._clears)
+    (r'ABORT=keep-count at most (\d+) combo\(s\) (in the first batch|in all batches)', lambda m: f'With these rules only {m[1]} combo{"" if m[1] == "1" else "s"}{" in the 1st batch" if "first" in m[2] else ""} are possible at most. {TAP_RULES}' if m[1] != '1'
+     else f'With these rules only 1 combo{" in the 1st batch" if "first" in m[2] else ""} is possible. {TAP_RULES}'),
     (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --keep and --shield-rule', lambda m: f'Shielded {m[1].replace(",", ", ")} runes must clear, and you keep them. {TAP_RULES}'),
     (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both', lambda m: f'{m[1].replace(",", ", ")} cannot stay and clear in one move. {TAP_RULES}'),   # a call of before (the panel does not let the user mark the two)
     (r'ABORT=total-combos-infeasible at most (\d+) combo', lambda m: f'So many combos are not possible: this board can make {m[1]} at most. {TAP_RULES}'),

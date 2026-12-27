@@ -659,7 +659,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         p.rules?.open == true || rules?.open == true -> WhyGo.STRATEGY
         enemy != null || named(p) != null -> WhyGo.ENEMY
         p.infos == null -> WhyGo.OLD_PC
-        p.warnings.any { it !in p.infos } -> WhyGo.WARNING
+        (p.unread + p.warnings).any { it !in p.infos } -> WhyGo.WARNING
         else -> null
     }
 
@@ -736,7 +736,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         // The line about the runes of the owner is not taken from the warnings: the bar makes it from what the plan counts (`Plan.runes`), in front of everything else (`ui/Runes.kt`).
         val said = if (p.runes.isEmpty()) p.warnings else p.warnings.filterNot { it.startsWith(YOUR_RUNES) }
         val rest = if (open) said.filterNot { TO_CHECK in it } else said
-        val lines = if (hint == null) rest else rest.filter { Answers.icon(it) == null } + hint
+        val lines = (if (why == null) emptyList() else p.unread) + if (hint == null) rest else rest.filter { Answers.icon(it) == null } + hint
         val warnings = if (why == WhyGo.WARNING) lines.sortedBy { it in p.infos.orEmpty() } else lines // the end of the line of the bar can be cut: what Go is necessary for stands first
         show(Phase.READY, (listOfNotNull(note?.text, p.caution, why?.text, p.brief, CHECK_RULES.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + warnings).joinToString(". "), note, used = used)
     }

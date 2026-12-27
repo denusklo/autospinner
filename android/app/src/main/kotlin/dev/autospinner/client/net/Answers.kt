@@ -74,12 +74,13 @@ class Need(val frames: Int, val gapMs: Int, val phone: String? = null)
  * [reading]: how the PC reads the board of this plan, with the runes of the owner that it counts (work order 162); from a service with the feature `board` only. Null: it does not say it, and the
  * plan has no rune of the owner.
  * [clears]: what the path clears, by batch and rune type (work order 172). Null: the PC does not say it, and there is no line at the top of the screen.
- * [infos]: the lines of [warnings] that only inform (work order 172, the switch "no Go"): each other line needs the eye of the user. Null: the PC does not say it.
+ * The switch "no Go" (work order 172). [infos]: the lines of [warnings] that only inform: each other line needs the eye of the user. Null: the PC does not say it. [unread]: what an earlier plan said about the last
+ * move, when its answer was lost or cut before anybody could read it.
  */
 class Plan(
     val id: String, val wave: Int, val frame: String, val path: List<Cell>, val events: List<TouchEvent>, val firstCombos: Int, val combos: Int,
     val warnings: List<String>, val enemyHp: String?, val enemyIcon: String?, val auto: Auto?, val firstLiveKind: String? = null, val rules: Rules? = null,
-    val reading: Reading? = null, val clears: Clears? = null, val infos: List<String>? = null,
+    val reading: Reading? = null, val clears: Clears? = null, val infos: List<String>? = null, val unread: List<String> = emptyList(),
 ) {
     /** The runes of the owner in this plan, as the service counted them. The screen draws these, and never what the owner tapped. */
     val runes: List<SetCell> get() = reading?.cells.orEmpty()
@@ -220,16 +221,17 @@ internal object Answers {
         val reading = if (boards) reading(a) else null
         if (reading != null && reading.frame != frame) throw Broken("the reading is of another picture than the plan")
         val first = a.fields("first_batch").int("combos")
+        val unread = if (a.has("unread")) known(a, "unread") else emptyList()
         return Plan(
             id(a, "plan"), a.int("wave"), frame, path, events(a, path),
             first, a.int("combos"), a.textsOrNull("warnings").orEmpty(), a.textOrNull("enemy_hp"), a.textOrNull("enemy_icon"), auto(a),
-            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") }, must(a, listed), reading, Clears.of(a, first, a.int("combos")), infos(a),
+            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") }, must(a, listed), reading, Clears.of(a, first, a.int("combos")), known(a, "infos").takeIf { unread != null }, unread.orEmpty(),
         )
     }
 
-    /** `infos` of a plan. Another form than the one of the protocol is no answer to this question, and no fault of the plan: then the path waits for Go. */
-    private fun infos(a: Fields): List<String>? = try {
-        a.textsOrNull("infos")
+    /** `infos` or `unread` of a plan. Null: it is not there, or it has another form than the one of the protocol. That is no fault of the plan: with the switch "no Go" such a path waits for Go. */
+    private fun known(a: Fields, name: String): List<String>? = try {
+        a.textsOrNull(name)
     } catch (_: Broken) {
         null
     }

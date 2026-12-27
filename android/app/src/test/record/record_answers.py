@@ -11,6 +11,8 @@ Run it again after a change of bridge/PROTOCOL.md: the tests compare every reque
 The scenes of the rules of a wave (work order 153, issue #134): `rules` and `rules_open` are conversations of the app, `rules_more` has the other answers of `session/rules`. They need a service with the list
 of options (`features: options` in `health`). `rules` also writes ../resources/bridge/options.json, the whole answer of `GET /v1/options`.
 
+The scenes of the switch "no Go" (work order 172): `no_go`, `no_go_eye`. They need `infos` in the answer of a plan, and the session of an app that knows how long 2消 counts.
+
 The scenes of 2消 for the battle or for one turn (work order 171): `twos_battle`, `twos_off`, `twos_turn`, `twos_rule`, `twos_end`, `twos_lost`, `twos_unseen`. They need a service with `twos_stay` in `features`. Each of
 them also writes options_twos.json, the answer of `GET /v1/options?twos_stay`.
 """
@@ -518,6 +520,47 @@ def clears(t):
     t.say('session/stop')
 
 
+def no_go(t):
+    """Order 172 (issue #166), the switch "no Go" of the app: which lines of `warnings` only inform (`infos`). A wish for colours, whose line only informs. Three taps on Plan, one move each: (1) a new picture; (2) and
+    (3) the path that came by itself after the move before."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    use({'--clear-all': 'w,f,most'})
+    said, boards = None, [None, other(), other(2), other(3)]
+    for n in range(3):
+        plan = t.plan(raw(filled(80), boards[0])) if said is None else t.plan(frame=said['frame_ids'][-1])
+        assert len(plan['warnings']) == 1 and plan['infos'] == plan['warnings'] and 'unread' not in plan, plan
+        said = t.move(plan, raw(filled(80 - 10 * n), boards[n]), raw(filled(70 - 10 * n), boards[n + 1]))
+        assert (said['wave'], said['sub_wave']) == ('same', 'same'), said
+    assert t.plan(frame=said['frame_ids'][-1])['infos']
+    t.say('session/stop')
+
+
+def no_go_eye(t):
+    """Order 172 (issue #166): the lines that need the eye of the user. A move on a full HP bar, and the bar is still full: maybe a NEW enemy. The next path says it (`warnings`, not in `infos`), its Go plays, and the
+    bar is still full. The user cuts the answer of the next plan with Stop, so nobody reads its line: the plan of his next tap has it in `unread`, and so has the one after a Stop with that path on the screen. After
+    the ticket of a Go it is gone."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    full = fixtures.phone_texts.STILL_FULL
+    said = t.move(t.plan(raw(filled(100))), raw(filled(100)), raw(filled(100), other()))
+    assert (said['wave'], said['sub_wave']) == ('same', 'unknown'), said
+    plan = t.plan(raw(filled(100), other()))
+    assert (plan['warnings'], plan['infos'], 'unread' in plan) == ([full], [], False), plan
+    said = t.move(plan, raw(filled(100), other()), raw(filled(100), other(2)))
+    assert t.plan(raw(filled(100), other(2)))['warnings'] == [full]   # the answer that nobody reads
+    for _ in range(2):
+        plan = t.plan(raw(filled(100), other(2)))
+        assert (plan['warnings'], plan['infos'], plan['unread']) == ([], [], [full]), plan
+    said = t.move(plan, raw(filled(100), other(2)), raw(filled(60), other(3)))
+    assert (said['wave'], said['sub_wave']) == ('same', 'same'), said
+    plan = t.plan(frame=said['frame_ids'][-1])
+    assert (plan['warnings'], plan['infos'], 'unread' in plan) == ([], [], False), plan
+    t.say('session/stop')
+
+
 def rejected(t):
     """A flag that the service does not know (400), and a session that another start has ended."""
     t.start(flags={'--dry': ''})
@@ -767,7 +810,7 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
               enemy_bar_ended=enemy_bar(80, 99, 'ended', 'unknown'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
               auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, enemy_off=enemy_off,
-              enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, clears=clears, rules=rules, rules_open=rules_open, rules_more=rules_more, twos_battle=twos_battle, twos_off=twos_off,
+              enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, clears=clears, no_go=no_go, no_go_eye=no_go_eye, rules=rules, rules_open=rules_open, rules_more=rules_more, twos_battle=twos_battle, twos_off=twos_off,
               twos_turn=twos_turn, twos_rule=twos_rule, twos_end=twos_end, twos_lost=twos_lost, twos_unseen=twos_unseen)
 
 

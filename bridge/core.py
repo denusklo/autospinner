@@ -187,6 +187,7 @@ class Session:
         self.asked = None          # work order 162: the planning frame for which auto-wave asked `another enemy?` with OFF (`_other_enemy`), until the user has said which enemy it is
         self.read_as = None        # work order 161: (frame ID, board_pane.Look) of the last planning frame that the tools read: the field `reading`
         self.twos = twos.Twos(False)   # work order 171: how long 2消 counts, for an app that knows it (`start`)
+        self.told = None           # work order 172: (ID, lines) of the last preview plan: what it said about the last move, until the app has named that plan (`_unread`)
 
 
 class Bridge:
@@ -583,7 +584,7 @@ class Bridge:
         s.stop = s.need_step = s.plan = s.move = s.last = s.played = s.text = None
         s.looks, s.said, s.cut = 0, [], None
         if step == 'next' or read:   # the user said that a new enemy stands there, or read it: the line about a bar that is still full is answered
-            s.still_full = False
+            s.still_full, s.told = False, None
         if read:   # as with spin.sh, the next move has its own capture after the read; auto-wave compares it with the frame that was read
             s.kept, s.last = {}, read.pop('frame')
         # Work order 154: the rules of a wave are to check after a sign until the user says them again. A step `next` starts a new wave with its own rules, and a step that names `flags` says
@@ -873,8 +874,9 @@ class Bridge:
                 about, answer['icon'] = self._icon(s, icon.result(), merged)
                 if s.plan['first_live'] and s.mode == 'auto-wave':   # work order 138, point 5: every stop of auto-wave takes the word about the icon away, this one too (after the icon was judged with it)
                     self._doubt(s, 'auto-wave stopped for a kind of board without a live proof', sign=False)   # (work order 154: no sign for the rules: the stop is about the board of this frame, whose enemy was just judged)
+                text, runes = self._join_text(s), self._rune_lines(answer)
                 answer['warnings'] = (([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + self._grid_lines(s.plan['call'], merged) + board_pane.warning(cells)
-                                      + warnings + about + self._join_text(s) + self._rune_lines(answer))
+                                      + warnings + about + text + runes)
                 # Review 138 round 2 (R2-M1), a TEXT only: the last judged move read `the same wave` with an HP bar that was full before and after it. A kill in ONE move with a next enemy
                 # behind it (the same bar place, a small picture) reads so too, and this path is then a path for the NEW enemy. One more line, the LAST one (the first line can belong to
                 # another sentence that a client reads by its place), one time: with the first plan after that move, in preview. It changes nothing that is played or asked.
@@ -886,11 +888,27 @@ class Bridge:
                 # Work order 171: then what became of 2消 for one turn: in front of the long sentence of the first live kind, which is cut at the end of the bar.
                 turn_word = s.twos.says(merged)
                 answer['warnings'] = self._rules_warning(s) + ([phone_texts.TURN[turn_word]] if turn_word else []) + answer['warnings']
+                if s.mode == 'preview':   # work order 172, the switch "no Go" of the app: which of these lines only inform, and what an earlier plan said that nobody has read
+                    answer['infos'] = plan_result.infos(answer['warnings'], runes)
+                    unread = self._unread(s, answer['plan'], body.get('exclude'), frame, warnings + text + [phone_texts.STILL_FULL] * full)
+                    answer.update({'unread': unread} if unread else {})
             except Refusal:
                 s.plan = None
                 raise
             answer['enemy_icon'] = s.icon_now
         return answer
+
+    def _unread(self, s, plan, exclude, frame, lines):
+        """Work order 172, for the switch "no Go" of the app. LINES, what the preview plan PLAN says about the last move, come one time, with the first plan after it. The app can lose that answer, and the user can cut
+        it with Stop: then nobody has read them, and with the switch his next tap on Plan would play. So the later plans have them in `unread` (never in `warnings`: for each other app nothing changes), until the app
+        names a plan that had them (a ticket, or `exclude`): that one was on its screen. The next GO, the step `next`, a read and a new session end them too, and the line about the full HP bar ends when each bar on
+        FRAME, the planning picture, is surely lower."""
+        name, old = s.told or (None, [])
+        bars = [enemy.active(lower, upper) for _, _, lower, upper in rules.stack(rules.bars(frame, self._arena(s, frame)))]
+        lower = bool(bars) and all(bar != '?' and bar < enemy.FRESH_PCT for bar in bars)
+        old = [line for line in old if name not in (exclude or ()) and line not in lines and not (lower and line == phone_texts.STILL_FULL)]
+        s.told = plan, old + lines
+        return old
 
     def _with_choices(self, s, refusal, frame, merged, reading=None):
         """Work order 138, point 3: REFUSAL of a plan, with what a client can answer. `read_defender` carries the reading of the icon on FRAME (`icon`) and the entries of the defender list that fit
@@ -1412,6 +1430,8 @@ class Bridge:
     def ticket(self, s, body, _frames, _received):
         """The start of a confirm. The live frame must be captured AFTER this answer: its age is then never more than the time since the ticket, on the clock of the service."""
         p = self._plan_of(s, body)
+        if s.told and s.told[0] == p['id']:   # work order 172: this plan was on the screen of the app
+            s.told = None
         self.clock.sleep(max(0.0, p['received'] + SETTLE_S - self.clock.monotonic()))   # the settle time of spin_one between the two captures
         p['ticket'] = (secrets.token_hex(8), self.clock.monotonic())
         return dict(ticket=p['ticket'][0])
@@ -1494,7 +1514,7 @@ class Bridge:
             else:
                 self._grid_go(s, p, frame, refusal)   # work order 166
             raise refusal
-        s.plan = None
+        s.plan = s.told = None
         s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=self.clock.monotonic(), seen=None, seen_stamp=None, looks=0, plan=p, arena=p['arena'],
                       unread=None, reading=None, gone=False, dark=None, prior=None)   # work order 157 and issue #152: `_watch_text`; the last picture before the one that is judged (`_judge`)
         if p['arena']:   # spin_one: until a frame after it is judged, the next arena move is refused

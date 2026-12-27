@@ -190,7 +190,9 @@ class Presenter(private val clock: Clock) {
         val combos = some.indexOf(plan.brief)
         val end = if (noTouch || combos < 0) caution.last + 1 else combos + plan.brief.length
         val needs = letters(some.take(end)) + (if (some.length > end) 1 else 0) + if (plan.runes.isEmpty()) 0 else RUNES // what stands behind it is cut with a mark, and the line about his runes comes in front
-        return if (needs <= room) some else some.replaceRange(caution, "First live use: look before Go")
+        if (needs <= room) return some
+        val short = "First live use: look before Go"
+        return some.replaceRange(caution, if (needs - letters(some.substring(caution)) + letters(short) <= room) short else "Look before Go") // the last one: with "no Go" and "no ER" in front, runes of the owner, and the longest line
     }
 
     /**

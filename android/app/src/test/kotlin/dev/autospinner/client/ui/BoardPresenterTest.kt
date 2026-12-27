@@ -238,10 +238,12 @@ class BoardPresenterTest {
         }
         // work order 173: three kinds more, and the longest line with three rules that are always named. The names of the kinds go, and everything else is there
         val all = Rules("2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8", true)
-        for (n in listOf(1, 30)) for (enemyRead in listOf(true, false)) {
+        for (n in listOf(1, 30)) for (enemyRead in listOf(true, false)) for (noGo in listOf(false, true)) { // and with the switch "no Go" of work order 172 in front: only there the shortest caution
             val runes = Reading.CELLS.take(n).map { SetCell(it, 'w', true) }
-            val status = bar(ready(runes, "owner_cells+turned_runes+turned_number+turned_start", all), false, enemyRead).status
-            assertTrue(status, status.startsWith((if (enemyRead) "" else "no ER | ") + "W2 \u00B7 strategy? ${all.line} | ") && Regex("(Your r|R)unes: $n\\. First live use: look before Go\\. 7 combos, first 5").containsMatchIn(status) && status.endsWith(" | 12.3 s"))
+            val status = bar(ready(runes, "owner_cells+turned_runes+turned_number+turned_start", all, go = if (noGo) GoNow(true, why = WhyGo.RUNES) else GoNow()), false, enemyRead).status
+            val caution = if (noGo && !enemyRead) "(First live use: l|L)ook before Go" else "First live use: look before Go"
+            assertTrue(status, status.startsWith((if (enemyRead) "" else "no ER | ") + (if (noGo) "no Go | " else "") + "W2 \u00B7 strategy? ${all.line} | ") && Regex("(Your r|R)unes: $n\\. $caution\\. 7 combos, first 5").containsMatchIn(status) && status.endsWith(" | 12.3 s"))
+            assertTrue("two lines of the bar: $status", wide(status) <= 1_810)
         }
         // the four forms of the line
         val many = List(9) { SetCell(Reading.CELLS[it], 'w', it > 1) }

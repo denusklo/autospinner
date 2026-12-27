@@ -175,6 +175,13 @@ class NoGoTest {
             Case("rules that are to check", WhyGo.STRATEGY, "strategy? total 5+ | Check the strategy before Go. $path. Check it: tap Strategy") {
                 it.warn("rules to check (total 5+): the enemy may have changed").replace("\"rules_now\": {\"line\": \"plain\", \"open\": false", "\"rules_now\": {\"line\": \"total 5+\", \"open\": true")
             },
+            // review 171, M1, beside the reasons of this order: the line about a rule for one turn stands directly behind the combos, wherever the PC has it
+            Case("rules that are to check, and nobody saw if the last move was played", WhyGo.STRATEGY, "strategy? total 5+ | Check the strategy before Go. $path. $kept Check it: tap Strategy") {
+                it.warn("rules to check (total 5+): the enemy may have changed", kept).replace("\"rules_now\": {\"line\": \"plain\", \"open\": false", "\"rules_now\": {\"line\": \"total 5+\", \"open\": true")
+            },
+            Case("a first live use, and nobody saw if the last move was played", WhyGo.FIRST_LIVE, "plain | First live use (grid): look before Go. $path. $kept first live use (grid): look") {
+                "{\"first_live_kind\": \"grid\", " + it.warn("first live use (grid): look", kept).drop(1)
+            },
             Case("the PC asks about the enemy", WhyGo.ENEMY, "plain | Read the enemy before Go. $path. The enemy icon reads `unknown`. Auto needs Enemy read first") { it.warn(icon) },
             Case("a service that does not say which lines inform", WhyGo.OLD_PC, "plain | No Go needs a newer PC service: look at the path before Go. $path") { it.replace("\"infos\": [], ", "") },
             Case("an answer to that question that is none", WhyGo.OLD_PC, "plain | No Go needs a newer PC service: look at the path before Go. $path") { it.replace("\"infos\": []", "\"infos\": [1]") },

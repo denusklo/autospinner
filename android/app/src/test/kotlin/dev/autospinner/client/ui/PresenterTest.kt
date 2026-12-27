@@ -777,7 +777,7 @@ class PresenterTest {
         for (row in options().wave + today.wave + turned.wave + long.wave) assertTrue(row.title, lines(row.title, RulesView.TITLE_WIDTH) <= if (row.count != null || row.lines.first().first().part == null) 3 else 2)
         val all = "2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8" // the longest line of the rules, in the head of the panel
         val rules = presenter.bar(listed(Phase.RULES, "x", Rules(all, true), Draft.of(turned, emptyMap())), Form(team = "1-28")).panel!!.head
-        assertTrue(rules, all in rules && lines(rules, Place.WIDTH - 50) <= 2)
+        assertTrue(rules, all in rules && lines(rules, room) <= 3) // in the width of today, beside the switch (review REL5, L4)
         val view = PaneRig.source("RulesView.kt")
         assertEquals("a cut has a mark: the head, a title, a part", 3, Regex("ellipsize = TextUtils\\.TruncateAt\\.END").findAll(view).count())
     }

@@ -218,9 +218,14 @@ class NoGoTest {
             Case("a line that nobody knows, behind one that only informs", WhyGo.WARNING, "plain | Read the warning before Go. $path. A line of a later order. Grid: only the first batch clears.") { // the PC has them the other way round
                 it.warn("Grid: only the first batch clears.", "A line of a later order").replace("\"infos\": []", "\"infos\": [\"Grid: only the first batch clears.\"]")
             },
+            // review REL5, L7: what Go is necessary for stands first, also in front of the line about a rule for one turn, which has the place behind the combos in each other path
+            Case("a line that nobody knows, behind the one that 2\u6D88 for one turn is over", WhyGo.WARNING, "plain | Read the warning before Go. $path. A line of a later order. 2\u6D88 (1 turn) is over.") {
+                it.warn("2\u6D88 (1 turn) is over.", "A line of a later order").replace("\"infos\": []", "\"infos\": [\"2\u6D88 (1 turn) is over.\"]")
+            },
             Case("nobody saw if the last move was played, and 2\u6D88 for one turn still counts", WhyGo.WARNING, "plain | Read the warning before Go. $path. $kept") { it.warn(kept) },
             Case("what an earlier plan said and nobody has read", WhyGo.WARNING, "plain | Read the warning before Go. $path. $still") { it.replace("\"infos\": [], ", "\"infos\": [], \"unread\": [\"$still\"], ") },
             Case("a kind of board without a live proof", WhyGo.FIRST_LIVE, "plain | First live use (sticky): look at the path before Go. $path") { "{\"first_live_kind\": \"sticky\", " + it.drop(1) },
+            Case("runes that turn, and no other line of the PC says it: the kind alone is a reason (review REL5, L7)", WhyGo.FIRST_LIVE, "plain | First live use (turned_runes): look at the path before Go. $path") { "{\"first_live_kind\": \"turned_runes\", " + it.drop(1) },
             Case("the same with its line", WhyGo.FIRST_LIVE, "plain | First live use (grid): look at the path before Go. $path. first live use (grid): look") { "{\"first_live_kind\": \"grid\", " + it.warn("first live use (grid): look").drop(1) },
             Case("the same, and what nobody has read: the line is whole, with shorter words in front", WhyGo.FIRST_LIVE, "plain | First live use (sticky): look before Go. $path. $still") {
                 "{\"first_live_kind\": \"sticky\", " + it.replace("\"infos\": [], ", "\"infos\": [], \"unread\": [\"$still\"], ").drop(1)

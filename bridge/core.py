@@ -50,6 +50,7 @@ STABLE_S = drag.STABLE_SECONDS
 ASK_TEXT_S = 6.0           # a screen that moves for so long after a GO is also read as text: the battle can be over
 GIVE_UP_S = drag.OBSERVE_MAX_SECONDS   # after a GO: a board that never settles
 TRIES = 5                 # live frames for one plan, only after a refusal for the age of the frame (tour skill, LESSONS 19 (a))
+STORE_TRIES = 40          # a record of a rune that the owner set waits so many times (two in each request) for the lock of the answer store (issue #159, L4)
 HP_FLOOR, HIT_LIMIT = 35, 40   # percent of the team HP (LESSONS 4)
 # Work order 166 (review 164, M2: 44.5 s for a board with the green grid and hard rules; the app cuts a plan call after 41 s): the last search of a climb (spin_one.first_batch_search) has ended this many
 # seconds after the request came, in both passes together. All that is no search took 4.7 s at most on the PC of the owner (his 114 recorded plan calls 4.0 s, 12 calls of review 166 4.7 s), so the whole call stays under 35 s.
@@ -314,17 +315,27 @@ class Bridge:
         if why:
             return self._log(s, f'{p["name"]} | app record | none: {why}')
 
+        tries = [None] * STORE_TRIES
+
         def write():
-            for cell, letter, why in board_pane.write(self.records, s.folder.name, frame_id, p['frame'], new):
+            try:
+                taken = board_pane.write(self.records, s.folder.name, frame_id, p['frame'], new)
+            except FileExistsError:   # issue #159, L4: the PC saves its answers just now. Nothing is stored yet, and the record waits for the end of the next answer
+                if not tries:
+                    raise
+                tries.pop()
+                self.later.append((s, write))
+                return
+            for cell, letter, why in taken:
                 self._log(s, f'{p["name"]} | app record | {board_pane.text_of(cell)} {letter} | ' + (f'the store did not take it: {why}' if why else 'stored: it waits for the confirm on the PC'))
             for review, serial in list(self.seam.answers.known):   # the store has changed: its answers are read again now, while the move runs on the phone, and not inside the next plan (1 to 5 s)
                 self.seam.answers.KnownStates(review, serial=serial)
         self.later.append((s, write))
 
     def _do_later(self):
-        """What waited for the end of an answer. A fault is a line in the log: a record never stops a move, a call or the service."""
-        while self.later:
-            s, work = self.later.pop(0)
+        """What waited for the end of an answer. A fault is a line in the log: a record never stops a move, a call or the service. A work that puts itself back into the list waits for the next time."""
+        works, self.later = self.later, []
+        for s, work in works:
             try:
                 work()
             except Exception as error:

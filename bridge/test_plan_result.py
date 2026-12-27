@@ -312,6 +312,28 @@ class NoGo(tb.Http):
             self.app.post('session/wave', dict(step='next'))
             self.assertEqual(self.said(self.app.plan(new(120, 3))), ([], [], None))
 
+    def test_the_same_other_enemy_is_told_one_time(self):
+        """Issue #174, B-L1: his picture changes a little from one picture to the next (here the art moves on). Each one is compared with the newest one before it, also after a move on him, so the line does not come
+        again for him; compared with the first one it did."""
+        line, new = [phone_texts.OTHER_ENEMY], lambda art, percent=100, board=1: tb.raw(tb.filled(percent, art=art), tb.other_board(board))
+        same = lambda one, two: core.wave_look.another_enemy(*(core.drag.raw_frame(new(art)) for art in (one, two)))[0]   # noqa: E731
+        self.assertEqual([same(*two) for two in ((200, 184), (184, 168), (168, 152), (200, 168), (152, 120))], [False, False, False, True, True])
+        for played in (False, True):
+            with self.subTest(played=played):
+                self.moved(80, 60)
+                self.assertEqual(self.said(self.next(60)), ([], [], None))
+                plan = self.app.plan(new(200))
+                self.assertEqual(self.said(plan), ([], [], line))
+                self.assertTrue(self.app.confirm(plan['plan'], lambda: new(200))['go'])   # his Go: he has read it
+                if played:
+                    self.assertEqual(self.judged(plan['plan'], new(184, 70, 2))['wave'], 'same')
+                else:
+                    self.app.result(plan['plan'], None, touch='not_sent')
+                    self.assertEqual(self.said(self.app.plan(new(184, 70, 2))), ([], [], None))
+                for art in (168, 152):
+                    self.assertEqual(self.said(self.app.plan(new(art, 70, 2))), ([], [], None), art)
+                self.assertEqual(self.said(self.app.plan(new(120, 100, 3))), ([], [], line))   # and a third one is told
+
     def test_in_auto_wave_nothing_changes(self):
         type(self).screen = dict(hp=(300, 1000))
         self.moved(80, 60)

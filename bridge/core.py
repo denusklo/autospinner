@@ -1305,7 +1305,7 @@ class Bridge:
         the place of `s.met` there, also not after his Go (`_judge`): so the first plan of auto-wave after it still asks. In the arena the read of the defender holds, more strictly.
 
         Work order 172: with the switch "no Go" of the app nobody sees the path of a preview plan before its move. So that plan has a line about the other enemy in `unread`, one time for each other enemy (`s.other`).
-        `warnings` stays as it is, and nothing is refused."""
+        `warnings` stays as it is, and nothing is refused. The next pictures are compared with the newest one of that enemy (issue #174); an answer `not clear` still asks."""
         if not self._unruled(s) or frame is s.met or self._arena(s, frame):
             return
         if s.mode == 'auto-wave' and s.last is not None:   # auto-wave is running, and `_still` has just said that this is the enemy of the last judged frame
@@ -1322,6 +1322,8 @@ class Bridge:
             s.met, s.other, s.news = frame, None, []
         elif another and (s.other is None or wave_look.another_enemy(s.other, frame)[0] is not False):
             s.other, s.news = frame, [phone_texts.OTHER_ENEMY]
+        elif another:   # issue #174, B-L1: the other enemy that he was told about still stands there. His NEWEST picture stands for him: the first one gets old (his HP, the light round him), and an answer `not clear` asked again
+            s.other = frame
 
     @staticmethod
     def _ended(s):
@@ -1830,6 +1832,8 @@ class Bridge:
         s.still_full = full and wave == 'same'   # (a frame that is no battle screen is `unknown` and has its own question)
         if wave == 'same' and (not self._unruled(s) or s.met is plan.get('frame')):   # (work order 162: a move on an enemy that is not surely the one of this wave does not make it that one: `_other_enemy`)
             s.met, s.unclear = frame, None
+        if wave == 'same' and s.other is not None and s.other is plan.get('frame'):   # issue #174, B-L1: so does the picture after a move on him (his Go)
+            s.other = frame
         if facts.get('battle_over'):   # work order 157: no plan in either mode before the wave step, and the next board is a new battle whatever the pictures say about the wave
             s.need_step = Why('battle_over', 'the battle is over')
         elif wave == 'changed':

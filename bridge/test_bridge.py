@@ -1202,25 +1202,26 @@ class Looks(Http):
                 self.assertIn(f'wave {wave}: ', answer['refused']['text'])
                 self.assertEqual(self.app.plan(self.shot(60, other_board(), **look))['refused']['code'], 'auto_stopped')
 
-    def test_the_scene_behind_the_counts_stops(self):
-        """30 of 542 recorded pairs of one still screen: clouds, books or rays moved behind the numbers, and the rule says `the chest or coin counter stepped`. Round 1 let the digits decide (the same
-        digits: the same wave). They decide nothing now: auto-wave stops, with a text that does not say that an enemy died, and the log keeps what the digits said. (Work order 167: where the HP bar proves
-        nothing. Here it is full before the GO, and it does not fall with the move: test_same_enemy.py has the other cases.)"""
+    def test_the_scene_behind_the_counts(self):
+        """Issue #90: clouds, books or rays move behind the numbers, and the rule of the tools says `the chest or coin counter stepped`. The digits are the same: no count stepped, so auto-wave goes on when the bars and the
+        picture say `the same`: at the live frame, after the move and at the next plan. The next test has the digits that stop it. Digits that nobody can read stop it too."""
         still, moved = dict(count=(1, 250), sky=45), dict(count=(1, 250), sky=230)
         one, two = (filled(100, **look) for look in (still, moved))
         self.assertEqual(wave_change.judge_frames(one, two, moved=False).code, 'counter')
         self.auto(raw(one))
-        plan = self.app.plan(raw(one))['plan']
-        answer = self.app.confirm(plan, lambda: raw(two))
-        self.assertEqual((answer['go'], answer['refused']['code'], answer.get('again'), answer['auto']['may_continue']), (False, 'wave_not_same', None, False), answer)
-        self.assertIn('wave unsure: the chest or coin counter stepped', answer['refused']['text'])
-        self.assertIn('bridge | a reading that decides nothing: `counter`', self.log())
+        self.assertTrue(self.app.confirm(self.app.plan(raw(one))['plan'], lambda: raw(two))['go'])
         plan = self.move(80, **still)
         answer = self.after(plan, self.shot(80, other_board(), **moved))
-        self.assertEqual((answer['wave'], answer['sub_wave'], answer.get('again')), ('unknown', 'same', None), answer)
-        self.assertEqual(answer['auto'], dict(may_continue=False, reason=answer['auto']['reason'], code='count_scene', phone=phone_texts.STOPS['count_scene']), answer)
-        self.assertIn('a reading that decides nothing: `counter`', self.log())
-        self.assertEqual(self.app.plan(self.shot(80, other_board(), **still))['refused']['code'], 'wave_unsure')
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']), ('same', 'same', dict(may_continue=True, reason=None)), answer)
+        plan = self.app.plan(self.shot(80, other_board(), **still))['plan']
+        self.assertTrue(self.app.confirm(plan, lambda: self.shot(80, other_board(), **moved))['go'])
+        # a white thing in front of the chests: nobody can say that no enemy died, and the text does not say that one did
+        covered = filled(100, **moved)
+        covered[104:130, 36:60] = 240
+        self.auto(raw(one))
+        answer = self.app.confirm(self.app.plan(raw(one))['plan'], lambda: raw(covered))
+        self.assertEqual((answer['go'], answer['refused']['code'], answer['auto']['may_continue']), (False, 'wave_not_same', False), answer)
+        self.assertIn('wave unsure: the chest or coin counter stepped', answer['refused']['text'])
         # Issue #113: no digits can be read (a practice stage). The text said `The coin count went up: an enemy died.`, and nobody had read that
         self.auto(raw(scene(filled(80), 45)))
         plan = self.go(raw(scene(filled(80), 45)), raw(scene(filled(80), 45)))
@@ -1229,15 +1230,16 @@ class Looks(Http):
         self.assertNotIn('a reading that decides nothing', self.log())
 
     def test_a_real_step_of_a_count_stops(self):
-        """gods-night/b p1: the next wave had the same two enemies with full bars at the same places. Only the coin count told the two waves apart."""
-        for count in ((1, 375), (2, 250), (1, 251)):
-            with self.subTest(count):
+        """gods-night/b p1: the next wave had the same two enemies with full bars at the same places. Only the coin count told the two waves apart. Issue #90: also when nothing else moved there (SKY 45): one digit is too
+        few pixels for the rule of the tools."""
+        for count, sky in itertools.product(((1, 375), (2, 250), (1, 251)), (230, 45)):
+            with self.subTest(count=count, sky=sky):
                 plan = self.move(80, count=(1, 250))
-                answer = self.after(plan, self.shot(60, other_board(), count=count, sky=230))
+                answer = self.after(plan, self.shot(60, other_board(), count=count, sky=sky))
                 self.assertEqual((answer['wave'], answer['auto']['may_continue'], answer['auto']['code'], answer.get('again')), ('unknown', False, 'count_stepped', None), answer)
-                self.auto(self.shot(80, count=(1, 250)))
-                plan = self.app.plan(self.shot(80, count=(1, 250)))['plan']
-                self.assertEqual(self.app.confirm(plan, lambda: self.shot(80, count=count, sky=230))['refused']['code'], 'wave_not_same')   # noqa: B023
+                self.auto(self.shot(100, count=(1, 250)))
+                plan = self.app.plan(self.shot(100, count=(1, 250)))['plan']
+                self.assertEqual(self.app.confirm(plan, lambda: self.shot(100, count=count, sky=sky))['refused']['code'], 'wave_not_same')   # noqa: B023
 
     def test_a_moving_picture_with_the_same_counts_stops(self):
         """Plates that turn, a glow, a frozen enemy: the picture is another one, the bar is lower at its place and the digits of the counts are the same. Round 1 went on by the digits. Now the service
@@ -1320,7 +1322,7 @@ class WaveRules(Http):
 
     def test_the_list_and_the_feature(self):
         health = self.app.get('health')
-        self.assertEqual(health, dict(service='bridge', protocol=1, features=['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks', 'long_list']))
+        self.assertEqual(health, dict(service='bridge', protocol=1, features=['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks', 'long_list', 'use_count']))
         self.assertLess(len(json.dumps(health)), 1000)   # the limit of `Test connection` in the app
         found = self.app.get('options')
         self.assertEqual((found['service'], found['protocol'], found['options']), ('bridge', 1, options.listing('full')))
@@ -1428,6 +1430,50 @@ class WaveRules(Http):
                 self.assertEqual(self.session.flags, {})
         with self.assertRaisesRegex(ValueError, '^400 .*no such session'):
             self.app.send('session/rules', dict(session='0' * 16, options=version, flags={}))
+
+    def test_a_use_that_comes_late(self):
+        """Issue #138, L3: the app gave up on a Use, the user tapped Use again, and then the first request arrives on its old connection. With `wave` and `use` it is refused and nothing changes."""
+        def use(number, wave=1, flags=None):
+            return self.app.post('session/rules', dict(options=version, flags=self.RULE if flags is None else flags, wave=wave, use=number))
+
+        def late(answer, flags, before):
+            self.assertEqual({k: answer['refused'][k] for k in ('code', 'phone', 'again', 'cells')}, dict(code='rules_refused', phone=phone_texts.LATE_USE, again='look', cells=[]), answer)
+            self.assertNotIn('option', answer['refused'])   # no rule of the set is wrong
+            self.assertEqual((answer['rules'], self.state()), (dict(line=options.line(flags), open=False), before), answer)
+
+        self.assertLessEqual(len(phone_texts.LATE_USE), 90)
+        self.app.start()
+        version, newer = self.app.get('options')['options']['version'], {'--2-match': 'h'}
+        self.assertEqual(use(2, flags=newer)['flags'], newer)
+        plan = self.app.plan(self.shot())
+        before = self.state()
+        for number in (1, 2):   # the one of before, and the same number once more
+            late(use(number), newer, before)
+        late(use(3, wave=2), newer, before)   # a wave that the session does not have
+        self.assertIn('ticket', self.app.post('ticket', dict(plan=plan['plan'])))   # the open plan stays
+        self.assertEqual(use(4)['flags'], self.RULE)
+        self.assertEqual(use(6, flags={'--beam': '800'})['refused']['option'], '--beam')   # a set that the PC does not take was the newest word all the same
+        late(use(5, flags=newer), self.RULE, self.state())
+        self.assertEqual(self.app.post('session/rules', dict(wave=9, use=1))['flags'], self.RULE)   # the question is never refused
+        self.assertEqual(self.app.rules(newer)['flags'], newer)   # an app that does not send the two: as before
+        self.app.post('session/wave', dict(step='next'))
+        late(use(7), {}, self.state())   # the rules of wave 1 do not come to wave 2
+        self.assertEqual(use(8, wave=2)['flags'], self.RULE)
+        for wrong in (dict(use=9), dict(wave=2), dict(wave=2, use='9'), dict(wave=2, use=9.0), dict(wave=True, use=9), dict(wave=2, use=0), dict(wave=0, use=9)):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, '^400 .*wave and use'):
+                self.app.post('session/rules', dict(options=version, flags=newer, **wrong))
+            self.assertEqual((self.session.flags, self.session.use), (self.RULE, 8))
+
+    def test_a_use_that_comes_late_in_auto_wave(self):
+        self.ruled()
+        self.app.post('session/rules', dict(options=self.app.get('options')['options']['version'], flags=self.RULE, wave=1, use=2))
+        self.word()
+        answer = self.app.post('session/rules', dict(options=self.app.get('options')['options']['version'], flags={}, wave=1, use=1))
+        self.assertEqual((answer['auto']['may_continue'], answer['auto']['code'], answer['auto']['phone'], answer['rules']), (False, 'rules_refused', phone_texts.LATE_USE, dict(line='total 5+', open=False)), answer)
+        self.assertIsNone(self.session.rules_sign)   # it says nothing about the enemy
+        self.word()
+        self.assertIn('combos', self.app.plan(self.shot()))   # one tap on Auto, and the wave goes on with the rules of the newest Use
+        self.assertEqual(self.session.flags, self.RULE)
 
     def test_with_an_open_move_and_after_a_wave_change(self):
         self.app.start()

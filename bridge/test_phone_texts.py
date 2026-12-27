@@ -97,11 +97,11 @@ class Service(unittest.TestCase):
 
     def test_every_wish_for_another_capture(self):
         """The codes that wave_look.again can return, the one of a board that moves, the one of a live frame that was too old when its checks ended, and the one of a green grid that the picture does
-        not show, or under which a plain rune is flagged (work order 166: core.Bridge._look_for_grid and _grid_go)."""
+        not show, or under which a plain rune is flagged (work order 166: core.Bridge._look_again and _grid_go), and the one of a spark beside a locked rune (issue #185)."""
         source = ast.parse(Path(wave_look.__file__).read_text(encoding='utf-8'))
         again, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == 'again']
         codes = {node.value.value for node in ast.walk(again) if isinstance(node, ast.Return) and isinstance(node.value, ast.Constant)} - {None}
-        self.assertEqual(codes | {'board_moves', 'too_old', 'grid_hidden', 'grid_doubt'}, set(wave_look.AGAIN))
+        self.assertEqual(codes | {'board_moves', 'too_old', 'grid_hidden', 'grid_doubt', 'lock_sparkle'}, set(wave_look.AGAIN))
 
 
 class Tools(unittest.TestCase):
@@ -198,6 +198,10 @@ class Texts(unittest.TestCase):
         pairs = phone_texts.pairs_left('\u6c34\u706b\u6728\u5149\u6697\u5fc3')   # issue #151: with all six types
         self.assertLessEqual(len(pairs), 90)
         self.assertRegex(pairs, r'^Pairs of \w{6} did not clear\. Does 2\u6d88 count in the 1st batch only\? Tap Strategy\.$')
+        six = '\u6c34\u706b\u6728\u5149\u6697\u5fc3'   # issue #179: with all six types too
+        for said, text in (((six, ''), f'The board fits pairs of {six}. Tap Strategy.'), ((six[:3], six[3:]), f'The board fits pairs of {six[:3]}, not of {six[3:]}. Tap Strategy.'), (('', six), f'The board does not fit pairs of {six}. Tap Strategy.')):
+            self.assertEqual(phone_texts.pairs_fit(*said), text)
+            self.assertLessEqual(len(text), 90)
         self.assertRegex(phone_texts.BAR_MOVES, r'^An enemy HP bar [a-z ]+\. Looking again\.$')
         self.assertLessEqual(len(phone_texts.BAR_MOVES), 90)
         self.assertNotIn(phone_texts.BAR_MOVES, [text for table in TABLES.values() for text in table.values()])

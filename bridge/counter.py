@@ -3,7 +3,7 @@
 The wave signal of the tools (wave_change.py) compares the picture around these two numbers: a clear difference is `the counter stepped`, the sign of a killed enemy when the bars and the enemy picture
 say nothing. But the numbers have no background of their own: clouds, rays, flying books and the sky move behind them. On the recorded pairs of two captures of ONE still screen the picture there
 changed clearly on 30 of 542, and on none of them a digit was another one. This module looks at the digits alone. They are drawn over the scene, always at the same place, and without any
-transparency: the same digit has the same pixels.
+transparency: the same digit has the same pixels. The service takes its answer for that one question, if a count stepped (issue #90: wave_look.judge_frames).
 
 An arena battle shows other numbers there, and a practice stage none: the answer is None. No text reader; about 1 ms.
 """

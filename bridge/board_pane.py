@@ -264,6 +264,13 @@ def box_helps(text):
     return bool(marks) and all(one in owner_cells.MARKS and owner_cells.MARKS[one][0] for one in marks)
 
 
+def no_word_helps(seen, cells):
+    """Issue #153, L5: True when no word of the owner opens a stop `unknown_rune` at CELLS: the tools take no set cell on this board, or they refuse one on this cell, with `Don't touch` too. SEEN: the Look.
+    The text of the stop then ends with `Play this turn by hand.`, and the app has no `Tap Board to set it.` behind it (Runes.hint). A new picture can help all the same: a glow can pass."""
+    words = [seen.marks.get(cell) for cell in cells] if seen else []
+    return bool(seen) and (seen.closed or any(word in BOARD_WORDS or not owner_cells.MARKS.get(word, (True,))[0] for word in words))
+
+
 def field(frame_id, seen, cells, known):
     """The field `reading` of an answer."""
     return dict(frame=frame_id, rows=list(seen.rows), marks={text_of(cell): seen.marks[cell] for cell in BOARD if cell in seen.marks}, cells=echo(cells),

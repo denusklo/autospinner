@@ -83,6 +83,7 @@ LATER = {
     # the refusal). In every other case the refusal keeps its code and carries one of these texts (core.Bridge.confirm): what the user must tap
     # issue #151 (review 168B, L2): `no_plan` when its time ended the search: that says nothing about the rules. The sentence of core.PHONE stays for a search that looked at all that it can look at
     'no_plan_time': 'No path found in the time. Tap Plan again.',
+    'not_first_count': 'The second count of this path does not hold "Not in 1st batch". Plan again.',   # issue #191
     'too_old_go': 'The picture was too old. Tap Go again.',
     'too_old_plan': 'The picture was too old again. This plan is closed: tap Plan.',
     'too_old_auto': 'The picture was too old. Auto has stopped: tap Auto to go on.',
@@ -107,7 +108,9 @@ LATER = {
     # work order 161 (issue #144): a rune that the owner set carries a mark that the tools name (the tool gives the code), and a picture with the square of a window of the app on it
     'owner_cell_mark': "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.",
     'owner_cell_closed': 'The PC cannot play a rune with this mark. Play this turn by hand.',   # the same refusal for a cell that has `Don't touch` already, and for a mark that this box does not open (board_pane.box_helps)
+    'unknown_closed': 'The PC cannot play this rune. Tap Plan again. Still so? Play this turn by hand.',   # issue #153: `unknown_rune` at a rune that the owner cannot set (board_pane.no_word_helps, core.Bridge._by_lock)
     'owner_cell_grid': 'Under the green grid the PC takes no rune that you set. Clear them, then tap Plan.',   # `grid_with_mark` of the tools (work order 164) for a plan with set cells
+    'owner_cell_lock': 'A rune beside a locked one cannot be set. Clear it, then tap Plan.',   # issue #194: the light of a locked rune moves over it
     'overlay_on_frame': 'The board pane is on the picture. Close it, then tap Plan.',
     'line_on_frame': 'The line at the top of the screen is on the picture. Tap Plan again.',   # work order 172: the same code, for the line of what a plan clears (plan_result.square)
 }
@@ -135,6 +138,7 @@ STOPS = {
     'bar_unclear': 'An enemy HP bar is not where it was, or it rose. Look at the game.',
     # review 138 round 2 (R2-M1): a kill in ONE move with the next enemy behind it (the same bar place, a small picture) looks like a move without damage. The text names both readings and both keys
     'no_damage': 'The enemy HP bar is still full. No damage: tap Auto. A NEW enemy: tap Next wave.',
+    'shield_held': 'The HP bar did not fall. Does the shield still hold? Check the shapes, then tap Auto.',   # issue #173: a rule for L, T or + shapes
     'picture_moved': 'The enemy picture changed. Is it the same enemy? Look at the game.',
     'count_stepped': 'The coin count went up: an enemy died. Look at the game.',
     'count_scene': 'The picture behind the coin count moved. Is it the same enemy? Look at the game.',
@@ -182,6 +186,8 @@ def not_yet(kinds):
 TURN = dict(kept='Was the last move played? 2\u6d88 (1 turn) still counts.', over='2\u6d88 (1 turn) is over.',
             back='2\u6d88 (1 turn) is over: the 2\u6d88 of the battle counts again.')
 OTHER_BATTLE = 'Another battle has begun. Check 2\u6d88 (tap Strategy, then Use), then tap Auto.'
+# Issue #138, L3: the words of `rules_refused` for a set of rules that is not the newest word of the user (core.set_rules).
+LATE_USE = 'That Use came late or was for another wave: it changed no rule. Check the rules.'
 
 
 def _both(two, turned):
@@ -203,6 +209,12 @@ def pairs_left(signs):
     """Issue #151 (review 168A, M1): the line of `warnings` when runes of the colours SIGNS lie side by side on the board at rest after a move, and 2消 says that they clear in twos in the later batches too
     (core.Bridge._pairs_left). test_phone_texts.py holds it to the rules of the short texts."""
     return f'Pairs of {signs} did not clear. Does 2\u6d88 count in the 1st batch only? Tap Strategy.'
+
+
+def pairs_fit(clear, three):
+    """Issue #179: the line of `warnings` when the boards after the last moves do not fit the 2消 of the rules (core.Bridge._pairs_fit). CLEAR: the signs of the types that surely clear in twos. THREE: those of the
+    rules that surely do not. test_phone_texts.py holds it to the rules of the short texts."""
+    return f'The board fits pairs of {clear}{", not of " + three if three else ""}. Tap Strategy.' if clear else f'The board does not fit pairs of {three}. Tap Strategy.'
 
 
 # Work order 157: `again.phone` of a `result` while the screen after a move shows no board (dark, or one flat colour). The code of the wish stays `board_moves`; its own text says that the board

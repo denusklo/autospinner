@@ -1,5 +1,6 @@
 """Work order 130: the better readings of the wave answer (bar_ends.py, counter.py, wave_look.py) and the question if another capture can help. The bars are the small crops of the tools (fixtures/wo117),
-the rest is drawn here. No service, no recording, no device. Through HTTP: test_bridge.py, class Looks. On every recorded move: `auto_stops.py --pictures`."""
+the rest is drawn here. No service, no device; the class Recorded needs the recordings (skipped without them). Through HTTP: test_bridge.py, class Looks. On every recorded move: `auto_stops.py --pictures`."""
+import itertools
 import json
 from pathlib import Path
 import sys
@@ -9,16 +10,23 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import test_bridge as base  # noqa: E402  (the frames of the bridge tests)
+import auto_stops  # noqa: E402
 import bar_ends  # noqa: E402
 import counter  # noqa: E402
+import cv2  # noqa: E402
 import drag  # noqa: E402
 import enemy  # noqa: E402
 import numpy as np  # noqa: E402
+import replay_session  # noqa: E402
 import rules  # noqa: E402
+import screen  # noqa: E402
 import wave_change  # noqa: E402
 import wave_look  # noqa: E402
 
 COUNT = (1, 250)
+SCENES = json.loads((HERE / 'golden' / 'count-scenes.json').read_text(encoding='utf-8'))['pairs']
+replay_session.use_main_folder_data()
+SHOTS = replay_session.data_root()
 veil = base.veil
 
 
@@ -177,8 +185,31 @@ class Ends(unittest.TestCase):
         self.assertEqual((rules.hp_text(rules.bars(hidden)), rules.hp_text(rules.bars(hidden, True))), ('80%', enemy.text_of(enemy.hp_stack(hidden))))
 
 
+def read_once(case):
+    """In the test CASE each frame object is read once (the bars and the picture grid of a frame take 50 ms): for a test that compares many pairs of a few frames. Nobody changes a reading, so it is not copied. Returns
+    the readings: a test that lets its frames go empties them."""
+    known = {}
+
+    def once(name, real):
+        return lambda frame, *a: known[(name, id(frame), *a)] if (name, id(frame), *a) in known else known.setdefault((name, id(frame), *a), real(frame, *a))
+    for module, name in ((wave_change, 'fingerprint'), (bar_ends, 'seen')):
+        case.enterContext(patch.object(module, name, once(name, getattr(module, name))))
+    return known
+
+
+def key(frame, glow=0):
+    """FRAME of the free stage: its key at the place of the counts, as it is lit, and the sign on the key, which glows (GLOW: how bright it is)."""
+    x0, y0, x1, y1 = screen.PREVIEW_AT
+    out = frame.copy()
+    out[100:135, 0:150] = 45
+    out[y0:y1, x0:x1] = cv2.imread(str(screen.PREVIEW_KEY))
+    cv2.circle(out, (30, 122), 9, (glow,) * 3, -1)
+    return out
+
+
 class Judge(unittest.TestCase):
-    """Review 130 round 1 (High): the rule of the tools on the HP bars of the service is the whole answer. The digits of the two counts and the skill icon decide nothing."""
+    """Review 130 round 1 (High): the rule of the tools on the HP bars of the service is the whole answer. The skill icon decides nothing, and the digits of the two counts say one thing only: if a count stepped
+    (issue #90)."""
 
     def judge(self, before, after, **kw):
         return wave_look.judge_frames(before, after, **kw)
@@ -187,12 +218,7 @@ class Judge(unittest.TestCase):
         return verdict.changed, verdict.code, verdict.sub_wave, verdict.note, wave_look.is_same(verdict)
 
     def read_once(self):
-        """Each frame object is read once (the bars and the picture grid of a frame take 50 ms): for a test that compares many pairs of a few frames. Nobody changes a reading, so it is not copied."""
-        def once(real):
-            known = {}
-            return lambda frame, *a: known[(id(frame), *a)] if (id(frame), *a) in known else known.setdefault((id(frame), *a), real(frame, *a))
-        for module, name in ((wave_change, 'fingerprint'), (bar_ends, 'seen')):
-            self.enterContext(patch.object(module, name, once(getattr(module, name))))
+        read_once(self)
 
     def between(self, percent, **look):
         """The picture moved by a share between the two limits: 3 of the 14 rows of the enemy picture."""
@@ -209,16 +235,74 @@ class Judge(unittest.TestCase):
         for other in (dict(count=(1, 375)), dict()):   # the two controls of the review: the counts of the next wave, and no counts
             self.assertEqual(self.said(self.judge(one, shot(100, art=200, **other), moved=False))[::4] + (self.judge(one, shot(100, art=200, **other)).note,), ('yes', False, ''), other)
 
+    def test_the_digits_say_if_a_count_stepped(self):
+        """Issue #90: the rule compares the scene behind the numbers. Clouds, rays or books move there while each digit stays the same (class Recorded), and the answer was `the chest or coin counter stepped`. With the same
+        bars and the same picture such a pair is the same enemy now. Every neighbour stops as before."""
+        still, moved = dict(count=COUNT), dict(count=COUNT, sky=230)
+        for before, after, move in ((80, 60, True), (80, 80, True), (80, 80, False), (100, 100, False), (100, 80, True)):
+            one, two = shot(before, **still), shot(after, **moved)
+            self.assertEqual(wave_change.judge_frames(one, two, moved=move).code, 'counter')   # the tools: as before
+            for near in (False, True):
+                verdict = self.judge(one, two, moved=move, near=near)
+                self.assertEqual((verdict.changed, verdict.sub_wave, verdict.note, wave_look.is_same(verdict)), ('no', 'same', '', True), (before, after, move, near))
+        for name, before, after, look, move in (
+                ('a digit is another one', 100, 100, dict(count=(1, 251), sky=230), False), ('the chests', 100, 100, dict(count=(2, 250), sky=230), False), ('one digit more', 80, 60, dict(count=(1, 2500), sky=230), True),
+                ('a full bar before and after a move', 100, 100, moved, True), ('a bar that is full again', 60, 100, moved, True), ('a bar that rose', 60, 80, moved, False), ('an empty bar', 60, 0, moved, True),
+                ('another picture', 100, 100, dict(moved, art=200), False), ('another picture, a damaged bar', 80, 60, dict(moved, art=200), True)):
+            self.assertFalse(wave_look.is_same(self.judge(shot(before, **still), shot(after, **look), moved=move)), name)
+        for name, one, two in (('the picture moved', shot(100, **still), self.between(100, **moved)), ('no bar', shot(100, **still), drag.raw_frame(base.frame(bars=None, **moved)))):
+            self.assertFalse(wave_look.is_same(self.judge(one, two, moved=False)), name)
+        beside = shot(100, **moved)
+        beside[424:458, 200:456] = 45
+        self.assertFalse(wave_look.is_same(self.judge(shot(100, **still), beside, moved=False)), 'a shorter bar')
+
+    def test_a_count_that_stepped_a_little(self):
+        """gods-night/b p1: the next wave has the same two enemies with full bars at the same places, and only the count tells the two apart (0, then 250). A digit moves so few pixels that the rule does not always see it:
+        15 recorded captures of a new enemy. The digits say it."""
+        one = shot(100, count=COUNT)
+        for count in ((1, 251), (1, 260), (1, 258)):
+            two = shot(100, count=count)
+            self.assertEqual((wave_change.judge_frames(one, two, moved=False).changed, counter.same(one, two)), ('no', False), count)
+            for near in (False, True):
+                verdict = self.judge(one, two, moved=False, near=near)
+                self.assertEqual((verdict.changed, verdict.code, verdict.digits, verdict.held, wave_look.is_same(verdict)), ('unsure', 'counter', False, False, False), count)
+                self.assertIsNone(wave_look.again(rules.stack(rules.bars(one)), rules.stack(rules.bars(two)), verdict))   # final: nothing to look at again
+
+    def test_a_count_that_nobody_can_read(self):
+        """The scene moved, and one of the numbers is covered: nobody can say that no enemy died."""
+        one, two = shot(100, count=COUNT), shot(100, count=COUNT, sky=230)
+        two[104:130, 36:60] = 240   # a white thing in front of the chests
+        for before, after in ((one, two), (two, one)):
+            verdict = self.judge(before, after, moved=False)
+            self.assertEqual((verdict.changed, verdict.code, verdict.digits, wave_look.is_same(verdict)), ('unsure', 'counter', None, False))
+
+    def test_the_free_stage_has_no_counts(self):
+        """The sign on the key of the free stage glows at the place of the counts: 22 of the 616 recorded pairs of review 133. With the lit key on BOTH frames there is no count that can step. A dim key (a dialog, a banner of a
+        wave) or a frame without it is another screen."""
+        for before, after, move in ((100, 100, False), (80, 60, True)):
+            one, two = key(shot(before)), key(shot(after), 255)
+            self.assertEqual((screen.preview_key(one), screen.preview_key(two), counter.same(one, two), wave_change.judge_frames(one, two, moved=move).code), ('lit', 'lit', None, 'counter'))
+            for near in (False, True):
+                self.assertTrue(wave_look.is_same(self.judge(one, two, moved=move, near=near)), (before, after, near))
+            self.assertFalse(wave_look.is_same(self.judge(one, key(shot(after, art=200), 255), moved=move)))   # another enemy
+        one, dim = key(shot(100)), key(shot(100), 255)
+        x0, y0, x1, y1 = screen.PREVIEW_AT
+        dim[y0:y1, x0:x1] = dim[y0:y1, x0:x1] // 2
+        self.assertEqual(screen.preview_key(dim), 'dim')
+        for two in (dim, shot(100, sky=230, count=COUNT)):
+            for before, after in ((one, two), (two, one)):
+                verdict = self.judge(before, after, moved=False)
+                self.assertEqual((verdict.changed, verdict.code, wave_look.is_same(verdict)), ('unsure', 'counter', False))
+        self.assertFalse(wave_look.is_same(self.judge(key(shot(100, arena=True)), key(shot(100, arena=True), 255), arena=True, moved=False)))   # the arena has the answer of the tools
+
     def test_no_second_reading_turns_unsure_into_same(self):
-        """Every pair on which round 1 let a count decide, with and without a move: the answer is the one of the rule, and the count is only a note."""
+        """Every pair with another picture on which round 1 let a count decide, with and without a move: the answer is the one of the rule, and the count is only a note."""
         self.read_once()
         for before, after, code, note in (
                 (shot(80, count=COUNT), shot(60, count=COUNT, art=200), 'picture', 'coins'),            # a damaged bar that fell, a wholly other picture
                 (shot(80, count=COUNT), shot(80, count=COUNT, art=200), 'picture', 'coins'),            # the same damaged bar (the row `not rated` of the review)
                 (shot(80, count=COUNT), self.between(60, count=COUNT), 'between', 'coins'),
-                (shot(100, count=COUNT), self.between(100, count=COUNT), 'between', 'coins'),           # full and full: `same` for the bars without a move only
-                (shot(80, count=COUNT), shot(60, count=COUNT, sky=230), 'counter', 'counter'),          # the scene behind the digits moved
-                (shot(80, count=COUNT), shot(80, count=COUNT, sky=230), 'counter', 'counter')):
+                (shot(100, count=COUNT), self.between(100, count=COUNT), 'between', 'coins')):          # full and full: `same` for the bars without a move only
             for moved in (True, False):
                 verdict = self.judge(before, after, moved=moved)
                 full = moved and enemy.hp_stack(before)[0][2] == 100
@@ -243,7 +327,7 @@ class Judge(unittest.TestCase):
         """is_same reads the answer of the rule. A verdict that carries a note, whatever it is, is the same wave only when the rule says so."""
         refused = self.judge(shot(80, count=COUNT), shot(60, count=COUNT, art=200))
         self.assertEqual((refused.note, wave_look.is_same(refused)), ('coins', False))
-        for note in ('coins', 'coins_yes', 'counter', 'icon', ''):
+        for note in ('coins', 'coins_yes', 'icon', ''):
             refused.note = note
             self.assertFalse(wave_look.is_same(refused), note)
         source = Path(wave_look.__file__).read_text(encoding='utf-8')
@@ -304,18 +388,19 @@ class Judge(unittest.TestCase):
 
     def test_same_only_where_the_rule_on_the_bars_of_the_service_says_so(self):
         """The property behind the fix, on frames of every kind that the fixtures can make (a ring, counts, a moving picture, another picture, the scene behind the counts): `the same wave` is exactly
-        the `no` of wave_change.judge on the fingerprints of the service, with its HP-bar answer `same` and no next bar."""
+        the `no` of wave_change.judge on the fingerprints of the service, with its HP-bar answer `same` and no next bar. The digits say if a count stepped (issue #90): the same digits, no step; another one, never `same`."""
         ring = lambda percent, **look: veil(shot(percent, **look))   # noqa: E731
         afters = [f(percent, **look) for percent in (100, 80, 60) for look in (dict(count=COUNT), dict(count=COUNT, art=200), dict(count=COUNT, sky=230), dict()) for f in (shot, ring)]
-        afters += [self.between(80, count=COUNT), self.between(100, count=COUNT), base.three_bars(count=COUNT)]
+        afters += [self.between(80, count=COUNT), self.between(100, count=COUNT), base.three_bars(count=COUNT)] + [shot(percent, count=(1, 251), sky=sky) for percent in (100, 80, 60) for sky in (45, 230)]
         seen = set()
         self.read_once()
         for before in (shot(100, count=COUNT), shot(80, count=COUNT), ring(100, count=COUNT), ring(80, count=COUNT), shot(80)):
             for after in afters:
                 for moved in (True, False):
-                    verdict = self.judge(before, after, moved=moved)
-                    rule = wave_change.judge(wave_look._fingerprints(before, False)[1], wave_look._fingerprints(after, False)[1], moved=moved)
-                    self.assertEqual(wave_look.is_same(verdict), rule.changed == 'no' and rule.sub_wave == 'same' and not rule.bar_changed)
+                    verdict, digits = self.judge(before, after, moved=moved), counter.same(before, after)
+                    old, now = (wave_look._fingerprints(frame, False)[1] for frame in (before, after))
+                    rule = wave_change.judge(old, dict(now, counter=old['counter']) if digits else now, moved=moved)
+                    self.assertEqual(wave_look.is_same(verdict), rule.changed == 'no' and rule.sub_wave == 'same' and not rule.bar_changed and digits is not False)
                     if wave_look.is_same(verdict):
                         self.assertLessEqual(verdict.share, enemy.SAME_SHARE)   # never with a picture that moved
                         self.assertEqual((verdict.code, verdict.note), ('same', ''))
@@ -433,6 +518,25 @@ class Another(unittest.TestCase):
         found = [(p.name, line.strip()) for p in sorted(HERE.glob('*.py')) if not p.name.startswith('test_') for line in p.read_text(encoding='utf-8').splitlines() if 'another_enemy(' in line]
         self.assertEqual([name for name, _ in found], ['core.py', 'core.py', 'wave_look.py'], found)
         self.assertEqual([p.name for p in sorted(HERE.glob('*.py')) if not p.name.startswith('test_') and 'counter.collected(' in p.read_text(encoding='utf-8')], ['twos.py', 'wave_look.py'])   # (work order 171: the sign for another battle, also only a question)
+
+
+@unittest.skipUnless(all((SHOTS / folder).is_dir() for folder in SCENES), 'the recordings of the main folder are not on this machine')
+class Recorded(unittest.TestCase):
+    def test_what_moves_behind_the_counts(self):
+        """Issue #90, on the recorded captures of golden/count-scenes.json. One enemy with something that moves behind the counts goes on. The next enemy stops, also the one that looks as the enemy before him."""
+        known = read_once(self)
+        for folder, pairs in SCENES.items():
+            captures = auto_stops.Captures(replay_session.resolve(folder))
+            for one, two, move in [(*pair[:2], pair[2] if len(pair) > 2 else None) for kind in ('same', 'another') for pair in pairs.get(kind, ())]:
+                with self.subTest(f'{folder}: {one}, {two}'):
+                    before, after = captures.frame(one), captures.frame(two)
+                    for moved, near in itertools.product((True, False) if move is None else (move,), (True, False)):
+                        verdict = wave_look.judge_frames(before, after, moved=moved, near=near)
+                        self.assertIs(wave_look.is_same(verdict), move is not None, verdict)
+                    if move is not None:   # the rule by itself
+                        self.assertEqual(wave_change.judge(*(wave_look._fingerprints(frame, False)[1] for frame in (before, after)), moved=move).code, 'counter')
+                known.clear()
+                captures.kept.clear()
 
 
 class Moves(unittest.TestCase):

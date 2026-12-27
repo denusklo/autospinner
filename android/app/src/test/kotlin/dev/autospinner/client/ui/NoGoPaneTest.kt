@@ -26,11 +26,8 @@ class NoGoPaneTest {
         set(rig)
         var step = 0
         rig.user = { bar ->
-            when {
-                rig.views > 80 -> rig.close()
-                step < steps.size -> if (steps[step](rig, bar)) step++
-                rig.phase in setOf("IDLE", "READY", "UNSURE") -> rig.close()
-            }
+            val waits = bar.folded || rig.phase in setOf("IDLE", "READY", "UNSURE") // a bar that waits for the user, and he does nothing: nothing more would come
+            if (rig.views > 80) rig.close() else if (step < steps.size && steps[step](rig, bar)) step++ else if (waits) rig.close()
         }
         rig.run()
         assertEquals("steps that the user could not do: ${rig.log}", steps.size, step)

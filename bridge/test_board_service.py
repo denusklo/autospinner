@@ -7,6 +7,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import queue
 import sys
 import unittest
 from unittest.mock import patch
@@ -661,11 +662,15 @@ class Records(Pane):
     def test_the_answer_does_not_wait_for_the_store(self):
         first = self.asked()
         plan = self.set(first, cell('2,2', 'w'))
-        waiting = []
-        with patch.object(self.bridge, 'afterwards', lambda: waiting.append(len(self.bridge.later))):   # server.py calls it when the answer has left
+        waiting = queue.Queue()
+        with patch.object(self.bridge, 'afterwards', lambda: waiting.put(len(self.bridge.later))):   # server.py calls it when the answer has left, so the test waits for it (issue #163)
             answer = self.app.confirm(plan['plan'], lambda: tb.frame(SPOT))
+            calls = [waiting.get(timeout=60)]
+            while not calls[-1]:
+                calls.append(waiting.get(timeout=60))
         self.assertTrue(answer['go'])
-        self.assertEqual((waiting, len(self.bridge.later)), ([0, 1], 1))   # after the ticket nothing waits; after the GO one record does
+        self.assertIn(calls, ([0, 1], [0, 0, 1]))   # after the ticket nothing waits; after the GO one record does (the call for the plan can come late: it is the first 0 of three)
+        self.assertEqual(len(self.bridge.later), 1)
         self.app.result(plan['plan'], None, touch='not_sent')   # the next request does it first
         self.assertEqual(self.bridge.later, [])
         self.assertIn('| app record | 2,2 w |', self.log())

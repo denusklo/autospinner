@@ -355,16 +355,20 @@
       "launch": [
        1
       ],
-      "route": "two-phase",
+      "route": "touch-route",
       "solver": {
        "first-wave-no": "d,w,f,g,l"
       },
       "kills": true,
-      "expect": "bar 1 dead; bar 2 appears, no attack in that turn",
+      "expect": "bar 1 dead; bar 2 appears, no attack in that turn; 四糸乃 B stays charged (runs 5 to 7: m172, m192, m212, 1 of 1 launched)",
       "launch_flags": {
        "min_groups": 1
       },
-      "note": "Hearts-only first batch."
+      "note": "Hearts-only first batch. The steps also charge 四糸乃 B (slot 2) and 十香 (about 45) for bar 2. Run 4 planned this move as two-phase with 120 steps: it needs 108.",
+      "touch_cols": [
+       "0:34,1:34,5:15",
+       "0:34,1:34,5:12"
+      ]
      },
      {
       "bar": 2,
@@ -375,20 +379,23 @@
         "note": "before the first move of bar 2"
        }
       ],
-      "hearts": "0/100/100",
+      "hearts": "0/100/45",
       "target": 100,
       "launch": [
        2,
-       6,
-       1
+       1,
+       6
       ],
-      "route": "two-phase",
+      "route": "touch-route",
       "solver": {
        "first-combos": "3+"
       },
       "kills": false,
-      "expect": "~63兆 left, freeze 1 of 2 moves",
-      "note": "Bank: slots 2 and 6 were kept charged by m92. Launch order of run 1. Runs 2 and 3 launched the banked members first here (they were already glowing); no order is proven to prevent a missed tap."
+      "expect": "~63兆 left, freeze 1 of 2 moves (runs 5 to 7: m173, m193, m213, 3 of 3 launched)",
+      "note": "Bank: move 2 kept slot 2 charged and gave 十香 about 45 (36 with its second columns: 5:22 is still enough). Launch order of runs 5 to 7: the member that glows already first.",
+      "touch_cols": [
+       "0:34,5:22"
+      ]
      },
      {
       "bar": 2,
@@ -398,11 +405,15 @@
       "launch": [
        1
       ],
-      "route": "two-phase",
+      "route": "touch-route",
       "solver": {},
       "kills": true,
-      "expect": "bar 2 dead inside the 2 frozen moves (100 percent line)",
-      "note": "Launch order of run 1. Runs 2 and 3 launched the banked members first here (they were already glowing); no order is proven to prevent a missed tap."
+      "expect": "bar 2 dead inside the 2 frozen moves (100 percent line) (runs 5 to 7: m174, m194, m214)",
+      "note": "The steps also bank for W3: 60 for 四糸乃 B, 100 for 十香. Run 4 planned this move as two-phase with 120 steps: it needs 108.",
+      "touch_cols": [
+       "0:34,1:20,5:34",
+       "0:34,1:14,5:34"
+      ]
      }
     ],
     "hand": [],
@@ -430,13 +441,14 @@
       "target": "bar 2: 四糸乃 A (EP 4 of 12, icon 2) before its first move"
      }
     ],
-    "first_batch": "bar 1: --first-wave-no=d,w --first-combos=3+ (Hearts first: the heal comes before the counter); the second move: Hearts-only first batch from 0/0/0; bar 2: 3+ groups.",
+    "first_batch": "bar 1: --first-wave-no=d,w --first-combos=3+ (Hearts first: the heal comes before the counter); the second move: Hearts-only first batch from 0/0/0; bar 2: 3+ groups. Move 1 is planned with --touch-two-phase, moves 2 to 4 with --touch-route and the columns of heart_run.py --show.",
     "tool_notes": {
      "overlay": "none",
      "marks": "none",
      "start": "none",
      "flags": [
       "--touch-two-phase",
+      "--touch-route",
       "--touch-target 100",
       "--touch-steps 100",
       "--first-combos=3+"
@@ -591,22 +603,25 @@
         "target": "a NON-Dark rune (Water used)"
        }
       ],
-      "hearts": "0/0/0",
+      "hearts": "0/60/100",
       "target": 100,
       "launch": [
-       2,
        6,
-       1
+       1,
+       2
       ],
-      "route": "two-phase",
+      "route": "touch-route",
       "solver": {},
       "kills": true,
-      "expect": "dead in its first move: no counter, no attack, no 魂暈 (m95: 30 Water, banner 300兆)",
+      "expect": "dead in its first move: no counter, no attack, no 魂暈 (runs 5 to 7: m175, m195, m215, 3 of 3 launched)",
       "launch_flags": {
        "min_groups": 1,
        "tap_short_max": 3
       },
-      "note": "If only 2 can launch: do not move, tell the commander. Launch order of run 1. Runs 2 and 3 launched the banked members first here (they were already glowing); no order is proven to prevent a missed tap."
+      "note": "If only 2 can launch: do not move, tell the commander. Launch order of runs 5 to 7: 十香 glows already and goes first; no order is proven to prevent a missed tap. After the second columns of the move before, 四糸乃 B has 42: 1:20 is still enough.",
+      "touch_cols": [
+       "0:34,1:20,5:5"
+      ]
      }
     ],
     "hand": [],
@@ -636,8 +651,8 @@
      "marks": "none",
      "start": "none",
      "flags": [
-      "--touch-two-phase",
-      "--touch-hearts 0:0,1:0,5:0",
+      "--touch-route",
+      "--touch-steps 100",
       "--launch-min-groups 1",
       "--tap-short-max 3"
      ]
@@ -1567,7 +1582,7 @@
   }
  ],
  "sheet": {
-  "main_line": "十香: 鏖殺公 ‧ 最後之劍 kills BOSS bar 2 (runs 4 to 7, 4 of 4). She launches only on W1 to W3 (where 3 hits in one move are needed), then never: every spare step of every route goes into column 5 after columns 0 and 1 have what they need for 100; from W4 the launches are 1,2 only. On BOSS bar 2 cast 最後之劍 BEFORE any move (it needs a heart sum of 1000: the card text says 自身心動值數量的總和, whose sum is not proven: read her dialog, the title is white when enabled); fallback 冰結傀儡 四糸乃 B. Routes at most 100 steps (--touch-steps 100): the one 120-step drag was cut by the game. The heart moves are the line of RUN 4 (m150 to m163). Runs 5 to 7 used touch-route and other launch orders on W2 bar 1 move 2, W2 bar 2 and W3; both lines cleared.",
+  "main_line": "十香: 鏖殺公 ‧ 最後之劍 kills BOSS bar 2 (runs 4 to 7, 4 of 4). She launches only on W1 to W3 (where 3 hits in one move are needed), then never: every spare step of every route goes into column 5 after columns 0 and 1 have what they need for 100; from W4 the launches are 1,2 only. On BOSS bar 2 cast 最後之劍 BEFORE any move (it needs a heart sum of 1000: the card text says 自身心動值數量的總和, whose sum is not proven: read her dialog, the title is white when enabled); fallback 冰結傀儡 四糸乃 B. Routes at most 100 steps (--touch-steps 100): the one 120-step drag was cut by the game. The heart moves are the line of RUN 4 (m150 to m163), but W2 from move 2 on and W3 are the line of RUNS 5 to 7 (touch-route, m172 to m175, m192 to m195, m212 to m215): run 4 planned them with 120 steps, and three of them need 108.",
   "normal_rule": {
    "max_attack_pct": 10,
    "text": "A normal kill (no launch) is the default only where one enemy turn costs at most 10 percent of the max HP of the team; above that the sheet names launch or skill and says why."

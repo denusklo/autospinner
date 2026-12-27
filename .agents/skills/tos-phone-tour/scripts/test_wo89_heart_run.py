@@ -36,9 +36,10 @@ def main_shots():
 SHOTS = main_shots()
 B = SHOTS / 'gods-night' / 'b' if SHOTS else None
 # Work order 94 round 2: the plan holds the main line of run 4 (2026-12-16, m150 to m163: 十香 launches on W1 to W3 only, touch-route and 100 steps from W4, 最後之劍 on BOSS bar 2). The first six moves of
-# run 4 were planned with 120 steps (the 100-step rule came after m156): those are the only differences.
+# run 4 were planned with 120 steps (the 100-step rule came after m156). Issue #163: from W2 move 2 to W3 the plan holds the line of runs 5 to 7 (touch-route, 100 steps): RUNS_5_TO_7 are their first seven moves.
 DIVA = '1.1=150,2.1=151,2.2=152,2.3=153,2.4=154,3.1=155,4.1=157,5.1=158,5.2=159,6.1=160,6.2=161,7.1=162,7.2=163'
 DIVA_100 = '5.1=158,5.2=159,6.1=160,6.2=161,7.1=162,7.2=163'   # the moves of run 4 that already used 100 steps and the farm of the main line: no difference at all
+RUNS_5_TO_7 = [f'1.1={n},2.1={n + 1},2.2={n + 2},2.3={n + 3},2.4={n + 4},3.1={n + 5},4.1={n + 6}' for n in (170, 190, 210)]
 # m157 (W4) is the SECOND try of run 4 (after m156 had charged slots 1 and 2): it farmed 5:70. The plan carries the fresh start of runs 5 to 7 (0:34,1:34,5:22): the one difference of run 4.
 GODS = '1.1=31,2.1=33,3.1=34,3.2=36,5.1=38,6.1=39,6.2=40,8.1=42,9.1=43,9.3=45'
 
@@ -58,15 +59,17 @@ class Pure(unittest.TestCase):
 
     def test_planner_flags_carry_the_bank_and_the_target_of_the_move(self):
         wave = self.plan['waves'][1]
-        move = wave['heart']['moves'][2]   # W2 bar 2: 冰結傀儡 first, the bank 0/100/100
+        move = wave['heart']['moves'][0]   # W2 bar 1: 聖潔約會 first, the bank 200/200/100
         flags = hr.planner_flags(self.plan, wave, move)
         self.assertIn('--touch-two-phase', flags)
-        self.assertIn('--touch-hearts=0:0,1:100,5:100', flags)
+        self.assertIn('--touch-hearts=0:200,1:200,5:100', flags)
         self.assertIn('--touch-target=100', flags)
         self.assertIn('--touch-steps=100', flags)   # the routes of the main line are at most 100 steps
         self.assertIn('--first-combos=3+', flags)
         passed = hr.planner_flags(self.plan, wave, move, (0, 120, 105))   # the operator passes the hearts he sees
         self.assertIn('--touch-hearts=0:0,1:120,5:105', passed)
+        flags = hr.planner_flags(self.plan, wave, wave['heart']['moves'][2])   # W2 bar 2 (issue #163): the bank that the move before left, and the columns of runs 5 to 7
+        self.assertEqual([f for f in flags if f.startswith(('--touch-route', '--touch-two-phase', '--touch-have', '--touch-cols'))], ['--touch-route', '--touch-have=0:0,1:100,5:45', '--touch-cols=0:34,5:22'])
 
     def test_a_touch_route_move_swaps_the_mode_and_keeps_no_two_phase_flag(self):
         wave = self.plan['waves'][4]
@@ -275,14 +278,15 @@ class TheLoopBody(unittest.TestCase):
     def test_the_loop_prints_every_move_until_the_first_move_it_may_not_plan(self):
         lines, prompts, stop = self.play()
         text = '\n'.join(lines)
-        self.assertIn('touch-route move needs --start/--end', stop, 'move 7 is a touch-route move: HAND')
-        self.assertEqual(text.count('GAUGE 60'), 7, 'the gauge is read before each of the 7 moves that start')
-        self.assertEqual(text.count('SEND (by hand) drag.py RUN'), 6, 'six moves are printed with a planner and a drag command')
-        self.assertEqual(text.count('PLAN node phone/autospin.js'), 6)
-        self.assertIn('--launch-slots 2,6,1', text)
-        self.assertEqual(text.count('BOARD OK'), 6)
-        self.assertEqual(len(prompts), 12, 'two prompts for each printed move; nothing is sent by the loop')
-        self.assertEqual(sorted(p.name for p in self.run_dir.iterdir()), sorted(f'hr{n}.{k}.raw' for n in range(1, 7) for k in ('before', 'ref')) + ['hr7.before.raw'])
+        self.assertIn('touch-route move needs --start/--end', stop, 'move 8 (W5) starts on GO: HAND. The touch-route moves before it have no start/end rule (issue #163)')
+        self.assertEqual(text.count('GAUGE 60'), 8, 'the gauge is read before each of the 8 moves that start')
+        self.assertEqual(text.count('SEND (by hand) drag.py RUN'), 7, 'seven moves are printed with a planner and a drag command')
+        self.assertEqual(text.count('PLAN node phone/autospin.js'), 7)
+        self.assertIn('--launch-slots 2,1,6', text)
+        self.assertEqual(text.count('--touch-route'), 6, 'W2 moves 2 to 4, W3 and W4 in their commands, W5 in the stop')
+        self.assertEqual(text.count('BOARD OK'), 7)
+        self.assertEqual(len(prompts), 14, 'two prompts for each printed move; nothing is sent by the loop')
+        self.assertEqual(sorted(p.name for p in self.run_dir.iterdir()), sorted(f'hr{n}.{k}.raw' for n in range(1, 8) for k in ('before', 'ref')) + ['hr8.before.raw'])
 
     def test_a_second_start_in_the_same_run_folder_works_and_overwrites_nothing(self):
         self.play()
@@ -331,13 +335,22 @@ class TheLoopBody(unittest.TestCase):
 class Replay(unittest.TestCase):
     """The dry mode: the plan must reproduce what was sent (planner kind, hearts, target, steps, barred colours, launch slots and order, tap flags, the floor)."""
     def test_diva_hell_reproduces_the_13_recorded_moves_of_run_4(self):
-        """Review 94 H1: the plan is the main line, not the line of runs 1 to 3. The moves that used 100 steps match exactly; m150 to m155 were planned with 120 steps; m157 was the second try of W4."""
+        """Review 94 H1: the plan is the main line, not the line of runs 1 to 3. The moves that used 100 steps match exactly; m150 to m155 were planned with 120 steps, m152 to m155 with the two-phase
+        planner (issue #163: the plan has the line of runs 5 to 7 there); m157 was the second try of W4."""
         plan = hr.load_plan('diva-hell')
         self.assertEqual(hr.replay(plan, B, pairs(DIVA_100)), [])
         diffs = hr.replay(plan, B, pairs(DIVA))
-        self.assertEqual(diffs[:6], [f'm{n}: steps 120 recorded, 100 derived' for n in range(150, 156)])
-        self.assertEqual(len(diffs), 7)
-        self.assertTrue(diffs[6].startswith("m157: touch columns 5:70 recorded, not in the plan's touch_cols ['0:34,1:34,5:22'"))
+        self.assertEqual([d for d in diffs if 'steps' in d], [f'm{n}: steps 120 recorded, 100 derived' for n in range(150, 156)])
+        self.assertEqual([d for d in diffs if 'kind' in d], [f'm{n}: planner kind two-phase recorded, touch-route derived' for n in range(152, 156)])
+        self.assertEqual([d for d in diffs if 'launch slots' in d], ['m153: launch slots [2, 6, 1] recorded, [2, 1, 6] derived', 'm155: launch slots [2, 6, 1] recorded, [6, 1, 2] derived'])
+        self.assertEqual(len(diffs), 13)
+        self.assertTrue(diffs[12].startswith("m157: touch columns 5:70 recorded, not in the plan's touch_cols ['0:34,1:34,5:22'"))
+
+    def test_diva_hell_reproduces_waves_1_to_4_of_runs_5_to_7(self):
+        plan = hr.load_plan('diva-hell')
+        for moves in RUNS_5_TO_7:
+            with self.subTest(moves=moves):
+                self.assertEqual(hr.replay(plan, B, pairs(moves)), [])
 
     def test_gods_reproduces_its_plain_moves(self):
         diffs = hr.replay(hr.load_plan('gods-rift-nightmare'), B, pairs(GODS))
@@ -345,11 +358,11 @@ class Replay(unittest.TestCase):
 
     def test_a_wrong_plan_is_reported_move_by_move(self):
         plan = hr.load_plan('diva-hell')
-        plan['waves'][1]['heart']['moves'][2]['hearts'] = '0/0/100'
+        plan['waves'][1]['heart']['moves'][0]['hearts'] = '0/0/100'
         plan['waves'][5]['heart']['moves'][0]['launch'] = [1, 2, 6]
         plan['waves'][3]['heart']['moves'][0]['solver'] = {'first-wave-no': 'd,l,w'}
-        diffs = [d for d in hr.replay(plan, B, pairs(DIVA)) if 'steps' not in d and 'touch columns' not in d]
-        self.assertEqual(sorted(d.split(':')[0] for d in diffs), ['m153', 'm157', 'm160'])
+        diffs = [d for d in hr.replay(plan, B, pairs(DIVA_100 + ',2.1=171,4.1=176'))]
+        self.assertEqual(sorted(d.split(':')[0] for d in diffs), ['m160', 'm171', 'm176'])
 
     def test_the_cli_replay_exit_codes(self):
         base = ['diva-hell', '--replay', str(B), '--moves']

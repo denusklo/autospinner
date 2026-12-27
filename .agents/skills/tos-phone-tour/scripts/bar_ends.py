@@ -1,4 +1,5 @@
-"""Work order 130 (issues #82, #80): the enemy HP bars read from their two ends. The service uses it where the reader of the tools finds no whole bar.
+"""Work order 130 (issues #82, #80): the enemy HP bars read from their two ends, where enemy.hp_stack finds no whole bar. The service of the app uses it in stages, for its wave answer and its texts
+(bridge/wave_look.py, bridge/rules.py), and the tools use it for the text of a person (enemy.hp_text: `enemy_hp=` of the STATUS line).
 
 enemy.hp_bars finds a bar by the three thin rows of its frame. A shield ring in front of the enemy, a glow or a circle that flies past changes the colour of these rows, and the bar is lost for the whole
 wave although everybody can see it: 117 of the 793 recorded moves had no bar on the planning frame AND on the capture before the touch. What the ring does not cover are the two gold ornaments at the ends of
@@ -8,7 +9,7 @@ its own, and the empty part is dark (`_percent`).
 Strict: an ornament without its partner, an edge of the fill that something hides, one ornament of an upper bar without the other: no reading. Measured on 3,518 recorded captures (REPORT, work order 130):
 on the 2,554 on which the tools read whole bars it has the same ones, except on 3 that show the enemy with three bars (`?` here). On 23 more the tools had only a piece of a bar, or one of two bars, and
 this reader has the whole ones; on 510 the tools had no bar or a `?`, and this reader has every bar. Two bosses behind a ring over 24 and 25 moves: 100, 91, 85, 80 ... 8 percent and 100, 95, 79, 74 ... 1 percent, never higher.
-The place of this reader is enemy.hp_bars (new issue of work order 130): when the tools read so, this file goes.
+The wave signal of the tools (wave_change.fingerprint) still reads enemy.hp_stack alone: with these bars its gate in the arena would let more moves go on (issue #80).
 
 Work order 167 (issue #146), the LIMITS of a bar (`seen`, `_limits`): how far the fill goes at least and at most, in columns, from the part of the bar that is free. A sign that turns in front of the
 enemy hides the edge of the fill on some captures, and the arc of a shield ring hides it on every capture while the edge stands behind it: there `_percent` has no number, and the free part still says

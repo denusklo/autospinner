@@ -1,4 +1,4 @@
-"""Offline checks. Usage: test_guards.py REF_PNG CHANGED_PNG REJECTED_LOG"""
+"""Offline checks of drag.py and spin.sh through their command lines: a made-up board, a made-up device, a fake clock. test_tolerant_gate.py uses touch_case with recorded frames."""
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from hashlib import sha256
 import io
@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Event
+import unittest
 from unittest.mock import Mock, patch
 
 import cv2
@@ -128,7 +129,7 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
     plan.write_text('PATH='+' '.join(f'{x},{y}' for x,y in path)+'\n', encoding='utf-8')
     raw = ref.read_bytes()
     masked = replace_cell(raw,(4,1))  # Large change in one off-path cell.
-    gate_raw = {'exact': raw, 'animated': masked, 'mismatch': replace_cell(raw,(5,4),(0,0)), 'short': raw[:-1]}[gate_kind]
+    gate_raw = {'exact': raw, 'animated': masked, 'mismatch': replace_cell(raw,(5,4),(1,0)), 'short': raw[:-1]}[gate_kind]
     if archived_gate is not None: gate_raw = archived_gate
     if gate_kind == 'animated': mask=((4,1),)
     cmd = [folder, ref, plan] + (['--animated',' '.join(f'{x},{y}' for x,y in mask)] if mask else [])
@@ -201,7 +202,7 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
         assert args[:3] == adb and timeout > 0
         if released_at is not None:
             assert events.index('close') < events.index('reaped')
-            assert timeout <= released_at + 8.0 - clock.now + 1e-8
+            assert timeout <= released_at + drag.OBSERVE_MAX_SECONDS - clock.now + 1e-8
             state = mode
         else:
             phase = 'before-gate' if 'start' in events else 'before-stream'
@@ -278,7 +279,7 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
     def timed_compare(*args):
         clock.sleep(compare_seconds); return compare(*args)
     out, err = io.StringIO(), io.StringIO()
-    with patch.object(drag,'compare_boards',side_effect=timed_compare), patch.dict(os.environ, TOS_SERIAL=adb[-1], TOS_DRAG_OBSERVER='auto'), patch.object(drag, 'time', clock), \
+    with patch.object(drag,'compare_boards',side_effect=timed_compare), patch.dict(os.environ, TOS_SERIAL=adb[-1], TOS_DRAG_OBSERVER='auto', TOS_DRAG_SCHEDULE='host'), patch.object(drag, 'time', clock), \
          patch.object(drag, 'ThreadPoolExecutor', clock.png_worker), \
          patch.object(drag, 'nonblocking_input'), patch.object(drag, 'require_quiet_pipe'), \
          patch.object(drag, 'HEADER_TIMEOUT', 0.05 if header == 'silent' else 5.0), \
@@ -311,7 +312,7 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
         x,y=path[0]
         assert packets[0] == f'd 0 {90+180*x} {1330+180*y} 100\nc\n'.encode() and packets[-1] == b'u 0\nc\n'
         assert all(re.fullmatch(rb'm 0 \d+ \d+ 100\nc\n', p) for p in packets[1:-1])
-        assert len(packets) == 2 + {'d': 0, 'm': 1}.get(fault, 10), packets
+        assert len(packets) == 2 + {'d': 0, 'm': 1}.get(fault, 6 if wifi else 10), packets   # (the steps in one cell of the profile of the transport)
         if expected == 0:
             first_stable = 0 if archived_post is not None or mode == 'slow-png' else 2
             if mode == 'delayed-png':
@@ -320,7 +321,8 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
         else:
             assert 'Inspect the phone. Never resend.' in err.getvalue()
         if mode != 'late':
-            assert clock.now <= released_at + 8.0 + 1e-8
+            still = mode in ('unchanged', 'outside', 'masked-only', 'shimmer-only')   # a board that moves makes the window longer (work order 48)
+            assert clock.now <= released_at + (drag.OBSERVE_SECONDS if still else drag.OBSERVE_MAX_SECONDS) + 1e-8
     audit_path = folder / 'actions.log'
     audit = audit_path.read_text(encoding='utf-8') if audit_path.exists() else ''
     if audit_fault != 'log-unavailable':
@@ -354,7 +356,7 @@ import drag, special_cells
 _real = special_cells.PreTouch
 special_cells.PreTouch = lambda path, **kw: _real(path, **kw, inspector=lambda frame, timeout=10: None)
 code = int(sys.argv[2])
-def fake_send(adb, path, reference, gate, attempt, animated, log, *, frame_veto=None, expires=None):
+def fake_send(adb, path, reference, gate, attempt, animated, log, **kw):
     attempt.down = True
     attempt.confirmed = code == 0
 with patch.object(drag, 'send_once', fake_send), patch.object(drag.sp, 'Popen', side_effect=AssertionError('no device')):
@@ -486,11 +488,11 @@ def spin_outcomes(run):
         }
         sleep() { :; }; ffmpeg() { : > "${!#}"; }
     '''
-    for i, (options, expected) in enumerate([([],0), (['--dry'],0), (['--first-combos=3+'],1), ([],3)]):
+    for i, (options, expected) in enumerate([([],0), (['--dry'],0), (['--first-combos=3+'],1), ([],3)]):   # without a target of its own a wave gets the combo policy (work order 70)
         name = f'outcome-{i}'
         result = run_spin(run, [name, *options], stubs, script=tools/'spin.sh', MOCK_RC=str(expected))
         assert result.returncode == expected, (name, result.stderr)
-        assert (run/f'{name}.args').read_text().splitlines()[2:] == ['.', name, *options]
+        assert (run/f'{name}.args').read_text().splitlines()[2:] == ['.', name, *options, *([] if '--first-combos=3+' in options else ['--combo-policy=auto'])]
         assert (run/f'{name}.png').exists() == (expected == 0)
     for fault,code in [('error',73),('empty',1)]:
         name = 'snap-'+fault
@@ -546,89 +548,98 @@ def animated_checks(ref, run):
         cli(command + option + option, 1, 'once')
 
 
-def main(ref, changed, log):
-    cli(['--gate-test', ref, ref], 0, 'accept')
-    cli(['--gate-test', ref, changed], 1, 'reject [')
-    cli(['--plan-test', log], 1, 'MISS')
-    with tempfile.TemporaryDirectory() as tmp:
-        run = Path(tmp)
-        log_completion(run, log)
-        raw, png = fast_reference(ref, run)
-        closed_pipe_checks(png, run)
-        early_refusal_pipe_checks(log)
-        movement_checks(png, run)
-        animated_checks(png, run)
+class Guards(unittest.TestCase):
+    """The checks of drag.py and spin.sh through their own command lines. Every device call is made up. Until issue #163 this file wanted three recorded files on its command line, so no tier ran it."""
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.run_dir = Path(folder.name)
+        board = cv2.imread(str(Path(__file__).parent / 'fixtures' / 'turn-plain.png'))
+        frame = np.full((2340, 1080, 3), 45, np.uint8)
+        frame[1240:2140] = cv2.resize(board, (1080, 900), interpolation=cv2.INTER_NEAREST)
+        cls.full, cls.ref, cls.changed, cls.log = frame, cls.run_dir / 'ref.png', cls.run_dir / 'changed.png', cls.run_dir / 'miss.log'
+        assert cv2.imwrite(str(cls.ref), frame)
+        other = frame.copy()
+        other[1240:1420, :180], other[1240:1420, 180:360] = frame[1240:1420, 360:540], frame[1420:1600, 180:360]
+        assert cv2.imwrite(str(cls.changed), other)
+        cls.log.write_text('[TOS] PATH=0,0 1,0\n[TOS] FIRST_WAVE_NO_RESULT=Dark:3 MISS\n[TOS] DRY_RUN=1 (no touch sent)\n', encoding='utf-8')
+        cls.raw, cls.png = fast_reference(cls.ref, cls.run_dir)
+
+    def touch(self, *cases):
+        """CASES: (the exit code, the options of touch_case)."""
+        for expected, options in cases:
+            with self.subTest(expected=expected, **options):
+                touch_case(self.raw, self.run_dir, expected, **options)
+
+    def test_the_dry_checks_of_a_plan_and_of_a_board(self):
+        cli(['--gate-test', self.ref, self.ref], 0, 'accept')
+        cli(['--gate-test', self.ref, self.changed], 1, 'reject [')
+        cli(['--plan-test', self.log], 1, 'MISS')
+        log_completion(self.run_dir, self.log)
+        movement_checks(self.png, self.run_dir)
+        animated_checks(self.png, self.run_dir)
         with patch.dict(os.environ, TOS_SERIAL='offline-only'):
-            cli([run, ref, run / 'animated-plan.txt'], 1, '540x1170 capture from --capture-ref')
-        spin_options(run)
-        spin_outcomes(run)
-        full = cv2.imread(str(ref))
+            cli([self.run_dir, self.ref, self.run_dir / 'animated-plan.txt'], 1, '540x1170 capture from --capture-ref')
+
+    def test_small_changes_inside_a_cell_and_at_its_edge_pass(self):
         for size in (164, 1):
-            frame = full.copy()
+            frame = self.full.copy()
             interior = frame[1248:1248+size, 8:8+size]
             if size == 1:
                 interior[0, 0, 0] ^= 1
             else:
                 interior[interior < 255] += 1
-            fixture = run / f'interior-{size}.png'
+            fixture = self.run_dir / f'interior-{size}.png'
             assert cv2.imwrite(str(fixture), frame)
-            cli(['--gate-test', ref, fixture], 0, 'accept')
+            cli(['--gate-test', self.ref, fixture], 0, 'accept')
         for side in ('top', 'bottom', 'left', 'right'):
-            frame = full.copy()
+            frame = self.full.copy()
             cell = frame[1240:1420, :180]
             band = {'top': cell[:4], 'bottom': cell[-4:], 'left': cell[:, :4], 'right': cell[:, -4:]}[side]
             band[:] = 255
-            edge = run / f'{side}.png'
+            edge = self.run_dir / f'{side}.png'
             assert cv2.imwrite(str(edge), frame)
-            cli(['--gate-test', ref, edge], 0, 'accept')  # Outside the full-size center patch.
+            cli(['--gate-test', self.ref, edge], 0, 'accept')  # Outside the full-size center patch.
 
+    def test_a_closed_pipe_changes_no_exit_code(self):
+        closed_pipe_checks(self.png, self.run_dir)
+        early_refusal_pipe_checks(self.log)
+
+    def test_the_options_of_spin_sh(self):
+        spin_options(self.run_dir)
+
+    def test_spin_sh_keeps_the_result_of_the_touch(self):
+        spin_outcomes(self.run_dir)
+
+    def test_before_the_touch(self):
         status = PROBE['stream']['exit']
         assert status == 137 and 'Ignore touch event' in PROBE['release']['stdout']
-        for hdr in ('silent', 'partial'):
-            touch_case(raw, run, 1, header=hdr)
-        for kind in ('mismatch', 'short'):
-            touch_case(raw, run, 1, gate_kind=kind)
-        for age, code in [(2.9, 0), (3.0, 0), (3.1, 1)]:
-            touch_case(raw, run, code, age=age, stream_exit=status)
-        for kind in ('d', 'm', 'u'):
-            touch_case(raw, run, 3, fault=kind)
-        for phase in ('before-stream', 'before-gate'):
-            for state in ('asleep', 'background'):
-                touch_case(raw, run, 1, pre_fault=(phase, state))
-        touch_case(raw, run, 1, pre_fault=('before-gate', 'rotated'))
-        touch_case(raw, run, 0, wait_timeouts=1)
-        touch_case(raw, run, 3, wait_timeouts=1, mode='unchanged')
-        touch_case(raw, run, 3, wait_timeouts=2)
-        touch_case(raw, run, 3, wait_timeouts=1, fault='u')
-        for exit_status in (0, status, 7):
-            touch_case(raw, run, 0, stream_exit=exit_status)
-            touch_case(raw, run, 3, stream_exit=exit_status, mode='unchanged')
-        touch_case(raw, run, 0, gate_kind='animated')
-        touch_case(raw, run, 3, gate_kind='animated', mode='masked-only')
-        touch_case(raw, run, 3, gate_kind='animated', mode='masked-unstable')
-        for mode in ('unstable', 'change-back', 'outside', 'slow-tail', 'late', 'short', 'black', 'timeout', 'asleep', 'background'):
-            touch_case(raw, run, 3, mode=mode)
+        self.touch(*((1, dict(header=header)) for header in ('silent', 'partial')), *((1, dict(gate_kind=kind)) for kind in ('mismatch', 'short')),
+                   *((code, dict(age=age, stream_exit=status)) for age, code in ((2.9, 0), (3.0, 0), (3.1, 1))),
+                   *((1, dict(pre_fault=(phase, state))) for phase in ('before-stream', 'before-gate') for state in ('asleep', 'background')), (1, dict(pre_fault=('before-gate', 'rotated'))))
+
+    def test_faults_of_the_stream(self):
+        self.touch(*((3, dict(fault=kind)) for kind in ('d', 'm', 'u')), (0, dict(wait_timeouts=1)), (3, dict(wait_timeouts=1, mode='unchanged')), (3, dict(wait_timeouts=2)), (3, dict(wait_timeouts=1, fault='u')),
+                   *(case for status in (0, PROBE['stream']['exit'], 7) for case in ((0, dict(stream_exit=status)), (3, dict(stream_exit=status, mode='unchanged')))))
+
+    def test_the_board_after_the_move(self):
+        self.touch((0, dict(gate_kind='animated')), *((3, dict(gate_kind='animated', mode=mode)) for mode in ('masked-only', 'masked-unstable')),
+                   *((3, dict(mode=mode)) for mode in ('unstable', 'change-back', 'outside', 'slow-tail', 'late', 'short', 'black', 'timeout', 'asleep', 'background')))
+
+    def test_the_observer_of_the_transport(self):
         with patch.dict(os.environ, TOS_DRAG_OBSERVER='auto'):
             assert drag.post_observer(ADB) == 'raw'
-            assert drag.post_observer(['adb','-s','adb-test._adb-tls-connect._tcp.']) == 'png'
+            assert drag.post_observer(['adb', '-s', 'adb-test._adb-tls-connect._tcp.']) == 'png'
         with patch.dict(os.environ, TOS_DRAG_OBSERVER='png'):
             assert drag.post_observer(ADB) == 'png'
-        touch_case(raw, run, 0, wifi=True)
-        for mode in ('slow-png', 'delayed-png'):
-            touch_case(raw, run, 0, mode=mode, wifi=True, png_seconds=5.9)
-        touch_case(raw, run, 3, mode='mismatch-proof', wifi=True)
-        touch_case(raw, run, 1, wifi=True, mode='wrong-png-gate')
-        touch_case(raw, run, 3, wifi=True, gate_kind='animated', mode='masked-only')
-        for mode in ('unchanged', 'native-flicker', 'change-back', 'short', 'timeout', 'late', 'rotated'):
-            touch_case(raw, run, 3, wifi=True, mode=mode)
-        for audit_fault in ('archive', 'age-log', 'final-log', 'initial-log', 'log-unavailable'):
-            touch_case(raw, run, 0, audit_fault=audit_fault)
-        touch_case(raw, run, 3, mode='unchanged', audit_fault='log-unavailable')
-        print('Changed and stable: 0. Unchanged, transient, late, and never-stable: 3. Stream status 137 alone decides neither.')
-        print('Pre-touch guards passed. One streamed release attempt, no one-shot injector, and no replay.')
+        self.touch((0, dict(wifi=True)), *((0, dict(mode=mode, wifi=True, png_seconds=5.9)) for mode in ('slow-png', 'delayed-png')), (3, dict(mode='mismatch-proof', wifi=True)),
+                   (1, dict(wifi=True, mode='wrong-png-gate')), (3, dict(wifi=True, gate_kind='animated', mode='masked-only')),
+                   *((3, dict(wifi=True, mode=mode)) for mode in ('unchanged', 'native-flicker', 'change-back', 'short', 'timeout', 'late', 'rotated')))
+
+    def test_a_fault_of_the_log_changes_no_exit_code(self):
+        self.touch(*((0, dict(audit_fault=fault)) for fault in ('archive', 'age-log', 'final-log', 'initial-log', 'log-unavailable')), (3, dict(mode='unchanged', audit_fault='log-unavailable')))
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 4:
-        sys.exit(__doc__)
-    main(*map(Path, sys.argv[1:]))
+    unittest.main()

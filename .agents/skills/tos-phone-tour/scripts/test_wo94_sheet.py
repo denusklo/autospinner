@@ -408,6 +408,23 @@ class Round3(Plans):
         plan['waves'][5]['heart']['moves'][0]['touch_cols'] = ['0:34,1:34,5:18', '5:ab']
         self.invalid(plan, 'invalid text')
 
+    def test_a_column_can_charge_a_slot_for_a_later_move_only(self):
+        """Issue #163: W2 move 2 launches slot 1 and charges slot 2 for move 3 (runs 5 to 7). The last move that launches has nobody to charge for."""
+        self.assertEqual([(m['launch'], m['touch_cols'][0]) for m in sp.load(sp.PLANS / 'diva-hell.json')['waves'][1]['heart']['moves'][1:3]], [([1], '0:34,1:34,5:15'), ([2, 1, 6], '0:34,5:22')])
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][6]['heart']['moves'][1].update(launch=[1], touch_cols=['0:34,1:34,5:18'])
+        self.invalid(plan, 'Wave 7 move 2: touch_cols .* that this move or a later one launches')
+
+    def test_a_wave_with_moves_of_both_kinds_names_both_flags(self):
+        for lost, words in (('--touch-route', 'W2: the heart moves are touch-route but the sheet flags are not'), ('--touch-two-phase', 'W2: the heart moves are two-phase but the sheet flags lack')):
+            plan = copy.deepcopy(self.diva)
+            self.assertEqual({m['route'] for m in plan['waves'][1]['heart']['moves']}, {'two-phase', 'touch-route'})
+            plan['waves'][1]['sheet']['tool_notes']['flags'].remove(lost)
+            self.assertTrue(any(words in p for p in self.problems(plan)), lost)
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][3]['sheet']['tool_notes']['flags'].append('--touch-two-phase')   # W4 has touch-route moves only
+        self.assertTrue(any('W4: the heart moves are touch-route but the sheet flags are not' in p for p in self.problems(plan)))
+
     def test_h_the_sheet_flags_must_be_the_flags_of_the_moves(self):
         plan = copy.deepcopy(self.diva)
         plan['waves'][3]['sheet']['tool_notes']['flags'] = ['--touch-route', '--touch-cols=5:N', '--touch-steps 100']       # the placeholder of round 2

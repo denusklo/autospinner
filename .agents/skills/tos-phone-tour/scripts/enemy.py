@@ -8,11 +8,12 @@ frame of the same battle. A field that cannot be read is None; nothing is guesse
 
 A boss with two HP bars (work order 117, issue #19) shows them one above the other, with the same ends. The UPPER bar is the active one: it falls,
 and it goes away when it is empty; the lower bar is full until then. `hp_bars` reads the LOWER bar only (it gives the place of an enemy);
-`upper_bar` reads the other one. `hp_stack` (work order 126, issue #80) gives EVERY bar of every enemy: the wave signal (wave_change.py) and `hp_text` read it.
-More than two bars for one enemy were never recorded: how the game draws a third one is not known.
+`upper_bar` reads the other one. `hp_stack` (work order 126, issue #80) gives EVERY bar of every enemy: the wave signal (wave_change.py) reads it. `hp_text` is the text for a person: it takes the bars
+that bar_ends.py completes from their two gold ends (behind a ring or a glow), and it says `?` for an enemy with three bars, whose third bar nothing reads.
+One enemy with three bars is recorded (gods-night/b, m41 to m43); `hp_stack` does not see the third one.
 
 A bright effect over a bar can leave only a PIECE of it for `hp_bars` (the glow looks like a cap). A percentage of a piece is wrong, and it can look
-like a dying enemy, so `hp_text` prints a number only between the two real ornaments of the bar, else `?` (review 117). One exception for the lower bar:
+like a dying enemy, so `hp_stack` has a number only between the two real ornaments of the bar, else `?` (review 117). One exception for the lower bar:
 a piece that is full up to the real right end is `100%`.
 """
 from functools import lru_cache
@@ -190,11 +191,20 @@ def active(lower, upper):
     return lower if upper is None else upper
 
 
+def text_of(bars):
+    """BARS (`hp_stack`, bar_ends.read) as text, one entry for each enemy: `100%,40%`, `12%+100%` = the active upper bar and the next one, `?` = a bar without a reading. None without a bar."""
+    show = lambda value: '?' if value == '?' else f'{value}%'   # noqa: E731
+    return ','.join(show(lower) if upper is None else f'{show(upper)}+{show(lower)}' for _, _, lower, upper in bars) or None
+
+
 def hp_text(frame):
     """'100%,40%' (one entry for each enemy, left to right) or None when no bar is readable. An enemy with two bars is `ACTIVE+NEXT`:
-    `12%+100%` = the active (upper) bar has 12 percent and a full bar follows. `?` = that bar is not readable, also when only a piece of it is seen."""
-    show = lambda value: '?' if value == '?' else f'{value}%'   # noqa: E731
-    return ','.join(show(lower) if upper is None else f'{show(upper)}+{show(lower)}' for _, _, lower, upper in hp_stack(frame)) or None
+    `12%+100%` = the active (upper) bar has 12 percent and a full bar follows. `?` = that bar is not readable, also when only a piece of it is seen, and when a THIRD bar stands above the two.
+    For a person (STATUS enemy_hp=, a log). Issue #80: the bars are completed from their two gold ends (bar_ends.read), so a ring or a glow in front of a bar does not hide it. The wave signal reads
+    `hp_stack` alone and still says that it cannot read such a bar: with the better reading its gate would let more moves go on."""
+    import bar_ends   # it uses this module
+    full = [bar[:2] for bar in hp_stack(frame) if bar[2] == 100]   # also a piece: the fill up to the real right end proves a full bar, when something hides the left end
+    return text_of([(x0, x1, 100 if lower == '?' and any(x0 < a and b <= x1 + EDGE_SHIFT for a, b in full) else lower, upper) for x0, x1, lower, upper in bar_ends.read(frame)])
 
 
 def _art(frame):

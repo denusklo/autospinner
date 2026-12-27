@@ -1089,7 +1089,7 @@ class Looks(Http):
     def test_an_enemy_behind_a_shield_ring(self):
         """117 of 793 recorded moves had no readable bar before the touch, most of them because a translucent ring stands in front of it for the whole wave: auto-wave never played such an enemy."""
         ring = lambda percent, board=PLAIN, **look: raw(veil(filled(percent, **look)), board)   # noqa: E731
-        self.assertIsNone(enemy.hp_text(veil(filled(80))))
+        self.assertEqual(enemy.hp_stack(veil(filled(80))), [])   # the wave signal of the tools
         self.auto(ring(80))
         plan = self.app.plan(ring(80))
         self.assertEqual(plan['enemy_hp'], '80%')

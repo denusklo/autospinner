@@ -92,11 +92,12 @@ class EveryBar(unittest.TestCase):
             for _, _, lower, upper in enemy.hp_stack(frame(name)):
                 self.assertIn('?', (lower, upper), name)
 
-    def test_the_text_is_made_from_the_same_reading(self):
-        for name in ('two_a81', 'two_a11', 'one_a100', 'one_b5', 'video_a', 'glow_left', 'glow_right', 'alone_pair', 'one_glow22'):
-            show = lambda value: '?' if value == '?' else f'{value}%'   # noqa: E731
-            want = ','.join(show(lower) if upper is None else f'{show(upper)}+{show(lower)}' for _, _, lower, upper in enemy.hp_stack(frame(name))) or None
-            self.assertEqual(enemy.hp_text(frame(name)), want, name)
+    def test_the_text_for_a_person_has_the_numbers_of_the_signal_and_completes_the_others(self):
+        """Issue #80: `?` of enemy.hp_stack (the wave signal) can be a number in enemy.hp_text (from the two ends of the bar), and no number is another one."""
+        for name, signal, text in (('two_a81', '81%+100%', '81%+100%'), ('two_a11', '11%+100%', '11%+100%'), ('one_a100', '100%', '100%'), ('one_b5', '5%', '5%'), ('alone_pair', '100%,100%', '100%,100%'),
+                                   ('video_a', '?+100%', '81%+100%'), ('glow_left', '?+?', '100%+100%'), ('glow_right', '?+100%', '100%+100%'), ('one_glow22', '?', '21%')):
+            self.assertEqual((enemy.text_of(enemy.hp_stack(frame(name))), enemy.hp_text(frame(name))), (signal, text), name)
+        self.assertIsNone(enemy.hp_text(frame(None)))
 
     def test_the_fingerprint_keeps_every_bar_and_a_state_of_before_still_loads(self):
         print_ = wc.fingerprint(frame('two_a81'))
@@ -194,7 +195,8 @@ class WaveSignal(unittest.TestCase):
             self.assertTrue(line.startswith('STATUS wave_changed=no bar_changed=yes sub_wave=ended hp='), line)
             self.assertIn(' enemy_hp=100% ', line)
             line = status.build(frame('video_a'), None, before=frame('two_a81', rows=0))
-            self.assertIn(' enemy_hp=?+100% ', line)
+            self.assertIn(' enemy_hp=81%+100% ', line)   # issue #80: the text for a person; the signal still says that it cannot read the bar
+            self.assertIn(' sub_wave=unknown ', line)
             with tempfile.TemporaryDirectory() as tmp:
                 first = frame('two_a81')
                 moved = frame('two_a40')
@@ -487,6 +489,58 @@ class DragAndThePrompt(unittest.TestCase):
             (Path(tmp) / 'bad.png').write_bytes(b'no picture')
             with self.assertRaises(ValueError):
                 drag.reference_frame(Path(tmp) / 'bad.png')
+
+
+class DragMarksItsMove(unittest.TestCase):
+    """Issue #83: a typed plan can end the wave as a move of spin.sh can. Without a mark in the run folder a second EQUAL defender (the same bars, picture and icon) got the next move of spin.sh unread."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.run_dir = Path(self.tmp.name)
+
+    def typed(self, live, post):
+        """(exit code, was the board touched, the printed text) of `drag.py RUN REF PLAN` on the plain arena board."""
+        reference = frame(arena=True)
+        (self.run_dir / 'ref.raw').write_bytes(raw(reference))
+        (self.run_dir / 'typed.plan').write_text(DragAndThePrompt.PLAN, encoding='utf-8')
+        dev, out = fake_device.FakeDevice([fake_device.Scene('x', pre=[raw(reference)], gate=raw(live), post=raw(post))], advance_on_drag=False), io.StringIO()
+        with dev.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = drag.main([str(self.run_dir), str(self.run_dir / 'ref.raw'), str(self.run_dir / 'typed.plan')])
+        return code, any(d.events for d in dev.drags), out.getvalue()
+
+    def test_the_next_move_of_spin_waits_until_the_screen_after_the_typed_plan_is_judged(self):
+        first = frame(arena=True)
+        after = first.copy()
+        after[620:1070] = after[620:1070, ::-1]
+        for post, want in ((after, 0), (first, 3)):   # played; no change seen, the outcome is open
+            read_step(self.run_dir, first)
+            self.assertIsNone(wc.unread(self.run_dir))
+            code, touched, text = self.typed(first, post)
+            self.assertEqual((code, touched), (want, True), text)
+            self.assertIn('WAVE_STATE this move is open in the run folder', text)
+            self.assertIn('a move was sent and no frame after it was judged', wc.unread(self.run_dir))
+            code, touches, solved = SpinOnTheFakePhone().run_spin(self.run_dir, [after], after, after, name=f'next{want}')   # the same bars, picture and icon: the capture alone says nothing
+            self.assertTrue(str(code).startswith('read_defender: '), code)
+            self.assertEqual((touches, solved), ([], []))
+        with patch.object(wc, 'icon_of', return_value='none'):
+            wc.update(self.run_dir, with_fill(after, 60), before=first, arena=True)   # `status.py --capture --run RUN --ref REF`: the same enemy, damaged
+        self.assertIsNone(wc.unread(self.run_dir))
+
+    def test_a_refused_plan_leaves_the_state_as_it_was(self):
+        first, prompt = frame(arena=True), fx.paint(frame(arena=True))
+        read_step(self.run_dir, first)
+        for before in ('nothing is open', 'a move is open'):
+            state = wc.load_state(self.run_dir)
+            code, touched, text = self.typed(prompt, first)
+            self.assertEqual((code, touched, 'WAVE_STATE' in text), (1, False, False), text)
+            self.assertEqual(wc.load_state(self.run_dir), state, before)
+            wc.mark_touch(self.run_dir)   # an earlier move with exit 3: a refused plan does not close it
+
+    def test_a_folder_without_a_state_gets_none(self):
+        after = frame(arena=True)
+        after[620:1070] = after[620:1070, ::-1]
+        code, touched, text = self.typed(frame(arena=True), after)
+        self.assertEqual((code, touched, 'WAVE_STATE' in text, wc.load_state(self.run_dir)), (0, True, False, None))
 
 
 class EndReason(unittest.TestCase):

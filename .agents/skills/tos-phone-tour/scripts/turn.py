@@ -1591,15 +1591,6 @@ def require_shield_decision(shields, flags):
         raise Stop(f'plan_handoff:shield_decision: shielded runes at {where}. {special_cells.SHIELD_DECISION}')
 
 
-def locked_flags(flags, marked):
-    """Work order 127 (owner decision 2 of 2026-12-22: a plan never clears a locked rune): FLAGS for a board with locked runes (MARKED: the mark_info result). The penalty of --avoid-clear counts in
-    the plain solver only; the combo policy picks its targets without it (arena-t1 v2-now through the loop: the policy plan cleared 6 locked runes, the plain solver 0). So the policy is turned off
-    for such a board; a typed target stays (the solver then says `ABORT=avoid-clear-unsupported` where it cannot count the penalty). Without locked runes the flags are unchanged."""
-    if not marked or not marked.get('locked'):
-        return flags
-    return [f for f in flags if not f.startswith('--combo-policy=')] + ['--combo-policy=off']
-
-
 def shield_under_marks(shielded, named):
     """Work order 127 (issue #79): a glass-shield rune that ALSO carries a mark whose colour another reader named (the GO tag, the END mark, a bracket, a shock): NAMED is {(x, y): colour name}.
     The plan must keep the shield of such a cell (`--mark-cells=x,y:d@`, so that the log has its SHIELD_CELLS entry and the rule of the wave counts it); before, the plain colour of the mark
@@ -1907,7 +1898,7 @@ def mark_info(frame, user_flags=(), more=None):
     Returns dict(exempt={(x, y): colour}, flags=[...], route=(go, end) or None, locked=[cells], blocked=[colours]).
     Rules (backlog A1, A1b): GO and END only together (start and end pinned to them); a no-entry sign blocks the colour
     for every batch (--no-solvable, the sign moves with the rune) and only if every rune of that colour carries it;
-    a lock glow makes the colour soft-avoided in every batch (--avoid-clear) and the plan reports the count. A colour that cannot be read under a mark stops the turn.
+    a lock glow makes the colour soft-avoided in every batch (--avoid-clear) and the plan reports the count; the combo policy counts it too (issue #96). A colour that cannot be read under a mark stops the turn.
     """
     found = marks.analyse(frame)
     if found.go and not found.end and more is not None:
@@ -3003,7 +2994,6 @@ def _run_turns(a, adb, output, profile, session):
                     wave_flags = [f for f in wave_flags if f[2:].partition('=')[0] not in mech_turn.drop] + mech_turn.flags
                     record['flags'] = wave_flags
                 marked = mark_info(frame, wave_flags, more=more)
-                wave_flags = locked_flags(wave_flags, marked)   # work order 127: locked runes: the plain solver (the combo policy does not count the penalty of --avoid-clear)
                 if ARENA and read_waves.get(a.wave) is not None and read_waves[a.wave].kind == 'start_end' and not marked['route']:
                     # Work order 80: the icon says start/end and the board shows no GO and END (a dialog, an effect, the wrong frame): never played plain.
                     raise Stop('plan_handoff:defender_skill:start_end_marks_not_seen')

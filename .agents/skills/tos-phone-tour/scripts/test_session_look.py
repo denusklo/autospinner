@@ -183,7 +183,7 @@ class Enemy(Folder):
     """Step 2.18, wave 5."""
 
     def test_the_bars_as_status_prints_them(self):
-        for bars, text in (('two_a81', '81%+100%'), ('two_b100', '100%+100%'), ('one_b5', '5%'), ('alone_pair', '100%,100%'), ('video_a', '?+100%'), (None, '?')):
+        for bars, text in (('two_a81', '81%+100%'), ('two_b100', '100%+100%'), ('one_b5', '5%'), ('alone_pair', '100%,100%'), ('video_a', '81%+100%'), (None, '?')):
             image = frame(bars=bars)
             for name, data in (('a.raw', raw(image)), *([('a.png', png(image)), ('native.png', png(image, 2))] if bars == 'two_a81' else [])):   # one picture in each form that the tool takes
                 with self.subTest(bars=bars, name=name):

@@ -174,7 +174,7 @@ class Ends(unittest.TestCase):
         self.assertTrue(wave_change.readable(bar_ends.read(hidden)))
         self.assertEqual(bar_ends.read(hidden, arena=True), enemy.hp_stack(hidden))
         self.assertEqual(rules.bars(hidden, arena=True), rules.bars(hidden, True))
-        self.assertEqual((rules.hp_text(rules.bars(hidden)), rules.hp_text(rules.bars(hidden, True))), ('80%', enemy.hp_text(hidden)))
+        self.assertEqual((rules.hp_text(rules.bars(hidden)), rules.hp_text(rules.bars(hidden, True))), ('80%', enemy.text_of(enemy.hp_stack(hidden))))
 
 
 class Judge(unittest.TestCase):

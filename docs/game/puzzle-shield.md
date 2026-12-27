@@ -45,7 +45,7 @@ Rules the code cannot enforce:
 
 **T and + (`--shape-groups=T,N[,type]`, `--shape-groups=+,N[,type]`; work order 177, issue #180).** T字限盾 and 十字限盾 ask for the same with another shape of five runes: the T in each of its four directions, the + in one. The same two searches, budgets and time limit, and lines that begin with `SHAPE_GROUPS`. Replay-proven, NOT proven on the phone.
 
-- 60 recorded boards: a path on each board that has the runes (60, 60 and 59 for one, two and three groups of any type). The + has only 12 places on the board, so three of them need a longer path: with `Move time` 2 s (45 steps) three + are found on about two of three boards, three T on nearly all.
+- A path on each of 60 recorded boards that has the runes, for one, two and three groups, within the budget of the fast search. The + has only 12 places on the board (L and T have 48), so three of them need a longer path. Of 120 random boards with the runes for three groups, with the `Move time` 2.5 s, 2 s and 1.5 s: T on 119, 118 and 69, + on 116, 89 and 26, L on 120, 116 and 81. One or two groups are found with each of the three.
 - **Heart comes last, for L too** (the owner, 2026-12-28; issue #155, L4): when no type is asked for and the plan needs a Heart group, a second search inside the same time limit looks for as many groups with fewer Heart ones, and its plan takes the place when it finds one (`L_GROUPS_HEART=`, `SHAPE_GROUPS_HEART=`). A plan that needs no Heart group is the one of before.
 - Before the touch the shapes of the finished plan are counted again by code that is not the solver (`shape_groups.py`, `shape_count`), and after a move `actions.log` says which shapes were in the first batch, in which direction, and what the HP bar did.
 

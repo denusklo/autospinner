@@ -427,6 +427,8 @@ class ScrollPanelTest {
             "at(a.left - PanelPlace.LEFT, a.top, a.right - a.left, a.bottom - a.top)",
             "place(window, PanelPlace.LEFT, hand.top, PanelPlace.BOTTOM - hand.top)",
             "addView(head, at(PanelPlace.LEFT, 0, PanelPlace.HEAD_WIDTH, PanelPlace.HEAD))",
+            // the head measures as it draws (review 178, L2): else the last of three lines with Chinese signs loses its foot
+            "isFallbackLineSpacing = false", "breakStrategy = Layout.BREAK_STRATEGY_SIMPLE", ".setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setUseLineSpacingFromFallbacks(false)",
             "addView(noGo, PanelPlace.NO_GO.let { at(it.left, it.top, it.right - it.left, it.bottom - it.top) })",
             "addView(note, at(PanelPlace.LEFT, PanelPlace.HEAD, PanelPlace.RIGHT - PanelPlace.LEFT, PanelPlace.NOTE))",
         )) assertEquals(line, 1, view.split(line).size - 1)

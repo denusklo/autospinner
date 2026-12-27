@@ -38,7 +38,14 @@ import dev.autospinner.client.session.Tap
  * At the right end of the head: the switch "no Go" ([NoGoKey], work order 172). It has the last number of [Panel.rests].
  */
 class RulesView(context: Context, private val fingers: Fingers, private val rest: KeyRest, private val onTap: (Tap) -> Unit) : FrameLayout(context) {
-    private val head = text(0f).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_VERTICAL; breakStrategy = Layout.BREAK_STRATEGY_SIMPLE; setAutoSizeTextTypeUniformWithConfiguration(SMALLEST, 30, 1, TypedValue.COMPLEX_UNIT_PX) }
+    private val head = text(0f).apply {
+        maxLines = 3
+        ellipsize = TextUtils.TruncateAt.END
+        gravity = Gravity.CENTER_VERTICAL
+        breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
+        isFallbackLineSpacing = false // a line with a Chinese sign is as high as one without: three higher ones needed 87 of the 80 pixels, and the last one lost its foot (review 178, L2)
+        setAutoSizeTextTypeUniformWithConfiguration(SMALLEST, 30, 1, TypedValue.COMPLEX_UNIT_PX)
+    }
     private val note = text(28f).apply { maxLines = 2; gravity = Gravity.CENTER_VERTICAL; setTextColor(0xFFFFC107.toInt()) }
     private val noGo = NoGoKey(context)
     private val window = FrameLayout(context) // what is outside of its frame is not drawn
@@ -136,10 +143,10 @@ class RulesView(context: Context, private val fingers: Fingers, private val rest
         if (hand.runs) postOnAnimation(step)
     }
 
-    /** The head has the room for this text in its smallest letters. */
+    /** The head has the room for this text in its smallest letters. It measures as [head] draws: the same way to break a line, and the same height of a line with Chinese signs. */
     private fun fits(text: String): Boolean {
         val paint = TextPaint(head.paint).apply { textSize = SMALLEST.toFloat() }
-        return StaticLayout.Builder.obtain(text, 0, text.length, paint, PanelPlace.HEAD_WIDTH).setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build().let { it.lineCount <= 3 && it.height <= PanelPlace.HEAD }
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint, PanelPlace.HEAD_WIDTH).setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setUseLineSpacingFromFallbacks(false).build().let { it.lineCount <= 3 && it.height <= PanelPlace.HEAD }
     }
 
     /** As the bar: each touch of the window is told. The panel does not ask for the touches outside of it (the bar does). */

@@ -44,8 +44,8 @@ def infos(warnings, runes):
     not named here. RUNES: the lines of this plan about the wished and the kept rune types (`_rune_lines` of core.py).
 
     The list is closed: a line that nobody put into it, also one of a later order, needs the eye of the user. What it names is what auto-wave plays without his eye: the green grid (while no live wave has proven it,
-    the line of `first_live` beside it holds the plan), 2消 for one turn that a move surely used up, and the counts of a wish or a chance that he chose himself. PROTOCOL.md has the verdict for each line."""
-    known = {spin_one.FIRST_BATCH_LINE, phone_texts.TURN['over'], phone_texts.TURN['back'], *runes}
+    the line of `first_live` beside it holds the plan), 2消 or 轉化 for one turn that a move surely used up, and the counts of a wish or a chance that he chose himself. PROTOCOL.md has the verdict for each line."""
+    known = {spin_one.FIRST_BATCH_LINE, *(text for word, text in phone_texts.TURN.items() if 'kept' not in word), *runes}   # (`kept`: nobody saw if the last move was played)
     return [line for line in warnings if line in known]
 
 

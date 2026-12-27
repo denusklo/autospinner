@@ -139,7 +139,7 @@ class Pane(tb.Http):
 
 class Reading(Pane):
     def test_health_names_the_feature(self):
-        self.assertEqual(self.app.get('health'), dict(service='bridge', protocol=1, features=['options', 'board', 'twos_stay']))
+        self.assertEqual(self.app.get('health'), dict(service='bridge', protocol=1, features=['options', 'board', 'twos_stay', 'turned_runes']))
 
     def test_a_plan_has_what_the_pc_reads(self):
         self.app.start()

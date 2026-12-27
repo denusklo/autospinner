@@ -4,7 +4,7 @@ This page is made from the one table in `options.py`. Do not change it by hand: 
 
 **In short**
 
-- The PC tools and the PC service have 46 options. The Rules panel of the app has 11 of them, in 12 lines of keys. The panel has room for 12 lines.
+- The PC tools and the PC service have 48 options. The Rules panel of the app has 12 of them, in 13 lines of keys. The panel has room for 14 lines.
 - 715 commands were typed with the PC tools until 2026-12-26. The app can make 517 of them as they were typed. It can make 547 when the PC reads the arena and the GO and END marks on the picture by itself, as it does today.
 - With the wider searches of the PC in the place of `--beam` and `--max-path` it is 593. The path is then not always the same one.
 - The largest gap is `--use-team-ignores`: 98 commands. 70 of them also name the enemy of the arena.
@@ -20,6 +20,7 @@ Must clear, 1st batch                  水 | 火 | 木 | 光 | 暗 | 心
 Never clear                            水 | 火 | 木 | 光 | 暗 | 心 | 1st only
 Clear a colour                         水 | 火 | 木 | 光 | 暗 | 心 | most
 Clears in twos (2消)                    水 | 火 | 木 | 光 | 暗 | 心 | 1st only | 1 turn
+First runes turn (轉化)                  − | 5 | + | 1 turn
 Shielded runes                         all in 1st | keep 1+ | keep 2+ | keep 3+ | keep 4+ | keep 5+ | keep 6+ | clear none
 L shapes alone, 1st batch    at least  1 | 2 | 3
 Green grid 結界地型                        only 1st batch clears
@@ -27,6 +28,8 @@ Move time, at most                     1 s | 1.5 s | 2 s | 2.5 s | 3 s | 3.5 s |
 ```
 
 Each row has one value or none. In the four rows with the colours each colour is its own switch. `1st only` in the rows `Never clear` and `Clears in twos` says in which batch the marked colours count, `1 turn` says how long 2消 counts (the two can go together), and `most` in the row `Clear a colour` makes a wish of the rule. None of these keys goes without a colour. A mark counts only after the key Use.
+
+The row `First runes turn` has a number and no keyboard. A tap on the number marks the row, or takes the mark away. `−` and `+` change the number and mark the row. The number stays there when the row has no mark, and then it counts nothing.
 
 The signs: 水 Water, 火 Fire, 木 Wood, 光 Light, 暗 Dark, 心 Heart.
 
@@ -43,6 +46,7 @@ The last column says how many of the recorded commands have the option. A `-` is
 | `--keep` | NO batch of the move clears a rune of a marked colour, so these runes stay on the board. With `1st only` the first batch clears none of them, and a later batch can (enemy text: 連擊零化). | **yes**: Never clear | New runes fall in at random and can still clear a marked rune. The PC takes a path with a small risk, and the status line says the rest: `火 stays 93%`. It counts with each type equally often: a team with a 天降 of its own changes that. More marked colours leave fewer combos. With all six marked no rune can clear: the PC then says that there is no path. Under the green grid only the first batch clears. | 0 |
 | `--clear-all` | The first batch clears EVERY rune of a marked colour that is on the board (enemy text: 首消全 X 盾). With `most` it is a wish and no rule: the path clears as many runes of the marked colours as it can in the whole move, and still makes good combos. | **yes**: Clear a colour | With one or two runes of the colour on the board there is no path that clears them all. `most` is never a reason for `No path`, and the status line says how many clear: `水火 14/16`. A few more of these runes can cost a combo. | 152 |
 | `--2-match` | A line of TWO runes of a marked colour is a combo: in every batch, or with `1st only` in the first batch only. It counts for the whole battle, also after `Next wave` (a team skill). With `1 turn` it counts for one played move and then goes away by itself (the skill of a card); a 2消 of the battle that you had before comes back then. It is what your team can do, not what the enemy wants. | **yes**: Clears in twos (2消) | Mark it only when the team can do it: the path counts on these combos. No live wave has proven it yet: Auto holds, and you look at the path and tap Go. A new enemy does not put it in doubt. It goes away when the battle ends, and at Start. The PC does not always see a move that you play by hand: then mark this row as it was before the card. It goes with every other rule but the L shapes. Under the green grid it counts in the first batch, the only one that clears there. A colour under the no-entry sign cannot clear in twos: the PC then says so. An app from before 2026-12-28 has `not 1st` in the place of `1 turn`, and there 2消 goes at Next wave. | 0 |
+| `--convert` | The first N runes that the finger touches turn into the type of the start rune (轉化), before the first batch. The start rune does not count, and a rune that is touched two times counts two times. The PC picks the start rune and the path for the board after them. It counts for the whole battle, also after `Next wave` (a team skill). With `1 turn` it counts for one played move and then goes away by itself (the skill of a card); a 轉化 of the battle that you had before comes back then. | **yes**: First runes turn (轉化) | It is off until you mark it. A tap on the number marks it or takes the mark away. The keys `−` and `+` change the number (1 to 30) and mark it. A number without a mark counts nothing. Mark it only when a card or the team does it: without it the runes do not turn, and the move is another one. No live wave has proven it yet: Auto holds, and you look at the path and tap Go. It goes with every other rule but the L shapes. It goes away when the battle ends, and at Start. The PC does not always see a move that you play by hand: then take the mark away yourself. An app from before 2026-12-28 does not have this row. | 0 |
 | `--shield-rule` | What the path does with the shielded runes (加護): all of them clear in the first batch, none clears in the whole move, or at least N are still there after the move. | **yes**: Shielded runes | The enemy text says which. It is never set by itself, and it is never carried to the next wave. Keep 7, 8 or 9 has no key: the line has room for 8 keys, and nobody typed it. | 26 |
 | `--l-groups` | The first batch makes at least N groups that are each exactly an L of five runes (enemy text: L 字限盾). | **yes**: L shapes alone, 1st batch | It goes alone: beside any other rule about the enemy or the team its keys are grey (clear the others first). Only `Green grid` and `Move time` can stand beside it. It needs a board without marks, also without shielded runes. Auto holds: you look at the path and tap Go. `Move time` 2.5 s or more finds it about as often as no limit. When the PC finds none, try 2.5 s. 2 s finds it less often, 1.5 s much less often. | 0 |
 | `--overlay` | Only the first batch clears: the path is made for the most combos of the first batch, and a number for the whole move counts for the first batch (enemy text: 結界地型). | **yes**: Green grid 結界地型 | The PC sees the green grid on the picture by itself and does the same without this rule. Set it when the enemy text names the grid and the PC does not see it. It goes with every other rule. | 0 |
@@ -79,6 +83,7 @@ The last column says how many of the recorded commands have the option. A `-` is
 | `flags` | Rules that count from Start on. | no | Each wave starts with no rule, so that no rule is forgotten in another battle. **Never** | - |
 | `enemy_read` | The PC asks about the enemy icon, or it does not. | no | It is the box Enemy read on the settings screen. **Never** | - |
 | `twos_stay` | The app knows 2消 for the battle and for one turn (`1 turn`). | no | The app says it by itself. One from before 2026-12-28 does not: there 2消 counts for one wave. **Never** | - |
+| `turned_runes` | The app has the room for the row `First runes turn` and knows how long it counts. | no | The app says it by itself. **Never** | - |
 | `--team-incomplete-ok` | Takes a team whose text was not read in full. | no | A decision at the PC. **Never** | 0 |
 | `--sticky` | The enemy text says sticky positions: the path keeps out of the glowing cells. | no | No live wave has proven it. **A live proof first: issue #3** | 0 |
 | `--shocked-series` | Reads the shocked runes from 4 to 8 pictures. | no | It names files of the PC. **Never** | 0 |

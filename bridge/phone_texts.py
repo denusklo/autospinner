@@ -54,6 +54,10 @@ TOOLS = _by_code({
     'The PC counted the combos of this path two times, and the counts differ. Plan again.': 'two_match_count',   # work order 168 (spin_one.py): a plan with 2消
     'The second count of this path does not keep the runes that you keep. Plan again.': 'keep_count',   # work order 170 (spin_one.py): a plan with --keep
     'The PC counted the runes of this path two times, and the counts differ. Plan again.': 'prefer_count',   # and one with --prefer
+    # work order 173 (turned_runes.py, spin_one.py): a plan in which the first touched runes turn (轉化)
+    'The PC counted the runes that turn two times, and the counts differ. Plan again.': 'turned_count',
+    'A rune that turns has a mark that the PC does not know. Play this turn by hand.': 'turned_mark',
+    'A shape is on the board, and runes turn in this move. Play this turn by hand.': 'turned_with_outline',
     'The answer of the search is not complete. Plan again.': 'missing_final_dry_marker missing_or_ambiguous_total_combos total_combos_below_minimum',
     # The loop of turn.py: the service does not run it. They have a text all the same, because they are names of the same tool.
     'The game is not on a still battle screen. Look at the game.':
@@ -147,6 +151,21 @@ TURN = dict(kept='Was the last move played? 2\u6d88 (1 turn) still counts.', ove
             back='2\u6d88 (1 turn) is over: the 2\u6d88 of the battle counts again.')
 OTHER_BATTLE = 'Another battle has begun. Check 2\u6d88 (tap Strategy, then Use), then tap Auto.'
 
+
+def _both(two, turned):
+    """Work order 173: the line for 2消 and 轉化, which were for ONE turn together. TWO, TURNED: their words (twos.Team.says)."""
+    names, back = '2\u6d88 and \u8f49\u5316', [name for name, word in (('2\u6d88', two), ('\u8f49\u5316', turned)) if word == 'back']
+    if 'kept' not in (two, turned):
+        return f'{names} (1 turn) are over' + ('.' if not back else ': those of the battle count again.' if len(back) == 2 else f': the {back[0]} of the battle counts again.')
+    if two == turned:
+        return TURN['kept'].replace('2\u6d88', names).replace('still counts', 'still count')   # (the sentence of one rule, so a change of its words is a change of these)
+    return TURN['kept' if two == 'kept' else '+kept']   # (one move judges both, so no move gives this pair: the word that needs his eye counts)
+
+
+# Work order 173: the same words for 轉化 (`+over`), and one line in the place of two when a move ended both (`over+back`): the room of the bar is small.
+TURN |= {f'+{word}': text.replace('2\u6d88', '\u8f49\u5316') for word, text in TURN.items()}
+TURN |= {f'{two}+{turned}': _both(two, turned) for two in ('kept', 'over', 'back') for turned in ('kept', 'over', 'back')}
+
 # Work order 157: `again.phone` of a `result` while the screen after a move shows no board (dark, or one flat colour). The code of the wish stays `board_moves`; its own text says that the board
 # still moves, which is not true there. test_phone_texts.py holds it to the rules of the short texts.
 NO_BOARD = 'No board is on the screen. Is the battle over? Looking again.'
@@ -198,6 +217,12 @@ PROOFS = (
     (rf'ABORT=first-wave-have-enhanced-impossible no enhanced {_COLOUR} rune', lambda m: f'Must clear enhanced {m[1]} is not possible: the PC sees no such rune. {TAP_RULES}'),
     (rf'ABORT=first-wave-have-enhanced-impossible only (\d+) {_COLOUR} runes', lambda m: f'Must clear enhanced {m[2]} is not possible: the board has {_runes(m[1], m[2])}. {TAP_RULES}'),
     (r'ABORT=first-attr-combos-infeasible only (\d+) attribute', lambda m: f'So many non-Heart combos are not possible: with these rules {m[1]} at most. {TAP_RULES}'),
+    # work order 173: the first touched runes turn (轉化). The first one is a count, the others say what nobody has seen
+    (r'ABORT=convert-count at most (\d+) combo\(s\) (in the first batch|in all batches) with (\d+) turned', lambda m: f'With {m[3]} turned rune{"" if m[3] == "1" else "s"} this board can make {m[1]} combo{"" if m[1] == "1" else "s"}'
+     f'{" in the 1st batch" if "first" in m[2] else ""} at most. {TAP_RULES}'),
+    (r'ABORT=convert-no-start ', lambda m: 'Runes turn, and no plain rune is there to start on. Play this turn by hand.'),
+    (r'ABORT=convert-replay ', lambda m: TOOLS['turned_count']),   # (no proof: the last look of the solver at its own plan found another count, as `turned_count` of the tools does)
+    (r'ABORT=convert-start-marked ', lambda m: 'The start rune has a mark: the PC does not know what turns there. Play this turn by hand.'),
     # work order 170: the rune types that stay on the board (`Never clear`)
     (r'ABORT=keep-all ', lambda m: f'No path: you keep all six types, so no rune can clear. {TAP_RULES}'),
     (r'ABORT=keep-too-few ', lambda m: f'No path: the runes that you do not keep are too few for a combo. {TAP_RULES}'),

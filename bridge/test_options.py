@@ -67,10 +67,10 @@ class Classes(unittest.TestCase):
         never = {*rules.ONE_BOARD, *rules.MECHANIC, *rules.NOT_HERE, *rules.ALWAYS, '--beam', '--max-path', '--shock-bases'} - {'--l-groups'}   # L shapes: the owner's enemy of 2026-12-26 asks for them. Auto holds such a plan (first_live.HELD)
         self.assertEqual({name: options.cls(name) for name in never if options.cls(name) != 'C'}, {})
         self.assertEqual({name for name in (*rules.FLAGS, *server.FIELDS['session/start']) if options.cls(name) == 'A'},
-                         {'--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--clear-all', '--2-match', '--shield-rule', '--l-groups', '--overlay', '--move-time-ms',
+                         {'--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--clear-all', '--2-match', '--convert', '--shield-rule', '--l-groups', '--overlay', '--move-time-ms',
                           'team', 'speed', 'hp_floor'})
         self.assertEqual(options.cls('use_team_ignores'), 'B')
-        self.assertEqual([(r['id'], r['group']) for r in options.wave_rows() if r['group'] != 'enemy'], [('--2-match', 'team'), ('--move-time-ms', 'path')])   # the rules that are not about the enemy: what the team can do, and the one that only makes the path shorter (`PathRows`)
+        self.assertEqual([(r['id'], r['group']) for r in options.wave_rows(turned_runes=True) if r['group'] != 'enemy'], [('--2-match', 'team'), ('--convert', 'team'), ('--move-time-ms', 'path')])   # the rules that are not about the enemy: what the team can do, and the one that only makes the path shorter (`PathRows`)
 
     def test_each_row_says_what_it_does_and_why_the_panel_does_not_have_it(self):
         """Work order 158: the page for the owner. A new option needs its words, and the place that brings it."""
@@ -78,7 +78,7 @@ class Classes(unittest.TestCase):
             with self.subTest(row['id']):
                 self.assertRegex(row['does'], r'^[A-Z`].*[.)]$')
                 self.assertRegex(row['why'], r'^[A-Z`].*[^.]$')   # the page writes the full stop
-                self.assertEqual('comes' in row, row not in options.wave_rows())
+                self.assertEqual('comes' in row, row not in options.wave_rows(turned_runes=True))
                 if 'comes' in row:
                     self.assertIn(row['comes'], options.COMES)
                     self.assertFalse(row['cls'] == 'B' and row['comes'] == 'never', row)   # B is `later`
@@ -169,6 +169,10 @@ class Broken(Exception):
     """The app takes an answer for no list of the service: no session starts."""
 
 
+KNOWS = dict(twos_stay=True, turned_runes=True)   # what the app of this tree says (Bridge.kt)
+BEFORE = dict(MOST_LINES=12, MOST_KEYS=8, MOST_TITLE=60, MOST_LABEL=40), ['one', 'set'], ['same_value', 'both']   # `reader` of each app from before work order 173
+
+
 def reader():
     """(the numbers, the words of `kind`, the words of `rule`) that the app of this tree knows, read from Options.kt: a change of the app is seen here."""
     source = OPTIONS_KT.read_text(encoding='utf-8')
@@ -177,10 +181,10 @@ def reader():
     return numbers, words[0], words[1]
 
 
-def read_as_the_app(answer):
+def read_as_the_app(answer, app=None):
     """The rules of `Options.of` (Options.kt) for the ANSWER of GET /v1/options, as Python: [(title, [lines of labels])] of its rows, or Broken. Its numbers and words are those of the Kotlin file
-    (`reader`). The real class of the app read the real list too, outside of this test (REPORT.md, work order 158)."""
-    most, kinds, pair_rules = reader()
+    (`reader`), or those of another APP. The real class of the app read the real list too, outside of this test (REPORT.md, work order 158)."""
+    most, kinds, pair_rules = app or reader()
 
     def need(true, why):
         if not true:
@@ -199,8 +203,12 @@ def read_as_the_app(answer):
     rows = []
     for entry in found['wave']:
         need(entry.get('kind') in kinds, '`kind` is not one that the app knows')
-        join = text(entry, 'join') if entry['kind'] == 'set' else None
+        join, numbers = text(entry, 'join') if entry['kind'] != 'one' else None, []
         need(join != '', '`join` is empty')
+        if entry['kind'] == 'number':
+            need(all(type(entry.get(name)) is int for name in ('least', 'most', 'begin')) and 0 <= entry['least'] <= entry['begin'] <= entry['most'] <= most['MOST_NUMBER'], 'the number of a row is out of range')
+            numbers = [f'{text(entry, "before")}{n}' for n in range(entry['least'], entry['most'] + 1)]
+            need(not any(join in value for value in numbers), 'the number of a row has the `join` in it')
         values, lines = [], []
         for c in entry['choices']:
             values.append(text(c, 'value'))
@@ -209,7 +217,9 @@ def read_as_the_app(answer):
             if not lines or lines[-1][0] != part:
                 lines.append((part, []))
             lines[-1][1].append(label)
-        need(values and len(set(values)) == len(values) and all(values) and not (join and any(join in v for v in values)), 'the choices of a row are not distinct values')
+        if numbers:   # one line: NumberRow.kt
+            lines = [(None, ['\u2212', str(entry['begin']), '+', *(label for _, labels in lines for label in labels)])]
+        need((values or numbers) and len(set(values + numbers)) == len(values + numbers) and all(values) and not (join and any(join in v for v in values)), 'the choices of a row are not distinct values')
         need(all(len(labels) <= most['MOST_KEYS'] for _, labels in lines), 'a row has more choices than the panel can show')
         need(text(entry, 'id') != '' and (entry.get('short') is None or isinstance(entry['short'], str)), '`id` is empty')
         rows.append((entry['id'], text(entry, 'title', most['MOST_TITLE']), lines))
@@ -225,18 +235,28 @@ def read_as_the_app(answer):
 class App(unittest.TestCase):
     """Work order 158: the app on the phone of the owner ends EACH start with a list that breaks one of its bounds or that has a form it does not know."""
 
-    def answer(self, change=lambda found: None):
-        found = json.loads(json.dumps(options.listing()))
+    def answer(self, change=lambda found: None, knows=KNOWS):
+        found = json.loads(json.dumps(options.listing(**knows)))
         change(found)
         return dict(service='bridge', protocol=1, options=found)
 
     def test_the_app_of_this_tree_takes_the_list(self):
         most, kinds, pair_rules = reader()
-        self.assertEqual((most, kinds, pair_rules), (dict(MOST_LINES=12, MOST_KEYS=8, MOST_TITLE=60, MOST_LABEL=40), ['one', 'set'], ['same_value', 'both']))   # the app of 2026-12-26. Another number: look at the list and at the words of the page
+        self.assertEqual((most, kinds, pair_rules), (dict(BEFORE[0], MOST_LINES=14, MOST_NUMBER=99), ['one', 'set', 'number'], ['same_value', 'both']))   # the app of work order 173. Another number: look at the list and at the words of the page
         rows = read_as_the_app(self.answer())
-        self.assertEqual([(name, title, lines) for name, title, lines in rows], [(r['id'], r['title'], options.keys(r)) for r in options.wave_rows()])   # `keys`, the lines of the page, are the lines of the panel
-        self.assertEqual(sum(len(lines) for *_, lines in rows), 12)   # of 12 (the last one is the green grid of order 164): a new row needs a longer panel first, or the line of another row
+        self.assertEqual([(name, title, lines) for name, title, lines in rows], [(r['id'], r['title'], options.keys(r)) for r in options.wave_rows(**KNOWS)])   # `keys`, the lines of the page, are the lines of the panel
+        self.assertEqual(sum(len(lines) for *_, lines in rows), 13)   # of 14 (the last one is the number of order 173)
         self.assertLessEqual(max(len(labels) for *_, lines in rows for _, labels in lines), 8)
+
+    def test_an_app_of_before_takes_its_list_and_not_the_new_one(self):
+        """Work order 173: the installed app has 12 lines and knows no number. It asks for `options` or `options?twos_stay`, and each of these lists fits."""
+        for knows in ({}, dict(twos_stay=True)):
+            for app in (BEFORE, None):   # (and the app of this tree takes them, from a service of before)
+                rows = read_as_the_app(self.answer(knows=knows), app)
+                self.assertEqual([(name, title, lines) for name, title, lines in rows], [(r['id'], r['title'], options.keys(r)) for r in options.wave_rows(**knows)])
+                self.assertEqual(sum(len(lines) for *_, lines in rows), 12)
+        with self.assertRaises(Broken):
+            read_as_the_app(self.answer(), BEFORE)
 
     def test_each_label_fits_its_key(self):
         """RulesView.kt: a line has 800 pixels for its keys (1080 less the lamp and a title of 230), a key loses 20 of them to margins, and its text has two lines of 20 pixels or more: about 11 pixels
@@ -258,7 +278,14 @@ class App(unittest.TestCase):
             'a line too many': lambda found: found['wave'].extend([dict(found['wave'][3], id='--one-more'), dict(found['wave'][3], id='--two-more')]),
             'a ninth key in a line': lambda found: found['wave'][-1]['choices'].append(dict(value='4900', label='4.9 s', short='time 4.9 s')),
             'a part between two lines of another one': lambda found: found['wave'][2]['choices'].insert(3, dict(value='77+', label='77', part='between', short='x')),
-            'a kind that the app does not know': lambda found: last(found, kind='number'),
+            'a kind that the app does not know': lambda found: last(found, kind='stepper'),
+            'a number without its range': lambda found: found['wave'][7].pop('most'),
+            'a number that begins outside of its range': lambda found: found['wave'][7].update(begin=31),
+            'a number with three digits': lambda found: found['wave'][7].update(most=100),
+            'a number without its join': lambda found: found['wave'][7].pop('join'),
+            'a number with the join in it': lambda found: found['wave'][7].update(before='start,'),
+            'a choice that is a number of the row': lambda found: found['wave'][7]['choices'].append(dict(value='start:7', label='7')),
+            'six choices behind a number': lambda found: found['wave'][7]['choices'].extend([dict(value=f'v{n}', label='x') for n in range(5)]),
             'a rule of a pair that the app does not know': lambda found: found['not_together'].append(dict(ids=['--first-combos', '--total-combos'], rule='value', phone='x')),
             'a label too long': lambda found: found['wave'][0]['choices'][0].update(label='x' * 41),
             'an empty label': lambda found: found['wave'][0]['choices'][0].update(label=' '),
@@ -292,7 +319,7 @@ class Choices(unittest.TestCase):
 
     def test_each_pair_of_not_together_is_refused_and_no_other_pair_is(self):
         """Each value of a row beside each value of each other row. One pair of values the list cannot say (options.ALONE): `max` of the first row beside a number for the whole move."""
-        named = {frozenset(pair['ids']): pair for pair in options.NOT_TOGETHER}
+        named = {frozenset(pair['ids']): pair for pair in options.NOT_TOGETHER if WAVE.keys() >= set(pair['ids'])}   # (the pair with the row of work order 173: test_turned_row.py)
         self.assertEqual(len(named), 10)
         refused, unsaid = set(), set()
         for one, two in itertools.combinations(WAVE.values(), 2):
@@ -314,6 +341,7 @@ class Choices(unittest.TestCase):
         self.assertEqual(unsaid, {('max', '--total-combos', value) for value in values(WAVE['--total-combos'])})   # the panel lets the user mark these, and the service refuses them
         for pair in options.NOT_TOGETHER:
             self.assertTrue(pair['rule'] == 'both' or all(WAVE[name]['kind'] == 'set' for name in pair['ids']))
+        self.assertEqual([pair['ids'][1] for pair in options.NOT_TOGETHER if '--l-groups' in pair['ids']], [r['id'] for r in options.wave_rows(**KNOWS) if r['id'] not in ('--l-groups', '--overlay', '--move-time-ms')])   # L shapes: each row but two
         for pair in (*options.NOT_TOGETHER, *options.ALONE):
             self.assertLessEqual(len(pair['phone']), 90)
 
@@ -343,7 +371,7 @@ class Choices(unittest.TestCase):
                 one, two = pair['ids']
                 with self.subTest(pair['ids']):
                     if pair['rule'] == 'both':
-                        self.assertEqual(solver({one: '1', two: values(WAVE[two])[0]}), 'mech-combined')
+                        self.assertEqual(solver({one: '1', two: 'start:5' if two == '--convert' else values(WAVE[two])[0]}), 'mech-combined')
                     else:
                         self.assertEqual((two, solver({one: 'w', two: 'w'}), solver({one: 'w', '--first-wave-no': 'w'})), ('--keep', 'keep-conflict', stops[one, '--first-wave-no']))
                         self.assertNotRegex(solver({one: 'w', two: 'h'}), 'conflict')   # another colour: the solver looks for a path
@@ -595,7 +623,7 @@ class Line(unittest.TestCase):
         self.assertFalse(options.enemy({'--max-moves': '32'}))
         self.assertFalse(options.enemy({'--max-moves': '32', '--move-time-ms': '1500'}))
         for name in rules.FLAGS:
-            if name not in ('--2-match', '--2-match-when', '--max-moves', '--move-time-ms', '--prefer'):
+            if name not in ('--2-match', '--2-match-when', '--convert', '--max-moves', '--move-time-ms', '--prefer'):   # (--convert, work order 173: runes that turn are the work of a card of the team)
                 self.assertTrue(options.enemy({name: 'x', '--max-moves': '32'}), name)   # every flag that the list does not offer counts as a rule about the enemy
         self.assertFalse(options.enemy({'--combo-policy': 'auto', '--max-moves': '32'}))   # but not the default of spin.sh
         for value in values(WAVE['--2-match']):   # work order 168: a word about the TEAM: a new enemy does not make it wrong
@@ -622,7 +650,7 @@ class Line(unittest.TestCase):
                     if options.enemy(flags) != before(flags):
                         self.assertFalse(options.enemy(flags), flags)
                         changed.add(frozenset(some))
-        path = [(name, value) for name, r in WAVE.items() if r['group'] != 'enemy' for value in values(r)] + [('--max-moves', 'x'), ('--2-match-when', 'x'), ('--combo-policy', 'auto')]
+        path = [(name, value) for name, r in WAVE.items() if r['group'] != 'enemy' for value in values(r)] + [('--max-moves', 'x'), ('--2-match-when', 'x'), ('--convert', 'x'), ('--combo-policy', 'auto')]
         self.assertEqual(changed, {frozenset(some) for m in most for some in ((m,), *((m, p) for p in (*path, *most) if p[0] != m[0]))})   # `max` or `most` alone, beside a rule about the path, and beside each other
         for m in (('--first-combos', 'max'), ('--total-combos', 'max')):   # three rules, of the owner's battle: his `Clear ALL Dark` beside it is a word about ONE enemy
             self.assertTrue(options.enemy(dict([m, ('--clear-all', 'd'), ('--max-moves', '32')])))
@@ -683,9 +711,9 @@ class Page(unittest.TestCase):
         for cells in rows:
             r = options.row(re.match(r'\| `([^`]+)`', cells[0])[1])
             self.assertEqual(cells[1], r['does'])
-            self.assertEqual(cells[2], f'**yes**: {r["title"]}' if r in options.wave_rows() else 'no', r['id'])
+            self.assertEqual(cells[2], f'**yes**: {r["title"]}' if r in options.wave_rows(turned_runes=True) else 'no', r['id'])
             self.assertTrue(cells[3].startswith(r['why'] + '.'), cells)
-            self.assertEqual(cells[3].endswith(options.COMES.get(r.get('comes'), '-')[1:] + '**'), r not in options.wave_rows(), cells)   # each `no` says what brings it
+            self.assertEqual(cells[3].endswith(options.COMES.get(r.get('comes'), '-')[1:] + '**'), r not in options.wave_rows(turned_runes=True), cells)   # each `no` says what brings it
             self.assertRegex(cells[4], r'^(\d+|-) \|$')
 
     def test_the_counts_of_the_page(self):
@@ -701,7 +729,7 @@ class Page(unittest.TestCase):
         self.assertEqual(made, dict(all=715, typed=517, read=547, search=593))   # (17 fewer than before work order 168: 15 commands with --max-moves=32 and 2 with --first-combos=3+)
         text = options.PAGE.read_text(encoding='utf-8')
         self.assertIn('The app can make 517 of them as they were typed. It can make 547 when the PC reads the arena', text)
-        self.assertIn(f'in 12 lines of keys. The panel has room for {reader()[0]["MOST_LINES"]} lines.', text)
+        self.assertIn(f'in 13 lines of keys. The panel has room for {reader()[0]["MOST_LINES"]} lines.', text)
 
     def test_nothing_private_in_the_kept_options(self):
         """The file is in a public repository: the options only, no folder, no name of a move, no path."""

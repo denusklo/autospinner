@@ -130,6 +130,9 @@ sealed class Tap(val button: Button) {
     /** A tap on one value of the panel: the row [id] and the [value], as the list of the service has them. It changes only the marks of the panel ([View.panel]); nothing is sent. */
     class Mark(val id: String, val value: String) : Tap(Button.MARK)
 
+    /** A tap on the key for less or for more of a row with a number (work order 173): the row [id] shows [number] now, and it has a mark. It names the number and not the step, so a tap that comes late changes nothing. As [Mark]: nothing is sent. */
+    class Count(val id: String, val number: Int) : Tap(Button.MARK)
+
     /**
      * Sends the marked set as the rules of this wave: the one way to `session/rules` with rules. [flags] is the set that the bar showed with the key; a tap for another set than the marks
      * of now is dropped. It starts nothing: no plan, no auto, no picture.

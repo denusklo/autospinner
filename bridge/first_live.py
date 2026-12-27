@@ -28,6 +28,12 @@ HELD = {
     'two_match': ('the solver got --2-match: the colours of 2消 clear in twos in every batch (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for runes that clear in twos'),
     'two_match_first': ('the solver got --2-match with --2-match-when=first: in the first batch only (replay-proven only)', 'a rule for runes that clear in twos in the first batch only'),
     'two_match_later': ('the solver got --2-match with --2-match-when=later: in every batch but the first (replay-proven only)', 'a rule for runes that clear in twos after the first batch'),
+    # work order 173 (轉化: --convert=start:N). The rule is replay-proven on the recorded moves of one team (work order 131): N 10, a start on Wood, Light or Dark. No path of the PC with turned runes was ever played, so
+    # each such plan has the first name. The other two stay until live moves proved ANOTHER number than 10, and a start on Water, Fire or Heart. What proves one of the three (review 173, L1): THREE moves of that kind
+    # whose line `turned runes` in actions.log says `the board fits N turned runes, and not ...`, and none that says `does NOT fit`. One line alone can be chance: new runes clear on their way too
+    'turned_runes': ('the solver got --convert=start:N: the first N touched runes turn into the type of the start rune (replay-proven only; the owner sets it with the rule of the panel)', 'runes that turn'),
+    'turned_number': ('the same with another N than 10: no recording has one', 'a number of runes that turn that was never seen'),
+    'turned_start': ('the same with a route that starts on Water, Fire or Heart (the line CONVERT_RESULT of the plan log): no recording has one', 'a start rune of a type that was never seen'),
     'grid': ('drag.execute_plan got overlay = grid_board.PLANNED: a board under the green grid 結界地型, planned and judged on the picture with the grid taken out (work order 164, issue #145)',
              'the green grid over it'),
     'owner_cells': ('the owner set the colour of a rune in the app for this plan (work order 161, issue #144; preview only: the service takes no set cell in auto-wave)', 'runes that you set'),
@@ -57,6 +63,9 @@ def kinds(call, options, log):
         'two_match': '--2-match' in names and _value(options, '--2-match-when') in (None, 'all'),
         'two_match_first': _value(options, '--2-match-when') == 'first',
         'two_match_later': _value(options, '--2-match-when') == 'later',
+        'turned_runes': '--convert' in names,
+        'turned_number': '--convert' in names and _value(options, '--convert') != 'start:10',
+        'turned_start': '--convert' in names and not re.search(r'^\[TOS\] CONVERT_RESULT=start:\d+ (?:Wood|Light|Dark) from ', log or '', re.M),
         'grid': call.get('overlay') == 'grid',
         'owner_cells': bool(call.get('owner_cells')),
     }

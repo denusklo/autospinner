@@ -234,6 +234,7 @@ def plan_facts(text):
     if len(rows) == 5:
         facts['rows'] = [r.split(',') for _, r in rows]
     facts['twos'], facts['twos_when'] = plan_replay.twos(text), plan_replay.kind(text)   # work order 168: the colours that clear in twos (2消), and in which batches
+    facts['turns'] = plan_replay.turns(text)   # work order 173: so many moves turn the entered rune into the type of the start rune
     facts['kept'] = plan_replay.kept(text)   # work order 170: the colours that no batch clears (--keep), and what the second count says about them (None: they stay)
     facts['kept_problem'] = plan_replay.keeps(text, facts['kept'], facts['twos'], facts['twos_when']) if facts['kept'] and facts['solve'] else None
     return facts
@@ -271,7 +272,10 @@ def simulate_first_batch(facts):
     grid = [[LETTER.get(c) for c in row] for row in rows]
     if any(c is None for row in grid for c in row):
         return None
-    for (x, y), (u, v) in zip(path, path[1:]):
+    start = grid[path[0][1]][path[0][0]]
+    for step, ((x, y), (u, v)) in enumerate(zip(path, path[1:]), 1):
+        if step <= facts.get('turns', 0):   # work order 173: the first runes that the finger enters turn into the type of the start rune
+            grid[v][u] = start
         grid[y][x], grid[v][u] = grid[v][u], grid[y][x]
     matched, two = set(), plan_replay.twos_in(1, facts.get('twos') or '', facts.get('twos_when') or 'all')
     for y in range(5):
@@ -349,6 +353,10 @@ def constraints(options, facts, live_facts=None):
     asked, counted = (plan_replay.letters(flags.get('2-match')), flags.get('2-match-when', 'all')), (facts.get('twos') or '', facts.get('twos_when') or 'all')
     if (set(asked[0]), asked[1]) != (set(counted[0]), counted[1]):   # work order 168: else the count below is the count of another rule
         broken.append(f'--2-match={flags.get("2-match")} (in {asked[1]}) but the plan clears in twos: {counted[0] or "none"} (in {counted[1]})')
+    if 'convert' in flags or facts.get('turns'):   # work order 173
+        result = facts['results'].get('CONVERT_RESULT')
+        if flags.get('convert') != f'start:{facts.get("turns")}' or not result_ok(result):
+            broken.append(f'--convert={flags.get("convert")} but the plan turns {facts.get("turns") or "no"} rune(s), and CONVERT_RESULT is {result!r}')
     if 'keep' in flags and not (flags.get('overlay') and set(plan_replay.letters(flags['keep'])) <= {LETTER.get(c.partition(':')[0]) for c in (facts['results'].get('FIRST_WAVE_NO_RESULT') or '').split(' ')[0].split(',')}):
         # work order 170. (Under the green grid only the first batch clears: spin_one.py asks the solver for that batch, and the line FIRST_WAVE_NO_RESULT is judged with the others)
         result = facts['results'].get('KEEP_RESULT')
@@ -394,9 +402,7 @@ def release_score(montage, ref_frame, facts, path):
     letters = [[LETTER.get(c) for c in row] for row in rows]
     if any(c is None for row in letters for c in row):
         return None
-    grid = [row[:] for row in letters]
-    for (x, y), (u, v) in zip(path, path[1:]):
-        grid[y][x], grid[v][u] = grid[v][u], grid[y][x]
+    after = plan_replay.moved({(x, y): c for y, row in enumerate(letters) for x, c in enumerate(row)}, path, facts.get('turns', 0))   # (with the runes that turn on the way, work order 173)
     image = cv2.imread(str(montage))
     if image is None or image.shape != (387, 1080, 3):
         return None
@@ -419,7 +425,7 @@ def release_score(montage, ref_frame, facts, path):
                 if dist > 70:
                     continue
                 readable += 1
-                match += name == grid[r][c]
+                match += name == after[c, r]
         if best is None or match > best[0]:
             best = (match, readable, k + 1)
     return best

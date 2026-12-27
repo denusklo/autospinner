@@ -49,10 +49,13 @@ def said(answer):
     return ' | '.join(' '.join(signs[one['base']] + '+'.join(map(str, one['groups'])) for one in answer[part]) or '-' for part in ('first', 'later'))
 
 
-def slow(board, path, two='', first_only=False):
-    """[[(letter, runes), ...] of each batch], counted here and not by plan_replay.py. BOARD: five texts; TWO: the letters that clear in twos."""
+def slow(board, path, two='', first_only=False, turns=0):
+    """[[(letter, runes), ...] of each batch], counted here and not by plan_replay.py. BOARD: five texts; TWO: the letters that clear in twos; TURNS: so many runes that the finger enters turn (work order 173)."""
     grid = [list(row) for row in board]
-    for (x, y), (u, v) in zip(path, path[1:]):
+    start = grid[path[0][1]][path[0][0]]
+    for step, ((x, y), (u, v)) in enumerate(zip(path, path[1:])):
+        if step < turns:
+            grid[v][u] = start
         grid[y][x], grid[v][u] = grid[v][u], grid[y][x]
     out = []
     while True:
@@ -128,9 +131,9 @@ class Service(tb.Http):
     def shot(self):
         return tb.raw(tb.filled(80))
 
-    def counted(self, plan, two='', first_only=False):
+    def counted(self, plan, two='', first_only=False, turns=0):
         """The answer against the slow count on the board and the route that the app gets."""
-        want = slow(plan['board'], [tuple(map(int, c.split(','))) for c in plan['path']], two, first_only)
+        want = slow(plan['board'], [tuple(map(int, c.split(','))) for c in plan['path']], two, first_only, turns)
         for part, batches in (('first', want[:1]), ('later', want[1:])):
             self.assertEqual(sorted((one['base'], n) for one in plan['clears'][part] for n in one['groups']), sorted(group for batch in batches for group in batch), plan)
         self.assertEqual(sum(len(one['groups']) for one in plan['clears']['first']), plan['first_batch']['combos'], plan)
@@ -148,6 +151,17 @@ class Service(tb.Http):
                 self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])   # the answer has one field more, and nothing else changes
         self.auto()
         self.counted(self.app.plan(self.shot()))   # in auto-wave too: the app shows the line while the finger moves
+
+    def test_runes_that_turn(self):
+        """Orders 172 and 173 together: the line has the groups of the board that the finger LEAVES, after its first runes turned."""
+        for flags, two, turns in (({'--convert': 'start:5'}, '', 5), ({'--convert': 'start:12', '--2-match': 'h'}, 'h', 12)):
+            with self.subTest(flags):
+                self.app.start(flags=flags)
+                plan = self.app.plan(self.shot())
+                self.counted(plan, two, turns=turns)
+                self.assertEqual(sum(len(one['groups']) for part in plan['clears'].values() for one in part), plan['combos'], plan)
+                with self.assertRaises(AssertionError):   # without the turn it is another count, so this test sees the turn
+                    self.counted(plan, two)
 
     def test_the_green_grid(self):
         shown = drag.raw_frame(self.shot())
@@ -184,13 +198,14 @@ class NoGo(tb.Http):
     def test_each_line_that_the_service_says(self):
         """The verdict of each line of today. What nobody has put into the list needs the eye of the user, also a line that is not written yet."""
         runes = ['\u6c34\u706b 10/11', '\u706b stays 93%']
-        informs = [spin_one.FIRST_BATCH_LINE, phone_texts.TURN['over'], phone_texts.TURN['back'], *runes]
-        needs = ['rules to check (total 5+): the enemy may have changed', 'rules to check (2\u6d88: \u6c34): another battle has begun', phone_texts.TURN['kept'], *(first_live.warning([kind]) for kind in first_live.HELD),
+        turn = lambda *words: [phone_texts.TURN[word] for word in words]   # noqa: E731  (behind a `+`: the word of 轉化, work order 173)
+        informs = [spin_one.FIRST_BATCH_LINE, *turn('over', 'back', '+over', '+back', 'over+over', 'over+back', 'back+over', 'back+back'), *runes]
+        needs = ['rules to check (total 5+): the enemy may have changed', 'rules to check (2\u6d88: \u6c34): another battle has begun: check 2\u6d88', *turn('kept', '+kept', 'kept+kept', 'kept+over', 'back+kept'), *(first_live.warning([kind]) for kind in first_live.HELD),
                  spin_one.TWOS_LATER_LINE, spin_one.GRID_UNSEEN_LINE, 'Your runes: 3,1 Heart.', 'wave no: the same bars and the same picture; HP bar unknown: an enemy HP bar was full before and after the move',
                  'the enemy icon reads `unknown` and the flags of this wave do not cover it: read the enemy text and set the flags', 'after the last move: the team HP is below 35 percent', self.FULL,
                  'A line of a later order.', spin_one.FIRST_BATCH_LINE + ' ', '\u706b stays 92%', '']
         self.assertEqual(plan_result.infos(needs + informs, runes), informs)
-        self.assertEqual(plan_result.infos(informs, []), informs[:3])   # the lines about rune types: only those that THIS plan made
+        self.assertEqual(plan_result.infos(informs, []), informs[:-2])   # the lines about rune types: only those that THIS plan made
         self.assertEqual(plan_result.infos([], runes), [])
 
     def test_real_plans(self):

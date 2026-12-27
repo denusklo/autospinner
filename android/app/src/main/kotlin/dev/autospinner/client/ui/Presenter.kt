@@ -115,6 +115,7 @@ class Presenter(private val clock: Clock) {
     private fun panel(v: View, form: Form): Panel? {
         val draft = v.panel?.takeIf { v.phase == Phase.RULES && !v.folded } ?: return null
         val rows = draft.options.wave.map { entry ->
+            entry.count?.let { PanelRow(entry.title, listOf(NumberRow.line(entry, it, draft))) } ?:
             PanelRow(entry.title, entry.lines.map { line -> PanelLine(line.first().part, line.map { c -> PanelKey(c.label, Tap.Mark(entry.id, c.value).takeIf { draft.takes(entry.id, c.value) }, draft.marked(entry.id, c.value)) }) })
         }
         val counts = v.rules?.let { (if (it.open) "$CHECK " else "") + it.line } ?: "?"
@@ -161,6 +162,7 @@ class Presenter(private val clock: Clock) {
         text = all.firstOrNull { letters(front(it)) + letters(it) <= most } ?: all.last()
         val front = front(text)
         val room = most - letters(front)
+        text = unnamed(v, text, room, form.noTouch)
         text = Runes.first(v, text, room) // the runes of the owner that this plan counts come first of all
         return front + (if (letters(text) <= room) text else cut(text, room - 1) + "\u2026") + tail
     }
@@ -172,6 +174,23 @@ class Presenter(private val clock: Clock) {
     private fun fronted(v: View, said: String): List<String> {
         val look = if (v.look && v.code != NO_LIST && !said.contains("look at the game", ignoreCase = true)) "Look at the game. " else ""
         return (if (v.dropped) listOf("$look$UNREAD ", "$UNREAD ", "$GONE ") else listOf(look, "")).map { (it + said).trim() }
+    }
+
+    /**
+     * Work order 173: a path can rest on four kinds that nobody has played ("First live use (two_match_first+turned_runes+turned_number+turned_start): look at the path before Go"). The bar breaks no word, so such a long
+     * one left a hole in its two lines, and the combos were lost behind them. More than [MOST_NAMES] letters of names: the first one, and how many more. When what he must do and the combos are still not whole in
+     * [room], no name: the line of the rules in front has the rules themselves. With [noTouch] nothing is played, and only what he must do counts here.
+     */
+    private fun unnamed(v: View, text: String, room: Int, noTouch: Boolean): String {
+        val plan = v.plan?.takeIf { v.phase == Phase.READY } ?: return text
+        val names = KINDS.find(text)?.groupValues?.get(1) ?: return text
+        val kinds = names.split('+')
+        val some = if (names.length <= MOST_NAMES || kinds.size == 1) text else text.replaceFirst("($names)", "(${kinds[0]} + ${kinds.size - 1} more)")
+        val caution = KINDS.find(some)!!.range
+        val combos = some.indexOf(plan.brief)
+        val end = if (noTouch || combos < 0) caution.last + 1 else combos + plan.brief.length
+        val needs = letters(some.take(end)) + (if (some.length > end) 1 else 0) + if (plan.runes.isEmpty()) 0 else RUNES // what stands behind it is cut with a mark, and the line about his runes comes in front
+        return if (needs <= room) some else some.replaceRange(caution, "First live use: look before Go")
     }
 
     /**
@@ -295,6 +314,11 @@ class Presenter(private val clock: Clock) {
         const val NEW_WAVE = "New wave: tap $STRATEGY or Next wave."
         const val WHICH = "Same enemy: tap Plan or $STRATEGY. New enemy: tap Next wave."
         const val WHICH_PLAN = "Same enemy: tap Plan. New enemy: tap Next wave." // behind [UNKNOWN], which names the key Strategy already: with the longer text the longest line needs a third line
+
+        /** The caution of a plan with the names of its kinds (`Plan.caution`), the most letters of names, and the shortest line about the runes of the owner ("Runes: 30. "): [unnamed]. */
+        private val KINDS = Regex("First live use \\(([^)]*)\\): look(?: at the path)?(?: before Go)?")
+        private const val MOST_NAMES = 20
+        private const val RUNES = 11
 
         /** The code of the end of a battle (bridge/PROTOCOL.md): the stop of auto after a move, and the refusal of a plan. */
         private const val ENDED = "battle_over"

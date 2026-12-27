@@ -132,7 +132,7 @@ class Turn(Stay):
         for older, word, step in ((None, 'over', 'same'), ('w', 'back', 'next')):
             with self.subTest(word):
                 plan = self.moved(flags={TWO: 'h,turn'})
-                self.session.twos.older = older
+                self.session.twos.each[0].older = older
                 self.judged(plan)
                 self.assertEqual(self.step(step)['flags'], {TWO: older} if older else {})
                 for _ in range(2):
@@ -165,7 +165,7 @@ class Turn(Stay):
         self.app.start()
         for flags in ({TWO: 'w,h'}, {TWO: 'w,h,turn'}, {TWO: 'w,h,turn', **TOTAL}):
             self.say(flags)
-        self.assertIsNone(self.session.twos.older)
+        self.assertIsNone(self.session.twos.each[0].older)
         self.assertEqual(self.app.post('session/rules', {})['rules_now']['stays'], {})
         self.say({TWO: 'w,h'})   # and back
         self.assertEqual(self.app.post('session/rules', {})['rules_now']['stays'], {TWO: 'w,h'})
@@ -286,7 +286,7 @@ class AnotherBattle(Stay):
                     self.assertIn('another battle has begun', answer['refused']['text'])
                     self.assertEqual((answer['refused']['phone'], answer['auto']['phone']), (phone_texts.OTHER_BATTLE,) * 2, answer)
                 else:
-                    self.assertEqual(answer['warnings'][0], f'rules to check ({text}): another battle has begun', answer)
+                    self.assertEqual(answer['warnings'][0], f'rules to check ({text}): another battle has begun: check 2\u6d88', answer)
                 self.assertTrue(self._open())
                 self.step('same', mode=mode, icon_read='unknown')   # no answer to it
                 self.assertTrue(self._open())
@@ -323,7 +323,8 @@ class AnotherBattle(Stay):
         """The move uses the turn up. The older one was said for the battle before, so the question stays open for it, and without an older one nothing is left to ask (review 171, P17)."""
         for older, left, text in (('w', {TWO: 'w'}, '2\u6d88: \u6c34'), (None, {}, 'plain')):
             plan = self.moved(flags={TWO: 'h,turn'})
-            self.session.twos.older, self.session.twos.check = older, 'another battle has begun'
+            two = self.session.twos.each[0]
+            two.older, two.check = older, 'another battle has begun'
             self.counts(self.judged(plan), left, text, ends=text if older else None, opened=bool(older))
 
     def test_a_set_after_the_step_and_before_a_picture(self):
@@ -341,7 +342,8 @@ class AnotherBattle(Stay):
     def test_a_step_that_names_the_rules_of_a_new_battle(self):
         """The service saw the end of the battle, and the step has the whole set: the 0 coins of the first picture are no sign."""
         plan = self.moved(flags={TWO: 'w'})
-        self.session.twos.coins = True
+        for one in self.session.twos.each:
+            one.coins = True
         type(self).screen = dict(victory=True)
         self.assertTrue([self.after(plan, picture) for picture in (battle.blank(), battle.dark(), battle.dark(2))][-1]['battle_over'])
         type(self).screen = {}
@@ -365,7 +367,7 @@ class AnotherBattle(Stay):
     def test_the_picture_after_a_move(self):
         """The coins of the enemy that died come with the judged picture, and the next planning picture shows another battle."""
         self.judged(self.moved(flags={TWO: 'h'}), lambda: coins(15, 60, other()))
-        self.assertTrue(self.session.twos.coins)
+        self.assertTrue(self.session.twos.each[0].coins)
         self.step('same')
         look(self, coins(0))
         self.assertTrue(self._open())
@@ -457,7 +459,7 @@ class Memory(unittest.TestCase):
         self.assertEqual(list(one.played({'--keep': 'f', TWO: 'h,turn', '--shield-rule': 'keep_one'}, True).items()), [('--keep', 'f'), (TWO, 'w'), ('--shield-rule', 'keep_one')])
 
     def test_the_words(self):
-        for text in (*SAYS.values(), phone_texts.OTHER_BATTLE):
+        for text in (SAYS['kept'], SAYS['over'], SAYS['back'], phone_texts.OTHER_BATTLE):   # (those of 轉化 and of both: test_turned_row.py)
             self.assertLessEqual(len(text), 90)
             self.assertNotIn('--', text)
             self.assertIn('2\u6d88', text)

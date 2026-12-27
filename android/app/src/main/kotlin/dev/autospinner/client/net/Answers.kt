@@ -127,7 +127,7 @@ internal object Answers {
     private val CODE = Regex("[a-z][a-z0-9_]{0,59}")
     private val KINDS = Regex("[a-z][a-z_]{0,39}(\\+[a-z][a-z_]{0,39}){0,7}")
     private const val MAX_PHONE = 120 // the service promises 90 characters; the status line has two lines
-    private const val MAX_LINE = 56 // DESIGN-OPTIONS, section 4.4: the line of the rules has 40 letters at most, and only 2消 beside the shield rule makes it longer (work order 171: neither is hidden behind `+N`)
+    private const val MAX_LINE = 72 // DESIGN-OPTIONS, section 4.4: the line of the rules has 40 letters at most. Only 2消, 轉化 and the shield rule together make it longer, 65 signs at most (work orders 171 and 173: none of them is hidden behind `+N`)
 
     /**
      * What is no visible sign of a short text: white space, each separator (also the line and the paragraph separator, the blank that does not break), control characters, format characters (zero

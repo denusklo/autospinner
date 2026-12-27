@@ -19,6 +19,7 @@ import plan_replay
 import special_cells
 import team_profile
 import turn
+import turned_runes
 import wave_change
 
 
@@ -547,7 +548,8 @@ def first_batch_search(solve, floor, until, wish=False):
         said.append(f'{least}+ gave {got}' if least else f'the rules alone gave {got}')
         best, worth, letters = done, got + plan_replay.wish_worth(text), list(special_cells.plan_letters(text).values())
         two = plan_replay.twos_in(1, plan_replay.twos(text), plan_replay.kind(text))   # work order 168: a colour that clears in twos in the first batch makes a combo of two runes
-        if letters and got >= sum(letters.count(c) // plan_replay.need(c, two) for c in set(letters)):
+        room = re.search(r'^\[TOS\] CONVERT_ROOM=first:(\d+) ', text, re.M)   # work order 173: with turned runes the numbers of the board of now say nothing, and the solver has counted them
+        if letters and got >= (int(room[1]) if room else sum(letters.count(c) // plan_replay.need(c, two) for c in set(letters))):
             said.append('every group of the board')
             break
     if wish and got >= max(floor, 0) and until - time.monotonic() >= SEARCH_LEAST_S:   # (without a plan of the climb there is nothing to improve)
@@ -600,7 +602,7 @@ def keep_counted(keep, options, text, only_first=False):
     problem = plan_replay.keeps(text, keep, two, when, first_only=only_first)
     if problem == plan_replay.NOTHING:   # only under the grid: the solver was asked for a first batch without these colours, and a path that clears nothing is such a one. The solver's own words for it
         no = plan_replay.letters(','.join(o.partition('=')[2] for o in options if o.startswith(('--first-wave-no=', '--no-solvable='))))
-        proven = not plan_replay.left_to_clear(text, keep + no, two, when)
+        proven = not plan_replay.turns(text) and not plan_replay.left_to_clear(text, keep + no, two, when)   # (work order 173: a turned rune makes more of a type, so the runes of the board prove nothing then)
         raise turn.Stop('solver_refused:[TOS] ABORT=keep' + ('-too-few beside the kept runes no type has runes enough for a combo of the first batch' if proven else ' nothing clears in this move') + ' (no touch sent)')
     if problem:
         raise turn.Stop(f'keep_count: the wave keeps {",".join(keep) or "no colour"}, and the second count of the plan does not: {problem}')
@@ -712,6 +714,12 @@ def _run(folder, name, flags):
         grid_alone(grid, shocked_runes=shocked, sticky_runes=sticky, iced_runes=info)
         if set(sticky) & set(info):
             raise turn.Stop('sticky_under_mark: ' + _cells_text(set(sticky) & set(info)) + ' is also an iced rune or inside position brackets: not covered by any evidence. HAND')
+        turning, unturned = turned_runes.asked(options), []   # work order 173: the first N touched runes turn. The turning moves keep out of every rune that is not surely a plain one, and the solver gets the list
+        if turning:
+            if outline:
+                raise turn.Stop('turned_with_outline: runes that turn on a board with an outline that the team ignores: the outline must be the ONLY special thing; play this turn by hand')
+            unturned = turned_runes.still(frame, [*owner, *enhanced, *dead, *frozen, *shielded, *route_marked['exempt'], *shocked, *sticky, *info], kept_colours(options) if only_first else '')
+            options = options + turned_runes.flag(unturned)
         grid_lines, floor, keep = [], None, kept_colours(options)
         if only_first:   # work order 164: a later batch clears nothing
             options, floor, grid_lines = first_batch_options(prefer_first_batch(keep_first_batch(options)))
@@ -751,6 +759,7 @@ def _run(folder, name, flags):
     two_match_counted(options, plan.read_text(encoding='utf-8-sig'))   # work order 168: a plan with 2消 is counted again before it goes on
     keep_counted(keep, options, plan.read_text(encoding='utf-8-sig'), only_first)   # work order 170: so is a plan of a wave that keeps rune types
     prefer_counted(options, plan.read_text(encoding='utf-8-sig'))   # and one of a wave that wants many runes of some types
+    turned_runes.counted(options, plan.read_text(encoding='utf-8-sig'), unturned, keep)   # work order 173: and one in which runes turn
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:
@@ -768,6 +777,7 @@ def _run(folder, name, flags):
     before = drag.board(frame)
     accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **sticky, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
                              spill=turn.spill_of(route_marked['marked']), dead=dead, owner=owner_plain)   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
+    turned_runes.looked_at(options, path, accepted)   # work order 173
     grid_rule = grid_cells(grid, frame, raw, labels, accepted) if grid else None
     keep_lines = keep_pictures(name, accepted, dead)
     for line in keep_lines:

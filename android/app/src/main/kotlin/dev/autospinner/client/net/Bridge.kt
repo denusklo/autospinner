@@ -121,6 +121,9 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
      * it knows them, and each answer that says which rules count must have the whole set of them ([Rules.flags]): that service changes the rules by itself.
      */
     @Volatile private var stays = false
+
+    /** With [stays]: the service has a row with a number too (work order 173; `features` has `turned_runes`). This client has the lines for it and can draw it, and it says so in the same two places. */
+    @Volatile private var turned = false
     private val packing = Packing()
 
     /**
@@ -138,10 +141,12 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             listed = false
             unshown = false
             stays = false
+            turned = false
             board = BOARD in features
             return null
         }
-        return get(if (STAYS in features) "options?$STAYS" else "options", stopped) { a ->
+        val knows = listOf(STAYS, TURNED).takeWhile { it in features } // a service with the second word has the first one
+        return get("options" + if (knows.isEmpty()) "" else "?" + knows.joinToString("&"), stopped) { a ->
             Options.ours(a)
             try {
                 Options.of(a)
@@ -151,7 +156,8 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         }.also {
             listed = it != null
             unshown = it == null
-            stays = listed && STAYS in features
+            stays = listed && STAYS in knows
+            turned = listed && TURNED in knows
             board = BOARD in features
         }
     }
@@ -179,6 +185,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         s.speed?.let { fields["speed"] = it }
         if (!s.enemyRead) fields["enemy_read"] = false // only OFF is said. ON is what each service does by itself, also one from before the switch, which would refuse the field
         if (stays) fields[STAYS] = true
+        if (turned) fields[TURNED] = true
         val started = try {
             post("session/start", fields, limits.session, stopped) { a -> Answers.started(a, listed, s.enemyRead).also { whole(it.rules) } }
         } catch (f: Fault) {
@@ -416,6 +423,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         const val FEATURE = "options" // `features` of `health` (DESIGN-OPTIONS, section 4.2)
         const val BOARD = "board" // the same list (PROTOCOL-NOTES-BOARD, section 1)
         const val STAYS = "twos_stay" // the same list, the query of `options` and the field of `session/start` (bridge/PROTOCOL.md, "2消 for the battle or for one turn")
+        const val TURNED = "turned_runes" // the same three places (bridge/PROTOCOL.md, "轉化 in the panel")
         const val OLD_SERVICE = "unknown field: enemy_read" // bridge/server.py, `parse`: the 400 of a service from before the switch Enemy read (work order 159)
 
         /** A long text starts with its part for the app, when it has one: the service puts it last, behind the commands of the PC. */

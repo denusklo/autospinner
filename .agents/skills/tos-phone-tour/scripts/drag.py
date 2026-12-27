@@ -17,6 +17,7 @@ import json
 import adb_seam   # work order 69: the one seam that decides which adb is started (the real one, or the fake phone)
 import helptext
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
+import plan_replay   # work order 173: the board that the finger leaves when runes turn on its way
 import layout  # board geometry, HUD regions and anchors of the game version in layouts/CURRENT
 import route_limit   # work order 88: the exact schedule of a touch route against the move time
 import special_cells
@@ -661,16 +662,15 @@ def route(text):
 
 
 def release_rows(text, path):
-    """Predict the layout after swaps, before any matches dissolve or new runes fall."""
+    """Predict the layout that the finger leaves, before any matches dissolve or new runes fall: the swaps of PATH, and the runes that turn on its way when the plan log TEXT says so (work order 173, 轉化)."""
     rows = re.findall(r'^\[TOS\] BOARD_ROW(\d+)=(.*)$', text, re.M)
     colors = dict(Water='w', Fire='f', Wood='g', Light='l', Dark='d', Heart='h')
     if [k for k, _ in rows] != list('01234'):
         return None
     grid = [[colors.get(c) for c in row.strip().split(',')] for _,row in rows]
     if any(len(row) != 6 or not all(row) for row in grid): return None
-    for (x,y),(u,v) in zip(path,path[1:]):
-        grid[y][x], grid[v][u] = grid[v][u], grid[y][x]
-    return [''.join(row) for row in grid]
+    after = plan_replay.moved({(x,y): grid[y][x] for y in range(5) for x in range(6)}, path, plan_replay.turns(text))
+    return [''.join(after[x,y] for x in range(6)) for y in range(5)]
 
 
 def checked_points(path, animated, profile=touch_profile.CONSERVATIVE, lead=()):

@@ -115,6 +115,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var rules: Rules? = null // which rules count, in the words of the last answer of the service that said it
     private var known = true // false: an answer of `session/rules` with rules was lost, so the service has the old rules or the new ones
     private var draft: Draft? = null // the marks of the panel, in RULES only
+    private var numbers = emptyMap<String, Int>() // the numbers that the rows of the panel showed last (work order 173): the next panel begins with them. They are no rules, and no answer changes them
     private val board = BoardMemory() // the reading of the board of this wave, and the runes that the owner set on it
     private val outcome = Outcome() // the line at the top of the screen: what the path clears (work order 172)
     private var enemy: Enemy? = null // the open question of the service about the enemy of this wave
@@ -157,6 +158,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             (tap is Tap.Wave && (((phase == Phase.CHANGED || phase == Phase.OVER) && !tap.step.next) || tap.step.iconRead != null)) || // "no rule" is said with Enemy read only
             (tap == Tap.Rules && !lists) || // no list of the service, no panel
             (tap is Tap.Mark && marks?.takes(tap.id, tap.value) != true) || // a value that the list does not have, or one that cannot go with a marked value
+            (tap is Tap.Count && marks?.count(tap.id, tap.number) == null) || // a number that is not beside the one that the row shows
             (tap is Tap.Use && marks?.let { it.conflict == null && it.flags() == tap.flags } != true) || // the set that the bar showed, and none that the list itself forbids
             (tap is BoardTap && tap != BoardTap.Open && pane?.takes(tap) != true) // what the pane shows: a type for the selected cell, a Use for its set
         when {
@@ -226,6 +228,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         Tap.Plan -> if (!known) learn() else if (!unsure && !stale && serviceMode == PREVIEW) begin() else thisWave(PREVIEW) // stale: the step makes the service forget the word that the app dropped
         Tap.Auto -> if (!known) learn() else thisWave(AUTO) // the service starts auto only with a wave step
         Tap.Rules -> if (unsure && !ahead) which() else panel()
+        is Tap.Count -> mark(draft!!.count(tap.id, tap.number) ?: draft!!)
         is Tap.Mark -> mark(draft!!.tap(tap.id, tap.value) ?: draft!!) // [tap] took it for these marks
         Tap.NoGo -> {
             noGo.flip()
@@ -448,7 +451,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             }
         }
         if (!known && !ahead && ruled(null) == null) return
-        draft = Draft.of(options!!, if (ahead) rules?.stays.orEmpty() else flags) // (over: [battleEnds] took the rules away)
+        draft = Draft.of(options!!, if (ahead) rules?.stays.orEmpty() else flags, numbers) // (over: [battleEnds] took the rules away)
         show(Phase.RULES, choose())
     }
 
@@ -457,6 +460,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     /** The panel again, with other marks. Nothing is sent. */
     private fun mark(next: Draft) {
         draft = next
+        numbers = next.numbers
         show(Phase.RULES, choose())
     }
 
@@ -738,7 +742,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val warnings = if (why == WhyGo.WARNING) lines.sortedBy { it in p.infos.orEmpty() } else lines // the end of the line of the bar can be cut: what Go is necessary for stands first
         // Directly behind the combos (review 171, M1): the path can count on that rule, and the bar cuts the end of a long text. With a warning as the reason for Go the order above says it already.
         val turn = if (why == WhyGo.WARNING) emptyList() else warnings.filter { ONE_TURN in it }
-        val check = if (said.any { OTHER_BATTLE in it }) CHECK_TWOS else CHECK_RULES
+        val check = said.firstOrNull { OTHER_BATTLE in it }?.let { "Another battle" + it.substringAfter(OTHER_BATTLE) } ?: CHECK_RULES // ": check 2消": the PC names the rules that were set for the battle before
         val texts = listOfNotNull(note?.text, p.caution, why?.text, p.brief) + turn + listOfNotNull(check.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + (warnings - turn.toSet())
         show(Phase.READY, texts.reduce { a, b -> a + (if (a.endsWith(".")) " " else ". ") + b }, note, used = used)
     }
@@ -1102,8 +1106,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val RULES_SET = "$STRATEGY set. Tap Plan or Auto"
         const val NEXT_PATH = "The move was played. Tap Plan for the next path"
         const val CHECK_RULES = "Check it: tap $STRATEGY" // behind `strategy?` in the head. Short: with the longest line of the rules (40 characters), a first live use and the combos it is still whole on the bar
-        const val OTHER_BATTLE = "another battle has begun" // in the warning of [TO_CHECK]: 2消 was set for the battle before (bridge/PROTOCOL.md, "Another battle that the service did not see begin")
-        const val CHECK_TWOS = "Another battle: check 2\u6D88" // then, in the place of [CHECK_RULES]
+        const val OTHER_BATTLE = "another battle has begun" // in the warning of [TO_CHECK]: 2消 or 轉化 was set for the battle before (bridge/PROTOCOL.md, "Another battle that the service did not see begin")
         const val ONE_TURN = "(1 turn)" // in the warning that says what became of a rule for one turn (`TURN` in bridge/phone_texts.py)
         const val TAP_CHOICES = "tap the choices. Then Use"
 

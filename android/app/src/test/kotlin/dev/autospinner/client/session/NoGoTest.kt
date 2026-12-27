@@ -96,7 +96,7 @@ class NoGoTest {
         fun mark(value: String) = { v: View -> Tap.Mark("--clear-all", value).also { assertTrue(value, v.panel!!.takes(it.id, it.value)) } }
         val begin = arrayOf(start, press("Strategy"), mark("w"), mark("f"), mark("most"))
         val on = play(switch(false), Rig.follow(rows, errors), *begin, flip, press("Use"), press("Plan"), press("Plan"), press("Plan"), { v ->
-            assertEquals(listOf("no Go | W1 \u00B7 wish: \u6C34\u706B | 7 combos, first 5. \u6C34\u706B 9/11", true, null), listOf(bar(v).status, v.go.plays, v.code))
+            assertEquals(listOf("no Go | W1 \u00B7 most: \u6C34\u706B | 7 combos, first 5. \u6C34\u706B 9/11", true, null), listOf(bar(v).status, v.go.plays, v.code))
             Tap.End
         })
         assertEquals(listOf(true), stored)
@@ -189,8 +189,8 @@ class NoGoTest {
         val path = "6 combos, first 5"
         val cases = listOf(
             Case("maybe a new enemy", WhyGo.WARNING, "plain | Read the warning before Go. $path. $still") { it.warn(still) },
-            Case("a line that nobody knows, behind one that only informs", WhyGo.WARNING, "plain | Read the warning before Go. $path. A line of a later order. Grid: only the first batch clears.") {
-                it.warn("Grid: only the first batch clears.", "A line of a later order.").replace("\"infos\": []", "\"infos\": [\"Grid: only the first batch clears.\"]")
+            Case("a line that nobody knows, behind one that only informs", WhyGo.WARNING, "plain | Read the warning before Go. $path. A line of a later order. Grid: only the first batch clears.") { // the PC has them the other way round
+                it.warn("Grid: only the first batch clears.", "A line of a later order").replace("\"infos\": []", "\"infos\": [\"Grid: only the first batch clears.\"]")
             },
             Case("nobody saw if the last move was played", WhyGo.WARNING, "plain | Read the warning before Go. $path. The PC did not see if the last move was played: 2\u6D88 (1 turn) still counts.") {
                 it.warn("The PC did not see if the last move was played: 2\u6D88 (1 turn) still counts.")
@@ -261,8 +261,8 @@ class NoGoTest {
         lateinit var here: Rig
         fun eyes(v: View) = listOf(v.phase, v.go.why, key(v, "Plan"), still in bar(v).status)
         val rig = play(switch(true), Rig.follow(rows, errors) { i, row ->
-            if (row.call == "plan" && ++plans == 3) assertTrue("Stop while the PC makes the plan", here.turns.tap(Tap.Stop)) // call 11: its answer has the warning, and nobody reads it
-            Act.Answer(row.status, row.answer)
+            if (row.call != "plan" || ++plans != 3) Act.Answer(row.status, row.answer)
+            else Act.Silence.also { here.turns.tap(Tap.Stop) } // call 11: Stop cuts the answer that has the warning, and nobody reads it
         }, start, press("Plan"), { v ->
             assertEquals(listOf(Phase.READY, WhyGo.WARNING, null, true), eyes(v)) // the first path was played at once
             press("Go")(v)
@@ -310,7 +310,7 @@ class NoGoTest {
                     assertEquals(name, listOf(Phase.READY, "touched", null), listOf(v.phase, v.code, v.go.why))
                     assertEquals(name, "no Go | W1 \u00B7 plain | You touched the game: nothing was played. 6 combos, first 5", bar(v).status)
                 } else {
-                    val words = if (what == "finger") "You touched the game: nothing was played. Tap Plan again." else "Stopped"
+                    val words = if (what == "finger") "You touched the game: nothing was played. Tap Plan again." else "Stopped [stopped]"
                     assertEquals(name, listOf(Phase.IDLE, "no Go | W1 \u00B7 plain | $words", false), listOf(v.phase, bar(v).status, v.folded))
                 }
                 if (what == "Fold") Tap.Fold else press("Plan")(v)

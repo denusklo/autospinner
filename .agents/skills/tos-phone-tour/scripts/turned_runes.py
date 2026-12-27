@@ -136,6 +136,11 @@ def _explained(after, seen, play):
     return here, len(stay), fell, board
 
 
+def landed(before, path, seen, two='', when='all', still=(), dead='', last=None):
+    """`_explained` for the plan of a move in which nothing turns (work order 177, shape_groups.py): is SEEN, the board at rest, the one that PATH leaves on BEFORE?"""
+    return _explained(plan_replay.moved(before, path), seen, lambda board, arrive: _settled(board, two, when, still, dead, arrive, last))
+
+
 def compare(before, path, number, seen, two='', when='all', still=(), dead='', last=None):
     """Which number of turned runes gives the board SEEN that the game shows after the move ({(x, y): letter, or None for a rune that was not read})? BEFORE: the board of the plan, PATH: the route, NUMBER: N of the
     rule. {count: `_explained`} for N - 1, N and N + 1, and one sentence: the board fits N and not the two others, it fits another number and not N, or this move does not say it. It is what this board fits, and no

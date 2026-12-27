@@ -305,6 +305,15 @@ def groups(text, first_only=False):
     return None, out
 
 
+def first_batch(text):
+    """(problem, [(letter, [cells])]) of the plan of the log TEXT (work order 177): the groups of its first batch with their cells, for a rule about the SHAPE of a group (shape_groups.py). PROBLEM: as `groups`."""
+    problem, found = _counted(text, twos(text), kind(text))
+    if problem:
+        return problem, None
+    board = {cell: _letter(token) for cell, token in _rows(text, 'BOARD_AFTER_ROW').items()}
+    return None, [(board[part[0]], part) for part in parts(board, found[0].cells if found else ())]
+
+
 def left_to_clear(text, blocked, want='', when='all'):
     """{letter: number} of the runes on the board of the log TEXT that could make a combo of the first batch: the colours that are not in BLOCKED and have runes enough for one line. Empty: a proof that
     no path clears anything there (a path only moves the runes). None: the board of the log cannot be read."""

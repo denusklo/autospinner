@@ -183,14 +183,25 @@ class Session:
             return f'{row.tag(n)}: file ?'
         return f'{row.tag(n)}: NOT SAVED'
 
-    def repeated(self):
-        """[[(request, n), ...]]: the pictures that came more than one time (the same hash). The service refuses each later one, so no pair of saved files can show this."""
+    def captures(self):
+        """[[[(request, n), ...], ...]]: for each picture that came (by its hash) its captures, and for each capture the places where it came. A newer time stamp is another capture: the picture of a screen on which
+        nothing moves is the same each time (work order 176)."""
         came = defaultdict(list)
         for row in self.rows:
             for n, entry in enumerate(row.frames):
                 if entry.get('sha256'):
-                    came[entry['sha256']].append((row, n))
-        return [places for places in came.values() if len(places) > 1]
+                    captures, stamp = came[entry['sha256']], entry.get('stamp')
+                    last = captures[-1][-1] if captures else None
+                    before = last[0].frames[last[1]].get('stamp') if last else None
+                    if last and not (type(stamp) is type(before) is int and stamp > before):
+                        captures[-1].append((row, n))
+                    else:
+                        captures.append([(row, n)])
+        return list(came.values())
+
+    def repeated(self):
+        """[[(request, n), ...]]: ONE capture that came more than one time (the same hash and no newer time stamp). The service refuses each later one, so no pair of saved files can show this."""
+        return [places for captures in self.captures() for places in captures if len(places) > 1]
 
     def _planning(self, row):
         name = f'{row.name}.ref.raw'
@@ -352,6 +363,7 @@ class Session:
         steps = [row.request.get('wave_step') or (row.request if row.call == 'session/wave' else {}) for row in self.rows]
         reads = [str(step['icon_read']) for step in steps if step.get('icon_read')]
         twice = [' = '.join(f'{row.tag(n)} {row.clock}' for row, n in places) for places in self.repeated()]
+        still = sum(len(captures) - 1 for captures in self.captures())
         refused = [str(row.refused or '?') for row in self.rows if row.part('refused')]
         looks = [row.part('again').get('code') for row in self.rows if row.call == 'result' and not row.part('refused') and row.part('again').get('code') not in (None, 'board_moves')]
         plan_looks = [row.part('need')['code'] for row in self.rows if row.call == 'plan' and row.part('need').get('code')]
@@ -372,7 +384,8 @@ class Session:
             ('asks for another picture', str(len(asks)) + names(asks)),
             ('refused', str(len(refused)) + names(refused)),
             ('failed', str(sum(word == 'failed' for _, _, word, _ in events))),
-            ('pictures that came', f'{sum(len(row.frames) for row in self.rows)}, ' + (f'{len(twice)} MORE THAN ONE TIME: {"; ".join(twice)}' if twice else 'no picture two times')),
+            ('pictures that came', f'{sum(len(row.frames) for row in self.rows)}, ' + (f'{len(twice)} MORE THAN ONE TIME: {"; ".join(twice)}' if twice else 'no picture two times')
+             + (f'; {still} equal to an earlier one, with a newer time stamp: a screen on which nothing moved' if still else '')),
             ('lines that cannot be read', str(len(self.unread)))]
 
     def text(self):

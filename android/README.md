@@ -169,7 +169,7 @@ The owner is present. The commander does these steps, not a builder. Captures fi
 **2. Captures only**
 1. A still screen (home), `capture 1500`, 10 times: each answer is a frame of 1,895,400 bytes or `none ...` inside 1.5 s plus the questions. After each: no `screenrecord` in `ps -A`.
 2. The owner opens a battle board at rest (free stage, no input from a tool). 10 captures: the time with the questions and the time of `check` alone; counters 1 to 10; stamps that rise. After each, one frame with `drag.py --capture-ref`: the board rows must be equal pixel for pixel.
-3. 10 pairs of captures 0.3 s apart on the battle board: count the pairs with equal bytes (each one would be `old_frame` in the service).
+3. 10 pairs of captures 0.3 s apart on the battle board: count the pairs with equal bytes (a screen on which nothing moved: the service takes the second one by its newer time stamp, work order 176).
 4. Screen off, and another app in front: the state in the answer says so.
 5. 30 captures in a row: no `screenrecord` left, no display with the name `ScreenRecorder` in `dumpsys SurfaceFlinger`, the game still runs.
 

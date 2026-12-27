@@ -62,7 +62,7 @@ again = replay_client.another   # the same screen in a second capture
 
 
 def raw(image, board=None):
-    """Raw bytes of IMAGE as a new capture: a running number in the first pixel, because two captures of a phone are never the same bytes."""
+    """Raw bytes of IMAGE as a new capture: a running number in the first pixel, because two captures of a phone are other bytes when anything moves (nothing moves: test_still_screen.py)."""
     image = image.copy()
     if board is not None:
         image[620:1070] = board
@@ -192,6 +192,10 @@ class Http(unittest.TestCase):
     @property
     def session(self):
         return self.bridge.session
+
+    def capture(self, picture=None):
+        """ONE capture of PICTURE, made now: it keeps its time stamp. (Bytes without a stamp are a new capture each time they go out: replay_client.App.)"""
+        return replay_client.taken(picture or frame(), self.clock.stamp())
 
     def auto(self, first=None):
         """An auto-wave session (the icon of the fixture picture is said to be read: the label that a plan gives as `enemy_icon`)."""
@@ -432,7 +436,7 @@ class Gate(Http):
 
     def test_the_planning_frame_again_is_no_live_frame(self):
         self.app.start(flags={'--first-combos': '3+'})
-        one = frame()
+        one = self.capture()
         answer = self.app.confirm(self.app.plan(one)['plan'], lambda: one)
         self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['again']), (False, 'old_frame', 'fresh_frame'))
 
@@ -697,7 +701,7 @@ class AutoWave(Http):
         following = self.app.plan(frame=answer['frame_ids'][0])
         self.assertIn('plan', following, following)
         self.assertNotEqual(following['plan'], plan)
-        self.assertEqual(self.app.confirm(following['plan'], lambda: after)['refused']['code'], 'old_frame')
+        self.assertTrue(self.app.confirm(following['plan'], lambda: after)['go'])   # the first picture after the move again, in a new capture: nothing has moved since then (work order 176)
 
     def stopped(self, answer):
         self.assertFalse(answer['auto']['may_continue'], answer)
@@ -1809,29 +1813,31 @@ class WaveRules(Http):
 
 
 class OldFrames(Http):
-    """Review 120 round 1: an old picture never counts as a new capture."""
+    """Review 120 round 1: an old picture never counts as a new capture. Its time stamp says that it is old: `capture` is one capture, which keeps its stamp however often it goes out. Work order 176: equal pixels with a
+    newer stamp are a new capture of a screen on which nothing moves (test_still_screen.py)."""
 
     def start_plan(self):
         self.app.start(flags={'--first-combos': '3+'})
         return self.app.plan(frame())['plan']
 
     def test_a_live_frame_that_was_too_old_is_not_fresh_with_a_new_ticket(self):
-        plan, live = self.start_plan(), frame()
+        plan, kept = self.start_plan(), []
 
         def late():
+            kept.append(self.capture())
             self.clock.forward(3.2)
-            return live
+            return kept[0]
         self.assertEqual(self.app.confirm(plan, late)['refused']['code'], 'capture_too_old')
-        answer = self.app.confirm(plan, lambda: live)
+        answer = self.app.confirm(plan, lambda: kept[0])
         self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['again']), (False, 'old_frame', 'fresh_frame'))
-        self.assertIn('`confirm`', answer['refused']['text'])
+        self.assertIn('The time stamp of this frame is not newer', answer['refused']['text'])
         self.assertTrue(self.app.confirm(plan, frame)['go'])
 
     def test_a_frame_from_before_the_ticket(self):
         """The age comes from the time stamp of the picture: 4 s then. A picture that came before is found also when the phone says 0."""
         plan = self.start_plan()
         self.assertEqual(self.app.confirm(plan, frame, captured_ms_ago=4000)['refused']['code'], 'capture_too_old')
-        asleep = frame()
+        asleep = self.capture()
         with self.assertRaisesRegex(ValueError, '^400 '):   # a request that is not valid counts too
             self.app.post('plan', dict(device='x'), [asleep])
         plan = self.app.plan(frame())['plan']
@@ -1840,7 +1846,7 @@ class OldFrames(Http):
     def test_the_same_result_picture_twice_never_settles(self):
         self.auto()
         plan = self.go(raw(filled(80)), raw(filled(80)))
-        after = raw(filled(60), other_board())
+        after = self.capture(raw(filled(60), other_board()))
         self.assertFalse(self.app.result(plan, after)['settled'])
         self.clock.forward(1.5)
         answer = self.app.result(plan, after)
@@ -1850,17 +1856,19 @@ class OldFrames(Http):
 
     def test_every_call_and_every_format(self):
         self.app.start(flags={'--first-combos': '3+'})
-        one = frame()
+        one = self.capture()
         plan = self.app.plan(one)
-        png = cv2.imencode('.png', drag.raw_frame(one))[1].tobytes()
+        png = replay_client.taken(cv2.imencode('.png', drag.raw_frame(one))[1].tobytes(), one.stamp)
         self.assertEqual(self.app.plan(one)['refused']['code'], 'old_frame')
-        self.assertEqual(self.app.plan(png)['refused']['code'], 'old_frame')   # the same pixels in other bytes
+        self.assertEqual(self.app.plan(png)['refused']['code'], 'old_frame')   # the same capture in other bytes
         self.assertEqual(self.app.read(one)['refused']['code'], 'old_frame')
-        plan = self.go(frame(), live := frame())
-        self.assertEqual(self.app.result(plan, live)['refused']['code'], 'old_frame')
+        kept = []
+        plan = self.app.plan(frame())['plan']
+        self.assertTrue(self.app.confirm(plan, lambda: kept.append(self.capture()) or kept[0])['go'])
+        self.assertEqual(self.app.result(plan, kept[0])['refused']['code'], 'old_frame')
         self.app.start(flags={'--first-combos': '3+'})   # another session has its own memory
         self.assertIn('plan', self.app.plan(one))
-        two = frame()
+        two = self.capture()
         self.assertEqual(self.app.plan(two, two)['refused']['code'], 'old_frame')   # twice in one request
 
 

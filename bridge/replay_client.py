@@ -46,7 +46,8 @@ RUNS = [*replay_session.SESSIONS, 'gods-night/b', 'yz-1217']
 
 
 def another(frame, mark=1):
-    """FRAME (the bytes of a recorded frame) as a second capture of the same screen: raw bytes with another first pixel (a corner of the HUD that no reader uses). The service takes no picture twice."""
+    """FRAME (the bytes of a recorded frame) as a second capture of the same screen: raw bytes with another first pixel (a corner of the HUD that no reader uses). A service from before work order 176 takes no
+    picture twice; the one of today takes equal pixels with a newer time stamp."""
     out = bytearray(seam.decode(frame)[0])
     out[:3] = bytes((out[0] ^ mark, out[1], out[2]))
     return bytes(out)

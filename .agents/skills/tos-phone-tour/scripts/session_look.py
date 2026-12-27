@@ -126,8 +126,9 @@ def marks_of(a):
 
 
 def same_shots(a):
-    """The saved planning pictures of a session that are equal, and what the files cannot show: the service refuses a picture that it has seen, so an equal capture never comes into the folder. Only its
-    line in bridge.jsonl says that it came. A file that is no whole picture, or that bridge.jsonl does not have, is different from every other one and proves nothing: no answer."""
+    """The saved planning pictures of a session that are equal, and what the files cannot show: the service refuses a capture that comes again, so it never comes into the folder. Only its line in bridge.jsonl says
+    that it came. Equal pictures with newer time stamps are no fault: a screen on which nothing moves (work order 176). A file that is no whole picture, or that bridge.jsonl does not have, is different from every
+    other one and proves nothing: no answer."""
     sys.path.insert(0, str(HERE.parents[3] / 'bridge'))
     import drag
     import session_report
@@ -147,11 +148,13 @@ def same_shots(a):
         if why:
             raise Wrong(f'{shot}: {why}. The saved pictures cannot be compared' + (f'. And {len(repeated)} pictures came more than one time: see `python bridge/session_report.py`' if repeated else ''))
         groups[digest].append(shot.name)
+    again = {row.frames[n]['sha256'] for places in repeated for row, n in places}
     for digest, names in groups.items():
         if len(names) > 1:
-            once = came[digest[:16]] == 1
-            print(' = '.join(names) + (': ONE picture came, and the service planned on it again (Re-plan, or the second search of `fast`). No fault' if once else f': bridge.jsonl has this picture {came[digest[:16]]} times'))
-            faults += not once
+            times = came[digest[:16]]
+            print(' = '.join(names) + (': ONE picture came, and the service planned on it again (Re-plan, or the second search of `fast`). No fault' if times == 1 else f': bridge.jsonl has this picture {times} times'
+                                       + ('' if digest[:16] in again else ', each time with a newer time stamp: a screen on which nothing moved. No fault')))
+            faults += digest[:16] in again
     for places in repeated:
         print(' = '.join(f'{row.tag(n)} ({row.clock} {row.call}{f", refused {row.refused}" if row.refused else ""})' for row, n in places) + ': the phone sent ONE picture more than one time')
         faults += 1

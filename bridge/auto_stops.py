@@ -85,7 +85,7 @@ def options_of(folder):
 
 
 class Captures:
-    """The recorded captures as the app would send them. The service takes no picture twice, so a capture that is used again gets another first pixel (a corner of the HUD that no reader uses)."""
+    """The recorded captures as the app would send them. A service from before work order 176 (--tree) takes no picture twice, so a capture that is used again gets another first pixel (a corner of the HUD that no reader uses)."""
 
     def __init__(self, folder):
         self.folder, self.used, self.kept = folder, Counter(), {}

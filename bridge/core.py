@@ -161,7 +161,7 @@ class Session:
         self.id, self.folder, self.speed = secrets.token_hex(8), folder, speed
         self.stamp = None          # the newest time stamp of a capture in this session (ns, the clock of the phone)
         self.bases = OrderedDict()   # ID -> whole bytes of the last frames that could be read: a later frame can come as a difference to one of them
-        self.seen = {}             # digest of the bytes and of the pixels of every frame that came in this session -> the call that brought it
+        self.seen = {}             # digest of the bytes and of the pixels of every frame that came in this session -> (the call that brought it last, the time stamp of that capture, or None): `_new`
         self.team, self.stage, self.arena, self.floor, self.ignores = team, stage, arena, floor, ignores
         self.mode, self.flags, self.defender, self.icon = mode, flags, name, None
         self.read = False          # work order 138: a read step was recorded for this wave (`_read`, on a frame). Only then the name `defender` says something about the enemy icon
@@ -382,9 +382,7 @@ class Bridge:
                 problem = problem or Refusal('bad_frame', f'Frame refused: {error}. Capture again and send the whole frame. No touch.', 'fresh_frame')
         if data is not None:   # also when it is refused: it counts as seen
             digest = sha256(data).digest()
-            before = self._new(s, digest, name)
-            if name == 'result' and sent.stamp is not None and before and self._empty(data) is not None:
-                before = None   # work order 157: two captures of a black screen are the same bytes. The time stamp says that this one is newer (above), and no picture without a board ever says `the same wave` (`_judge`)
+            before = self._new(s, digest, name, sent.stamp)
             problem = problem or (self._old(before) if before else None)
         self._stage('decode', began)
         return Arrived(sent, data, digest, problem)
@@ -422,11 +420,17 @@ class Bridge:
         return Refusal('old_frame', f'This session has seen the same picture before (`{before}`): it is no new capture. Capture again. No touch.', 'fresh_frame')
 
     @staticmethod
-    def _new(s, digest, name):
-        """None when the session sees this DIGEST for the first time, else the call that brought it before."""
-        before = s.seen.get(digest)
-        s.seen.setdefault(digest, name)
-        return before
+    def _new(s, digest, name, stamp):
+        """None for a new capture, else the call that brought these bytes or pixels (DIGEST) before. New: the session has never seen them, or STAMP is newer than the stamp of the last capture that had them.
+
+        Work order 176: on a screen on which nothing moves two captures are equal pixel for pixel, and only the time stamp tells them from ONE capture that came two times. Until then equal pixels were refused with every
+        stamp (review 120: a frame had no stamp then). On 2026-12-27 the owner stood in front of a still board, and each plan and each GO was `old_frame` until he began a new session.
+        Without a stamp on both of them nobody can tell: no new capture, as before."""
+        before, last = s.seen.get(digest, (None, None))
+        newer = None not in (stamp, last) and stamp > last
+        if newer or last is None:
+            s.seen[digest] = name, stamp
+        return None if newer else before
 
     def _session(self, body):
         s = self.session
@@ -753,7 +757,7 @@ class Bridge:
             raise Refusal('phone_state', 'Expected a current 1080x2340 primary display. No touch.')
 
     def _decode(self, s, arrived, after=False):
-        """The Shot of one frame of this request. A frame that the session has seen before (the same bytes or the same pixels, in any call, also in a refused one) is no new capture.
+        """The Shot of one frame of this request. A capture that came before (in any call, also in a refused one) is no new one: `_arrive` asks for its time stamp and its bytes, and here the pixels of a PNG are asked for (`_new`).
         AFTER (work order 157, `result` only): a frame of the recorder without a board is taken too (`_empty`)."""
         began = time.perf_counter()
         s.frames += 1
@@ -763,8 +767,8 @@ class Bridge:
                 raise arrived.problem
             empty = self._empty(arrived.data) if after else None
             raw, frame, kind = seam.decode(arrived.data) if empty is None else (bytes(arrived.data), empty, 'raw')
-            before = self._new(s, b'pixels' + (arrived.digest if kind == 'raw' else sha256(raw).digest()), s.seen[arrived.digest])
-            if before and (empty is None or arrived.sent.stamp is None):   # (`_arrive`: a black screen two times)
+            before = None if kind == 'raw' else self._new(s, sha256(raw).digest(), s.seen[arrived.digest][0], arrived.sent.stamp)   # the bytes of a raw frame are its pixels, and `_arrive` has asked
+            if before:
                 raise self._old(before)
             said = arrived.sent.format
             if said is not None and said != {'raw': said if said == 'reduced' else 'recorder', 'screencap': 'screencap'}.get(kind, 'png'):

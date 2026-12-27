@@ -30,6 +30,7 @@ class Service:
 
     def __init__(self, folder):
         self.folder, self.tenths, self.journal, self.log = folder, 0, [], []
+        self.stamps, self.still = {}, False   # the time stamp of each picture. The same bytes again are the same capture, or (STILL) a new one of a screen on which nothing moves
         folder.mkdir()
 
     def time(self):
@@ -41,7 +42,10 @@ class Service:
         self.log.append(f'{self.time()} | {name} | {text}')
 
     def row(self, call, request, answer, *pictures):
-        frames = [dict(bytes=len(p), format='recorder', stamp=1000 + self.tenths, sha256=sha256(p).hexdigest()[:16]) for p in pictures]
+        for p in pictures:
+            if self.still or p not in self.stamps:
+                self.stamps[p] = 1000 + self.tenths
+        frames = [dict(bytes=len(p), format='recorder', stamp=self.stamps[p], sha256=sha256(p).hexdigest()[:16]) for p in pictures]
         self.journal.append(json.dumps(dict(time=self.time(), call=call, request=request, frames=frames, answer=answer), ensure_ascii=False))
 
     def start(self, mode='preview', **request):
@@ -219,6 +223,17 @@ class Preview(Folders):
         counts = self.counts()
         self.assertEqual((counts['the same confirm two times'], counts['GO'], counts['GO without a judged result']), ('1', '1; one confirm for each GO: no (t001: GO, plan_gone)', '1 (t001)'))
         self.assertRegex(counts['pictures that came'], r'^3, 1 MORE THAN ONE TIME: f2 10:00:\d\d = f\? 10:00:\d\d$')
+
+    def test_a_screen_on_which_nothing_moved(self):
+        """Work order 176: equal pictures with newer time stamps are captures of a still screen and no fault. The last one of them that comes again is one."""
+        s, still = self.service, '; 2 equal to an earlier one, with a newer time stamp: a screen on which nothing moved'
+        s.still = True
+        for n in (1, 2):
+            s.plan(f't00{n + 5}', f'e{n}', (picture(7)[0], f'f{n + 7}'))
+        self.assertEqual(self.counts()['pictures that came'], '10, no picture two times' + still)
+        s.still = False
+        s.refuse('plan', 'old_frame', 'The time stamp of this frame is not newer', (picture(7)[0], 'f10'), device={})
+        self.assertRegex(self.counts()['pictures that came'], r'^11, 1 MORE THAN ONE TIME: f9 10:00:\d\d = f10 10:00:\d\d' + still + '$')
 
 
 class AutoWave(Folders):

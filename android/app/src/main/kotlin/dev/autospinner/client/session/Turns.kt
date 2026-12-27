@@ -117,7 +117,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var draft: Draft? = null // the marks of the panel, in RULES only
     private var numbers = emptyMap<String, Int>() // the numbers that the rows of the panel showed last (work order 173): the next panel begins with them. They are no rules, and no answer changes them
     private val board = BoardMemory() // the reading of the board of this wave, and the runes that the owner set on it
-    private var shut: String? = null // the plan whose confirm was refused in the move of a tap on Plan ([WhyGo.REFUSED])
+    private var shut: String? = null // the plan whose confirm was refused in the move of a tap on Plan, or the path of Re-plan in its place ([WhyGo.REFUSED])
     private val outcome = Outcome() // the line at the top of the screen: what the path clears (work order 172)
     private var enemy: Enemy? = null // the open question of the service about the enemy of this wave
     private var textRead = false // the arena: the service has the read of this enemy, or perhaps has it. It then takes each icon, so [named] looks at it
@@ -773,6 +773,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             return ready(f)
         }
         plan = checked(found ?: throw broken("it asks for more frames"), asked)
+        if (old.id == shut) shut = plan!!.id // another path is no answer to the question of that check (review 172, B-L2): a Go is, or a step, or new pictures
         refused = excluded
         ready()
     }

@@ -565,7 +565,7 @@ With OFF the service asks nothing about the enemy icon (`bridge/PROTOCOL.md`, "E
 | PLANNING | any other fault, Stop | IDLE | `whatever breaks ...`, `Stop in each busy phase`, `Stop cuts a plan and a confirm that wait`, `no picture, no plan` |
 | READY | Plan with "no Go" on, for a path that needs no look | CHECKING, as Go for this plan | N `nothing plays without a tap on Plan - ...` |
 | READY | Go for this plan | CHECKING | `two taps on Go are one move, ...` |
-| READY | Re-plan | PLANNING, READY with the new plan | `preview - ...` |
+| READY | Re-plan | PLANNING, READY with the new plan. When the path before it waited for Go because the last check refused it (REFUSED), so does the new one: Re-plan is no answer to the question of that check | `preview - ...`; N `a wish for another live picture ...` |
 | READY | Re-plan: `no_alternative`, or 20 refused plans | READY with the earlier plan | `no other plan - the earlier one stays, with its Go`, `after 20 refused plans the last one stays` |
 | READY | Re-plan: any other fault | IDLE, no plan | `a Re-plan that fails leaves no plan` |
 | READY | Stop | IDLE. "No rule" is gone (`dropped`), as after each Stop | `No goes back, and nothing is sent`, `Stop takes the word about the enemy away - ...` |

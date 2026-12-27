@@ -157,7 +157,7 @@ class Presenter(private val clock: Clock) {
         }
         // With both switches in front (NO TOUCH, no ER) some lines of the test need a third line at this length: their capitals are wide. Two letters less, only there
         val most = STATUS_MOST - (if (form.noTouch && !form.enemyRead) 2 else 0) - letters(tail)
-        val all = fronted(v, way(v, text))
+        val all = fronted(v, way(v, text)).let { if (v.go.on) it + it.last().replace(LOOK_FIRST, LOOK_SHORT) else it }
         text = all.firstOrNull { letters(front(it)) + letters(it) <= most } ?: all.last()
         val front = front(text)
         val room = most - letters(front)
@@ -322,6 +322,10 @@ class Presenter(private val clock: Clock) {
 
         /** In front of the status line, and on the switch in the head of the panel (work order 172): a tap on Plan plays its path at once. */
         const val NO_GO = "no Go"
+
+        /** With [NO_GO] in front the longest line has no room for all of the caution of a first live use: then it says the same in shorter words, and the combos behind it stay whole. */
+        private const val LOOK_FIRST = "look at the path before Go"
+        private const val LOOK_SHORT = "look before Go"
 
         /** So long takes the key Go no tap after a path came that is the answer to Use of the pane "Board" or to Yes ([View.used]), and the key Auto after the question "Another enemy?" came. */
         const val AFTER_USE_MS = 1_500L

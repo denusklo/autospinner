@@ -11,9 +11,11 @@ import dev.autospinner.client.net.Rules
 import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Button
 import dev.autospinner.client.session.Clock
+import dev.autospinner.client.session.GoNow
 import dev.autospinner.client.session.Phase
 import dev.autospinner.client.session.Tap
 import dev.autospinner.client.session.View
+import dev.autospinner.client.session.WhyGo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -35,7 +37,8 @@ class PresenterTest {
     private fun view(
         phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false, read: WaveStep? = null, dropped: Boolean = false,
         said: String? = null, word: Boolean = false, folded: Boolean = false, listed: Boolean = false, rules: Rules? = null, unknown: Boolean = false, panel: Draft? = null,
-    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped, said, word, folded, listed, rules, unknown, panel)
+        go: GoNow = GoNow(),
+    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped, said, word, folded, listed, rules, unknown, panel, go = go)
 
     private fun bar(v: View) = presenter.bar(v, Form(noTouch = false))
     private fun alive(v: View) = bar(v).keys.filter { it.tap != null }.map { it.label }
@@ -339,6 +342,12 @@ class PresenterTest {
             assertEquals("$phase: NO TOUCH", emptyList<String>(), presenter.bar(v, Form()).places.filter { it.live }.map { it.label })
         }
         assertEquals(listOf("Go", "Auto"), bar(view(Phase.READY)).places.filter { it.live }.map { it.label })
+        // work order 172: with the switch "no Go" on a tap on Plan moves runes too
+        for (phase in Phase.entries) {
+            val bar = bar(view(phase, go = GoNow(true)))
+            assertEquals("$phase", bar.keys.map { it.label }.filter { it == "Plan" || it == "Go" || it == "Auto" }, bar.places.filter { it.live }.map { it.label })
+            assertEquals("$phase: NO TOUCH", emptyList<String>(), presenter.bar(view(phase, go = GoNow(true)), Form()).places.filter { it.live }.map { it.label })
+        }
         assertEquals("the question about the enemy has no key that moves a rune", listOf("Auto"), bar(view(Phase.ASKING)).places.filter { it.live }.map { it.label })
         val source = PaneRig.source("BarView.kt")
         assertTrue("the bar draws it below the label", "if (key.live) \"\${key.label}\\n\${Key.LIVE}\" else key.label" in source && "keys[i].maxLines = if (key.live) 2 else 1" in source)
@@ -364,6 +373,59 @@ class PresenterTest {
         val read = presenter.bar(view(Phase.IDLE, "x", "read_defender", look = true, read = WaveStep(next = false, defender = "unlisted")), off)
         assertEquals(listOf("Enemy read", Tap.Enemy), listOf(read.enemy!!.label, read.enemy!!.tap))
         assertTrue(read.status, read.status.startsWith("no ER | W2 | ") && read.status.endsWith(Presenter.THEN_TAP))
+    }
+
+    @Test
+    fun `no Go is at the front of the status line in each phase while that switch is on - behind the two others, and no word of the line is another one`() {
+        for (phase in Phase.entries) for (v in listOf(view(phase), listed(phase))) for (form in listOf(Form(), Form(noTouch = false), Form(enemyRead = false), Form(noTouch = false, enemyRead = false))) {
+            val on = View(v.phase, v.text, v.code, v.cells, v.look, v.wave, v.auto, v.plan, listed = v.listed, rules = v.rules, go = GoNow(true))
+            val front = (if (form.noTouch) "NO TOUCH | " else "") + if (form.enemyRead) "" else "no ER | "
+            val before = presenter.bar(v, form).status
+            assertTrue(before, before.startsWith(front) && "no Go" !in before)
+            assertEquals("$phase", front + "no Go | " + before.removePrefix(front), presenter.bar(on, form).status)
+        }
+    }
+
+    @Test
+    fun `Plan in front of a path - with no Go on it plays that path and names it, and in front of a path that needs his eye it is dead`() {
+        fun keys(go: GoNow) = bar(view(Phase.READY, go = go)).keys
+        for (why in WhyGo.entries) assertNull("$why", keys(GoNow(true, why = why))[0].tap)
+        assertNull("the switch is off", keys(GoNow())[0].tap)
+        val plays = keys(GoNow(true))[0]
+        assertEquals(listOf("Plan", "p1", true, KeyRest.DEAD_MS), listOf(plays.label, (plays.tap as Tap.Go).plan, (plays.tap as Tap.Go).byPlan, plays.restMs))
+        for (go in WhyGo.entries.map { GoNow(true, why = it) } + GoNow(true) + GoNow()) assertEquals("Go is the key of before", listOf<Any?>("Go", "p1", false), keys(go)[1].let { listOf(it.label, (it.tap as Tap.Go).plan, (it.tap as Tap.Go).byPlan) })
+        // in each other phase Plan has the tap of before
+        for (phase in Phase.entries - Phase.READY) assertEquals("$phase", bar(view(phase)).keys.map { it.label to it.tap?.button }, bar(view(phase, go = GoNow(true))).keys.map { it.label to it.tap?.button })
+        // between its tap and its move Fold is alive (as a Stop: `NoGoTest`), but not while the finger moves
+        for (phase in listOf(Phase.STEPPING, Phase.PLANNING, Phase.CHECKING, Phase.MOVING)) assertEquals("$phase", if (phase == Phase.MOVING) null else Tap.Fold, bar(view(phase, go = GoNow(true, turn = true))).fold!!.tap)
+    }
+
+    @Test
+    fun `the switch in the head of the panel - its state, and its half second after each tap on it, behind the keys of the list`() {
+        val draft = Draft.of(options(), emptyMap())
+        fun panel(on: Boolean) = bar(view(Phase.RULES, listed = true, rules = plain, panel = draft, go = GoNow(on))).panel!!
+        assertEquals(listOf(false, true), listOf(panel(false).noGo, panel(true).noGo))
+        assertEquals("the keys of the list keep their numbers", panel(false).keys.map { it.label }, panel(true).keys.map { it.label })
+        assertEquals(panel(true).keys.size + 1, panel(true).rests.size)
+        assertEquals(listOf(Tap.NoGo, Tap.NoGo), listOf(panel(false), panel(true)).map { it.rests.last().tap })
+        val rest = KeyRest(object : Clock {
+            override fun now() = now
+            override fun sleep(ms: Long) = Unit
+        })
+        val i = panel(false).keys.size
+        rest.set(panel(false).rests)
+        now += 499
+        assertFalse("the panel has just come", rest.takes(i))
+        now += 1
+        assertTrue(rest.takes(i))
+        rest.set(panel(true).rests) // the tap switched it on
+        assertFalse("the second tap of a double tap", rest.takes(i))
+        assertTrue("no value of the list waits for it", (0 until i).all { rest.takes(it) == (panel(true).keys[it].tap != null) })
+        now += 500
+        assertTrue(rest.takes(i))
+        assertEquals(listOf("no Go: OFF", "no Go: ON"), listOf(NoGoKey.label(false), NoGoKey.label(true)))
+        val source = PaneRig.source("RulesView.kt")
+        assertTrue("the panel of the app asks this number", "noGo.set(panel.noGo) { if (rest.takes(panel.keys.size)) onTap(Tap.NoGo) }" in source)
     }
 
     @Test
@@ -494,18 +556,18 @@ class PresenterTest {
         var widest = 0.0
         var count = 0
         var cut = 0
-        for (said in texts) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (rules in signs + longest + null) for (unknown in listOf(false, true)) for (dropped in listOf(true, false)) for (look in listOf(true, false)) {
+        for (noGo in listOf(false, true)) for (said in texts) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (rules in signs + longest + null) for (unknown in listOf(false, true)) for (dropped in listOf(true, false)) for (look in listOf(true, false)) {
             for ((phase, doubt) in listOf(Phase.IDLE to "touched", Phase.IDLE to null, Phase.CHANGED to null, Phase.READY to null, Phase.UNSURE to null)) {
                 if (phase == Phase.READY) { // a plan time for this view
                     presenter.bar(view(Phase.PLANNING, wave = 12), Form(noTouch = false))
                     now += 12_340
                 }
-                val v = view(phase, "a text of the tools", "a_code", look, wave = 12, dropped = dropped, said = said, listed = rules != null, rules = rules, unknown = unknown)
+                val v = view(phase, "a text of the tools", "a_code", look, wave = 12, dropped = dropped, said = said, listed = rules != null, rules = rules, unknown = unknown, go = GoNow(noGo))
                 val status = presenter.bar(v, Form(noTouch = noTouch, enemyRead = enemyRead), doubt).status
-                val name = "$phase $noTouch $enemyRead $rules $unknown $dropped $look $doubt: $status"
+                val name = "$phase $noTouch $enemyRead $noGo $rules $unknown $dropped $look $doubt: $status"
                 assertTrue(name, letters(status) <= Presenter.STATUS_MOST)
                 assertTrue(name, lines(status) <= 2)
-                val front = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + (if (rules == null) "W12 | " else if (unknown) "W12 \u00B7 not known: tap Strategy | " else "W12 \u00B7 strategy? ${rules.line} | ")
+                val front = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + (if (noGo) "no Go | " else "") + (if (rules == null) "W12 | " else if (unknown) "W12 \u00B7 not known: tap Strategy | " else "W12 \u00B7 strategy? ${rules.line} | ")
                 assertTrue("the front: $name", status.startsWith(front))
                 if (dropped) assertTrue("the word about the enemy: $name", Presenter.GONE in status || Presenter.UNREAD in status)
                 if (look && doubt != null) assertTrue("the word about the touch: $name", status.endsWith(" (touch: touched)"))
@@ -534,16 +596,17 @@ class PresenterTest {
         fun letters(text: String) = text.length + text.count { it > '\u2E80' }
         assertEquals(52, letters(long))
         for ((line, kind) in listOf(long to "two_match_first", "2\u6D88 1st: \u6C34\u706B (1 turn) \u00B7 shield: keep 1+ +2" to "two_match_first", "2\u6D88: $signs (1 turn) \u00B7 shield: clear none +6" to "two_match"))
-            for (open in listOf(true, false)) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) {
+            for (open in listOf(true, false)) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (noGo in listOf(false, true)) {
                 val text = "First live use ($kind): look at the path before Go. 10 combos, first 10"
                 presenter.bar(view(Phase.PLANNING, wave = 12), Form(noTouch = false))
                 now += 12_340
-                val status = presenter.bar(view(Phase.READY, "$text. first live use ($kind): this board has a rule for runes that clear in twos", wave = 12, listed = true, rules = Rules(line, open)), Form(noTouch = noTouch, enemyRead = enemyRead)).status
-                val front = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + "W12 \u00B7 ${if (open) "strategy? " else ""}$line | "
+                val status = presenter.bar(view(Phase.READY, "$text. first live use ($kind): this board has a rule for runes that clear in twos", wave = 12, listed = true, rules = Rules(line, open), go = GoNow(noGo, why = WhyGo.FIRST_LIVE.takeIf { noGo })), Form(noTouch = noTouch, enemyRead = enemyRead)).status
+                val front = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + (if (noGo) "no Go | " else "") + "W12 \u00B7 ${if (open) "strategy? " else ""}$line | "
                 assertTrue(status, status.startsWith(front) && status.endsWith(" | 12.3 s") && letters(status) <= Presenter.STATUS_MOST)
                 assertTrue("${lines(status)} lines: $status", lines(status) <= 2)
-                assertTrue("the caution: $status", "$front${text.substringBefore(" 10 combos")}" in status)
-                if (!noTouch) assertTrue("the combos: $status", text in status)
+                val said = if (text in status || !noGo) text else text.replace("look at the path before Go", "look before Go") // work order 172: a third word in front, and the caution is shorter
+                assertTrue("the caution: $status", "$front${said.substringBefore(" 10 combos")}" in status)
+                if (!noTouch) assertTrue("the combos: $status", said in status)
             }
     }
 
@@ -552,10 +615,11 @@ class PresenterTest {
         // Work order 162 round 2: the service asks it only with Enemy read OFF and only while no rule is about the enemy (bridge/options.py, `enemy`): then nothing is "to check" and no word about the enemy is gone.
         val question = "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again."
         val signs = "\u6C34\u706B\u6728\u5149\u5FC3" // five signs: the longest colour set (six are "all 6")
-        for (line in listOf("plain", "total most", "first try most \u00B7 time 4.5 s", "2\u6D88 later: $signs", "2\u6D88 1st: $signs \u00B7 time 4.5 s", "total most \u00B7 2\u6D88 later: $signs \u00B7 +1")) for (noTouch in listOf(true, false)) {
-            val v = view(Phase.IDLE, "a text of the tools", "another_enemy", look = true, wave = 12, said = question, listed = true, rules = Rules(line, false))
+        for (line in listOf("plain", "total most", "first try most \u00B7 time 4.5 s", "2\u6D88 later: $signs", "2\u6D88 1st: $signs \u00B7 time 4.5 s", "total most \u00B7 2\u6D88 later: $signs \u00B7 +1")) for (noTouch in listOf(true, false)) for (noGo in listOf(false, true)) {
+            val v = view(Phase.IDLE, "a text of the tools", "another_enemy", look = true, wave = 12, said = question, listed = true, rules = Rules(line, false), go = GoNow(noGo))
             val status = presenter.bar(v, Form(noTouch = noTouch, enemyRead = false)).status
-            assertEquals((if (noTouch) "NO TOUCH | " else "") + "no ER | W12 \u00B7 $line | Look at the game. $question", status)
+            val front = (if (noTouch) "NO TOUCH | " else "") + "no ER | " + (if (noGo) "no Go | " else "") + "W12 \u00B7 $line | "
+            assertTrue(status, status == "${front}Look at the game. $question" || (noGo && status == front + question)) // the brown bar says the first words too
             assertTrue("${lines(status)} lines: $status", lines(status) <= 2)
         }
     }
@@ -615,8 +679,12 @@ class PresenterTest {
             }
             return lines
         }
+        val room = Place.WIDTH - 50 - NoGoKey.WIDTH - 12 // the switch "no Go" is at the right end of the head (work order 172)
         val head = presenter.bar(listed(Phase.RULES, "x", Rules("must: Water \u00B7 every: 5 colours \u00B7 path 12", true), Draft.of(options(), emptyMap())), Form(team = "a".repeat(48))).panel!!.head
-        assertTrue("$head", lines(head, Place.WIDTH - 50) <= 2)
+        assertTrue("$head", lines(head, room) <= 3)
+        // work order 171: only 2\u6D88 beside the shield rule makes the line longer than 40 letters
+        val long = presenter.bar(listed(Phase.RULES, "x", Rules("2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 shield: clear none +6", true), Draft.of(options(), emptyMap())), Form(team = "a".repeat(48), fast = false)).panel!!.head
+        assertTrue("$long", lines(long, room) <= 3)
         val today = Options.of(Fields.of(Json.parse(ByHand.RECORDED), "answer"))
         assertEquals("the list of the service of today fills the panel", Options.MOST_LINES, today.wave.sumOf { it.lines.size })
         for (row in options().wave + today.wave) assertTrue(row.title, lines(row.title, RulesView.TITLE_WIDTH) <= if (row.lines.first().first().part == null) 3 else 2)

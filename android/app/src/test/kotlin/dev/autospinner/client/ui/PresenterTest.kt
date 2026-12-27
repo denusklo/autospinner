@@ -527,6 +527,27 @@ class PresenterTest {
     }
 
     @Test
+    fun `the longest line with the two rules that are always named - two lines, and the caution and the combos stay whole while Go can touch`() {
+        // Work order 171: 2\u6D88 and the shield rule never stand behind `+N`, so this line has up to 52 letters in the place of 40. Then the END of the text gives way.
+        val signs = "\u6C34\u706B\u6728\u5149\u5FC3"
+        val long = "2\u6D88 1st: $signs (1 turn) \u00B7 shield: clear none +6"
+        fun letters(text: String) = text.length + text.count { it > '\u2E80' }
+        assertEquals(52, letters(long))
+        for ((line, kind) in listOf(long to "two_match_first", "2\u6D88 1st: \u6C34\u706B (1 turn) \u00B7 shield: keep 1+ +2" to "two_match_first", "2\u6D88: $signs (1 turn) \u00B7 shield: clear none +6" to "two_match"))
+            for (open in listOf(true, false)) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) {
+                val text = "First live use ($kind): look at the path before Go. 10 combos, first 10"
+                presenter.bar(view(Phase.PLANNING, wave = 12), Form(noTouch = false))
+                now += 12_340
+                val status = presenter.bar(view(Phase.READY, "$text. first live use ($kind): this board has a rule for runes that clear in twos", wave = 12, listed = true, rules = Rules(line, open)), Form(noTouch = noTouch, enemyRead = enemyRead)).status
+                val front = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + "W12 \u00B7 ${if (open) "strategy? " else ""}$line | "
+                assertTrue(status, status.startsWith(front) && status.endsWith(" | 12.3 s") && letters(status) <= Presenter.STATUS_MOST)
+                assertTrue("${lines(status)} lines: $status", lines(status) <= 2)
+                assertTrue("the caution: $status", "$front${text.substringBefore(" 10 combos")}" in status)
+                if (!noTouch) assertTrue("the combos: $status", text in status)
+            }
+    }
+
+    @Test
     fun `the question about another enemy is whole in two lines - with both switches in front and with each strategy in which it can come`() {
         // Work order 162 round 2: the service asks it only with Enemy read OFF and only while no rule is about the enemy (bridge/options.py, `enemy`): then nothing is "to check" and no word about the enemy is gone.
         val question = "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again."

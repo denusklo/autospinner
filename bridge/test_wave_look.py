@@ -432,7 +432,7 @@ class Another(unittest.TestCase):
         """It is a question to the user. No plan, no GO and no judgement asks it: the one caller is core.Bridge._other_enemy."""
         found = [(p.name, line.strip()) for p in sorted(HERE.glob('*.py')) if not p.name.startswith('test_') for line in p.read_text(encoding='utf-8').splitlines() if 'another_enemy(' in line]
         self.assertEqual([name for name, _ in found], ['core.py', 'wave_look.py'], found)
-        self.assertEqual([p.name for p in sorted(HERE.glob('*.py')) if not p.name.startswith('test_') and 'counter.collected(' in p.read_text(encoding='utf-8')], ['wave_look.py'])
+        self.assertEqual([p.name for p in sorted(HERE.glob('*.py')) if not p.name.startswith('test_') and 'counter.collected(' in p.read_text(encoding='utf-8')], ['twos.py', 'wave_look.py'])   # (work order 171: the sign for another battle, also only a question)
 
 
 class Moves(unittest.TestCase):

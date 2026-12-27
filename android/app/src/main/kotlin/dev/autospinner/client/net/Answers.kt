@@ -125,7 +125,7 @@ internal object Answers {
     private val CODE = Regex("[a-z][a-z0-9_]{0,59}")
     private val KINDS = Regex("[a-z][a-z_]{0,39}(\\+[a-z][a-z_]{0,39}){0,7}")
     private const val MAX_PHONE = 120 // the service promises 90 characters; the status line has two lines
-    private const val MAX_LINE = 40 // DESIGN-OPTIONS, section 4.4: the line of the rules has 40 characters at most
+    private const val MAX_LINE = 56 // DESIGN-OPTIONS, section 4.4: the line of the rules has 40 letters at most, and only 2消 beside the shield rule makes it longer (work order 171: neither is hidden behind `+N`)
 
     /**
      * What is no visible sign of a short text: white space, each separator (also the line and the paragraph separator, the blank that does not break), control characters, format characters (zero
@@ -152,13 +152,11 @@ internal object Answers {
      * Which rules count, in the words of the service: the object `rules_now` (`line` and `open`; DESIGN-OPTIONS, section 4.4), or null: the answer does not say it.
      * The name (PROTOCOL-NOTES-154, point 1): `rules_now` is in each answer that says it. The service puts the same object under `rules` too, but not in a plan answer, where `rules` is
      * the long list of the solver options. So the app reads `rules_now` and nothing else, and an object `rules` beside it that says another thing is no answer.
-     * [Rules.line] is one line of visible signs, as [phone]; a longer one than the service promises is cut with a mark.
+     * [Rules.line] is one line of visible signs, as [phone]; a longer one than the service promises is cut with a mark. So is [Rules.ends].
      */
     fun rules(a: Fields): Rules? {
-        fun read(r: Fields): Rules {
-            val line = r.text("line").replace(BLANKS, " ").trim().ifEmpty { throw Broken("the line of the rules is empty") }
-            return Rules(if (line.length <= MAX_LINE) line else line.take(MAX_LINE - 1).dropLastWhile(Char::isHighSurrogate) + "…", r.flag("open"))
-        }
+        fun line(text: String) = word(text, MAX_LINE).ifEmpty { throw Broken("the line of the rules is empty") }
+        fun read(r: Fields) = Rules(line(r.text("line")), r.flag("open"), r.fieldsOrNull("flags")?.all(), r.fieldsOrNull("stays")?.all().orEmpty(), r.textOrNull("ends")?.let(::line))
         val now = a.fieldsOrNull("rules_now")?.let(::read)
         val twin = if (a.has("rules")) try { a.fields("rules") } catch (_: Broken) { null } else null // no object: the long list of a plan answer
         if (now != null && twin != null && read(twin) != now) throw Broken("`rules` and `rules_now` say two things")

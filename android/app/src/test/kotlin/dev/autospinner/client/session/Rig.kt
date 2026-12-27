@@ -25,7 +25,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     private val ask = { name: String ->
         val phase = views.lastOrNull()?.phase
         if (phase != Phase.STARTING && !(phase == Phase.SENDING && tapped == Tap.Rules && renews)) wrong += "$name in $phase after ${tapped?.button}"
-        if (name == "options") renews = false
+        if (name.startsWith("options")) renews = false
         get(name)
     }
     @Volatile private var renews = false // the bar has shown `options_changed`, and the list was not asked for since then

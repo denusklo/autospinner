@@ -14,6 +14,9 @@ const CELL_FLAGS = {
   // Work order 61: a touch ends the move (an enemy shot row, a sticky rune). The route may END on such a cell
   // (the last step enters it and the swap counts) and may never pass through one; it cannot START on one.
   TOUCH_ENDS: 8,
+  // Work order 173 (轉化): no recording says what a turning touch does to the rune of this cell (a frozen, locked, shielded, enhanced, set or marked one). While the moves turn the runes (convertType START_TYPE,
+  // the first convertCount moves) the route never enters it, and it never starts there. After them it is a cell as every other one. No other search reads the flag.
+  NO_TURN: 16,
 };
 
 /**
@@ -145,10 +148,17 @@ function fireBlocked(path, nx, ny, fireLen) {
 // convertType is null or convertCount is 0.
 function applyDragSwap(board, x, y, nx, ny, touchIndex, convertType, convertCount) {
   if (convertType !== null && touchIndex <= convertCount) {
-    board.set(nx, ny, convertType);
+    board.set(nx, ny, convertType === START_TYPE ? baseType(board.get(x, y)) : convertType);
   }
   board.swap(x, y, nx, ny);
 }
+
+// Work order 173 (轉化: "the first N touched runes turn into the type of the START rune"): the convertType of a search in which the START rune names the type. The start rune is the rune in the finger for the whole
+// drag, and it never turns itself: so its type is the one of the rune in the cell of the finger, and a state (board, cell of the finger) says everything, as in the other searches.
+const START_TYPE = 'start';
+
+/** Work order 173: how many runes of type T are on BOARD (a frozen one has no type). */
+const runesOf = (board, t) => board.grid.reduce((n, row) => n + row.reduce((m, v) => m + (v >= 0 && v !== FROZEN && baseType(v) === t ? 1 : 0), 0), 0);
 
 function firstWaveNoOk(sim, types) {
   for (const t of types ?? []) {
@@ -1626,6 +1636,8 @@ class DoraSolver {
     // real game.
     this.convertType = options.convertType ?? null;
     this.convertCount = options.convertCount ?? 0;
+    // Work order 173 (轉化): the first convertCount moves turn the entered rune into the type of the START rune (START_TYPE). Read by mayTurn, steerFor and roomOf.
+    this._turns = this.convertType === START_TYPE && this.convertCount > 0;
     // Want-group target (2026-07-10, User-requested): an OPTIONAL steering
     // target (best-effort, NOT a mandatory demand like clearTypes — never
     // aborts, never gates bestHardOnly) for "somewhere across EVERY cascade
@@ -1713,6 +1725,9 @@ class DoraSolver {
     // INTO one can never satisfy the demand. Composes with every other knob;
     // e.g. clearTypes: [5] = all Hearts, [5, 0] = all Hearts and all Waters.
     this.clearTypes = [...new Set(options.clearTypes ?? [])];
+    // Work order 173: the types whose runes no turning move may take away: a kept rune stays on the board as what it is, and a rune that must clear clears as what it is. Both are the word of the owner about the
+    // runes that he sees before the move. A start rune of the same type changes nothing of them.
+    this._stay = this._turns ? [...this.keepTypes, ...this.clearTypes] : [];
     this.clearTypeTotals = Array(6).fill(0);
     if (this.clearTypes.length > 0) {
       for (let y = 0; y < board.height; y++) {
@@ -1748,6 +1763,7 @@ class DoraSolver {
                           // (only while below the minFirstCombos target)
       priorityClearBonus: 25, // per priorityCell cleared in the first wave —
                           // dominates ordinary combo trade-offs ("highest priority")
+      turnRoomSteer: 5,   // work order 173: per combo that the type counts of the board allow (roomOf): the turned runes decide them, and only they do
     }, options.tunable || {});
     // Precomputed once for the per-child steering helpers (pairPotential /
     // trappedRequiredCount run on every beam expansion): flat grid marking
@@ -1804,6 +1820,25 @@ class DoraSolver {
       }
     }
     return pairs;
+  }
+
+  /**
+   * Work order 173 (轉化): may a move that turns the entered rune go from the cell of the finger (x, y) to (nx, ny)? Not into a cell with NO_TURN (nobody knows what turns there), and not over a rune of a type that
+   * has to stay what it is (`_stay`), unless the start rune has this type.
+   */
+  mayTurn(board, x, y, nx, ny) {
+    if (this.flags !== null && (this.flags[ny][nx] & CELL_FLAGS.NO_TURN) !== 0) return false;
+    const t = baseType(board.get(nx, ny));
+    return !this._stay.includes(t) || t === baseType(board.get(x, y));
+  }
+
+  /** Work order 173: the combos that the type counts of BOARD allow in the whole move (3 runes of a type for one, 2 with 2消), without the types that clear in no batch. Turned runes change it, a swap does not. */
+  roomOf(board) {
+    const counts = [0, 0, 0, 0, 0, 0, 0];
+    for (const row of board.grid) for (const v of row) if (v >= 0) counts[baseType(v)]++;
+    let room = 0;
+    for (let t = 0; t < 6; t++) if (!this._noProgress.includes(t)) room += Math.floor(counts[t] / (this.twoMatch !== null && this.twoMatch.includes(t) ? 2 : 3));
+    return room;
   }
 
   /**
@@ -1921,9 +1956,9 @@ class DoraSolver {
   steerFor(board, sim) {
     // Steer the beam toward the first-combo target (no effect when 0);
     // below the target, adjacent pairs count as partial progress
-    let steer = 0;
+    let steer = this._turns ? this.roomOf(board) * this.tunable.turnRoomSteer : 0;
     if (this.minFirstCombos > 0) {
-      steer = Math.min(sim.firstCombos, this.minFirstCombos) * this.tunable.firstComboSteer;
+      steer += Math.min(sim.firstCombos, this.minFirstCombos) * this.tunable.firstComboSteer;
       if (this.exactFirstCombos) {
         steer -= Math.max(0, sim.firstCombos - this.minFirstCombos) * this.tunable.firstComboSteer;
       }
@@ -1994,7 +2029,7 @@ class DoraSolver {
       let cleared = 0;
       for (const t of this.clearTypes) {
         cleared += sim.firstClearedByType[t];
-        if (sim.firstClearedByType[t] < this.clearTypeTotals[t]) clearAllOk = false;
+        if (sim.firstClearedByType[t] < (this._turns ? runesOf(board, t) : this.clearTypeTotals[t])) clearAllOk = false;   // (work order 173: with turned runes, every one that is of the type when the finger lifts)
       }
       steer += cleared * this.tunable.firstComboSteer;
       steer -= this.trappedRequiredCount(board) * this.tunable.firstComboSteer;
@@ -2091,6 +2126,7 @@ class DoraSolver {
       for (let y = 0; y < this.board.height; y++) {
         for (let x = 0; x < this.board.width; x++) {
           if (f(x, y) & (CELL_FLAGS.NO_PICKUP | CELL_FLAGS.TOUCH_ENDS)) continue;   // a touch on a TOUCH_ENDS cell ends the move before it begins
+          if (this._turns && (f(x, y) & CELL_FLAGS.NO_TURN)) continue;   // work order 173: the type of the start rune decides everything, so it is a plain rune
           if (startSet && !startSet.has(x + ',' + y)) continue;
           beam.push({
             board: this.board, x, y, startX: x, startY: y,
@@ -2152,6 +2188,7 @@ class DoraSolver {
           if (nx < 0 || nx >= this.board.width || ny < 0 || ny >= this.board.height) continue;
           if (f(nx, ny) & CELL_FLAGS.NO_SWAP) continue;
           if (fireBlocked(s.path, nx, ny, this.fireRoute)) continue;
+          if (this._turns && s.path.length <= this.convertCount && !this.mayTurn(s.board, s.x, s.y, nx, ny)) continue;   // work order 173
 
           const childBoard = s.board.clone();
           applyDragSwap(childBoard, s.x, s.y, nx, ny, s.path.length, this.convertType, this.convertCount);
@@ -4685,5 +4722,5 @@ class ExactRunesSearch {
 
 // Export for use in content script
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, betterFirstBatch, computeMaxTotalCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, keepOk, playFalls, fallSign, keptLines, planWorth, wishedOf, applyDragSwap};
+  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, betterFirstBatch, computeMaxTotalCombosBound, START_TYPE, runesOf, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, keepOk, playFalls, fallSign, keptLines, planWorth, wishedOf, applyDragSwap};
 }

@@ -653,6 +653,24 @@ class NobodyLooks(tb.Http):
                 self.assertEqual(bridge._grid_first(self.session, shots, {})[0][0].frame, first)
         bridge.unlooked = False
 
+    def test_a_kind_with_a_live_proof_plays_at_one_tap_and_waits_beside_another_reason(self):
+        """Orders 172 and 174 together: a board with the no-entry sign is no first live kind any more (first_live.PROVEN), so with the switch on a tap on Plan plays it, as Auto does. Every other reason counts as
+        before: beside a rule for 2消, which no live wave has proven, the same board waits for Go."""
+        import test_first_live
+        board = test_first_live.board('no_entry_sign')
+        shot = lambda: tb.frame(board)   # noqa: E731
+        for flags, kind in (({}, None), ({'--2-match': 'h'}, 'two_match')):
+            with self.subTest(flags):
+                self.app.start(flags=flags, **self.OFF)
+                plan = self.alone(shot)
+                self.assertEqual((plan.get('first_live_kind'), [r['value'] for r in plan['rules'] if r['rule'] == '--no-solvable']), (kind, ['w']), plan)
+                if kind is None:
+                    self.clean(plan)
+                answer = self.app.confirm(plan['plan'], shot, nobody_looks=True)
+                self.assertEqual((answer['go'], (answer.get('refused') or {}).get('code')), (kind is None, kind and 'look_first'), answer)
+                if kind:
+                    self.assertTrue(self.app.confirm(plan['plan'], shot)['go'])   # his Go plays it as before
+
     def test_what_needs_his_eye_gets_no_go_without_it(self):
         """The app keeps such a path on the screen. If it ever does not: no GO, as `auto_stopped` in auto-wave."""
         for name, flags, before in (('a first live use', {'--2-match': 'h'}, None), ('rules that are to check', self.RULE, self.new)):

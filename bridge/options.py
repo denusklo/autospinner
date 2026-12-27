@@ -150,7 +150,7 @@ TABLE = (
     dict(id='--l-groups', cls=A, where='wave', title='L shapes alone, 1st batch', group='enemy', kind='one', word='L', choices=[dict(value=str(n), label=str(n), part='at least', short=f'L x{n}') for n in (1, 2, 3)],
          does='The first batch makes at least N groups that are each exactly an L of five runes (enemy text: L \u5b57\u9650\u76fe).',
          why='It goes alone: beside any other rule about the enemy or the team its keys are grey (clear the others first). Only `Green grid` and `Move time` can stand beside it. It needs a board without marks, '
-             'also without shielded runes. Auto holds: you look at the path and tap Go. `Move time` 2.5 s or more finds it about as often as no limit. When the PC finds none, try 2.5 s. 2 s finds it less often, 1.5 s much less often'),
+             'also without shielded runes. `Move time` 2.5 s or more finds it about as often as no limit. When the PC finds none, try 2.5 s. 2 s finds it less often, 1.5 s much less often'),
     dict(id='--overlay', cls=A, where='wave', title='Green grid \u7d50\u754c\u5730\u578b', group='enemy', kind='one', word='overlay', choices=[dict(value='grid', label='only 1st batch clears', short='grid')],
          does='Only the first batch clears: the path is made for the most combos of the first batch, and a number for the whole move counts for the first batch (enemy text: \u7d50\u754c\u5730\u578b).',
          why='The PC sees the green grid on the picture by itself and does the same without this rule. Set it when the enemy text names the grid and the PC does not see it. It goes with every other rule'),

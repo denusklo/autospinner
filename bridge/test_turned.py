@@ -164,7 +164,8 @@ class Plans(Turned):
             self.app.start(flags={CONVERT: 'start:5', **flags})
             answer = self.app.plan(boards.under_grid())
             self.assertIn('plan', answer, answer)
-            self.assertIn('grid', answer['first_live_kind'].split('+'))
+            self.assertIn(boards.spin_one.FIRST_BATCH_LINE, answer['warnings'])
+            self.assertNotIn('grid', answer['first_live_kind'].split('+'))   # (work order 174: the grid has its live proof, the runes that turn have none)
             path, before = route(answer), cells('/'.join(boards.LETTERS))
             after = plan_replay.moved(before, path, 5)
             first = plan_replay.batches(after)[0]

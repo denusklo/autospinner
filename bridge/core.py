@@ -996,7 +996,11 @@ class Bridge:
         doubt = {(x, y) for x, y, _ in spin_one.grid_doubt(frame)} if not hidden and refusal.cells else set()
         if hidden or doubt and set(refusal.cells) <= doubt:
             p['grid_left'] -= 1
-            refusal.again, refusal.look, refusal.why = ('fresh_frame', 'grid_hidden', Why('grid_go', refusal.text)) if hidden else ('fresh_frame', 'grid_doubt', Why('grid_doubt_go', refusal.text))
+            refusal.again, refusal.look = 'fresh_frame', 'grid_hidden' if hidden else 'grid_doubt'
+            if s.mode == 'auto-wave':   # review 174, F1: an app that does not know these two reasons takes no other picture by itself, so auto ends here and Go is dead
+                refusal.why = Why('grid_go_auto', refusal.text) if hidden else Why('grid_doubt_auto', refusal.text)
+            else:
+                refusal.why = Why('grid_go', refusal.text) if hidden else Why('grid_doubt_go', refusal.text)
             self._log(s, f'{p["name"]} | ' + (f'the live picture does not show the grid ({hidden})' if hidden else self._grid_doubt(frame)) + ': one more live picture of this plan')
 
     @staticmethod

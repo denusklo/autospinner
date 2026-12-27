@@ -424,9 +424,29 @@ def battle_over(t):
 
 
 def first_live(t):
-    """Order 137 (order 127 round 2): a board of a kind that no live wave has proven (every rune of one colour has the no-entry sign; the board of bridge/test_first_live.py). In auto-wave the plan
+    """Order 137 (order 127 round 2): a board of a kind that no live wave has proven (locked runes; the board of bridge/test_first_live.py). In auto-wave the plan
     comes with `first_live_kind` and without the word to go on (`auto.code`: `first_live_kind`): the app asks for no ticket. The user goes back to preview (Plan: a wave step that says nothing about
     the icon, because the stop took that word away), sees the name beside the path and taps Go: GO. The recording ends there (`not_sent`)."""
+    import test_first_live
+    picture = test_first_live.board('lock_glow')
+    shot = lambda: frame(picture)   # noqa: E731
+    t.start(flags={})
+    icon = t.plan(shot())['enemy_icon']
+    t.step('same', icon_read=icon)
+    t.step('same', 'auto-wave', icon_read=icon)
+    held = t.plan(shot())
+    assert (held['first_live_kind'], held['auto']['may_continue'], held['auto']['code']) == ('lock_glow', False, 'first_live_kind'), held
+    t.step('same')
+    plan = t.plan(shot())
+    assert (plan['first_live_kind'], plan['auto']) == ('lock_glow', None), plan
+    assert t.confirm(plan, shot())['go']
+    t.say('result', plan=plan['plan'], touch='not_sent')
+    t.say('session/stop')
+
+
+def proven_kind(t):
+    """Order 174: a kind of board that HAS its live proof (every rune of one colour has the no-entry sign; bridge/first_live.py, PROVEN). The answers have no `first_live_kind`, and in auto-wave the plan
+    has the word to go on: the app asks for the ticket by itself, and the service gives the GO. The recording ends there (`not_sent`)."""
     import test_first_live
     picture = test_first_live.board('no_entry_sign')
     shot = lambda: frame(picture)   # noqa: E731
@@ -434,11 +454,8 @@ def first_live(t):
     icon = t.plan(shot())['enemy_icon']
     t.step('same', icon_read=icon)
     t.step('same', 'auto-wave', icon_read=icon)
-    held = t.plan(shot())
-    assert (held['first_live_kind'], held['auto']['may_continue'], held['auto']['code']) == ('no_entry_sign', False, 'first_live_kind'), held
-    t.step('same')
     plan = t.plan(shot())
-    assert (plan['first_live_kind'], plan['auto']) == ('no_entry_sign', None), plan
+    assert ('first_live_kind' in plan, plan['auto'], {r['rule']: r['value'] for r in plan['rules']}['--no-solvable']) == (False, dict(may_continue=True, reason=None), 'w'), plan
     assert t.confirm(plan, shot())['go']
     t.say('result', plan=plan['plan'], touch='not_sent')
     t.say('session/stop')
@@ -993,7 +1010,7 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
               enemy_bar_ended=enemy_bar(80, 99, 'ended', 'unknown'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
-              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, enemy_off=enemy_off,
+              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, proven_kind=proven_kind, battle_over=battle_over, enemy_off=enemy_off,
               enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, clears=clears, no_go=no_go, no_go_eye=no_go_eye, no_go_new=no_go_new, no_go_again=no_go_again, rules=rules, rules_open=rules_open, rules_more=rules_more, twos_battle=twos_battle, twos_off=twos_off,
               twos_turn=twos_turn, twos_rule=twos_rule, twos_end=twos_end, twos_lost=twos_lost, twos_end_lost=twos_end_lost,
               twos_go_lost=twos_go_lost, twos_unseen=twos_unseen, twos_other=twos_other)

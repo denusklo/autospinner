@@ -1,7 +1,7 @@
 """Work order 164 (issue #145): a board under the green grid 結界地型 through the HTTP interface of the bridge: the real planner, the real gate, the real first live rule. No recordings, no device, no adb.
 The boards are fixtures of the tools with the measured picture of the grid laid over them (grid_board.lay); the recorded boards are in the tour skill, test_wo164_replay.py.
 
-  Preview    a grid board plans, says its two lines, and another picture of the pulse gets the GO; auto-wave holds it (first live kind `grid`)
+  Preview    a grid board plans, says its line, and another picture of the pulse gets the GO. Work order 174: the kind `grid` has its live proof, so auto-wave plays the board, with L shapes too
   Live       a live picture of another board, without the grid, with a new mark or with two runes that changed places gets none
   Look       work order 166: the user said that the grid is there and a picture does not show it: one more look before the plan, one more live picture before the plan is closed
   Doubt      review 166, M1: under the grid the reader flags a rune that is a saved plain one: one more look, one more live picture, and never a path or a GO with the flag
@@ -26,6 +26,7 @@ import test_bridge as tb  # noqa: E402  (the service, the app and the frames of 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import core  # noqa: E402
+import phone_texts  # noqa: E402
 import seam  # noqa: E402
 import spin_one  # noqa: E402
 import make_wo164_grid as made  # noqa: E402
@@ -68,15 +69,30 @@ class Grid(tb.Http):
     def log(self):
         return (self.session.folder / 'actions.log').read_text(encoding='utf-8')
 
+    def auto_text(self, answer, name, icon):
+        """ANSWER, a refused live picture in auto-wave, says that auto has stopped and names the key Auto, and the tap on it is true: the wave step and the next plan go on."""
+        said = phone_texts.LATER[name]
+        self.assertEqual((answer['refused']['phone'], answer['auto']['phone']), (said, said), answer)
+        self.assertRegex(said, r'Auto has stopped: tap Auto to go on\.$')
+        self.assertNotIn('Go again', said)
+        step = self.app.post('session/wave', dict(step='same', mode='auto-wave', icon_read=icon))
+        self.assertEqual((step['auto']['may_continue'], step['rules_now']['open']), (True, False), step)
+        plan = self.app.plan(picture(0.45))
+        self.assertEqual(plan.get('auto'), dict(may_continue=True, reason=None), plan)
+
 
 class Preview(Grid):
-    def test_a_path_the_two_lines_and_a_go_for_another_picture_of_the_pulse(self):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.service.bridge.speeds['states'] = (('--search-states=200000',), None)   # L shapes take no --search-ms=0
+
+    def test_a_path_its_line_and_a_go_for_another_picture_of_the_pulse(self):
         plan = self.planned(0.1)
         self.assertIn('plan', plan, plan)
         self.assertEqual(''.join(plan['board']), LETTERS)
-        self.assertEqual(plan['first_live_kind'], 'grid')
-        self.assertTrue(plan['warnings'][0].startswith('first live use (grid): '), plan['warnings'])
-        self.assertEqual(plan['warnings'][1], FIRST)
+        self.assertNotIn('first_live_kind', plan)
+        self.assertEqual(plan['warnings'][0], FIRST)
         self.assertNotIn(UNSEEN, plan['warnings'])
         log = self.log()
         self.assertIn('| ' + FIRST, log)
@@ -86,15 +102,28 @@ class Preview(Grid):
         self.assertFalse(answer['same_pixels'])
         self.assertEqual(answer['path'], plan['path'])
 
-    def test_auto_wave_holds_it(self):
-        self.app.start(mode='auto-wave')
-        icon = spin_one.outline_play and tb.defender.read(seam.decode(picture())[1]).label
-        self.app.post('session/wave', dict(step='same', icon_read=icon))
-        plan = self.app.plan(picture(0.2))
-        self.assertIn('plan', plan, plan)
-        self.assertEqual((plan['first_live_kind'], plan['auto']['may_continue']), ('grid', False))
-        answer = self.app.confirm(plan['plan'], lambda: picture(0.3))
-        self.assertEqual((answer['go'], answer['refused']['code']), (False, 'auto_stopped'), answer)
+    def test_auto_wave_plays_it(self):
+        """Work order 174 (first_live.PROVEN): alone, and with the rule for L shapes as in the ten moves of the proof. Without the word about the icon, for a live picture with two runes that changed places and for
+        one without the grid auto stops as before (with the word of the user that the grid is there, the last one leaves the plan open for ONE more live picture: work order 166)."""
+        icon = tb.defender.read(seam.decode(picture())[1]).label
+        moved = put(put(tb.PLAIN, 1, 1, tb.PLAIN[90:180, 180:270]), 2, 1, tb.PLAIN[90:180, 90:180])
+        for flags, speed in ((self.QUICK, 'full'), ({'--l-groups': '1', '--overlay': 'grid'}, 'states')):
+            for name, live, again in (('the same board', picture(0.3), None), ('two runes changed places', picture(0.8, moved), 'new_plan'), ('no grid', picture(None), 'fresh_frame' if '--overlay' in flags else 'new_plan')):
+                with self.subTest(name, flags=flags):
+                    self.app.start(mode='auto-wave', flags=flags, speed=speed)
+                    if not again:
+                        self.assertEqual(self.app.plan(picture(0.2))['refused']['code'], 'enemy_rule')
+                    self.app.post('session/wave', dict(step='same', mode='auto-wave', icon_read=icon))
+                    plan = self.app.plan(picture(0.2))
+                    self.assertIn('plan', plan, plan)
+                    self.assertEqual(('first_live_kind' in plan, plan['auto'], FIRST in plan['warnings']), (False, dict(may_continue=True, reason=None), True), plan)
+                    answer = self.app.confirm(plan['plan'], lambda: live)   # noqa: B023  (called at once)
+                    self.assertEqual((answer['go'], (answer.get('refused') or {}).get('again')), (again is None, again), answer)
+                    self.assertEqual('GO given to the app' in self.log(), again is None)
+                    if again:
+                        self.assertEqual((answer['refused']['code'], answer['auto']['may_continue']), ('board_changed', False), answer)
+                    if again == 'fresh_frame':
+                        self.auto_text(answer, 'grid_go_auto', icon)
 
 
 class Live(Grid):
@@ -133,7 +162,7 @@ class Look(Grid):
                 self.assertFalse(list(self.session.folder.glob('t*.log')))   # nothing was searched on it
                 self.assertRegex(self.log(), r'bridge \| plan looks again: grid_hidden: ')
                 plan = self.app.plan(tb.again(picture(first), 2), picture(0.4))   # the first of them is hidden too: the second one is the planning picture
-                self.assertEqual((''.join(plan['board']), plan.get('first_live_kind')), (LETTERS, 'grid'), plan)
+                self.assertEqual(''.join(plan['board']), LETTERS, plan)
                 self.assertIn(FIRST, plan['warnings'])
                 self.assertNotIn(UNSEEN, plan['warnings'])
                 self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(1.7))['go'])
@@ -211,7 +240,7 @@ class Doubt(Grid):
         self.assertEqual({k: need['need'][k] for k in ('frames', 'gap_ms', 'code', 'phone')}, dict(frames=2, gap_ms=400, code='grid_doubt', phone='A rune is not clear under the green grid. Looking again.'), need)
         self.assertIn('4,1:Light$', need['need']['why'])
         plan = self.app.plan(tb.again(picture(0.4, self.tinted()), 2), picture(1.2))   # the first of them has the fault too
-        self.assertEqual((''.join(plan['board']), plan['first_live_kind']), (LETTERS, 'grid'), plan)
+        self.assertEqual((''.join(plan['board']), plan['warnings'][0]), (LETTERS, FIRST), plan)
         self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(0.7))['go'])
 
     def test_the_flag_itself_is_never_overruled(self):
@@ -221,6 +250,20 @@ class Doubt(Grid):
         ice = cv2.imread(str(KINDS / 'iced-light.png'))   # a real mark on the same cell: refused at once, no other picture
         self.assertEqual(self.planned(0.4, board=put(tb.PLAIN, *self.AT, ice)).get('refused', {}).get('cells'), ['4,1'])
         self.assertIn('refused', self.planned(None, board=self.tinted()))   # without the grid: as before this order
+
+    def test_auto_wave_says_what_to_tap_after_a_rune_that_is_not_clear(self):
+        """Review 174, F1: the text of auto-wave for this reason (the one of the hidden grid: Preview.test_auto_wave_plays_it). An app that takes the other picture of the same plan by itself still gets the GO."""
+        icon = tb.defender.read(seam.decode(picture())[1]).label
+        for live in (None, picture(1.2)):
+            self.app.start(mode='auto-wave', flags=self.QUICK)
+            self.app.post('session/wave', dict(step='same', mode='auto-wave', icon_read=icon))
+            plan = self.app.plan(picture(0.1))
+            answer = self.app.confirm(plan['plan'], lambda: picture(0.9, self.tinted()))
+            self.assertEqual((answer['go'], answer['refused']['again'], answer['again']['code']), (False, 'fresh_frame', 'grid_doubt'), answer)
+            if live:
+                self.assertTrue(self.app.confirm(plan['plan'], lambda: live)['go'])   # noqa: B023  (called at once)
+            else:
+                self.auto_text(answer, 'grid_doubt_auto', icon)
 
     def test_a_live_picture_leaves_the_plan_open_once(self):
         plan = self.planned(0.1)   # the user did not say that the grid is there: the picture shows it
@@ -309,7 +352,7 @@ class Recorded(Grid):
         self.app.start(mode='preview', flags=flags, speed='states' if '--l-groups' in flags else 'full')
         plan = self.app.plan(self.shot(names[first]))
         self.assertIn('plan', plan, plan)
-        self.assertEqual((' '.join(plan['board']), plan['first_live_kind']), (letters, 'l_shield+grid' if '--l-groups' in flags else 'grid'))
+        self.assertEqual((' '.join(plan['board']), plan.get('first_live_kind')), (letters, None))
         self.assertIn(FIRST, plan['warnings'])
         live = self.shot(names[second])
         answer = self.app.confirm(plan['plan'], lambda: live if second != first else tb.again(live))
@@ -377,7 +420,7 @@ class FirstBatch(Grid):
                 first = plan_replay.batches(board, two)[0]
                 self.assertEqual((first.combos, sorted(f'{x},{y}' for x, y in first.cells)), (plan['first_batch']['combos'], sorted(plan['first_batch']['cells'])), plan)
                 self.assertGreaterEqual(first.combos, 5)   # the floor of the whole move is a floor of the first batch here
-                self.assertEqual(plan['first_live_kind'], {'w,h': 'two_match', 'w,h,first': 'two_match_first', 'w,h,later': 'two_match_later'}[value] + '+grid')
+                self.assertEqual(plan['first_live_kind'], {'w,h': 'two_match', 'w,h,first': 'two_match_first', 'w,h,later': 'two_match_later'}[value])   # (2消 has no live proof: it holds under the grid too)
                 self.assertEqual((FIRST in plan['warnings'], spin_one.TWOS_LATER_LINE in plan['warnings']), (True, value == 'w,h,later'), plan['warnings'])
                 self.assertEqual(spin_one.TWOS_LATER_LINE in self.log(), value == 'w,h,later')
 

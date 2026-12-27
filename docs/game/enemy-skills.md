@@ -33,6 +33,7 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - Text, 恩莉兒 bar 1: 「每回合以指定 (火符石優先) 位置 (綠色漩渦) 開始轉珠及在指定位置 (紅色漩渦) 結束轉珠」. Text, 撒達 bar 2: 「每回合以指定 (暗符石優先) 位置 (綠色漩渦) 開始轉珠及在指定位置 (紅色漩渦) 結束轉珠，才會發動攻擊和回復。(達成條件前，無法進行回復)」. (SAT; wiki 3372, 3720: [relic-dark-plan.md](relic-dark-plan.md))
 - It blocks our attack **and** our recovery until the move starts on GO and ends on END. (SAT)
 - **Phone-proven**: one hand move GO 2,0 to END 0,4, 16 cells, first batch 2 combos, killed bar 2.
+- **The route may cross GO and END in the middle** (phone-proven 2026-12-27, team 1-29): one move of 55 steps crossed GO two times and END one time. It went on to its last step, the first batch had its 7 combos, and the damage counted. Only the first and the last cell of the route matter. A glass rune under GO or END changes nothing (one move each).
 - Ignored by: 華生 生命之觸 (members' damage ignores 起結有序); the P2 and P3 teams ([preset-teams.md](preset-teams.md)). On the free stage the icon of the skill (the whirl) is greyed with teams 1-28 and 1-30 and lit with 1-29 (`phone/screenshots/free-1218/b_goend28`, `b_goend`, `b_goend29`): a sign, no move was played. A GO/END test that must show the rule of the game needs team 1-29.
 - Flags: `--start x,y --end x,y`. Built (marks, orders 42 and 44).
 - Shape plus start/end (GitHub issue #4; work order 131, replay-proven, NOT proven on the phone): `autospin.js --puzzle "c,r;c,r;..." --board B --start GO --end END --dry` plans a TYPED board (plain runes): the route starts on GO, the held rune is released on END, and the first batch has the exact shape; or the tool says why not (`PUZZLE_CANNOT=by-count ...` is a proof by counting, `=not-found ...` and `=unsupported ...` are none). `--puzzle auto --puzzle-image PNG` reads the outline from a capture; the colours stay typed. On the one recorded board with both (撒達 bar 2, `sat-1212/relic/360-3.png`: GO 2,0, END 0,4, the outline is column 3) the plan inside 30 moves is Water, 26 moves, shape only; with a route limit of 45 the plan has 3 first-batch combos and 34 moves. Not built: the reader side of `--puzzle` on a live board with the marks (it still refuses the GO cell), the tools (`turn.py`, `spin.sh` stop at `ABORT=puzzle_outline`), and the rune KIND that the shape asks for (龍族強化符石). See [puzzle-shield.md](puzzle-shield.md).
@@ -40,13 +41,15 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 ### L字限盾 (L shield)
 - Text, 希望吞蝕 ‧ 潘朵拉, seen on the phone 2026-12-26: 「【L字限盾 (≥3 組)】 以【L】形首批消除 ≥3 組 5 粒符石 ⇒ 才能對敵人造成傷害 ⇒ 否則敵人承受傷害變為 1」.
 - Look, seen on the phone 2026-12-26: three glowing white L in front of the enemy, one for each demanded group; they turn slowly round one white ring. The icon beside the enemy (under the CD, and behind the title in the text): a brown square with five grey balls in the form of an L (down the left side and along the bottom) and a white-gold burst.
-- Move: at least three first-batch groups that are each an L of five runes of one colour. Flag: `--l-groups=3` ([mechanics-plan.md](mechanics-plan.md), section e). No live wave has proven it yet.
+- Move: at least three first-batch groups that are each an L of five runes of one colour. Flag: `--l-groups=3` ([mechanics-plan.md](mechanics-plan.md), section e).
+- **Phone-proven** (2026-12-26, ten moves of the app): each first batch had three such groups, the three L of the enemy were gone after it, and the damage was 47 million to 65 billion.
 
 ### 結界地型 (green grid)
 - Text, 希望吞蝕 ‧ 潘朵拉, seen on the phone 2026-12-26: 「【結界地型】 6x5 個位置出現結界地型 / 地型內只能首批消除符石 / 地型內的符石 ⇒ 不能轉化或引爆」. The same grid lay over the board of 二人一體的暴風之舞 bar 2 on 2026-12-16.
 - Look: a green glow on the edge of the board and thin white lines over the runes; it pulses. The icon: a bright green square with a white grid. A Pandora skull and the eye badge lie above it.
 - Move: only the first batch clears, so a cascade is worth nothing: play for first-batch combos. Conversion skills do nothing to the runes under it.
-- Tools (work order 164, replay-proven, NOT proven on the phone): `spin.sh` and the app take the grid out of the picture and plan for the first batch; the wave rule is `--overlay grid` (`spin.sh --help`, GREEN GRID).
+- **Phone-proven**: only the first batch cleared on the ten moves of 2026-12-26. A line of three runes stood on the settled board after three of them, and the enemy was alive.
+- Tools (work order 164): `spin.sh` and the app take the grid out of the picture and plan for the first batch; the wave rule is `--overlay grid` (`spin.sh --help`, GREEN GRID). The app read and played these ten boards with the first form of the reader. The one of today (work order 166) reads their pictures right, but it has no live move yet. The search for the most first-batch combos is replay-proven only.
 
 ### 指定形狀 with 龍族強化符石
 - Text, 撒達 bar 2: 「以指定形狀消除龍族強化符石 (不可連同形狀旁的符石) 會對敵人造成攻擊傷害。」 (SAT, OCR of the phone text; the wiki text of 3720 says 「才會」)
@@ -56,6 +59,13 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 ### 火幻變空間 (fire-transform spaces)
 - Text, 馬杜克 (wiki 3690): 「隨機將 4 個位置轉化為火屬幻變空間，經過幻變空間的起手符石會轉化為火符石 … 首批消除火符石 ⓵ 該回合全隊攻擊力變 0」. The four cells glow red. (relic-dark-plan.md, SAT)
 - **Phone-proven**: a hand route that never touched the four cells, and no Fire in the first batch, killed 馬杜克. Flag: `--first-wave-no f`; the red cells need a hand route (new marks need `ask_user`).
+
+### 黏腐之地 and 黏腐之軌 (sticky runes; free custom stage, 2026-12-27)
+- 黏腐之地 has one variant for each rune type. It begins at the END of turn 1: the first board is an ordinary one (a move over ten Light cells landed whole). On the next board each rune of its type was sticky (Light: one, Water: three). Look and tools: [rune-states.md](rune-states.md), Sticky.
+- 黏腐之軌, text: 「敵人會黏附移動符石時所觸碰的符石，被黏附的符石一經觸碰，即時停止移動符石」. A rune is sticky at once when the finger touches it, so **the second touch of a rune ends the move**: a route of 26 steps was cut at step 10, a route of 4 steps without a second touch was whole. The board shows no mark, and the tools do not know the skill (issue #170): play a route that enters each cell one time.
+
+### 弱化圍城 with 弱化符石 (locked runes; free custom stage, 2026-12-27)
+- All 30 runes are locked at the entry (the lock glow). **A locked rune stays locked until it dissolves**; the runes that fall in are plain. After the turn the enemy locked the runes of its type (seen with the Wood variant). Each locked rune that dissolves takes 10% of the attack of that turn: ten of them made it 0.
 
 ## Status and damage over time
 
@@ -110,8 +120,8 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 
 ### 首消 ≥5 組 with 消水禁咒 (sealed Water)
 - Text, 崇宮真那 phase 2: 【消水禁咒】「2 回合內，無法消除水符石」. Look: slash marks on Water runes. (PRESET)
-- User answer, 2026-12-13: Water, state `no_solvable`, handling "may be moved, does not dissolve" (`labels.csv`, row of 14:57 UTC). Lasts 2 turns.
-- Tools: the answer is stored but the solver aborts on the reader label (`ABORT=unknown-or-special 5,0:Fire#`). The commander sent hand moves (5 groups, no Water group). After the marks went away: `--first-attr-combos 5+`.
+- User answer, 2026-12-13: Water, state `no_solvable`, handling "may be moved, does not dissolve" (`labels.csv`, row of 14:57 UTC). It lasts as many turns as its text says: 2 here, ONE in the free custom stage (「1 回合內，無法消除水符石」: after that one move the board had no sign).
+- Tools: `spin.sh`, `turn.py` and the app plan it (`--no-solvable=w`, work order 127). **Phone-proven** on 2026-12-27 with `spin.sh`: two moves, and the 12 signed runes stayed, also three side by side. (In the PRESET run the commander sent hand moves; after the marks went away: `--first-attr-combos 5+`.)
 
 ### 魂暈狀態 (stun)
 - Text, 時崎狂三 boss (paraphrase, exact text not saved): after each enemy attack a member is stunned for good: no active, no attack, no 角色符石. The leader got it at c5. (PRESET, stage 3)
@@ -169,7 +179,7 @@ Status words as above. Sources (local, not in Git): RS = `phone/screenshots/aren
 - **冰結傀儡 gives its recovery buff even when the freeze does not take** (the enemy is 無法控制). On a bar without 無法控制 the freeze icon 2 means 2 frozen moves. (RS)
 - **亡命爆擊 70% on two enemies killed by one launch is deadly**, also with 士道's no-death line (強減傷 + 「受到致命傷害 召喚師不會死亡」): 千變萬化的贋造魔女 W4, run 1, m398: HP full before the kill, dead after it, one free revive used (user-approved). Text: 「敵人死亡後 ⇒ 扣除召喚師 70% 生命力」, no 「無視意志」 in it. The safe method (user rule 2026-12-16): no launch; kill the two 邦德思基 one at a time with normal attacks through their opposite shields (#1 全消暗盾, #2 反首消光符石盾; ATK 190,365 each). (RS, H17 section 5)
 - **開技消耗代價 50% costs 50 percent of MAX HP per cast.** Two casts from full leave 1 HP (free test, frames `relic9/B/32` and `relic9/B/37`). One cast from full is safe, never two. 鏖殺公 (the one-colour board skill of 十香) ignores the cost. (H16 section 2)
-- **鏖殺公 removes 暴風 (storm), 結界地型 (the barrier grid) and glass-shield (加護) runes** from the board; it does NOT remove GO and END marks (they stay after it), 連環光牢, 血浴地型 or position frames. A glass rune on the start cell or on GO blocks the planner's padding (no column charge): cast 鏖殺公 first. (RS tool notes, H17 section 5)
+- **鏖殺公 removes 暴風 (storm), 結界地型 (the barrier grid) and glass-shield (加護) runes** from the board; it does NOT remove GO and END marks (they stay after it), 連環光牢, 血浴地型 or position frames. A glass rune on the start cell or on GO blocks the planner's padding (no column charge): cast 鏖殺公 first. (RS tool notes, H17 section 5) **For one turn the Dark and Heart runes that fall in are glass runes** (text: 「1 回合內 … 掉落的[暗][心]添加為加護符石」, [preset-tohka.json](../../.agents/skills/tos-phone-tour/teams/preset-tohka.json)), so it does not make a clean test board.
 - **A launch (攻略) is not stopped by** the 加護 rule when no glass rune is on the board (g303), 減傷狀態 99% (free test, video g299), an ATK-0 rule (a 電擊 rune left unsolved, g312), 首消 ≥5 組, 火連擊零化 (first batch kept clean), 攻前盾, ≥7 / ≥6 連擊盾, 五屬強化盾, shape puzzles (Water shape, 洛基 and 木法沙 outlines), 10次受擊護盾, 力的印記 - 暗, and 火符石護盾 30 粒 (暴風 BOSS bar 1, m365). Surplus damage and a 2nd launch in the same move do not carry to the next bar. (H16 section 2, RS)
 - **起動浮標 (buoy, 美的暴力 ‧ 內蒂 W2).** Text: 「每回合 1 個成員出現起動浮標; 只能在指定起動浮標位置起手」. The drag starts with the finger on the portrait of the member that carries the buoy; after each move the buoy goes to the next member. Text and the hand sends of 12-16 and 12-17; the tool route is `--start-portrait` ([drag.txt](../../.agents/skills/tos-phone-tour/scripts/help/drag.txt), replay-proven only). (RS, H17 section 5)
 - **A marked rune is handled by the enemy text of its wave** (user rule, 2026-12-16 and 12-17: "just follow what enemy text said"): 虛之印記 - 心 (W3 of 千變萬化的贋造魔女: ten layers = death) means never clear a marked Heart; 力的印記 - 暗 stacks layers for damage. Plan by the text; send as a HAND move when the gate refuses the marked cell. (H16 section 3)

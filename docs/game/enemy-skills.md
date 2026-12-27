@@ -43,6 +43,13 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - Look, seen on the phone 2026-12-26: three glowing white L in front of the enemy, one for each demanded group; they turn slowly round one white ring. The icon beside the enemy (under the CD, and behind the title in the text): a brown square with five grey balls in the form of an L (down the left side and along the bottom) and a white-gold burst.
 - Move: at least three first-batch groups that are each an L of five runes of one colour. Flag: `--l-groups=3` ([mechanics-plan.md](mechanics-plan.md), section e).
 - **Phone-proven** (2026-12-26, ten moves of the app): each first batch had three such groups, the three L of the enemy were gone after it, and the damage was 47 million to 65 billion.
+- A Heart L counts for the shield, but a Heart group does not attack in most teams. So the PC uses Heart last: only when the other types do not make the shapes (issue #155).
+
+### T字限盾 and 十字限盾 (T and + shields)
+- Text (the skill list of the stage editor): 「以【T】形首批消除 ≥N 組 5 粒符石 ⇒ 才能對敵人造成傷害 ⇒ 否則敵人承受傷害變為 1」, N = 1, 2 or 3, and the same with 【十】. Each of the three shapes also exists for one type: 水T字限盾, 火十字限盾, 木, 光, 暗. No text names a direction.
+- Shapes: T = three runes in a line and two more from the middle one; + = one rune and its four neighbours. Exactly five runes: a sixth one that clears with them takes the shape away.
+- Move: `--shape-groups=T,N[,type]` or `--shape-groups=+,N[,type]`; in the app the row "Shape alone, 1st batch". Auto holds at both until one live move of each shape has proven it (`bridge/first_live.py`).
+- Seen on the phone, all played by hand on 2026-12-17 (`story-1217`): a + of Light at 十字限盾 killed the enemy; an upright T of Light at T字限盾 took 100 to 69 percent, and a second one killed; two upright T did damage where two were asked for. A T on its side in the type of a card that attacks: never played.
 
 ### 結界地型 (green grid)
 - Text, 希望吞蝕 ‧ 潘朵拉, seen on the phone 2026-12-26: 「【結界地型】 6x5 個位置出現結界地型 / 地型內只能首批消除符石 / 地型內的符石 ⇒ 不能轉化或引爆」. The same grid lay over the board of 二人一體的暴風之舞 bar 2 on 2026-12-16.
@@ -191,7 +198,7 @@ Status words as above. Sources (local, not in Git): RS = `phone/screenshots/aren
 
 ### Shapes and team 1-28 (see [teams/1-28.json](../../.agents/skills/tos-phone-tour/teams/1-28.json))
 - Team 1-28 ignores the OUTLINED shape puzzle (指定形狀盾): Wood strict (12-15), **Light strict (法拉第, arena battle 2 wave 4, 12-16: plain move, dead)** and the loose variant (撲蝶燈球 W4 瑪特羅什卡, plain move). Phone-proven (see the profile for the cases). (H17 section 5; `arena-1216/actions.log` line "PHONE-PROVEN team 1-28 ignores the strict LIGHT shape")
-- **That ignore is for the outlined shape plate only.** A 十字限盾 (cross) or 十字 / T字限盾 shield ("clear a T of 5 runes", the board shows no outline) is a different rule and the profile holds NO proof that team 1-28 ignores it. The 12-17 story stage 第五話 and 第十五話 (巡空號, T字限盾 with two T needed) were played with the forced default team and needed the real shape every time: sideways T, no damage; upright Light T, damage (100 to 69 percent); upright Heart T, no damage. (`story-1217/actions.log`, 16:30 to 16:42 and 17:20 to 17:23)
+- **That ignore is for the outlined shape plate only.** A 十字限盾 (cross) or 十字 / T字限盾 shield ("clear a T of 5 runes", the board shows no outline) is a different rule and the profile holds NO proof that team 1-28 ignores it. The 12-17 story stage 第五話 and 第十五話 (巡空號, T字限盾 with two T needed) were played with the forced default team and needed the real shape every time. An upright T of Light did damage (100 to 69 percent), an upright T of Heart did none, and a T of **Wood** on its side did none. The last two say nothing about the shape: the team of 第五話 was one Light card, so only Light runes attacked there. **No live move shows if a T on its side counts** (the text of the game names no direction; issue #180). (`story-1217/actions.log`, 16:30 to 16:42 and 17:20 to 17:23)
 - **A Heart T deals no damage for the forced Light card** (one Light card as the whole team): the damage comes from the attribute of the card, so the shape must be of that colour (Light T). Whether a Heart shape would count for another team: not tested. (`story-1217/actions.log`, 16:37 to 16:39: "Heart T did no damage (69%)")
 
 ### Boards that lose the colour or glow (story and arena of 12-17; reader work in work order 96)

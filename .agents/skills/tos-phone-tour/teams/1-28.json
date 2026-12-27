@@ -538,7 +538,7 @@
   },
   {
    "rule": "Do not take the proven ignore of the outlined shape plate (指定形狀盾) for an ignore of a cross or T shield (十字限盾, T字限盾).",
-   "why": "No phone case of team 1-28 against a cross or T shield exists. On 2026-12-17 the forced default team needed the real shape on 十字限盾 and T字限盾 (story stages 第五話 and 第十五話: a sideways T and a Heart T did no damage, an upright Light T did). Play such a shield as the enemy text says until a case with this team is on record.",
+   "why": "No phone case of team 1-28 against a cross or T shield exists. On 2026-12-17 the forced default team met 十字限盾 and T字限盾 (story stages 第五話 and 第十五話): a cross of Light and an upright T of Light did damage. A T of Heart, and a T of Wood on its side, did none: they say nothing about the shape or its direction, because the team of 第五話 was one Light card. Play such a shield as the enemy text says until a case with this team is on record.",
    "source": "phone/screenshots/story-1217/actions.log (16:30 to 16:42, 17:12 to 17:23); docs/game/enemy-skills.md, Facts of 2026-12-16 and 2026-12-17"
   }
  ],

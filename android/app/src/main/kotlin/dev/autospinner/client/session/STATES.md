@@ -416,9 +416,10 @@ The owner, 2026-12-27: "now is everytime planing need a 'go'? at strategy can we
 
 - A tap on Plan is the word for one move. `NoGo.taken` keeps it, and `NoGo.plays` spends it before the move, also when its answer is no. Each tap of the user begins anew there, so no other tap finds a word of an earlier one.
 - The move is the one of a Go (`Turns.move`): ticket, live picture, `confirm`, each limit, each look at Stop. No path is on the screen before it: the line at the top says what clears.
+- **The PC hears that nobody looks at the path:** `nobody_looks` in `plan` and in `confirm`, for the one move of a tap on Plan at rest and for nothing else (`NoGo.unseen`). It is as strict then as with auto (bridge/PROTOCOL.md). With a PC that does not know the word (`Bridge.strict`) each path waits (OLD_PC below).
 - **The app looks again before the path waits, exactly as in auto.** When the picture of the plan does not surely show the enemy of this wave, the PC asks for three more (`need`). When a live picture does not, the app follows the wish for another one (`Turns.more`, the same bounds: `LOOKS`, 5 live pictures). Each one has its own ticket and its own 3.0 s, and only the GO for the newest one plays. After the last one the path waits, and only Go plays it (REFUSED below). This is only for the tap on Plan at rest (`NoGo.unseen`). In front of a path he looked: there a refused check waits for the next tap, as with Go.
 - The next path comes by itself, as after a Go, and waits in READY. So does each path that comes without that tap: after Yes ("Still wave N?"), after Re-plan, after Use of the pane "Board", after Back and No, and after a check that refused the picture.
-- In front of a path that waits, the key Plan is alive and plays THAT path (`Tap.Go` with `byPlan`: it names the path). So each move is one tap on Plan, and nothing is searched two times. Go does the same there, as before.
+- In front of a path that waits, the key Plan is alive and plays THAT path (`Tap.Go` with `byPlan`: it names the path). So each move is one tap on Plan, and nothing is searched two times. Go does the same there, as before. In two cases Plan is dead there: when the path needs his eye (the table below), and after a refused check of a tap on Plan at rest. He has not seen that path yet, so only Go plays it (REFUSED).
 
 **Go stays necessary** when the path needs the eye of the user. It waits in READY, Plan is dead (`Turns.tap` drops its tap too), and the bar says why (`WhyGo`, the first reason of this list):
 
@@ -446,9 +447,10 @@ Auto does not look at the switch. With NO TOUCH the helper is not asked, and the
 |---|---|
 | a tap on Plan is one move, at once; the next path waits; the calls and the lists of events are those of taps on Go | N `a tap on Plan is one move - ...` (recorded); `NoGoPaneTest`, `the switch in the panel, ...` |
 | nothing plays after Back, No, Re-plan, Yes, Stop, or by the switch itself; Plan and Go play the path that waits | N `nothing plays without a tap on Plan - ...` |
+| the PC hears that nobody looks, for that one move only, and it never plays on another enemy; a PC that does not know the word | N `the PC hears that nobody looks for the one move of a tap on Plan at rest - ...`, `the real service - he ends the wave with his own hand, ...` (recorded) |
 | nothing plays after Use of the pane "Board", also with an empty set | W `the switch no Go - a tap on Use never plays, ...` |
 | each further tap on Plan in the same turn is dropped; a late tap plays no other path | N `one tap is one move at most - ...`; `NoGoPaneTest`, `the switch in the panel, ...` (a double tap with its half seconds) |
-| a check that refuses the picture takes the word of the tap; a refusal that opens the rules makes Go necessary | N `a check that refuses takes the word of the tap too - ...` |
+| a check that refuses the picture takes the word of the tap: Plan is dead in front of that path, and only Go plays it (REFUSED, or STRATEGY when the refusal opens the rules) | N `a check that refuses takes the word of the tap too - ...` |
 | a picture that is not clear: another one as in auto, inside the same bounds, and the move only after the GO for the newest one | N `a live picture that is not clear - ...`, `a wish for another live picture is followed only inside the bounds of auto - ...`, `the real service - a tap on Plan looks again ...` (recorded) |
 | after the fifth live picture only Go plays the path | N `after the fifth live picture - ...` |
 | between two live pictures: a finger, Stop, Fold; Next wave and Strategy are dead; a slow picture, a late GO, a lost answer, no picture | N `between two live pictures - ...`, `each live picture has its own three seconds - ...` |

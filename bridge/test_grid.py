@@ -200,6 +200,17 @@ class Look(Grid):
         self.assertEqual((answer['refused']['code'], answer['refused']['again'], 'again' in answer), ('board_changed', 'new_plan', False), answer)
         self.assertEqual(self.app.confirm(plan['plan'], lambda: picture(0.3))['refused']['code'], 'plan_gone')
 
+    def test_after_one_tap_with_no_go_such_a_live_picture_waits_for_his_go(self):
+        """The switch "no Go" of the app (`nobody_looks`): the answer has the wish of auto-wave. The app follows it in neither of the two (`LOOKS` in Turns.kt), so the path waits, and the words name his Go. It says nothing
+        about the enemy."""
+        self.app.start(flags=self.RULE, enemy_read=False)
+        plan = self.app.plan(picture(0.1), nobody_looks=True)
+        self.assertNotIn('unread', plan)
+        answer = self.app.confirm(plan['plan'], lambda: picture(None), nobody_looks=True)
+        self.assertEqual((answer['go'], answer['refused']['again'], answer['refused']['phone'], answer['again']['code'], answer['rules_now']['open']),
+                         (False, 'fresh_frame', phone_texts.LATER['grid_go'], 'grid_hidden', False), answer)
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: picture(1.8))['go'])
+
     def test_a_live_picture_with_another_board_closes_the_plan_at_once(self):
         plan = self.planned(0.1, flags=self.RULE)
         other = cv2.imread(str(FIX / 'turn-native.png'))[:450]   # (a real board: the rows of tb.other_board lie on the wood of other places, and no grid is seen there)

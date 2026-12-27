@@ -35,6 +35,12 @@ HELD = {
     'turned_runes': ('the solver got --convert=start:N: the first N touched runes turn into the type of the start rune (replay-proven only; the owner sets it with the rule of the panel)', 'runes that turn'),
     'turned_number': ('the same with another N than 10: no recording has one', 'a number of runes that turn that was never seen'),
     'turned_start': ('the same with a route that starts on Water, Fire or Heart (the line CONVERT_RESULT of the plan log): no recording has one', 'a start rune of a type that was never seen'),
+    # work order 177 (issue #180): the shapes T and + beside the L (PROVEN: `l_shield`). Two entries: a live move of one shape proves nothing about the other. What proves one: ONE move of the app whose line `shapes` in
+    # actions.log says `the move went as planned`, at an enemy with that shield whose HP bar fell or who died by it (a shield that holds makes the damage 1). For the T one of its T must be `on its side`, of a type that a
+    # card of the team attacks with: every T that was ever played stood upright (by hand, story-1217: a T of Light at a T shield, 100% to 69%; two of them where two are asked for; and a + of Light killed at a + shield).
+    # The only T on its side was of Wood runes, and the team was one Light card: it says nothing about the direction
+    't_shape': ('the solver got --shape-groups=T,N: the first batch must make T shapes (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for T shapes'),
+    'plus_shape': ('the solver got --shape-groups=+,N: the first batch must make + shapes (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for + shapes'),
     'owner_cells': ('the owner set the colour of a rune in the app for this plan (work order 161, issue #144; preview only: the service takes no set cell in auto-wave)', 'runes that you set'),
 }
 
@@ -96,6 +102,8 @@ def signs(call, options, log):
         'turned_runes': '--convert' in names,
         'turned_number': '--convert' in names and _value(options, '--convert') != 'start:10',
         'turned_start': '--convert' in names and not re.search(r'^\[TOS\] CONVERT_RESULT=start:\d+ (?:Wood|Light|Dark) from ', log or '', re.M),
+        't_shape': (_value(options, '--shape-groups') or '').startswith('T'),
+        'plus_shape': (_value(options, '--shape-groups') or '').startswith('+'),
         'grid': call.get('overlay') == 'grid',
         'owner_cells': bool(call.get('owner_cells')),
     }

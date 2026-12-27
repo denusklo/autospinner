@@ -9,7 +9,7 @@ wave_look.AGAIN has the texts of the wishes. The answers carry the text (`refuse
 Work order 138 added two tables. core.PHONE did not change (the copy of the app must not differ), so a refusal that came later has its text here and goes with the answer:
   LATER        the refusals of the service that are not in core.PHONE, and the texts of a refusal of core.PHONE for the cases in which its own text is not true (`capture_too_old`).
   no_path      (a function; the owner's battle of 2026-12-26, work order 158) the text of a `no_plan` whose reason the solver has PROVEN by counting the runes of the board: it names the rule
-               and the reason. Every other `no_plan` keeps the text of core.PHONE: a search that found nothing is no proof. One exception (work order 166): a search for L shapes that found nothing
+               and the reason. Every other `no_plan` keeps the text of core.PHONE: a search that found nothing is no proof. One exception (work order 166): a search for L, T or + shapes that found nothing
                says so, and what to try.
   ICONS        what the service must still hear about the enemy icon (`icon.code`): the refusal keeps the code `enemy_rule` of the app of work order 132, and `refused.phone` is one of these texts.
 """
@@ -58,6 +58,7 @@ TOOLS = _by_code({
     'The PC counted the runes that turn two times, and the counts differ. Plan again.': 'turned_count',
     'A rune that turns has a mark that the PC does not know. Play this turn by hand.': 'turned_mark',
     'A shape is on the board, and runes turn in this move. Play this turn by hand.': 'turned_with_outline',
+    'The PC counted the shapes of this path two times, and the counts differ. Plan again.': 'shape_count',   # work order 177 (shape_groups.py): a plan for the shapes L, T or +
     'The answer of the search is not complete. Plan again.': 'missing_final_dry_marker missing_or_ambiguous_total_combos total_combos_below_minimum',
     # The loop of turn.py: the service does not run it. They have a text all the same, because they are names of the same tool.
     'The game is not on a still battle screen. Look at the game.':
@@ -164,7 +165,7 @@ SAME_GO = 'Is it still the same enemy? The same one: tap Go. A new one: tap Next
 SAME_PLAN = 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Plan.'
 # Review 173P, L5: the words of the stop `first_live_kind` when the kind comes from a rule that the owner set himself (core.Bridge._planned). The text of the code speaks of a board, and of a path that is not on the screen then.
 NOT_YET = 'Auto does not play with {} yet. Tap Plan, look at the path, then tap Go.'
-OWN_KINDS = (('two_match', '2\u6d88'), ('turned_', '\u8f49\u5316'))   # how the names in first_live.HELD begin, and the rule
+OWN_KINDS = (('two_match', '2\u6d88'), ('turned_', '\u8f49\u5316'), ('t_shape', 'T shapes'), ('plus_shape', '+ shapes'))   # how the names in first_live.HELD begin, and the rule
 
 
 def not_yet(kinds):
@@ -238,12 +239,31 @@ def _too_few(found):
 
 # (the line of autospin.js that proves it, the text from its match). The colours and the numbers are those of the line. test_phone_texts.py reads autospin.js: a new proof there needs its text here.
 def _other_limit(steps):
-    """What to try when the search for L shapes found no path of at most STEPS steps (work order 166). It has the same budget for each limit, and a shorter one looks at other paths: of 120 random boards with runes for
+    """What to try when the search for the shapes (measured with L; T and + find theirs more often) found no path of at most STEPS steps (work order 166). It has the same budget for each limit, and a shorter one looks at other paths: of 120 random boards with runes for
     three L shapes it found 117 with no limit (120 steps), 114 with `Move time` 2.5 s (57 steps), 97 with 2 s and 40 with 1.5 s. The 2.5 s found all three boards that no limit finds, and 2 s none of the six that
     2.5 s does not find. So 2.5 s is the only advice, and never a LONGER time than the one that is set: an enemy can cut the move time, and a team can have a limit of its own."""
     return 'Try Move time 2.5 s, or play by hand.' if steps > 57 else 'Play this turn by hand.'
 
 
+def _shape(m):
+    """The shape that a line of phone/mech-search.js is about: T or +, or the L, whose lines name none."""
+    return m['shape'] or 'L'
+
+
+def _shapes(number, m):
+    return f'{number} {_shape(m)} shape{"" if number == "1" else "s"}'
+
+
+def _few_shapes(m):
+    """The runes of the board are not enough for the shapes: M says how many shapes they make at most (`most`), of which type (`of`), and the runes of the board (`has`)."""
+    if m['of'] == 'any colour':
+        return f'This board has runes for {_shapes(m["most"], m)} at most.' if m['most'] != '0' else f'This board has runes for no {_shape(m)} shape: it needs five of one colour.'
+    if m['most'] != '0':
+        return f'This board has {m["of"]} runes for {_shapes(m["most"], m)} at most.'
+    return f'This board has {_runes(re.search(m["of"] + r" (\d+)", m["has"])[1], m["of"])}, and {"an" if _shape(m) == "L" else "a"} {_shape(m)} shape needs five.'
+
+
+_SHAPE = r'ABORT=mech-not-found (?:(?P<shape>[T+]) shape: )?'
 PROOFS = (
     (rf'CLEAR_ALL_INFEASIBLE=({_COLOUR}=\d+(?:,{_COLOUR}=\d+)*)', lambda m: _colours('Clear ALL', re.findall(rf'{_COLOUR}=(\d+)', m[1]), lambda colour, number: f'the board has {_runes(number, colour)}',
                                                                                  lambda some: f'the board has only {some}')),
@@ -266,11 +286,12 @@ PROOFS = (
     (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --keep and --shield-rule', lambda m: f'Shielded {m[1].replace(",", ", ")} runes must clear, and you keep them. {TAP_RULES}'),
     (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both', lambda m: f'{m[1].replace(",", ", ")} cannot stay and clear in one move. {TAP_RULES}'),   # a call of before (the panel does not let the user mark the two)
     (r'ABORT=total-combos-infeasible at most (\d+) combo', lambda m: f'So many combos are not possible: this board can make {m[1]} at most. {TAP_RULES}'),
-    (r'ABORT=mech-not-found count: .*?: at most (\d+) group\(s\) of 5 runes', lambda m: f'This board has runes for {m[1]} L shape{"" if m[1] == "1" else "s"} at most.' if m[1] != '0' else 'This board has runes for no L shape: it needs five of one colour.'),
-    # (work order 166, review 158 M1: these two are no proof. The search looked at the cheapest places for the L shapes only, or ran out of room: `_other_limit`)
-    (r'ABORT=mech-not-found no configuration of (\d) separate', lambda m: f'The PC found no places for {m[1]} L shape{"" if m[1] == "1" else "s"} on this board. Play this turn by hand.'),
-    (r'ABORT=mech-not-found no exact route within (\d+) moves', lambda m: f'The PC found no path with so many L shapes. {_other_limit(int(m[1]))}'),
-    (r'ABORT=mech-(?:unknown-cell|combined)', lambda m: 'The PC cannot make L shapes on a board with these marks. Play this turn by hand.'),   # a rune with a mark, or an option that a mark brings (--start of a GO tag)
+    # the shapes of five runes L, T and + (work orders 158 and 177). A type that he marked is named
+    (rf'{_SHAPE}count: the board holds (?P<has>.*?): at most (?P<most>\d+) group\(s\) of 5 runes of (?P<of>any colour|{_COLOUR})', _few_shapes),
+    # (work order 166, review 158 M1: these two are no proof. The search looked at the cheapest places for the shapes only, or ran out of room: `_other_limit`)
+    (rf'{_SHAPE}no configuration of (?P<number>\d) separate', lambda m: f'The PC found no places for {_shapes(m["number"], m)} on this board. Play this turn by hand.'),
+    (rf'{_SHAPE}no exact route within (?P<steps>\d+) moves', lambda m: f'The PC found no path with so many {_shape(m)} shapes. {_other_limit(int(m["steps"]))}'),
+    (r'ABORT=mech-(?:unknown-cell|combined) (?:(?P<shape>[T+]) shape: )?', lambda m: f'The PC cannot make {_shape(m)} shapes on a board with these marks. Play this turn by hand.'),   # a rune with a mark, or an option that a mark brings (--start of a GO tag)
     (rf'ABORT=no-solvable-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --2-match', lambda m: f'No-entry sign: {m[1].replace(",", ", ")} cannot clear in twos now. {TAP_RULES}'),   # work order 168: the sign stands on every rune of the colour
     (r'ABORT=shield-rule-keep-impossible keep (\d+) shielded runes, the board has (\d+)', lambda m: f'Keep {m[1]} shielded runes is not possible: the board has {m[2]}. {TAP_RULES}'),
 )
@@ -287,7 +308,7 @@ def own(code, text):
 
 def no_path(code, text):
     """The short text of a refusal `no_plan` whose TEXT is a line of the solver that proves by counting that a rule of the wave cannot be met on this board: it names the rule and the reason. (Or the
-    line of a search for L shapes that found none: the text says that the PC found none, never that there is none.) None: another code, or no proof (the search found nothing: another board, a longer
+    line of a search for the shapes L, T or + that found none: the text says that the PC found none, never that there is none.) None: another code, or no proof (the search found nothing: another board, a longer
     search or a longer path can meet the rules)."""
     if code == 'no_plan':
         for pattern, words in PROOFS:

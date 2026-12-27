@@ -37,7 +37,7 @@ def solved(rows, *options):
     with tempfile.TemporaryDirectory() as tmp:
         board = Path(tmp) / 'board.txt'
         board.write_text('\n'.join(' '.join(row) for row in rows.split('/')) + '\n', encoding='utf-8')
-        done = subprocess.run(['node', str(SOLVER), '--board', str(board), '--dry', '--raw-board-log', '--search-ms=0', '--search-states=60000', '--max-moves=120', *options], capture_output=True, text=True,
+        done = subprocess.run(['node', str(SOLVER), '--board', str(board), '--dry', '--raw-board-log', '--search-ms=0', '--search-states=400000', '--max-moves=120', *options], capture_output=True, text=True,
                               encoding='utf-8', errors='replace', timeout=120)
     return done.stdout
 
@@ -115,7 +115,7 @@ class After(unittest.TestCase):
         before, path, still, dead = plan_replay.played(text)
         rest = turned_runes._settled(plan_replay.moved(before, path), '', 'all', still, dead, lambda x, n: 'wfgldh'[(x * 5 + n * 7) % 6])   # new runes that make no line of their own here
         said = self.line(text, rest)
-        self.assertRegex(said, r'^the first batch of the plan has 2 T \(2 asked for\): \w+ (upright|upside down|on its side) at (\d,\d ?){5}; \w+ (upright|upside down|on its side) at (\d,\d ?){5} \| the move went as planned: (\d+) of \3 runes that stay are in place')
+        self.assertRegex(said, r'^the first batch of the plan has 2 T \(2 asked for\): \w+ (upright|upside down|on its side) at (\d,\d ?){5}; \w+ (upright|upside down|on its side) at (\d,\d ?){5} \| the move went as planned: (?P<n>\d+) of (?P=n) runes that stay are in place')
         wrong = dict(before)   # the runes did not move at all
         self.assertRegex(self.line(text, wrong), r'\| NOT proven that the move went as planned: \d+ of \d+ runes')
         self.assertIn('not decided: the board after the move could not be read', self.line(text, {cell: None for cell in rest}))

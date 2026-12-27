@@ -34,6 +34,7 @@ import plan_result
 import replay_session
 import route_limit
 import rules
+import shape_groups
 import spin_one
 import status
 import team_profile
@@ -529,12 +530,14 @@ class Bridge:
         return mode, flags, name
 
     def start(self, body):
-        stay, turned = body.get('twos_stay', False), body.get('turned_runes', False)   # work orders 171 and 173: only an app that takes the set of the rules from each answer says it
+        stay, turned, long = body.get('twos_stay', False), body.get('turned_runes', False), body.get('long_list', False)   # work orders 171, 173 and 177: only an app that takes the set of the rules from each answer says it
         if not isinstance(stay, bool):
             raise BadRequest('twos_stay: true or false')
         if not isinstance(turned, bool) or (turned and not stay):
             raise BadRequest('turned_runes: true or false; it needs twos_stay')
-        knows = twos.Team(stay, turned)
+        if not isinstance(long, bool) or (long and not turned):
+            raise BadRequest('long_list: true or false; it needs turned_runes')
+        knows = twos.Team(stay, turned, long)
         mode, flags, name = self._wave_rules(body, knows)
         team, stage = body.get('team'), body.get('stage', '')
         if team is not None and not (isinstance(team, str) and re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}', team)):
@@ -565,7 +568,7 @@ class Bridge:
         s = self.session = Session(folder, team, stage, mode, flags, arena, name, floor, ignores, speed)
         s.enemy_read, s.twos = asks, knows
         off = {} if asks else dict(enemy_read=False)   # with ON the answer and the line of the log are those of before work order 159
-        self._log(s, f'bridge | session start | mode={mode} speed={speed} team={team or "-"} arena={arena} {"enemy_read=off " if off else ""}{"twos_stay " if stay else ""}{"turned_runes " if turned else ""}stage={json.dumps(stage, ensure_ascii=False)}')
+        self._log(s, f'bridge | session start | mode={mode} speed={speed} team={team or "-"} arena={arena} {"enemy_read=off " if off else ""}{"twos_stay " if stay else ""}{"turned_runes " if turned else ""}{"long_list " if long else ""}stage={json.dumps(stage, ensure_ascii=False)}')
         return dict(session=s.id, wave=s.wave, mode=mode, speed=speed, **off, auto=self._auto(s), limits=dict(capture_age_ms=int(drag.MAX_CAPTURE_AGE * 1000), settle_ms=int(SETTLE_S * 1000)))
 
     def wave(self, s, body, frames, _received):
@@ -1507,8 +1510,8 @@ class Bridge:
 
     @staticmethod
     def _looked_at_all(text):
-        """Issue #155, L2: the search for L shapes of the solver log TEXT ended by itself, before its budget and its time. The search with more of both is the same search, and the user waits for it again."""
-        return bool(re.search(r'^\[TOS\] L_GROUPS_WORK .* finished=all_rungs', text, re.M))
+        """Issue #155, L2: the search for L, T or + shapes of the solver log TEXT ended by itself, before its budget and its time. The search with more of both is the same search, and the user waits for it again."""
+        return bool(re.search(r'^\[TOS\] (?:L|SHAPE)_GROUPS_WORK .* finished=all_rungs', text, re.M))
 
     @staticmethod
     def _cut(text, search, seconds, longest=None):
@@ -1822,6 +1825,7 @@ class Bridge:
         self._another_battle(s, frame)
         if settled and changed and touch == 'sent' and facts.get('screen', 'battle') == 'battle' and not self._bare(frame):
             self._turned_after(s, m['name'], frame)
+        self._shapes_after(s, m, frame if settled and changed and touch == 'sent' and facts.get('screen', 'battle') == 'battle' and not self._bare(frame) else None, seen, 'the battle is over' if facts.get('battle_over') else f'wave {wave}')
         s.kept = {self.ids[-1]: ([shot], received)} if settled and stop is None else {}
         s.still_full = full and wave == 'same'   # (a frame that is no battle screen is `unknown` and has its own question)
         if wave == 'same' and (not self._unruled(s) or s.met is plan.get('frame')):   # (work order 162: a move on an enemy that is not surely the one of this wave does not make it that one: `_other_enemy`)
@@ -1858,6 +1862,20 @@ class Bridge:
         def look():
             said = turned_runes.after_move(text, frame)
             self._log(s, f'{name} | turned runes | {said or "not decided: the board after the move could not be read"}')
+        self.later.append((s, look))
+
+    def _shapes_after(self, s, m, frame, seen, end):
+        """Work order 177: after a played move for the shapes L, T or +: ONE line in actions.log with what a live proof needs (first_live.HELD): the shapes of the first batch with their types and directions, if the board
+        FRAME is the one of the plan (None: no still board of a battle is on the picture), and the HP bars of the enemies before the move and now (SEEN). A bar that fell, or an enemy that died, says that his shield took
+        the shapes. END: what became of the wave. It waits until the answer has left, and it changes no answer."""
+        text = self._log_text(s, m['name'])
+        if not re.search(r'^\[TOS\] (?:L|SHAPE)_GROUPS_RESULT=', text, re.M):
+            return
+        before, after = rules.hp_text(m['bars']) or '?', rules.hp_text(seen) or '?'
+
+        def look():
+            said = shape_groups.after_move(text, frame)
+            self._log(s, f'{m["name"]} | shapes | {said or "the plan cannot be read again"} | enemy HP {before} -> {after} ({end})')
         self.later.append((s, look))
 
     # ---- work order 157: the end of a battle ------------------------------------------------------------------------------------------

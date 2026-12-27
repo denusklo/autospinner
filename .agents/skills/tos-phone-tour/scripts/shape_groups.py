@@ -76,7 +76,7 @@ def counted(options, text):
 
 
 def after_move(text, frame):
-    """After a move for shapes: the line for the log, from the plan log TEXT and FRAME, the picture of the board at rest. None without such a target, or when the plan cannot be read again."""
+    """After a move for shapes: the line for the log, from the plan log TEXT and FRAME, the picture of the board at rest (None: there is none). None without such a target, or when the plan cannot be read again."""
     target = re.search(r'^\[TOS\] MECH_TARGET=(?:l|shape)-groups shape=([LT+]) groups=(\d) colour=(\w+)', text or '', re.M)
     if not target:
         return None
@@ -93,6 +93,8 @@ def _landed(text, frame):
     import special_cells
     import turned_runes
     plan = plan_replay.played(text)
+    if frame is None:
+        return 'no still board of a battle is on the picture after the move'
     if plan is None:
         return 'not decided: the board of the plan cannot be read again'
     try:

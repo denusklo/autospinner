@@ -465,6 +465,7 @@ class PreTouch:
         self._capture = 'this capture'   # which capture of the gate is judged now (preflight: the reference; veto: the capture before the touch): named in the refusal of a bracket cell
         self.owner = dict(OWNER_CELLS or {})   # work order 160: the runes that the owner set in the app (owner_cells.py), judged by _owner
         self.owner_looks = None   # {cell: owner_cells.Look} of the set cells on the first capture of this gate: a later capture must show nothing new
+        self.owner_badges = False   # issue #159, N3: an eye badge was read with confidence on a set cell, on any capture of this gate: a badge board, also when the owner has set every badge rune (_position)
 
     def _rules(self):
         if self.rules is None:
@@ -636,6 +637,7 @@ class PreTouch:
         import badge_kind
         import marks
         badges = self.badger(frame)
+        self.owner_badges = self.owner_badges or bool(set(badges.accepted) & set(self.owner))
         left_out = self.replaced | set(self.owner)   # work order 160: a set cell plays as the owner says, whatever its badge reads
         if left_out & (set(badges.accepted) | set(badges.refused) | set(getattr(badges, 'unsure', None) or {})):
             drop = lambda m: {c: v for c, v in m.items() if c not in left_out}   # noqa: E731
@@ -1211,7 +1213,7 @@ class PreTouch:
             raise Refused(f'Rune state position at {where}: {reason}. No touch. ' + ASK_KIND.format(cells=where.split(' ')[0], state='position'))
         if handling != ORDINARY_HANDLING:
             raise Refused(f'Rune state position at {where}: the user answered the handling "{handling}", this check only knows "{ORDINARY_HANDLING}". No touch.')
-        badge_board = bool(self.badge_now or (self.badge_cells and self.badge_cells[0]))   # a board on which eye badges were read in any capture of this gate
+        badge_board = bool(self.badge_now or (self.badge_cells and self.badge_cells[0]) or self.owner_badges)   # a board on which eye badges were read in any capture of this gate
         for cell in sorted(cells - set(self.owner), key=lambda c: (c[1], c[0])):   # work order 160: a set cell is the word of the owner; _owner has judged what else is on it
             iced = cell in iced_seen(seen)   # an iced rune inside brackets: the reader's `+` is its ice, its colour is read from the visible top
             allowed = r'[A-Za-z]+\+' if iced else ''

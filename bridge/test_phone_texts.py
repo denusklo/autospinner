@@ -167,6 +167,12 @@ class Texts(unittest.TestCase):
         self.assertNotIn('no_damage', core.PHONE)
         self.assertFalse([code for code, text in core.PHONE.items() if 'still full' in text])
 
+    def test_the_texts_about_the_battle_before(self):
+        """Issue #152: the words of a stop that keeps its code (`hard_hit`), and a line of `warnings` with the rules of the wave in it. So they are in no table."""
+        self.assertLessEqual(len(phone_texts.HP_BEFORE), 90)
+        self.assertRegex(phone_texts.HP_BEFORE, r'^The team HP [a-zA-Z ,]+\. Look at it, then tap Auto\.$')
+        self.assertRegex(phone_texts.OLD_RULES.format('total most'), r'^The battle before is over\. [A-Za-z ]+: total most\.$')
+
     def test_the_line_about_another_enemy(self):
         """Work order 172: the words of the question of auto-wave, with the key of preview for the same enemy. It is a line for an app with the switch "no Go", so it has no code and is in no table."""
         self.assertEqual(phone_texts.OTHER_ENEMY, core.phone_text('another_enemy').replace('tap Auto again.', 'tap Go.'))

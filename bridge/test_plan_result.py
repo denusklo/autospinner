@@ -265,6 +265,17 @@ class NoGo(tb.Http):
         self.app.start(**self.OFF)
         self.assertEqual(self.said(self.next()), ([], [], None))
 
+    def test_the_line_about_a_bar_that_was_full(self):
+        """Issue #137 beside this switch: he played by hand after that move, so the bar is lower on the next picture, and the line has its own words. It needs his eye as the other one does, and it comes again until his Go:
+        a new enemy can stand there too."""
+        was = phone_texts.WAS_FULL
+        self.moved()
+        self.assertEqual(self.said(self.next(60)), ([was], [], None))
+        plan = self.next(60, nobody_looks=True)   # nobody has read that answer: one tap on Plan does not play
+        self.assertEqual((self.said(plan), self.session.plan['looks']), (([], [], [was]), True))
+        self.app.post('ticket', dict(plan=plan['plan']))   # Go
+        self.assertEqual(self.said(self.next(60)), ([], [], None))
+
     def test_the_text_of_the_screen_after_the_last_move(self):
         """The reading of the text runs beside the next plan, and its word comes one time too."""
         type(self).screen = dict(hp=(300, 1000))

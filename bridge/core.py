@@ -50,6 +50,7 @@ STABLE_S = drag.STABLE_SECONDS
 ASK_TEXT_S = 6.0           # a screen that moves for so long after a GO is also read as text: the battle can be over
 GIVE_UP_S = drag.OBSERVE_MAX_SECONDS   # after a GO: a board that never settles
 TRIES = 5                 # live frames for one plan, only after a refusal for the age of the frame (tour skill, LESSONS 19 (a))
+STORE_TRIES = 40          # a record of a rune that the owner set waits so many times (two in each request) for the lock of the answer store (issue #159, L4)
 HP_FLOOR, HIT_LIMIT = 35, 40   # percent of the team HP (LESSONS 4)
 # Work order 166 (review 164, M2: 44.5 s for a board with the green grid and hard rules; the app cuts a plan call after 41 s): the last search of a climb (spin_one.first_batch_search) has ended this many
 # seconds after the request came, in both passes together. All that is no search took 4.7 s at most on the PC of the owner (his 114 recorded plan calls 4.0 s, 12 calls of review 166 4.7 s), so the whole call stays under 35 s.
@@ -179,6 +180,7 @@ class Session:
         self.last = None           # the last judged frame of this wave (auto-wave compares the next planning frame with it)
         self.text = self.text_of = None   # the text reading of the last judged frame, while it runs beside the next plan
         self.last_hp = None        # team HP on that frame
+        self.hp_before = False     # issue #152, L2: `last_hp` is from the battle before this one
         self.icon_now = None       # the enemy icon on the last planning frame
         self.played = None         # (board, route) of the last move that was sent
         self.rules_sign = None     # work order 154: the first sign since the user last said the rules of this wave that the enemy may be another one (a text), or None: `_rules_open`
@@ -317,17 +319,27 @@ class Bridge:
         if why:
             return self._log(s, f'{p["name"]} | app record | none: {why}')
 
+        tries = [None] * STORE_TRIES
+
         def write():
-            for cell, letter, why in board_pane.write(self.records, s.folder.name, frame_id, p['frame'], new):
+            try:
+                taken = board_pane.write(self.records, s.folder.name, frame_id, p['frame'], new)
+            except FileExistsError:   # issue #159, L4: the PC saves its answers just now. Nothing is stored yet, and the record waits for the end of the next answer
+                if not tries:
+                    raise
+                tries.pop()
+                self.later.append((s, write))
+                return
+            for cell, letter, why in taken:
                 self._log(s, f'{p["name"]} | app record | {board_pane.text_of(cell)} {letter} | ' + (f'the store did not take it: {why}' if why else 'stored: it waits for the confirm on the PC'))
             for review, serial in list(self.seam.answers.known):   # the store has changed: its answers are read again now, while the move runs on the phone, and not inside the next plan (1 to 5 s)
                 self.seam.answers.KnownStates(review, serial=serial)
         self.later.append((s, write))
 
     def _do_later(self):
-        """What waited for the end of an answer. A fault is a line in the log: a record never stops a move, a call or the service."""
-        while self.later:
-            s, work = self.later.pop(0)
+        """What waited for the end of an answer. A fault is a line in the log: a record never stops a move, a call or the service. A work that puts itself back into the list waits for the next time."""
+        works, self.later = self.later, []
+        for s, work in works:
             try:
                 work()
             except Exception as error:
@@ -584,6 +596,8 @@ class Bridge:
             flags = stays
         elif s.move:   # a move that nobody judged can have used `1 turn` up: nobody knows it
             self._turn_used(s, None)
+        ended = self._over_now(s)
+        s.hp_before = s.hp_before or ended
         s.mode, s.flags, s.defender, s.icon = mode, flags, name, icon or None
         s.read = bool(read) or (s.read and step == 'same')   # a step `next` without a read: the next enemy was not read
         s.wave += step == 'next'
@@ -591,6 +605,8 @@ class Bridge:
             self._exit_line(s, 3, 'no judged frame after the move: the user made a wave step')
         s.stop = s.need_step = s.plan = s.move = s.last = s.played = s.text = s.after = None
         s.looks, s.said, s.cut = 0, [], None
+        if ended and step == 'same' and flags and 'flags' not in body and not self._rules_open(s):   # issue #152, L9: the read of the next defender. (Open rules have their own line, with their names)
+            s.said = [phone_texts.OLD_RULES.format(options.line(flags, **s.twos.asks))]
         if step == 'next' or read:   # the user said that a new enemy stands there, or read it: the line about a bar that is still full is answered
             s.still_full, s.told = False, None
         if read:   # as with spin.sh, the next move has its own capture after the read; auto-wave compares it with the frame that was read
@@ -895,8 +911,9 @@ class Bridge:
                 # behind it (the same bar place, a small picture) reads so too, and this path is then a path for the NEW enemy. One more line, the LAST one (the first line can belong to
                 # another sentence that a client reads by its place), one time: with the first plan after that move, in preview. It changes nothing that is played or asked.
                 full, s.still_full = s.still_full, False
-                if full and s.mode == 'preview':
-                    answer['warnings'].append(phone_texts.STILL_FULL)
+                full = [phone_texts.WAS_FULL if self._lower(s, frame) else phone_texts.STILL_FULL] if full else []
+                if s.mode == 'preview':
+                    answer['warnings'] += full
                 # Work order 154: the FIRST line, when the rules of the wave are to check (after `_join_text`: it can be the sign). The app of work order 153 reads this sentence by its place:
                 # it drops `warnings[0]` exactly when `rules_now.open` is true. So nothing stands in front of it, and the line of order 138 round 3 above stays the last one.
                 # Work order 171: then what became of 2消 for one turn: in front of the long sentence of the first live kind, which is cut at the end of the bar.
@@ -904,7 +921,7 @@ class Bridge:
                 answer['warnings'] = self._rules_warning(s) + ([phone_texts.TURN[turn_word]] if turn_word else []) + answer['warnings']
                 if s.mode == 'preview':   # work order 172, the switch "no Go" of the app: which of these lines only inform, and what an earlier plan said that nobody has read
                     answer['infos'] = plan_result.infos(answer['warnings'], runes)
-                    unread = self._unread(s, answer['plan'], frame, warnings + text + [phone_texts.STILL_FULL] * full)
+                    unread = self._unread(s, answer['plan'], frame, warnings + text + full)
                     answer.update({'unread': unread} if unread else {})
                     s.plan['looks'] = bool(unread or s.plan['first_live'] or self._rules_open(s) or [line for line in answer['warnings'] if line not in answer['infos']])   # it needs the eye of the user (`confirm`)
             except Refusal:
@@ -913,15 +930,18 @@ class Bridge:
             answer['enemy_icon'] = s.icon_now
         return answer
 
+    def _lower(self, s, frame):
+        """True when each enemy HP bar on FRAME, a planning picture, is surely below full."""
+        bars = [enemy.active(lower, upper) for _, _, lower, upper in rules.stack(rules.bars(frame, self._arena(s, frame)))]
+        return bool(bars) and all(bar != '?' and bar < enemy.FRESH_PCT for bar in bars)
+
     def _unread(self, s, plan, frame, lines):
         """Work order 172, for the switch "no Go" of the app. LINES, what the preview plan PLAN says about the last move, come one time, with the first plan after it. The app can lose that answer, and the user can cut
         it with Stop: then nobody has read them, and with the switch his next tap on Plan would play. So the later plans have them in `unread` (never in `warnings`: for each other app nothing changes), until the app
         asks for a ticket of a plan that had them: that is his Go. Another path for the same board (`exclude`) is no answer: the lines are about the enemy and the screen, not about the path. The next GO, the step
-        `next`, a read and a new session end them too, and the line about the full HP bar ends when each bar on FRAME, the planning picture, is surely lower."""
+        `next`, a read and a new session end them too, and the line STILL_FULL ends when each bar on FRAME, the planning picture, is surely lower (WAS_FULL says that itself: it waits for his Go)."""
         old = s.told[1] if s.told else []
-        bars = [enemy.active(lower, upper) for _, _, lower, upper in rules.stack(rules.bars(frame, self._arena(s, frame)))]
-        lower = bool(bars) and all(bar != '?' and bar < enemy.FRESH_PCT for bar in bars)
-        answered = {phone_texts.STILL_FULL: lower, phone_texts.OTHER_ENEMY: s.other is None, phone_texts.NO_BAR: rules.known(rules.bars(frame, self._arena(s, frame)))}   # by the picture; the second one also by a wave step or a set of rules
+        answered = {phone_texts.STILL_FULL: self._lower(s, frame), phone_texts.OTHER_ENEMY: s.other is None, phone_texts.NO_BAR: rules.known(rules.bars(frame, self._arena(s, frame)))}   # by the picture; the second one also by a wave step or a set of rules
         old = [line for line in old if line not in lines and not answered.get(line)]
         old, s.news = [line for line in old if line not in s.news] + s.news, []   # and what this picture says to such an app alone
         s.told = plan, old + lines
@@ -1847,12 +1867,16 @@ class Bridge:
         over = self._over(data) or self._gone(m['after'], state, data) or (state != 'battle' and not rules.bars(m['after']) and (m['gone'] or bool(m.get('banner')) and self._over(m['banner'].result())))
         hp, old = data.get('hp') if state == 'battle' else None, s.last_hp
         good = bool(hp) and 0 <= hp[0] <= hp[1] and hp[1] > 0
+        hit = (f'the team HP is more than {HIT_LIMIT} percent lower than at the end of the battle before: a hard hit, or another team' if s.hp_before else
+               f'the last hit took more than {HIT_LIMIT} percent of the team HP')
         stop = next((Why(code, text) for wrong, code, text in (
             (over, 'battle_over', 'the battle is over'), (state != 'battle', 'no_battle_screen', f'the screen is no battle screen ({state})'),
             (data.get('transition'), 'wave_banner', 'the banner of a wave is on the screen'), (not good, 'team_hp_unread', 'the team HP cannot be read'),
             (good and 100 * hp[0] < s.floor * hp[1], 'team_hp_low', f'the team HP is below {s.floor} percent'),
-            (good and old and 100 * (old[0] - hp[0]) > HIT_LIMIT * hp[1], 'hard_hit', f'the last hit took more than {HIT_LIMIT} percent of the team HP')) if wrong), None)
-        s.last_hp = hp if good else old
+            (good and old and 100 * (old[0] - hp[0]) > HIT_LIMIT * hp[1], 'hard_hit', hit)) if wrong), None)
+        if s.hp_before and stop is not None and stop.code == 'hard_hit':   # issue #152, L2: the stop stays, and its words say what is known
+            stop.phone = stop.words = phone_texts.HP_BEFORE
+        s.last_hp, s.hp_before = (hp, False) if good else (old, s.hp_before)
         self._log(s, f'{m["name"]} | ' + status.line(data, state=state, changed='yes' if m['changed'] else 'no', enemy_hp=enemy.hp_text(m['after']) if state == 'battle' else None, wave_info=signal))
         for text in lines:
             self._log(s, 'bridge | ' + text)

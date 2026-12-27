@@ -54,6 +54,13 @@ def fields():
     full = [row('贵族伊莉莎白',380,50),row('生命力',130,950),row('SLv.1',950,1200)]
     assert screen.parse(full, [], [])['card_name'] == full[0][0]
     assert screen.parse(full[:1], [], [])['card_name'] is None
+    # Issue #152: the leader skill tab of the page of a card has no badge SLv. Its keys at the bottom say what it is (the labels as OCR reads them on recorded pages; the third one is often missed).
+    keys = [row('主動技',166,2234),row('隧長技',414,2235),row('隧伍技',662,2235)]
+    for shown in (keys, keys[:2]):
+        assert screen.parse(full[:2]+shown, [], [])['card_name'] == full[0][0]
+    for other in ([row('隊長技能',414,2234),row('隊伍技能',662,2234)], [row(t,x,1500) for t, _, x, _ in keys], keys[:1]):   # the words of a team page, the same words at another place, one key alone
+        assert screen.parse(full[:2]+other, [], [])['card_name'] is None
+    assert screen.parse(full[:1]+keys, [], [])['card_name'] is None   # without the HP of the card
     assert screen.parse([row('分解',900,2060)], [], [])['selection_count'] is None
     assert screen.parse([row('分解 (2)',900,2060),row('分解已定的1張封印卡？',520,1150)], [], [])['selection_count'] is None
     print('PASS: numeric fields, conflicts, warning text, unknown values and button readings.')

@@ -652,6 +652,34 @@ class Gate(unittest.TestCase):
         self.assertEqual(turn.info_marks(board)[0], {(3, 1): 'Heart'})   # the planning side: the bracket stays (its neighbours leave out the glow), its colour is not read
         self.assertEqual([part for n, part in enumerate(turn.info_marks(board, owner={(3, 1): ('d', False)})) if n != 1], [{}, {(3, 1): 'position'}])
 
+    def test_the_badge_of_a_set_rune_still_makes_a_badge_board(self):
+        """Issue #159, N3: on a board with eye badges a rune inside yellow brackets is judged by its symbol, and the `+` of the reader there is the glow of the bracket (work order 107). When the owner had set EVERY
+        badge rune, the gate forgot the badges and refused the bracket rune as another mark. Now it is judged as on the same board without a set rune, and a set rune on a board without badges changes nothing."""
+        import badge_kind
+        board, water = (put(frame(), (5, 4), cv2.imread(str(ROOT / f'phone/tools/fixtures/position-107/w1-{name}-bright.png'))) for name in ('dark', 'water'))
+        glass = board.copy()   # another mark: the right half of a recorded glass shield over the rune, the left half of the bracket stays
+        glass[980:1070, 495:540] = cv2.resize(cv2.imread(str(sorted((ROOT / 'phone/tools/fixtures/state-kinds').glob('blessed-*.png'))[0])), (90, 90), interpolation=cv2.INTER_AREA)[:, 45:]
+        plus, badges = [(5, 4, 'Dark+')], badge_kind.NONE._replace(accepted={(3, 1): 'h', (1, 2): 'w'})
+        every, plan = {(3, 1): ('h', True), (1, 2): ('w', True)}, {(3, 1): 'Heart', (1, 2): 'Water', (5, 4): 'Dark'}
+        for cells in ({}, every):   # the same board without a set rune, and with every badge rune set
+            with self.subTest(cells):
+                pre = self.gate(cells, before=board, flagged=plus, badger=lambda f: badges, plays=plan)
+                self.assertTrue([note for note in pre.notes if note.startswith('position bracket cell 5,4: Dark read with confidence')], pre.notes)
+                with self.assertRaisesRegex(special_cells.Refused, 'The plan has w at .5, 4. but the rune inside the position brackets is Dark'):
+                    self.gate(cells, before=board, flagged=plus, badger=lambda f: badges, plays={**plan, (5, 4): 'Water'})
+                with self.assertRaisesRegex(special_cells.Refused, 'The plan has d at .5, 4. but the rune inside the position brackets is Water'):   # another rune in the bracket
+                    self.gate(cells, before=water, flagged=[(5, 4, 'Water+')], badger=lambda f: badges, plays=plan)
+                with self.assertRaisesRegex(special_cells.Refused, '5,4'):   # another mark on it
+                    self.gate(cells, before=glass, flagged=plus, badger=lambda f: badges, plays=plan)
+        for accepted in ({}, {(4, 3): 'w'}):   # a set rune, and no badge: `another mark`, as before. A badge that nobody set: a badge board, as before
+            with self.subTest(accepted):
+                look = lambda: self.gate({(3, 1): ('h', True)}, before=board, flagged=plus, badger=lambda f: badge_kind.NONE._replace(accepted=accepted), plays={**plan, (4, 3): 'Water'})   # noqa: B023, E731
+                if accepted:
+                    look()
+                else:
+                    with self.assertRaisesRegex(special_cells.Refused, 'carries another mark .the reader flags it as Dark'):
+                        look()
+
     def test_the_red_sparks_of_the_end_mark_are_no_fire(self):
         import marks
         f = frame()

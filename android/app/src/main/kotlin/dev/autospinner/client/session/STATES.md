@@ -373,7 +373,7 @@ The interface is `PROTOCOL-NOTES-BOARD.md` (frozen; order 161 builds the service
 
 - The window takes no touch and no focus (`FLAG_NOT_TOUCHABLE`, `FLAG_NOT_FOCUSABLE`): each finger goes through it to the game. So it has no shield and no half second, and `Fingers` hears nothing of it.
 - It is on no picture. From `Panes.picture` on it draws nothing, and `Overlay.hide` waits until the display has that empty frame, in the same wait as for the bar. It is back with `unhide`. Nobody waits for that, so it takes no time from the 3.0 s. It has its own magenta square (`Lamp.RESULT`): a picture that shows it is thrown away, and the PC refuses it too (`overlay_on_frame`).
-- Its place, rows 16 to 163, is the ornament that the game draws at the top of each battle screen (rows 0 to 199). The first things of the game below it are the chest and the coins, from row 202.
+- Its place, rows 16 to 163, is the ornament that the game draws at the top of each battle screen (rows 0 to 199). The first things of the game below it are the chest and the coins, from row 202. A stage of a player ("關卡編號") also has a QR sign and its number in the ornament (rows 128 to 178): a line of two rows covers the sign and a part of the number.
 
 | Phase | The line |
 |---|---|

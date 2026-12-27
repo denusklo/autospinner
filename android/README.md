@@ -293,7 +293,7 @@ The settings are in the private storage of the app, and no backup takes them. Th
 - **It comes with the path, stays while the finger moves and after it,** until the next plan, a step of the wave, Stop, Fold, the end of the battle or Close overlay. In Auto it comes with the check of each plan. A path that leaves without a move takes its line with it.
 - The PC counts these groups again with code that is not its search. **Runes that fall from above are not in it:** nobody knows them before the move. Under the green grid only the first batch clears, so 之後 has a dash.
 - It has no line with a PC service from before this order, or when the two counts of the PC differ (the log of the PC says why). The path is then as good as always.
-- It stands in the ornament at the top of the battle screen (rows 16 to 163), above the chest and the coins, and it takes no touch: a tap there goes to the game. Outside of a battle it would cover the header of the game, so **fold the bar before you leave the board**: the fold takes the line away.
+- It stands in the ornament at the top of the battle screen (rows 16 to 163), above the chest and the coins, and it takes no touch: a tap there goes to the game. A stage of a player ("關卡編號") has a QR sign and its number in this ornament (rows 128 to 178): a line of two rows covers the sign and a part of the number. Outside of a battle it would cover the header of the game, so **fold the bar before you leave the board**: the fold takes the line away.
 - It blinks at each picture, as the bar does: no picture for the PC has it.
 
 ### The fold

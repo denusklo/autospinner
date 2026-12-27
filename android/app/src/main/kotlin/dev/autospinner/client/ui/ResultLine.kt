@@ -6,9 +6,10 @@ import dev.autospinner.client.net.Clears
 /**
  * Where the line of what a path clears stands, in pixels of the screen (work order 172, issue #165; the owner: "top of the screen").
  *
- * On each battle screen the game draws a black ornament from row 0 to row 199 and nothing else there: no key, no number, no enemy. In 3,183 recorded pictures these rows are the same to the last pixel in 3,112 of
- * them (two ornaments and a dimmed one), and no key of the game is in one of the others in a battle. The chest and the coins begin at row 202, the key of the settings at row 202 and "離開預覽" at row 200, so the
- * window ends 36 rows above them. 60 columns at each side stay free: the glass of the phone has round corners.
+ * On each battle screen the game draws a black ornament from row 0 to row 199, without a key and without an enemy. In 3,183 recorded pictures these rows are the same to the last pixel in 3,112 of them (two ornaments
+ * and a dimmed one), and no key of the game is in one of the others in a battle. ONE kind of battle has more there: a stage of a player ("關卡編號") has a QR sign (columns 670 to 722) and its number (columns 740 to
+ * 1055) at rows 128 to 178, and a line of two rows covers the sign and a part of the number (4 of these pictures; review 172, A-L2). A finger still reaches them. The chest and the coins begin at row 202, the key of
+ * the settings at row 202 and "離開預覽" at row 200, so the window ends 36 rows above them. 60 columns at each side stay free: the glass of the phone has round corners.
  */
 object ResultPlace {
     const val LEFT = 60

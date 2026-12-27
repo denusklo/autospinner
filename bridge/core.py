@@ -884,7 +884,7 @@ class Bridge:
             self._met_another(s, shots[0].frame)
             self._other_enemy(s, shots[0].frame)
         if fault and self._may_look(s, body, shots):
-            return self._look_for_grid(s, *fault, warnings)
+            return self._look_again(s, *fault, warnings)
         warnings, s.said = s.said + warnings, []
         s.looks, frame = 0, shots[0].frame
         s.kept = {name: (shots, received) for name in s.kept}
@@ -918,6 +918,8 @@ class Bridge:
                 self._log(s, f'{name} | guarded spin {" ".join(options)} | {name}.log')
                 answer = self._run_plan(s, name, options, second, f'full after {s.speed}', merged, flags, shots, received, icon, until)
         except Refusal as refusal:
+            if refusal.code == 'unknown_rune' and not cells and self._may_look(s, body, shots) and self._beside_lock(frame, refusal.cells):
+                return self._look_again(s, 'lock_sparkle', refusal.text, warnings)
             if refusal.code == 'owner_cell_mark' and not (board_pane.box_helps(refusal.text) and any(cells.get(cell, ('', False))[1] for cell in refusal.cells)):   # work order 161: `Tap Don't touch` is not true for a cell that has it already, nor for a mark that this box does not open
                 refusal.why = Why('owner_cell_closed', refusal.text)
             elif refusal.code == 'grid_with_mark' and cells:   # with set cells this stop is always about them (spin_one.take_grid, before any reader): the text of the tool speaks of a mark
@@ -1048,13 +1050,20 @@ class Bridge:
         """Once for each plan, and never where the app of today cannot answer `need`: a second one for the same plan (a hidden HP bar, the GO and END marks), and another plan for the same picture."""
         return len(shots) == 1 and not s.looks and body.get('exclude') is None and turn.marks.find_go(shots[0].frame) is None
 
-    def _look_for_grid(self, s, code, why, warnings):
-        """The answer `need`: more pictures of the same screen in one request, as for a hidden HP bar. When none is better, the tools judge the first one as before this order (an ordinary board, with the
-        line GRID_UNSEEN_LINE, or a refusal). WARNINGS: what this picture said about the last move; it goes with the plan."""
+    def _look_again(self, s, code, why, warnings):
+        """The answer `need`: more pictures of the same screen in one request, as for a hidden HP bar. When none is better, the tools judge the first one as before work order 166 (under the grid: an ordinary board, with
+        the line GRID_UNSEEN_LINE, or a refusal). WARNINGS: what this picture said about the last move; it goes with the plan."""
         s.looks, s.said = s.looks + 1, s.said + warnings
         self._log(s, f'bridge | plan looks again: {code}: {why}')
         wait, most, phone = wave_look.AGAIN[code]
         return dict(need=dict(frames=most, gap_ms=wait, code=code, phone=phone, why=why), auto=self._auto(s))
+
+    @staticmethod
+    def _beside_lock(frame, cells):
+        """Issue #185: each of CELLS, the runes of FRAME that nobody knows, touches a locked rune (marks.find_locked: at least three of them). The light round a locked rune sparkles, and a spark can lie over the rune beside
+        it (1 of 13 recorded pictures of one still board). The next picture is planned as it stands: a mark that stays is refused as before. Auto-wave holds each path of such a board (first_live.py, `lock_glow`)."""
+        locked = turn.marks.find_locked(frame) if cells else {}
+        return bool(locked) and all(any((x, y) != (a, b) and abs(x - a) <= 1 and abs(y - b) <= 1 for a, b in locked) for x, y in cells)
 
     def _grid_go(self, s, p, frame, refusal):
         """A REFUSAL of the live picture of a plan that was made under the grid: it asks for ONE more live picture of the same plan before the plan is closed, when the user said that the grid is there and

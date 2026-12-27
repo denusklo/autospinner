@@ -97,11 +97,11 @@ class Service(unittest.TestCase):
 
     def test_every_wish_for_another_capture(self):
         """The codes that wave_look.again can return, the one of a board that moves, the one of a live frame that was too old when its checks ended, and the one of a green grid that the picture does
-        not show, or under which a plain rune is flagged (work order 166: core.Bridge._look_for_grid and _grid_go)."""
+        not show, or under which a plain rune is flagged (work order 166: core.Bridge._look_again and _grid_go), and the one of a spark beside a locked rune (issue #185)."""
         source = ast.parse(Path(wave_look.__file__).read_text(encoding='utf-8'))
         again, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == 'again']
         codes = {node.value.value for node in ast.walk(again) if isinstance(node, ast.Return) and isinstance(node.value, ast.Constant)} - {None}
-        self.assertEqual(codes | {'board_moves', 'too_old', 'grid_hidden', 'grid_doubt'}, set(wave_look.AGAIN))
+        self.assertEqual(codes | {'board_moves', 'too_old', 'grid_hidden', 'grid_doubt', 'lock_sparkle'}, set(wave_look.AGAIN))
 
 
 class Tools(unittest.TestCase):

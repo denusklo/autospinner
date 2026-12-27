@@ -7,6 +7,7 @@ The boards are the fixtures of the tools (fixtures/wo127 and fixtures/marks: 450
   Recorded  the three whole recorded boards (lock glow, sticky, GO/END on glass) plan, the two kinds of HELD with their mark: 3 tests, they skip without the local cell model (TOS_CELLS_DATA)
   Texts     what reaches the app never tells the user to run an option that the app cannot set (`--sticky`, `--shocked-series`)
   Kinds     first_live.kinds on made-up plans (the series path cannot come over HTTP), and the list itself
+  Sparks    issue #185: a spark of a locked rune over the rune beside it: one more picture for this plan, and a mark that stays is refused
   Proofs    work order 174: no entry leaves HELD without a row in PROVEN, and the live moves of each row (golden/live-proofs.json) played again with a replay that has no code of the tools
 """
 import itertools
@@ -247,6 +248,48 @@ class Recorded(tb.Http):
 
     def test_the_recorded_glass_board(self):
         self.kind('glass_under_go_end')
+
+
+class Sparks(tb.Http):
+    """Issue #185: the light of a locked rune sparkles, and now and then a spark lies over the rune beside it (1 of 13 recorded pictures of one still board, 2026-12-27). The tools do not know such a rune.
+    golden/spark-beside-lock.png is that rune, a Heart of 90x90 pixels. The Heart 3,4 of the board stands beside the locked rune 4,4, and no locked rune touches 5,0."""
+    def picture(self, *cells, of='lock_glow'):
+        out = board(of) if of else tb.PLAIN.copy()
+        for x, y in cells:
+            out[90 * y:90 * y + 90, 90 * x:90 * x + 90] = cv2.imread(str(HERE / 'golden' / 'spark-beside-lock.png'))
+        return tb.frame(out)
+
+    def refused(self, answer, *cells):
+        self.assertEqual((answer['refused']['code'], answer['refused']['cells'], answer['refused']['phone']), ('unknown_rune', list(cells), core.PHONE['unknown_rune']), answer)
+
+    def test_one_more_picture(self):
+        for mode in ('preview', 'auto-wave'):
+            with self.subTest(mode):
+                self.app.start(mode=mode, **({} if mode == 'preview' else dict(enemy_read=False)))
+                answer = self.app.plan(self.picture((3, 4)))
+                self.assertEqual(answer.get('need'), dict(frames=2, gap_ms=400, code='lock_sparkle', phone=tb.wave_look.AGAIN['lock_sparkle'][2], why='unknown_or_special_cell:3,4'), answer)
+                self.assertEqual(answer['auto'], None if mode == 'preview' else dict(may_continue=True, reason=None))
+                plan = self.app.plan(self.picture(), self.picture())
+                self.assertEqual((plan.get('first_live_kind'), len(plan.get('path', ())) > 1), ('lock_glow', True), plan)   # auto-wave holds it, and preview shows it: his Go
+                self.assertEqual((plan['auto'] or {}).get('code'), None if mode == 'preview' else 'first_live_kind')
+                self.assertIn('plan looks again: lock_sparkle: unknown_or_special_cell:3,4', (self.session.folder / 'actions.log').read_text(encoding='utf-8'))
+
+    def test_a_mark_that_stays(self):
+        """It asks one time for each plan. The next tap on Plan is another plan."""
+        self.app.start()
+        for _ in range(2):
+            self.assertEqual(self.app.plan(self.picture((3, 4)))['need']['code'], 'lock_sparkle')
+            self.refused(self.app.plan(self.picture((3, 4)), self.picture((3, 4))), '3,4')
+
+    def test_every_other_unknown_rune_is_refused_at_once(self):
+        """No locked rune beside it, no locked rune on the board, a rune that the owner set (his word is about ONE picture), and another path for the same picture."""
+        self.app.start()
+        self.refused(self.app.plan(self.picture((5, 0))), '5,0')
+        self.refused(self.app.plan(self.picture((3, 4), of=None)), '3,4')
+        first = self.app.plan(self.picture((3, 4)))
+        self.assertEqual(first['need']['code'], 'lock_sparkle')
+        self.refused(self.app.plan(frame=first['frame_ids'][0], cells=[dict(cell='2,1', base='f', touch=True)]), '3,4')
+        self.assertEqual(self.bridge._beside_lock(tb.drag.raw_frame(self.picture()), []), False)   # a refusal that names no cell
 
 
 class Texts(tb.Http):

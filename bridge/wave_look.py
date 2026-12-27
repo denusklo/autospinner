@@ -48,7 +48,7 @@ import wave_change
 # 0.4 s (gods-night videos, 10 pictures a second: REPORT, work order 130), so 0.4 s later is another picture. `board_moves` has no number of tries: 30 s after the move the service decides. `too_old` is about
 # the time (core.py, confirm): the live frame was more than 3.0 s old when its checks ended; the number of its tries is the one of the live frames of a plan (core.TRIES). `grid_hidden` (work order 166) is about
 # the board: the user said that the green grid is there, and the picture does not show it. `grid_doubt`: under the grid the cell reader flags a rune that is a saved plain one; the grid pulses, so another
-# moment reads it right. Two captures: the app takes no smaller number.
+# moment reads it right. `lock_sparkle` (issue #185): the light of a locked rune sparkles, and a spark lay over the rune beside it. Two captures: the app takes no smaller number.
 WAIT_MS, LOOKS = 400, 3
 OTHER_SHARE = 0.5   # `another_enemy`: from this share of the enemy picture on it is another enemy, whatever his HP bar says. The largest share inside one wave that the counts do not explain: 0.378 (7,098 recorded pairs)
 AGAIN = {
@@ -58,6 +58,7 @@ AGAIN = {
     'too_old': (WAIT_MS, None, 'The checks of this picture took too long. Looking again.'),
     'grid_hidden': (WAIT_MS, 2, 'The picture does not show the green grid. Looking again.'),
     'grid_doubt': (WAIT_MS, 2, 'A rune is not clear under the green grid. Looking again.'),
+    'lock_sparkle': (WAIT_MS, 2, 'A rune beside a locked one is not clear. Looking again.'),
 }
 
 

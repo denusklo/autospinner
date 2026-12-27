@@ -101,6 +101,60 @@ class PanelHandTest {
     }
 
     @Test
+    fun `what the panel draws - the title of each row, its parts, and at the place of each key its own label in the colour of its state`() {
+        // Review 178, L5. What must be there comes from the list of the service and from the marks, not from the panel. [PanelDrawing.faces] is what `RulesView` shows, one view for each
+        class Seen(val text: String, val on: Boolean?, val alive: Boolean) // [on] null: the keys for less and more have no mark
+        for (lines in listOf(13, 14, 15, 21, 40)) for (flags in listOf(emptyMap(), mapOf("--keep" to "f,g", "--convert" to "start:8,turn"), mapOf((if (lines < 15) "--l-groups" else LongList.SHAPES) to if (lines < 15) "2" else "T,2,w"))) {
+            val options = list(LongList.of(lines))
+            val draft = Draft.of(options, flags)
+            val panel = panel(options, flags)
+            val faces = PanelDrawing.faces(panel)
+            var y = 0
+            var drawn = 0
+            for (entry in options.wave) {
+                y += 2
+                val rows = if (entry.count != null) listOf(entry.choices) else entry.lines
+                for ((n, choices) in rows.withIndex()) {
+                    val name = "$lines lines, $flags, ${entry.title}, line $n"
+                    val here = faces.filter { it.at.top >= y && it.at.bottom <= y + 81 }
+                    val (words, keys) = here.partition { it.ground == null }
+                    val part = choices.firstOrNull()?.part
+                    assertEquals("$name: the title in the first line, then the part", listOfNotNull(entry.title.takeIf { n == 0 }, part), words.map { it.text })
+                    assertTrue("$name: beside the keys, one below the other", words.all { it.at.left == 44 && it.at.right == 274 && it.ink == -1 } && words.first().at.top == y && words.last().at.bottom == y + 81 && words.zipWithNext().all { (a, b) -> a.at.bottom == b.at.top })
+                    val seen = choices.map { Seen(it.label, draft.marked(entry.id, it.value), draft.takes(entry.id, it.value)) }
+                    val number = entry.count?.let { count -> draft.numbers.getValue(entry.id).let { now ->
+                        listOf(Seen("\u2212", null, draft.count(entry.id, now - 1) != null), Seen("$now", draft.marked(entry.id, count.value(now)), draft.takes(entry.id, count.value(now))), Seen("+", null, draft.count(entry.id, now + 1) != null))
+                    } }.orEmpty()
+                    val looks = (number + seen).map { listOf(it.text) + if (it.on == true) listOf(0xFF000000.toInt(), 0xFFFFD54F.toInt(), true) else if (it.alive) listOf(-1, 0xFF1565C0.toInt(), false) else listOf(0xFF888888.toInt(), 0xFF2A2F36.toInt(), false) }
+                    assertEquals("$name: label, letters, box, bold", looks, keys.sortedBy { it.at.left }.map { listOf(it.text, it.ink, it.ground, it.bold) })
+                    assertTrue("$name: the whole height of the line", keys.all { it.at.top == y && it.at.bottom == y + 81 && it.lines == 2 })
+                    drawn += here.size
+                    y += 81
+                }
+            }
+            assertEquals("nothing else is drawn", faces.size, drawn)
+            // the key that is drawn at a place is the key of a tap there, wherever the list stands
+            val f = finger(panel)
+            var taps = 0
+            for (round in 0..4) {
+                for (y in 90..1160 step 27) for (x in 280..1070 step 33) {
+                    val key = f.tap(x, y)
+                    val at = faces.singleOrNull { it.ground != null && it.at.has(x.toFloat(), (y - 80 + f.hand.offset).toFloat()) }
+                    if (key != PanelHand.NONE) assertEquals("$lines lines, $x,$y", at!!.text, panel.keys[key].label).also { taps++ }
+                }
+                f.drag(500, 1100, -600)
+                f.ms += 1_000
+            }
+            assertTrue("$taps", taps > 4_000)
+        }
+        // a mark changes the look of its keys and moves nothing
+        val options = list(LongList.of(21))
+        val (before, after) = listOf(emptyMap(), mapOf("--move-time-ms" to "2500")).map { PanelDrawing.faces(panel(options, it)) }
+        assertEquals(before.map { it.at }, after.map { it.at })
+        assertEquals("one key looks different, and the shapes stay alive beside it", listOf("2.5 s"), after.filterIndexed { i, face -> face != before[i] }.map { it.text })
+    }
+
+    @Test
     fun `the signs - there exactly while something is hidden on that side, with the number of lines, and never on the square of the lamp or on the rows`() {
         val f = finger(long(21))
         val hand = f.hand

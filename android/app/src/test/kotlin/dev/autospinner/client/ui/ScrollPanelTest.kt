@@ -453,8 +453,12 @@ class ScrollPanelTest {
             "signs.show(PanelSigns.shapes(hand.top, hand.above, hand.below))",
             "if (hand.runs) postOnAnimation(step)",
             // where the parts are: the numbers of `PanelPlace` and `PanelLines`, and no other ones
-            "keys = lines.keys.map { a ->",
-            "at(a.left - PanelPlace.LEFT, a.top, a.right - a.left, a.bottom - a.top)",
+            // what it draws: one view for each face, with the text and the colours of THAT face, also when the list of before had another text there (review 178, L5)
+            "draw(PanelDrawing.faces(panel))",
+            "        if (now.map { it.at } != faces.map { it.at }) {\n            faces = emptyList()\n            list.removeAllViews()\n            for (face in now) list.addView(TextView(context), at(face.at.left - PanelPlace.LEFT, face.at.top, face.at.right - face.at.left, face.at.bottom - face.at.top))",
+            "        for ((i, face) in now.withIndex()) if (face != faces.getOrNull(i)) dress(list.getChildAt(i) as TextView, face)\n        faces = now\n",
+            "view.text = face.text\n        view.setTextColor(face.ink)\n        view.setTypeface(null, if (face.bold) Typeface.BOLD else Typeface.NORMAL)",
+            "InsetDrawable(ColorDrawable(face.ground), PanelPlace.SIDE, PanelPlace.GAP, PanelPlace.SIDE, PanelPlace.GAP)",
             "place(window, PanelPlace.LEFT, hand.top, PanelPlace.BOTTOM - hand.top)",
             "addView(head, at(PanelPlace.LEFT, 0, PanelPlace.HEAD_WIDTH, PanelPlace.HEAD))",
             // the head measures as it draws (review 178, L2): else the last of three lines with Chinese signs loses its foot

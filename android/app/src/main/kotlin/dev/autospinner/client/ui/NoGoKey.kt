@@ -24,7 +24,7 @@ class NoGoKey(context: Context) : TextView(context) {
         text = label(on)
         setTextColor(if (on) Color.BLACK else Color.WHITE)
         setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
-        setBackgroundColor(if (on) 0xFFFFD54F.toInt() else 0xFF1565C0.toInt())
+        setBackgroundColor(if (on) PanelDrawing.MARK else PanelDrawing.KEY)
     }
 
     companion object {

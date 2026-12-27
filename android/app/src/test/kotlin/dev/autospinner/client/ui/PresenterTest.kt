@@ -604,7 +604,7 @@ class PresenterTest {
                 val front = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + (if (noGo) "no Go | " else "") + "W12 \u00B7 ${if (open) "strategy? " else ""}$line | "
                 assertTrue(status, status.startsWith(front) && status.endsWith(" | 12.3 s") && letters(status) <= Presenter.STATUS_MOST)
                 assertTrue("${lines(status)} lines: $status", lines(status) <= 2)
-                val said = if (text in status || !noGo) text else text.replace("look at the path before Go", "look before Go") // work order 172: a third word in front, and the caution is shorter
+                val said = if (text in status || !noGo) text else text.replace(" at the path", "") // work order 172: a third word in front, and the caution is shorter
                 assertTrue("the caution: $status", "$front${said.substringBefore(" 10 combos")}" in status)
                 if (!noTouch) assertTrue("the combos: $status", said in status)
             }

@@ -46,7 +46,7 @@ The owner of the second machine can play through it (work orders 151 and 156, is
     the last list counts (review 151, N2), when it is not older than 10 s: the numbers of an old list can belong to other processes. A `ps` that hangs is ended after 5 s.
   - ONE test run at a time on that machine: the agent also takes the lock of remote-android.js (`~/.autospinner-android/lock`, the process ID as text), and that program takes the
     same file with the same function (takeMachineLock below goes there with it). The bound of 2,000 is one number for the whole machine: a tier (878 at most) beside an Android run
-    (1,327) would end both. A call waits for the lock (--wait) and says who has it. A lock is taken over when its process has ended, when the process with its number started a minute
+    (1,775 until issue #189) would end both. A call waits for the lock (--wait) and says who has it. A lock is taken over when its process has ended, when the process with its number started a minute
     or more after the file was written (a restart of that machine: the numbers begin again), and when the file has had no number for a minute (a full disk).
   - The line `REMOTE_RUN TCP connections at most N` in front of the report has the peak of a run, to compare with the bound.
 A lost connection is INCOMPLETE, never a pass: a sign of life goes to the agent every 10 s. When its input ends or stays silent for 60 s, the agent ends its own run (SIGTERM to the runner

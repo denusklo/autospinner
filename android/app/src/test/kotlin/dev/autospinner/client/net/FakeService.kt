@@ -3,9 +3,12 @@ package dev.autospinner.client.net
 import java.io.Closeable
 import java.io.InputStream
 import java.lang.reflect.Method
+import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URL
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -111,7 +114,7 @@ class FakeService(private val dieBeforeBody: Int = -1, private val get: (String)
     }
 
     /** Nobody listens on the port any more, and every connection is closed: a call gets no connection. [up] opens the same port again. */
-    fun down() = close()
+    fun down() = synchronized(this) { shut() }
 
     fun up() {
         server = ServerSocket(at, 50, InetAddress.getByName("127.0.0.1"))
@@ -202,9 +205,28 @@ class FakeService(private val dieBeforeBody: Int = -1, private val get: (String)
         return out.trim().split("\r\n")
     }
 
-    private fun shut() {
+    /**
+     * [forGood]: the test has ended, and nobody reads any more. Then a connection ends with a reset. An ordinary end keeps its port for 30 s on the side that closes first, and the tests of the
+     * whole app take less than a minute: so nearly all their connections were there at one time, 1,775 of the 2,000 that the second machine permits (issue #189).
+     */
+    private fun shut(forGood: Boolean = false) {
         server.close()
-        synchronized(sockets) { sockets.forEach(Socket::close) }
+        synchronized(sockets) {
+            for (socket in sockets) {
+                if (forGood) runCatching { socket.setSoLinger(true, 0) } // it fails when the connection is closed already
+                socket.close()
+            }
+        }
+    }
+
+    /**
+     * The platform keeps an ended connection of the app for 5 to 10 s, for a next call that never comes: 454 of them at one time (issue #189). A call to the closed port takes one out of there, and
+     * `disconnect` closes it. The platform keeps 5 at most for one port.
+     */
+    private fun forget() = repeat(minOf(sockets.size, 5)) {
+        val call = URL("http", "127.0.0.1", at, "/").openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        runCatching { call.connect() } // nobody listens there any more
+        call.disconnect()
     }
 
     /**
@@ -233,7 +255,7 @@ class FakeService(private val dieBeforeBody: Int = -1, private val get: (String)
 
     /** Throws when there was a loop ([tooMany]). */
     override fun close() {
-        val loop = synchronized(this) { loop.also { shut() } } ?: return
+        val loop = synchronized(this) { loop.also { shut(forGood = true) } } ?: return forget()
         told = true
         while (quiet.count > 0) {
             try {

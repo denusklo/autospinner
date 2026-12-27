@@ -184,6 +184,12 @@ test('HaveSearch: equal groups of five types, and an enhanced rune of each type'
   for (let i = 1; i < lit.path.length; i++) { const a = `${lit.path[i - 1].x},${lit.path[i - 1].y}`, b = `${lit.path[i].x},${lit.path[i].y}`; at = at.map(c => (c === a ? b : c === b ? a : c)); }
   const after = moved(FIVE, lit.path), cells = BoardSimulator.findComboGroups(board(after)).flatMap(g => g.cells.map(c => c.join(',')));
   assert.ok(at.every(c => cells.includes(c)), `${at} in ${cells.join(' ')}`);
+  // the search follows the way to a line WITH an enhanced rune: on these two recorded boards a narrow beam ends without a path when each line of the type is as good
+  for (const [rows, some] of [['wdhfhw/fhhldl/whlhdl/wfwlhg/ggdglw', [[0, 1], [0, 4], [1, 0], [1, 4], [2, 4], [4, 4], [5, 0], [5, 4]]], ['fghldf/dwlghd/gdflgw/fgwglf/wdwldh', [[1, 3], [1, 4], [2, 2], [3, 0], [3, 1], [4, 3], [5, 0], [5, 2]]]]) {
+    const b = board(rows);
+    for (const [x, y] of some) b.set(x, y, ENHANCED_BASE + b.get(x, y));
+    assert.ok(new HaveSearch(b, { firstWaveHaveEnhancedTypes: equal, haveBeamWidth: 300, maxPath: 40 }).solve(), rows);
+  }
 });
 test('ExactRunesSearch, TargetPlanner and the search for the most first-batch combos obey the demands too', async () => {
   const equal = { equal: [WOOD, HEART] };

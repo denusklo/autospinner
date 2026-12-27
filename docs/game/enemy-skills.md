@@ -68,11 +68,12 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - **Phone-proven**: a hand route that never touched the four cells, and no Fire in the first batch, killed 馬杜克. Flag: `--first-wave-no f`; the red cells need a hand route (new marks need `ask_user`).
 
 ### 黏腐之地 and 黏腐之軌 (sticky runes; free custom stage, 2026-12-27)
-- 黏腐之地 has one variant for each rune type. It begins at the END of turn 1: the first board is an ordinary one (a move over ten Light cells landed whole). On the next board each rune of its type was sticky (Light: one, Water: three). Look and tools: [rune-states.md](rune-states.md), Sticky.
+- 黏腐之地 has one variant for each rune type. It begins at the END of turn 1: the first board is an ordinary one (a move over ten Light cells landed whole). On the next board each rune of its type was sticky (Light: one, Water: three). Look: a splash of green slime with a hot middle, again every 10 to 15 s. Tools: `--sticky` (work orders 127 and 175): the route keeps out of each sticky rune, in each phase of the splash. Replay-proven, NOT proven on the phone: [rune-states.md](rune-states.md), Sticky and Work order 175.
 - 黏腐之軌, text: 「敵人會黏附移動符石時所觸碰的符石，被黏附的符石一經觸碰，即時停止移動符石」. A rune is sticky at once when the finger touches it, so **the second touch of a rune ends the move**: a route of 26 steps was cut at step 10, a route of 4 steps without a second touch was whole. The board shows no mark, and the tools do not know the skill (issue #170): play a route that enters each cell one time.
 
 ### 弱化圍城 with 弱化符石 (locked runes; free custom stage, 2026-12-27)
-- All 30 runes are locked at the entry (the lock glow). **A locked rune stays locked until it dissolves**; the runes that fall in are plain. After the turn the enemy locked the runes of its type (seen with the Wood variant). Each locked rune that dissolves takes 10% of the attack of that turn: ten of them made it 0.
+- All 30 runes are locked at the entry (the lock glow). **A locked rune stays locked until it dissolves**; the runes that fall in are plain. After the turn the enemy locked the runes of its type (seen with the Wood variant). Each locked rune that dissolves takes 10% of the attack of that turn: ten of them made it 0. (千變靈狐・稻荷 in the arena locks the Wood runes before each move: 20% for each one.) A locked rune can be moved.
+- Look: a soft glow with sparkles that drift. Tools (work order 175): the glow is read for all six types; a plan never clears a locked rune and stops when no other type has runes enough ([rune-states.md](rune-states.md), Work order 175). Replay-proven; the send with `spin.sh` is NOT proven on the phone.
 
 ## Status and damage over time
 

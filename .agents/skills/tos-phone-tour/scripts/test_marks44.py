@@ -84,9 +84,10 @@ class Recognise(unittest.TestCase):
                     guess = str(base[int(np.linalg.norm(x - features(cell), axis=1).argmin())])
                     self.assertEqual(guess.lower(), want[k % 6, k // 6].lower(), (name, k))
 
-    def test_a_partly_marked_colour_is_not_a_lock_or_a_sign(self):
+    def test_a_plain_rune_of_a_locked_colour_and_a_partly_signed_colour(self):
+        """Work order 175: the new runes of a locked colour are plain (2026-12-27), so each locked rune is read by itself; before, one plain Wood rune hid the seven locked ones. The sign stays all or none."""
         f = frame('v2'); put_cell(f, frame('r-u1'), (0, 1), (1, 0))      # one plain Wood among glowing Wood
-        self.assertEqual(marks.find_locked(f), {})
+        self.assertEqual(marks.find_locked(f), {c: 'Wood' for c in LOCK if c != (0, 1)})
         g = frame('r-u1'); put_cell(g, frame('w5'), (2, 0), (2, 0))      # plain Water among sign Water
         with self.assertRaisesRegex(Stop, 'no_entry_sign_on_some_runes_only'):
             turn.mark_info(g)

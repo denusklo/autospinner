@@ -10,6 +10,7 @@ import time
 import numpy as np
 
 import drag
+import glow_board
 import grid_board
 import marked_board
 import owner_cells as owner_rules
@@ -111,6 +112,7 @@ def start_end_marks(frame, options, adb, start_end_named=False):
         # Work order 127 (issue #6): a no-entry sign (消水禁咒) or a lock glow without a GO tag: spin.sh passes the marks to the solver as turn.py does (turn.mark_info: --no-solvable for the colour under
         # the sign, only with the user's answer for that colour and only when every rune of the colour carries the sign; --avoid-clear for locked runes). Before, only GO and END boards did.
         marked = turn.mark_info(frame, options)
+        turn.free_of_locks(frame, marked, options)   # work order 175
         flags = [f for f in marked['flags'] if not f.startswith('--mark-cells=')]
         return dict(options=options + flags, exempt={c: n for c, n in marked['exempt'].items()}, marked=marked)
     typed = {o.partition('=')[0]: o.partition('=')[2] for o in options if o.startswith(('--start=', '--end='))}
@@ -701,6 +703,7 @@ def _run(folder, name, flags):
             both = sorted(set(sticky) & set({**enhanced, **frozen, **shielded, **route_marked['exempt']}), key=lambda c: (c[1], c[0]))
             if both:
                 raise turn.Stop('sticky_under_mark: ' + _cells_text(both) + ' is also read as a marked rune (shield, enhanced, frozen, GO/END): a sticky rune under another mark is not covered by any evidence. HAND')
+            turn.sticky_without_locks(sticky, route_marked['marked'])   # work order 175
             options = turn.sticky_flags(options, sticky)
             special_cells.STICKY_DECLARED = dict(sticky)   # the gate of the send (PreTouch._sticky) judges exactly these cells on every capture; run() clears it
         if set(owner) & {*shocked, *sticky}:   # a cell that the operator named as shocked or that a declared glow covers has its own rules
@@ -778,7 +781,7 @@ def _run(folder, name, flags):
         raise turn.Stop(problem)
     before = drag.board(frame)
     accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **sticky, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
-                             spill=turn.spill_of(route_marked['marked']), dead=dead, owner=owner_plain)   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
+                             spill=turn.spill_of(route_marked['marked']), dead=dead, owner=owner_plain, locked=(route_marked['marked'] or {}).get('locked', ()))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
     turned_runes.looked_at(options, path, accepted)   # work order 173
     grid_rule = grid_cells(grid, frame, raw, labels, accepted) if grid else None
     keep_lines = keep_pictures(name, accepted, dead)
@@ -794,6 +797,7 @@ def _run(folder, name, flags):
         return 0
     animated = tuple(shocked) + tuple(sorted(sticky, key=lambda c: (c[1], c[0])))   # work order 127: the sticky cells flicker like the shocked ones
     go_end = marked_board.go_end_only(route_marked['marked'], animated)   # work order 108: a board with GO and END and nothing else special
+    locked = None if grid or outline else glow_board.only(route_marked['marked'], animated, frozen, shielded)   # work order 175: a board with locked runes and nothing else special
 
     def veto(live):
         turn.no_selection_prompt(live, drag.GuardRefusal)   # work order 118: the comparisons below leave cells out on some boards; the prompt is refused on every one
@@ -806,7 +810,15 @@ def _run(folder, name, flags):
             problem = marked_board.check(before, live, go_end, route_marked['exempt'], labels)
             if problem:
                 raise drag.GuardRefusal(f'The GO/END board changed after planning: {problem}. No touch.')
-        elif animated:   # the shocked and the sticky cells flicker: they are left out of the comparison (PreTouch._shocked and PreTouch._sticky prove the look again and that the route avoids them)
+        elif locked:   # work order 175 (issue #168): the glow of the locked runes moves (two captures are never equal): every rune read again, and no pixel changed that the glow does not reach (glow_board.py)
+            problem = glow_board.check(frame, live, locked, labels)
+            if problem:
+                raise drag.GuardRefusal(f'The locked board changed after planning: {problem}. No touch.')
+        elif sticky:   # work order 175 (issue #169): the slime moves on the sticky runes and a little beside them; every other pixel is equal (PreTouch._sticky reads the runes below it again and proves that the route avoids them)
+            problem = glow_board.check_sticky(frame, live, sticky)
+            if problem:
+                raise drag.GuardRefusal(f'The sticky board changed after planning: {problem}. No touch.')
+        elif animated:   # the shocked cells flicker: they are left out of the comparison (PreTouch._shocked proves the look again and that the route avoids them)
             if drag.changed_cells(before, drag.board(live), animated):
                 raise drag.GuardRefusal('The ordinary board changed after planning. No touch.')
         elif not np.array_equal(before, drag.board(live)):

@@ -402,9 +402,7 @@ def release_score(montage, ref_frame, facts, path):
     letters = [[LETTER.get(c) for c in row] for row in rows]
     if any(c is None for row in letters for c in row):
         return None
-    grid = [row[:] for row in letters]
-    for (x, y), (u, v) in zip(path, path[1:]):
-        grid[y][x], grid[v][u] = grid[v][u], grid[y][x]
+    after = plan_replay.moved({(x, y): c for y, row in enumerate(letters) for x, c in enumerate(row)}, path, facts.get('turns', 0))   # (with the runes that turn on the way, work order 173)
     image = cv2.imread(str(montage))
     if image is None or image.shape != (387, 1080, 3):
         return None
@@ -427,7 +425,7 @@ def release_score(montage, ref_frame, facts, path):
                 if dist > 70:
                     continue
                 readable += 1
-                match += name == grid[r][c]
+                match += name == after[c, r]
         if best is None or match > best[0]:
             best = (match, readable, k + 1)
     return best

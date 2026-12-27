@@ -1647,15 +1647,15 @@ class Bridge:
         return dict(wave=wave, sub_wave=sub, settled=settled, board_changed=changed, why=[f'wave {wave}: {why_wave}', f'HP bar {sub}: {why_sub}'], enemy_hp=rules.hp_text(seen), **facts, auto=self._auto(s))
 
     def _turned_after(self, s, name, frame):
-        """Work order 173 (轉化): after a played move in which the first N touched runes turn: a line in actions.log that says if the runes that stayed on the board lie as the rule says, and how the board would look
-        with one turned rune less and one more (turned_runes.after_move). A card can count otherwise than the owner thinks: this is the proof. It waits until the answer has left, and it stops nothing."""
+        """Work order 173 (轉化): after a played move in which the first N touched runes turn: a line in actions.log that says which number of turned runes the board fits (N, one less, one more), and how the board
+        would look with each of them (turned_runes.after_move). A card can count otherwise than the owner thinks: some such lines show it, never one alone. It waits until the answer has left, and it stops nothing."""
         text = self._log_text(s, name)
         if not plan_replay.turns(text):
             return
 
         def look():
             said = turned_runes.after_move(text, frame)
-            self._log(s, f'{name} | turned runes | {said or "the board after the move could not be read, so nobody knows if the rule held"}')
+            self._log(s, f'{name} | turned runes | {said or "not decided: the board after the move could not be read"}')
         self.later.append((s, look))
 
     # ---- work order 157: the end of a battle ------------------------------------------------------------------------------------------

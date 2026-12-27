@@ -154,7 +154,7 @@ def _both(two, turned):
     if 'kept' not in (two, turned):
         return f'{names} (1 turn) are over' + ('.' if not back else ': those of the battle count again.' if len(back) == 2 else f': the {back[0]} of the battle counts again.')
     if two == turned:
-        return f'The PC did not see if the last move was played: {names} (1 turn) still count.'
+        return TURN['kept'].replace('2\u6d88', names).replace('still counts', 'still count')   # (the sentence of one rule, so a change of its words is a change of these)
     return TURN['kept' if two == 'kept' else '+kept']   # (one move judges both, so no move gives this pair: the word that needs his eye counts)
 
 
@@ -217,6 +217,7 @@ PROOFS = (
     (r'ABORT=convert-count at most (\d+) combo\(s\) (in the first batch|in all batches) with (\d+) turned', lambda m: f'With {m[3]} turned rune{"" if m[3] == "1" else "s"} this board can make {m[1]} combo{"" if m[1] == "1" else "s"}'
      f'{" in the 1st batch" if "first" in m[2] else ""} at most. {TAP_RULES}'),
     (r'ABORT=convert-no-start ', lambda m: 'Runes turn, and no plain rune is there to start on. Play this turn by hand.'),
+    (r'ABORT=convert-replay ', lambda m: TOOLS['turned_count']),   # (no proof: the last look of the solver at its own plan found another count, as `turned_count` of the tools does)
     (r'ABORT=convert-start-marked ', lambda m: 'The start rune has a mark: the PC does not know what turns there. Play this turn by hand.'),
     # work order 170: the rune types that stay on the board (`Never clear`)
     (r'ABORT=keep-all ', lambda m: f'No path: you keep all six types, so no rune can clear. {TAP_RULES}'),

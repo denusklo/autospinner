@@ -29,7 +29,8 @@ HELD = {
     'two_match_first': ('the solver got --2-match with --2-match-when=first: in the first batch only (replay-proven only)', 'a rule for runes that clear in twos in the first batch only'),
     'two_match_later': ('the solver got --2-match with --2-match-when=later: in every batch but the first (replay-proven only)', 'a rule for runes that clear in twos after the first batch'),
     # work order 173 (轉化: --convert=start:N). The rule is replay-proven on the recorded moves of one team (work order 131): N 10, a start on Wood, Light or Dark. No path of the PC with turned runes was ever played, so
-    # each such plan has the first name. The other two stay until a live move proved ANOTHER number than 10, and a start on Water, Fire or Heart (each of them: actions.log says after the move if the rule held)
+    # each such plan has the first name. The other two stay until live moves proved ANOTHER number than 10, and a start on Water, Fire or Heart. What proves one of the three (review 173, L1): THREE moves of that kind
+    # whose line `turned runes` in actions.log says `the board fits N turned runes, and not ...`, and none that says `does NOT fit`. One line alone can be chance: new runes clear on their way too
     'turned_runes': ('the solver got --convert=start:N: the first N touched runes turn into the type of the start rune (replay-proven only; the owner sets it with the rule of the panel)', 'runes that turn'),
     'turned_number': ('the same with another N than 10: no recording has one', 'a number of runes that turn that was never seen'),
     'turned_start': ('the same with a route that starts on Water, Fire or Heart (the line CONVERT_RESULT of the plan log): no recording has one', 'a start rune of a type that was never seen'),

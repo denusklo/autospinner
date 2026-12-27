@@ -4,6 +4,8 @@ Rule: plan_replay.moved against a slow drag of its own on random boards. Check: 
 (made of the saved runes: plain, enhanced, with a skull, under the lock glow). After: which number of turned runes gives the board of the game, on the recorded moves of work order 131 and on made boards. Places:
 spin.sh, the replay of a session, the fake phone. The searches: phone/test-turn-runes.js. Through the service: bridge/test_turned.py. No device, no recording.
 """
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -15,6 +17,7 @@ import sys
 import tempfile
 import unittest
 
+import cv2
 import drag
 import fake_session
 import numpy as np
@@ -212,13 +215,16 @@ class After(unittest.TestCase):
             rows = lambda some: cells('/'.join(''.join(token[0] for token in row.split()) for row in some))   # noqa: E731
             for number in (9, 10, 11):
                 said[move['name'], number] = turned_runes.compare(rows(move['before']), route(move['path']), number, rows(move['after']))[1]
-        self.assertEqual({name for name, number in said if number == 10 and said[name, 10].startswith('the rule held')}, {'preset-run/s2/c1', 'preset-run/s2/c3'})
+        self.assertEqual({name for name, number in said if number == 10 and said[name, 10].startswith('the board fits 10 turned runes, and not 9 or 11')}, {'preset-run/s2/c1', 'preset-run/s2/c3'})
         for (name, number), words in said.items():
-            self.assertTrue('did NOT hold' not in words or number != 10 and words.endswith('this is the board of 10 turned runes'), (name, number, words))
-        self.assertIn('did NOT hold', said['sun-play/a1', 11])
+            self.assertTrue('does NOT fit' not in words or number != 10 and words == f'the board does NOT fit {number} turned runes: it fits 10', (name, number, words))
+        self.assertIn('does NOT fit', said['sun-play/a1', 11])
         for name in ('preset-run/s2/c1', 'preset-run/s2/c3'):
             for number in (9, 11):
-                self.assertEqual(said[name, number], 'not decided: 10 turned runes give this board, with one new rune that cleared on its way', name)
+                self.assertEqual(said[name, number], 'not decided: 10 turned runes give this board, when one new rune cleared on its way', name)
+        for words in said.values():   # review 173, L1: the line says what the board fits. It is never a word about the rule: new runes clear by chance too
+            self.assertRegex(words, r'^(the board (fits|does NOT fit) \d+ turned runes|not decided: )')
+            self.assertNotRegex(words, r'\b(rule|held|hold)\b')
 
     def test_a_board_of_another_number_and_what_the_line_says(self):
         dice, told = random.Random(173), dict(right=0, wrong=0)
@@ -234,18 +240,18 @@ class After(unittest.TestCase):
             here, stay, fell, board = result[true]
             self.assertTrue(fell is None or fell == 1 or here == stay, said)
             self.assertEqual([c for c in board if c not in './'].__len__(), stay)
-            if said.startswith('the rule held'):
-                self.assertEqual(true, number)   # never said of a card that counts otherwise
+            if said.startswith('the board fits 5 turned runes, and not 4 or 6'):
+                self.assertEqual(true, number)   # (these 60 games have none of the few in which another number gives this line too)
                 told['right'] += 1
-            elif 'did NOT hold' in said:
+            elif 'does NOT fit' in said:
                 self.assertNotEqual(true, number)
-                self.assertRegex(said, rf'this is the board of .*\b{true}\b.* turned runes')
+                self.assertRegex(said, rf'^the board does NOT fit 5 turned runes: it fits .*\b{true}\b')
                 told['wrong'] += 1
             else:
                 self.assertRegex(said, '^not decided: ')
         self.assertGreater(min(told.values()), 8, told)
         text = turned_runes.line(result, said, {**seen, (5, 0): None})
-        self.assertRegex(text, r'^the rule .* \| read [wfgldh]{5}\?/\S+ \| 4 turned: \d+ of \d+ runes that stay are in place, \S+ \| 5 turned: .* \| 6 turned: ')
+        self.assertRegex(text, r'^the board .* \| read [wfgldh]{5}\?/\S+ \| 4 turned: \d+ of \d+ runes that stay are in place, \S+ \| 5 turned: .* \| 6 turned: ')
         self.assertEqual(turned_runes.compare(before, path[:3], 5, before)[1], 'not decided: the route has only 2 moves')
         self.assertIsNone(turned_runes.after_move(log(BOARD, PATH, 0), None))   # a move without turned runes: no line
 
@@ -277,6 +283,35 @@ class Places(unittest.TestCase):
         rows = [[NAME[c] for c in row] for row in BOARD.split('/')]
         grid, found = fake_session.first_batch(rows, route(PATH), turns=3)
         self.assertEqual((grid[4][:3], found[0]), (['h', 'h', 'h'], 1))
+
+    def test_the_board_that_the_finger_leaves_in_the_aids_for_a_recording(self):
+        """Review 173, L2: `drag.py --route-timing --observed-board` and the score of a release picture played the route without the turned runes, so a right move was a wrong one there."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        plan, rows, path = tmp / 'plan.log', tmp / 'rows.txt', route(PATH)
+        for number in (0, 1, 2, 3, 9):
+            with self.subTest(number):
+                plan.write_text(log(BOARD, PATH, number), encoding='utf-8')
+                after = slow(BOARD, path, number)
+                self.assertEqual('/'.join(drag.release_rows(plan.read_text(encoding='utf-8'), path)), after)
+                for seen, code in ((after, 0), (slow(BOARD, path, 0 if number else 2), 2)):
+                    rows.write_text(seen.replace('/', '\n') + '\n', encoding='utf-8')
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(drag.main(['--route-timing', plan, '--observed-board', rows]), code)
+        # three pictures of the release, each cell in the mean colour of the saved rune that lies there: 30 of 30 with the turned runes, and fewer without them
+        frame = Cells().frame()
+        board, before = drag.board(frame), text_of({(i % 6, i // 6): turn.LETTER[name] for i, (name, _) in enumerate(turn.atlas()[:30])})
+        colour = {c: np.median([board[90 * y + 30:90 * y + 60, 90 * x + 30:90 * x + 60].reshape(-1, 3).mean(axis=0) for (x, y), one in cells(before).items() if one == c], axis=0) for c in set(before) - {'/'}}
+        long = '0,4 1,4 2,4 2,3 3,3 3,2 4,2'
+        picture = np.zeros((387, 1080, 3), np.uint8)
+        for (x, y), c in cells(slow(before, route(long), 4)).items():
+            for k in range(3):
+                picture[67 + 60 * y:127 + 60 * y, 360 * k + 60 * x:360 * k + 60 * x + 60] = colour[c]
+        cv2.imwrite(str(tmp / 'rel.png'), picture)
+        score = lambda facts: replay_session.release_score(tmp / 'rel.png', frame, facts, facts['path'])[:2]   # noqa: E731
+        facts = replay_session.plan_facts(log(before, long, 4))
+        self.assertEqual(score(facts), (30, 30))
+        self.assertLess(score(dict(facts, turns=0))[0], 30)
 
     def test_what_the_review_tools_take_from_such_a_plan(self):
         """Point 6 of the order: the log of a plan is no label for a picture (shadow_board.independent_detected). Its first board is the one of the planning picture. Its second one has the turned runes, and the tools that

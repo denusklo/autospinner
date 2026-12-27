@@ -370,7 +370,7 @@ A rule tells the PC which path to look for: "no Fire rune clears in the first ba
   - Tap Use: the bar says `轉化 5`. It stays after Next wave until the battle ends (a team skill).
   - Mark `1 turn` too: the skill of a card, for one turn. The bar says `轉化 5 (1 turn)`. After the move it goes away by itself, as 2消 does, and the next path says so.
   - Mark it only when the runes really turn in the game. If they do not, the path is made for another board.
-  - The first moves with it are supervised: "First live use (turned_runes + 1 more): look at the path before Go". Auto does not play them. After each such move the log of the PC (`actions.log`, the line `turned runes`) says if the rule held.
+  - The first moves with it are supervised: "First live use (turned_runes + 1 more): look at the path before Go". Auto does not play them. After each such move the log of the PC (`actions.log`, the line `turned runes`) says which number of turned runes the board fits. One line is no proof: three lines for your number and none for another one are.
   - You played the turn with your own hand: tap the number (the mark goes), then Use.
   - The keys are grey while an L shape is marked: that rule goes alone.
 - **After "The wave has changed" and after "The battle is over" the panel is for the NEXT wave.** Its head says so, no value is marked (only 2消 and 轉化 of the battle, when they stay), and a note names the rules that end there ("Cleared: never: 木."), so that you can mark them again. Use makes the step to that wave and then sets the rules: Strategy, the values, Use. After Back nothing has changed.

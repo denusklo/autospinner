@@ -146,7 +146,7 @@ class Turn(Row):
         self.assertEqual(self.session.twos.says(self.session.flags), '+kept')
         self.moved(flags={TWO: 'h,turn', CONVERT: 'start:5,turn'})
         self.step('same')
-        self.assertEqual(SAYS[self.session.twos.says(self.session.flags)], 'The PC did not see if the last move was played: 2\u6d88 and \u8f49\u5316 (1 turn) still count.')
+        self.assertEqual(SAYS[self.session.twos.says(self.session.flags)], SAYS['kept'].replace('2\u6d88 (1 turn) still counts', '2\u6d88 and \u8f49\u5316 (1 turn) still count'))
 
     def test_a_lost_answer_of_the_result(self):
         plan = self.moved(flags={CONVERT: 'start:5,turn', **TOTAL})

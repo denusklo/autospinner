@@ -225,6 +225,17 @@ class Texts(unittest.TestCase):
         self.assertEqual(refused(['--l-groups=3', '--max-moves=4', '--search-states=20000'], one)['phone'], 'The PC found no path with so many L shapes. Play this turn by hand.')
         self.assertEqual(core.PHONE['no_plan'], 'No path meets the rules of this wave.')   # the copy of the app
 
+    def test_the_last_look_of_the_solver_at_turned_runes(self):
+        """Review 173, L4: autospin.js plays the route of its plan again and finds another board: a fault of the program, and no word about the rules of the wave. The phone has the words of `turned_count`, the same
+        look of the tools."""
+        line = "`[TOS] ABORT=convert-replay ${look.problem} (no touch sent)`"
+        self.assertIn(line, (seam.ROOT / 'phone' / 'autospin.js').read_text(encoding='utf-8'))
+        with self.assertRaises(turn.Stop) as stop:
+            turn.parse_plan(0, line.strip('`').replace('${look.problem}', 'the replay of the route leaves another board than the search at 3,3') + '\n')
+        answer = core.named(str(stop.exception)).answer()
+        self.assertEqual((answer['code'], answer['phone']), ('no_plan', phone_texts.TOOLS['turned_count']), answer)
+        self.assertIn('two times', answer['phone'])
+
     def test_a_search_for_l_shapes_that_found_nothing_is_no_proof(self):
         """Review 158, M1: `No path makes so many L shapes on this board.` was not true in 4 of 4 cases. The lines are those of phone/mech-search.js."""
         source = (seam.ROOT / 'phone' / 'mech-search.js').read_text(encoding='utf-8')

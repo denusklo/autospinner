@@ -6,7 +6,8 @@ start rune keeps its type and does not count; a rune that is entered again count
   still(frame, special)      which cells of the planning picture a turning touch may not enter: they go to the solver as `--no-turn-cell`. Every cell that is not surely a plain rune or a rune with the eye badge.
                              No recording shows what a turning touch does to a frozen, locked, shielded, enhanced or marked rune, or to one that the owner set
   counted(options, ...)      the second look at the finished plan, by code that is not the search (plan_replay.turned)
-  compare(before, ...)       after the move: which number of turned runes gives the board that the game shows: N, N-1 or N+1. A card can count otherwise than the owner thinks, and this line of the log is the proof
+  compare(before, ...)       after the move: which number of turned runes gives the board that the game shows: N, N-1 or N+1. A card can count otherwise than the owner thinks, and this line of the log shows it. One
+                             line is no proof (new runes fall in, and nobody knows them): three lines for one number and none for another are
 """
 import re
 
@@ -137,26 +138,28 @@ def _explained(after, seen, play):
 
 def compare(before, path, number, seen, two='', when='all', still=(), dead='', last=None):
     """Which number of turned runes gives the board SEEN that the game shows after the move ({(x, y): letter, or None for a rune that was not read})? BEFORE: the board of the plan, PATH: the route, NUMBER: N of the
-    rule. {count: `_explained`} for N - 1, N and N + 1, and one sentence: the rule held, another number fits, or this move does not say it. TWO, WHEN, STILL, DEAD, LAST: 2消, the columns and the colours that never
-    clear, the grid."""
+    rule. {count: `_explained`} for N - 1, N and N + 1, and one sentence: the board fits N and not the two others, it fits another number and not N, or this move does not say it. It is what this board fits, and no
+    proof of the rule: when the card turned one rune less or more, 3.4% of the played games still fitted N alone (review 173, L1). TWO, WHEN, STILL, DEAD, LAST: 2消, the columns and the colours that never clear,
+    the grid."""
     play = lambda board, arrive: _settled(board, two, when, still, dead, arrive, last)   # noqa: E731
     found = {count: _explained(plan_replay.moved(before, path, count), seen, play) for count in (number - 1, number, number + 1)}
-    # The numbers that give the board as it is, and those that give it when ONE new rune cleared on its way. The second kind can fit by chance: beside one of the first kind it says nothing, and it never says that the
-    # rule did not hold.
+    # The numbers that give the board as it is, and those that give it when ONE new rune cleared on its way. The second kind can fit by chance: beside one of the first kind it says nothing, and it never speaks
+    # against N.
     whole, helped = ([count for count, (_, _, fell, _) in found.items() if fell == new] for new in (0, 1))
-    words, one = lambda counts: ' or '.join(map(str, counts)), 'one new rune that cleared on its way'   # noqa: E731
+    words, one = lambda counts: ' or '.join(map(str, counts)), 'when one new rune cleared on its way'   # noqa: E731
+    others = words([count for count in found if count != number])
     if len(path) - 1 < number:
         said = f'not decided: the route has only {len(path) - 1} moves'
     elif whole == [number]:
-        said = 'the rule held'
+        said = f'the board fits {number} turned runes, and not {others}'
     elif number in whole:
         said = f'not decided: {words(whole)} turned runes give this board'
     elif whole:
-        said = f'the rule did NOT hold: this is the board of {words(whole)} turned runes'
+        said = f'the board does NOT fit {number} turned runes: it fits {words(whole)}'
     elif helped == [number]:
-        said = f'the rule held, with {one}'
+        said = f'the board fits {number} turned runes, and not {others}, {one}'
     elif helped:
-        said = f'not decided: {words(helped)} turned runes give this board, with {one}'
+        said = f'not decided: {words(helped)} turned runes give this board, {one}'
     else:
         said = 'not decided: more than one new rune cleared on its way, or the finger went another way, or the card counts otherwise'
     return found, said

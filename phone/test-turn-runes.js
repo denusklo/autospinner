@@ -206,10 +206,41 @@ test('the last look at a plan, by code that is not the search: another board, a 
   const third = plan.path[2], sixth = plan.path[6];
   assert.strictEqual(said(plan, n, flagsAt([`${third.x},${third.y}`], CELL_FLAGS.NO_TURN)), `the turning moves enter ${third.x},${third.y}, and no recording shows what turns there`);
   if (!plan.path.slice(0, 6).some(c => c.x === sixth.x && c.y === sixth.y)) assert.strictEqual(said(plan, n, flagsAt([`${sixth.x},${sixth.y}`], CELL_FLAGS.NO_TURN)), null);   // the sixth move turns nothing
+  // review 173, L3: the LAST move that turns a rune is one of them. (A cell that the route did not enter before, else an earlier move is named)
+  const last = plan.path.findIndex((c, i) => i >= 3 && !plan.path.slice(0, i).some(p => p.x === c.x && p.y === c.y)), lastCell = `${plan.path[last].x},${plan.path[last].y}`;
+  assert.strictEqual(said(plan, last, flagsAt([lastCell], CELL_FLAGS.NO_TURN)), `the turning moves enter ${lastCell}, and no recording shows what turns there`);
+  assert.doesNotMatch(String(said(plan, last - 1, flagsAt([lastCell], CELL_FLAGS.NO_TURN))), /the turning moves enter/);
   const gone = [...LETTERS].findIndex((c, t) => t !== 3 && plan.path.slice(1, 6).some(p => ONE.split('/')[p.y][p.x] === c));
   assert.strictEqual(said(plan, n, flat, [gone]), `a turned rune takes ${NAMES[gone]} away that has to stay or to clear`);
   assert.strictEqual(said(plan, n, flat, [3]), null);
   assert.match(said({ ...plan, path: [plan.path[0], ...plan.path.slice(2)] }), /not one orthogonal step/);
+});
+
+// ---- review 173, L3 ----
+test('a rune that turn.py read under a mark (--mark-cells) turns not, as each other rune that is not plain', () => {
+  const cell = more => ({ type: 0, ...more }), rows = Array.from({ length: 5 }, () => Array.from({ length: 6 }, () => cell()));
+  Object.assign(rows[1][2], { marked: true });
+  Object.assign(rows[2][3], { enhanced: true });
+  Object.assign(rows[2][4], { enhanced: true, badge: true });   // the eye badge: the recorded routes turn such runes
+  Object.assign(rows[3][0], { thorn: true });
+  const flags = flagsAt(['5,4'], CELL_FLAGS.NO_CLEAR);
+  assert.deepStrictEqual(T.unturnable(rows, flags, c => NAMES[c.type], [{ x: 0, y: 0 }]).map(c => `${c.x},${c.y} ${c.why}`), ['0,0 named', '2,1 mark', '3,2 enhanced', '0,3 mark', '5,4 mark']);
+});
+
+test('the search for three colours: how many runes have turned is a part of the state, so a route can use the turning moves up on runes of its own type', () => {
+  // Four Hearts in a square, and a mark on each other rune. The finger must go round in the square until nothing turns any more: after four moves the same board and the same cell come again, with other moves left
+  let found = 0;
+  for (const rows of ['hhwwfl/hhlwfl/wdldfg/dfggdg/ggfdff', 'hhlldw/hhfldw/dgwgwf/gdgfdf/ffggff', 'hhddlg/hhwdlf/lgwgwf/gfgfgd/ffgdgg']) {
+    const still = [...'wfgld'].flatMap(c => cellsOf(rows, c)).map(c => `${c.x},${c.y}`);
+    const options = { ...beam, convertCount: 7, haveBeamWidth: 2000, maxPath: 24, flags: flagsAt(still, CELL_FLAGS.NO_TURN), firstWaveHaveTypes: [0, 3, 4] };
+    const plan = new HaveSearch(board(rows), options).solve();
+    if (plan === null) continue;
+    found++;
+    const first = judged(rows, plan, 7).batches[0].letters;
+    assert(['w', 'l', 'd'].every(c => first.includes(c)), first);
+    assert(plan.path.slice(0, 8).every(p => p.x < 2 && p.y < 2), 'the first seven moves stay in the square');
+  }
+  assert(found >= 2, `${found} of 3 boards have a path`);
 });
 
 // ---- the worker threads ----
@@ -257,20 +288,25 @@ test('autospin.js: the lines of a plan with turned runes, and the board that the
 });
 
 test('autospin.js: the combo policy climbs with turned runes, and asks for no more than the type counts allow', () => {
-  const text = autospin(ONE, '--convert=start:5', '--combo-policy=auto', '--search-states=400000');
+  const text = autospin(ONE, '--convert=start:5', '--combo-policy=auto', '--search-states=500000');   // (the climb needs 100,000 states behind the first step)
   assert.match(text, /POLICY auto kind=turned/);
   assert.match(text, /POLICY chosen step/);
   assert.strictEqual(afterRows(text), dragged(ONE, route(text), 5));
+  // review 173, L3: each step of the climb asks for one more in the first batch AND for as many combos in all as the best plan so far
+  const steps = [...text.matchAll(/POLICY step (\d+) target=(.*?) result=(\w+)(?: first=(\d+) combos=(\d+))?/g)].map(m => ({ target: m[2], met: m[3] === 'met', combos: Number(m[5]) }));
+  assert(steps.length >= 2, text);
+  steps.slice(1).forEach((step, i) => assert.match(step.target, new RegExp(`^first-combos=\\d+\\+ total-combos=${Math.max(...steps.slice(0, i + 1).filter(s => s.met).map(s => s.combos))}\\+$`), text));
   assert.match(autospin(ONE, '--convert=wood:5', '--combo-policy=auto'), /POLICY off: --convert=wood:5 pins the search/);   // a card skill with ONE type, as ever
 });
 
 test('autospin.js: the wish for many runes of a type (--prefer) is looked for with turned runes too, and its room counts the runes that can turn', () => {
   // Review 173 (beside H1): the policy took the combos that the counts allow for the most that a plan can be worth, and a plan with some wished runes was above that at once. So no step looked for them
-  for (const [rows, letter, n, room] of [[ONE, 'f', 5, 6], [TWO, 'f', 10, 13]]) {
-    const text = autospin(rows, `--convert=start:${n}`, `--prefer=${letter}`, '--combo-policy=auto', '--search-states=420000');
+  for (const [rows, letter, n, room, states] of [[ONE, 'f', 5, 6, 1000000], [TWO, 'f', 10, 13, 420000]]) {
+    const text = autospin(rows, `--convert=start:${n}`, `--prefer=${letter}`, '--combo-policy=auto', `--search-states=${states}`);
     assert.strictEqual(cellsOf(rows, letter).length + n, room);
     assert.match(text, new RegExp(`^\\[TOS\\] PREFER_ROOM=${room} of the wished runes and \\d+ combos `, 'm'));
-    assert.match(text, /POLICY step 2 target=worth-rungs=only/);
+    assert.match(text, /POLICY step 2 target=worth-rungs=only first-combos=[1-5]\+ /);   // (at least what the first plan has, up to 5: the wish takes no combo of the first batch away below that)
+    if (states === 1000000) assert(Number(/POLICY step 1 .* left=(\d+)/.exec(text)[1]) > 500000, 'the first step leaves more than the half of the work for the wish (it gets 300,000 states at least, so a small budget does not show it)');
     const [, cleared, there] = /^\[TOS\] PREFER_RESULT=\w (\d+) of (\d+) \(/m.exec(text).map(Number), after = dragged(rows, route(text), n);
     assert.deepStrictEqual([cleared, there], [count(played(after).map(b => b.letters).join(''), letter), count(after, letter)], text);
     const plain = Number(/POLICY step 1 .* wished=(\d+) /.exec(text)[1]);
@@ -288,7 +324,13 @@ test('autospin.js: "as many as possible" in the first batch (--first-combos=max)
     assert(first >= 6 && first > start, `${rows}: ${first} combos, and the short search alone has ${start}`);   // (3 to 5 before)
     for (const [, aim, got, result] of text.matchAll(/MOST_RUNG beam=\d+ maxPath=40 aim=(\d+)\+ first=(\d+) .* result=(\w+) /g)) assert.strictEqual(result === 'better', Number(got) >= Number(aim));
     if (more.length) assert.match(text, /FIRST_WAVE_HAVE_RESULT=Water:\d+,Light:\d+ ok/);
+    const works = [...text.matchAll(/MOST_RUNG .* states=(\d+)$/gm)].map(m => Number(m[1])), work = Number(/MOST_WORK states=(\d+) /.exec(text)[1]);
+    assert(works.length >= 2 && work >= works.reduce((a, b) => a + b, 0) && work - works.at(-1) < 250000, `the work of the rungs counts, and no rung starts behind the budget: ${works} in ${work}`);
   }
+  const room = autospin(ONE, '--convert=start:1', '--no-solvable=w,f,g,l,d', '--first-combos=max');   // only Heart can clear: seven at most, so two combos. The short search has them, and no rung asks for a third
+  assert.match(room, /CONVERT_ROOM=first:2 /);
+  assert.match(room, /MOST_WORK states=0 of 60000 .* first=2 start_first=2$/m);
+  assert.doesNotMatch(room, /MOST_RUNG/);
   assert.doesNotMatch(autospin(ONE, '--convert=start:5', '--first-combos=max', '--beam=100'), /MOST_RUNG/);   // a pinned search stays the one search
   assert.doesNotMatch(autospin(ONE, '--first-combos=max'), /MOST_/);   // and without turned runes the mode is the one of before
 });

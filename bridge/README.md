@@ -8,7 +8,7 @@ Replay-proven only. No phone has used it.
 
 **2消 for the battle or for one turn (work order 171).** 2消 of the row "Clears in twos" stays after Next wave, until the battle ends. With the key `1 turn` it counts for one played move, and a 2消 of the battle that was there before comes back. A move that you play by hand is not always seen: then take 2消 away yourself (Strategy, each marked key of that row, Use). `twos.py` has the memory of it. [PROTOCOL.md](PROTOCOL.md), "2消 for the battle or for one turn".
 
-**轉化, the first runes turn (work order 173).** The row "First runes turn" has a number with the keys − and +, and `1 turn`. It is off until the owner marks it, and it counts as long as 2消 does. Only an app that says `turned_runes` gets this row: the panel of an app from before has no line for it. After such a move `actions.log` has the line `turned runes`: it says if the rule held. [PROTOCOL.md](PROTOCOL.md), "轉化 in the panel".
+**轉化, the first runes turn (work order 173).** The row "First runes turn" has a number with the keys − and +, and `1 turn`. It is off until the owner marks it, and it counts as long as 2消 does. Only an app that says `turned_runes` gets this row: the panel of an app from before has no line for it. After such a move `actions.log` has the line `turned runes`: it says which number of turned runes the board fits (one such line is no proof, `first_live.py`). [PROTOCOL.md](PROTOCOL.md), "轉化 in the panel".
 
 **The board pane (work order 161).** Each answer of a plan says what the PC reads on the board (`reading`), and the owner can set a rune that the PC does not know (`cells`, preview only). After a played move the service stores what he said, for the confirm on the PC. [PROTOCOL.md](PROTOCOL.md), "The board pane".
 

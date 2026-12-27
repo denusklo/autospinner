@@ -578,7 +578,7 @@ After an ended HP bar on a wave with a rule, the taps of the app are: Auto (the 
 - The line of `warnings` after the move names 轉化 in the place of 2消. When one move used both up, it is ONE line: "2消 and 轉化 (1 turn) are over.", "2消 and 轉化 (1 turn) are over: the 轉化 of the battle counts again."
 - `rules_now.line` has `轉化 5` or `轉化 5 (1 turn)`, never behind `+N`.
 - In a session without `turned_runes`: `session/rules` refuses the row (`rules_refused`), and `turn` behind the number in `flags` gets status 400. `--convert=start:N` without `turn` is a rule of ONE wave there, as each option that the list does not offer. `spin.sh` takes each number from 1 to 99.
-- **Each plan with it is a first live use** (`turned_runes`, `turned_number`, `turned_start`), so auto-wave holds. After the move the service writes one line into `actions.log`: if the runes that stayed lie as the rule says, and how the board looks with one turned rune less and one more. It changes no answer.
+- **Each plan with it is a first live use** (`turned_runes`, `turned_number`, `turned_start`), so auto-wave holds. After the move the service writes one line into `actions.log`: which number of turned runes the board fits (N, one less or one more), and how the board looks with each of them. One such line is no proof (`bridge/first_live.py`). It changes no answer.
 - The board after such a move is an ordinary board. The next plan reads its picture, and nothing takes the turned runes of a plan for what a picture shows.
 
 ### The board pane (work order 161)

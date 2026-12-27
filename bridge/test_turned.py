@@ -217,22 +217,22 @@ class After(Turned):
         self.assertEqual(len(lines), 1, self.log())
         return lines[0], seen
 
-    def test_the_log_says_if_the_rule_held(self):
+    def test_the_log_says_which_number_the_board_fits(self):
         dice, words = random.Random(173), []
         for true in (5, 4, 6):
             for rows in (ONE, TWO, THREE):
                 line, seen = self.played(true, dice, rows)
                 self.assertIn('| read ' + '/'.join(''.join(seen[x, y] for x in range(6)) for y in range(5)) + ' |', line)
                 self.assertRegex(line, r'\| 4 turned: .* \| 5 turned: .* \| 6 turned: ')
-                words.append((true, 'held' if 'the rule held' in line else 'not' if 'the rule did NOT hold' in line else 'open'))
-        self.assertIn((5, 'held'), words)
+                words.append((true, 'fits' if 'the board fits 5 turned runes, and not 4 or 6' in line else 'not' if 'the board does NOT fit 5 turned runes' in line else 'open'))
+        self.assertIn((5, 'fits'), words)
         self.assertIn((4, 'not'), words)
-        self.assertFalse({(5, 'not'), (4, 'held'), (6, 'held')} & set(words), words)
+        self.assertFalse({(5, 'not'), (4, 'fits'), (6, 'fits')} & set(words), words)
 
     def test_a_board_that_nobody_can_read_and_a_move_without_turned_runes(self):
         with patch.object(turned_runes, 'after_move', lambda *_: None):
             line, _ = self.played(5, random.Random(1))
-        self.assertIn('the board after the move could not be read, so nobody knows if the rule held', line)
+        self.assertIn('not decided: the board after the move could not be read', line)
         self.app.start()
         plan = self.go(shot := tb.raw(tb.filled(80)), tb.again(shot))
         self.judged(plan, tb.raw(tb.filled(60, board=tb.other_board())))

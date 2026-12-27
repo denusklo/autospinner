@@ -552,7 +552,7 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
   const K = Math.min(workers, remaining.length);   // the split: only the label of the engine line (work order 134)
   const threads = threadsFor(K);
   const pool = lanePool(threads, () => new Worker(__filename, {
-    workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes, keepPrice: BoardSimulator.keepPrice, fallChances: BoardSimulator.fallChances, prefer: BoardSimulator.prefer, preferPrice: BoardSimulator.preferPrice },
+    workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule, twoMatchWhen: BoardSimulator.twoMatchWhen, keepTypes: BoardSimulator.keepTypes, keepPrice: BoardSimulator.keepPrice, fallChances: BoardSimulator.fallChances, prefer: BoardSimulator.prefer, preferPrice: BoardSimulator.preferPrice, demands: BoardSimulator.demands, mostPrice: BoardSimulator.mostPrice },
     resourceLimits: { maxYoungGenerationSizeMb: 128 },
   }));
   const stop = pool.stop;

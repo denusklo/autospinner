@@ -424,6 +424,11 @@ class Kinds(unittest.TestCase):
                 self.assertEqual(self.kinds([*options, *more], log, **call, **with_it), [*['turned_runes'] * (other in ('turned_number', 'turned_start')), other], (name, other))
         self.assertEqual(self.kinds([o for options, _ in proven.values() for o in options], shields, overlay='grid'), [])
 
+    def test_each_kind_whose_proof_is_a_line_of_the_log(self):
+        """Issue #195, L2: the line after a move comes only for a kind of first_live.AFTER that still holds. So each demand of a shield that counts stands there, and each shape but the L."""
+        import shield_counts
+        self.assertEqual(first_live.AFTER, dict(shapes=tuple(self.kinds([f'--shape-groups={shape},1'])[0] for shape in 'T+'), shield=tuple(self.kinds([f'{option}=x'])[0] for option in shield_counts.OPTIONS)))
+
     def test_the_texts_for_the_phone_name_no_option(self):
         for name in first_live.HELD:
             for text in (first_live.reason([name]), first_live.warning([name])):

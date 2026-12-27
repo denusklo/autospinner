@@ -364,7 +364,7 @@ A rule tells the PC which path to look for: "no Fire rune clears in the first ba
 
 - **The status line shows the rules that COUNT, as the PC has them,** after the wave number: `W2 · plain` (no rule), `W2 · never: 火 · shield: keep 1`. It never shows a choice that was not sent.
 - **Strategy** opens the panel. It covers the team row and the board (rows 970 to 2144), and it takes each touch there: a finger beside a key touches the panel, never a portrait or a rune. The enemy stays free above it.
-- **The rows scroll: drag them up or down.** (Only with a PC service that has a longer list. The list of 13 lines is on the screen whole.) A white sign at the left edge with an arrow and a number says how many lines are hidden above or below. The head, "no Go" and the keys of the bar stay. A quick drag lets the list run on; a touch stops it and marks nothing.
+- **The rows scroll: drag them up or down.** (Only with a PC service that has a longer list. The list of 13 lines is on the screen whole.) A white sign at the left edge with an arrow and a number says how many lines are hidden above or below. The head, "no Go" and the keys of the bar stay. A quick drag lets the list run on; a touch stops it and marks nothing (also in the first quarter of a second after it has stopped).
   - A drag never marks a key, also when it begins on one. A tap never moves the list.
   - You can drag over the bar or over the enemy: the touch belongs to the panel until you lift all fingers. Use one finger.
   - **The yellow words in the head name every value that is marked**, also in a row that you do not see: `Marked: Shape alone, 1st batch: T, 2, 水`. `+2` at the end: two more rules are marked. They count only after Use; "counts now" is what the PC has.

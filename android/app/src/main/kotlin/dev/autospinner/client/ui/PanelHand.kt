@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
  * - **A drag** is each other touch, and it is one for good: it never marks a key, also when the finger comes back to the place where it began. The rows follow a drag that began on them, from the first to the last one and not
  *   further. One that began on the head or on the note moves nothing.
  * - A finger that leaves the glass while it drags lets the list run on, slower and slower ([BRAKE]). One that rests first leaves it where it is. **A touch that comes down while the list still runs only stops it:** it
- *   marks nothing. It can go on as a drag.
+ *   marks nothing. It can go on as a drag. So does a touch in the first [STILL_MS] after the list has stopped by itself: the finger was on its way when the list still ran.
  * - **A second finger** ends the touch: the list stands still, and nothing counts until all fingers are up.
  * - **The panel leaves** ([set] with null): the list stops, and nothing of a touch counts any more, also not of one that is still down when the panel comes back. The panel opens at the top of its list.
  * - The next view of the same panel (a mark, the switch "no Go") leaves the rows where they are on the screen, also when a note comes above them: then its place covers a part of them. That place stays until the panel
@@ -34,6 +34,7 @@ class PanelHand {
     private var from = 0
     private var since = 0L
     private var speed = 0f // pixels in a millisecond, more of the list above for a number above 0
+    private var stood: Long? = null // when the list stopped by itself
 
     // the touch that is under way
     private var dead = true // nothing of it counts any more
@@ -60,11 +61,13 @@ class PanelHand {
         if (now == null || before == null || now.height != before.height || now.keys.size != before.keys.size) {
             offset = 0
             runs = false
+            stood = null
             dead = true
             noted = panel?.note != null
         } else if (panel.note != null && !noted) {
             noted = true
             offset += PanelPlace.NOTE
+            from += PanelPlace.NOTE // a list that runs goes on from there
         }
     }
 
@@ -80,6 +83,7 @@ class PanelHand {
         val now = within(to)
         runs = t < end && now == to
         offset = now
+        if (!runs) stood = minOf(ms, since + end.toLong())
     }
 
     /**
@@ -91,7 +95,7 @@ class PanelHand {
             MotionEvent.ACTION_DOWN -> {
                 pass(ms)
                 dead = lines == null
-                key = if (dead || runs) NONE else at(x, y)
+                key = if (dead || runs || stood.let { it != null && ms - it < STILL_MS }) NONE else at(x, y)
                 runs = false
                 rows = y >= top && y < PanelPlace.BOTTOM
                 drags = false
@@ -120,6 +124,7 @@ class PanelHand {
         if (!drags) {
             if (abs(x - x0) <= SLOP && abs(y - y0) <= SLOP) return
             drags = true
+            stood = null // the list is where this finger leaves it
             last = y0 + (y - y0).coerceIn(-SLOP, SLOP) // the list follows from here: it does not jump by the way that a tap has free
         }
         if (!rows) return
@@ -161,5 +166,8 @@ class PanelHand {
 
         /** So long before the UP the way of the finger counts for the speed. A finger that rests for this time has none. */
         const val LOOK_MS = 100L
+
+        /** So long after the list has stopped by itself no touch marks a key: about the time from the thought "stop" to the finger on the glass. Who reads the key first needs longer. */
+        const val STILL_MS = 250L
     }
 }

@@ -297,12 +297,27 @@ class PanelHandTest {
             val key = f.tap(600, 700)
             assertTrue("$key", key in panel.keys.indices)
         }
-        // the list has stopped by itself: that tap counts
-        f.down(500, 1000)
-        for (i in 1..6) f.move(500, 1000 - 32 * i)
-        f.up(500, 808)
-        f.ms += 400
-        assertTrue("nobody has asked the list since then, and it stands", f.tap(600, 700) in panel.keys.indices)
+        // the list has stopped by itself, after 400 ms: a finger that was on its way when it still ran marks nothing either, and a later one does. (Nobody has asked the list since the UP: the time alone counts.)
+        for ((after, counts) in listOf(400L to false, 649L to false, 650L to true, 5_000L to true)) {
+            f.down(500, 1000)
+            for (i in 1..6) f.move(500, 1000 - 32 * i)
+            f.up(500, 808)
+            f.ms += after
+            assertEquals("$after ms", counts, f.tap(600, 700) in panel.keys.indices)
+            assertTrue("$after ms: the next one counts, now or when the time is over", f.also { it.ms += 250 }.tap(600, 700) in panel.keys.indices)
+            f.drag(500, 500, 600) // room for the next one
+        }
+        // it stopped at an end of the list
+        f.down(500, 200)
+        for (i in 1..6) f.move(500, 200 + 150 * i)
+        f.up(500, 1100)
+        while (f.hand.runs) f.pass(16)
+        assertEquals(listOf(0, PanelHand.NONE), listOf(f.hand.offset, f.tap(600, 700)))
+        f.ms += 250
+        assertTrue(f.tap(600, 700) in panel.keys.indices)
+        // a drag whose finger rested leaves no time behind it
+        f.drag(500, 900, -300)
+        assertTrue(f.tap(600, 700) in panel.keys.indices)
     }
 
     @Test
@@ -378,11 +393,23 @@ class PanelHandTest {
         f.hand.set(panel)
         assertTrue(f.hand.runs)
         f.pass(3_000)
+        f.ms += 250
         val key = f.tap(600, 700)
         assertTrue(key in panel.keys.indices)
         f.down(600, 700)
         f.hand.set(panel)
         assertEquals(key, f.up(600, 700))
+        // a note that comes while the list runs: it runs on from where it was, and no row jumps
+        val g = finger(long(40))
+        g.down(500, 1000)
+        for (i in 1..6) g.move(500, 1000 - 32 * i)
+        g.up(500, 808)
+        g.pass(200)
+        val at = g.hand.offset
+        g.hand.set(long(40, note = true))
+        assertEquals(at + 56, g.hand.offset)
+        g.pass(200)
+        assertEquals("the way of the same run without a note", 168 + 400 + 56, g.hand.offset)
     }
 
     @Test
@@ -455,12 +482,17 @@ class PanelHandTest {
         val f = finger(panel)
         var taps = 0
         var drags = 0
+        var last = 0L // when the list still ran, as the frames of the display saw it
         repeat(40_000) { n ->
-            if (random.nextInt(50) == 0) f.hand.set(null)
+            if (random.nextInt(50) == 0) f.hand.set(null).also { last = 0 }
             if (random.nextInt(3) == 0) f.hand.set(panel)
-            f.ms += random.nextInt(700)
-            f.hand.pass(f.ms)
-            val ran = f.hand.runs
+            repeat(random.nextInt(45)) {
+                if (f.hand.runs) last = f.ms
+                f.pass(16)
+            }
+            val ran = f.hand.runs || f.ms - last < 250 // it runs, or it stopped a moment ago
+            val between = f.ms - last in 250..266 // the display saw the end one frame late
+            if (f.hand.runs) last = 0 // the touch below stops it: it does not stop by itself
             val open = f.hand.above + f.hand.below > 0
             val at = f.hand.offset
             val x = random.nextInt(1080)
@@ -479,20 +511,23 @@ class PanelHandTest {
                 }
                 assertTrue("$n", f.hand.offset in 0..most)
             }
-            val last = way.lastOrNull() ?: (x to y)
-            val key = f.up(last.first, last.second)
+            val end = way.lastOrNull() ?: (x to y)
+            val key = f.up(end.first, end.second)
             val stays = way.all { (a, b) -> a - x in -24..24 && b - y in -24..24 }
             if (key != PanelHand.NONE) {
                 taps++
                 assertTrue("$n: a tap of a drag, of two fingers, on a list that ran or on no panel", stays && alone && !ran && open)
                 assertEquals("$n: the list stands", at, f.hand.offset)
                 if (key < places.keys.size) assertTrue("$n: the key under the DOWN", places.keys[key].has(x.toFloat(), (y - 80 + at).toFloat()) && y >= 80) else assertTrue(PanelPlace.NO_GO.has(x.toFloat(), y.toFloat()))
-            } else if (stays && alone && !ran && open) {
+            } else if (stays && alone && !ran && !between && open) {
                 val under = if (y in 80 until PanelPlace.BOTTOM) places.keys.firstOrNull { it.has(x.toFloat(), (y - 80 + at).toFloat()) } else null
                 val seen = under?.let { minOf(it.bottom - at, 1089) - maxOf(it.top - at, 0) } ?: 0
                 assertTrue("$n: a tap on a key that did not count", 2 * seen < 81 && !PanelPlace.NO_GO.has(x.toFloat(), y.toFloat()))
             }
-            if (!stays) drags++
+            if (!stays) {
+                drags++
+                last = 0 // the list is where that finger left it
+            }
         }
         assertTrue("$taps taps, $drags drags", taps > 5_000 && drags > 5_000)
     }

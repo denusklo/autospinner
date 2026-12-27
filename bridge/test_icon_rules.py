@@ -12,6 +12,7 @@ import seam  # noqa: E402, F401  (the import path of the tools)
 import core  # noqa: E402
 import defender  # noqa: E402
 import defender_list  # noqa: E402
+import options  # noqa: E402
 import phone_texts  # noqa: E402
 import rules  # noqa: E402
 import special_cells  # noqa: E402
@@ -76,6 +77,31 @@ class Question(unittest.TestCase):
         self.assertIsNone(self.ask(crest, taken))
         self.assertEqual([(c['defender'], c['flags']) for c in rules.defender_choices(crest)], [('first-no-colour', {'--keep': 'd,first'}), ('tsukuyomi', {'--keep': 'd,first'})])
         self.assertEqual(rules.defender_choices(reading('first_no_colour'))[0]['needs'], ['--keep'])   # the crossed swords name no colour: the user sets it in this row
+
+    def test_the_rule_of_a_crest_beside_a_kept_colour_is_one_that_the_app_can_add(self):
+        """Issue #161, L4. The app adds the rule of the question to the rules of the wave, but not when the wave has ANOTHER value for one of its options (Turns.kt, `reading`): then its key is dead. The owner keeps
+        Fire, and the crest says Dark not in the first batch: two values of the one row `Never clear`. So the rule has the name of the option of before there."""
+        crest = reading('first_no:d', '--first-wave-no=d')
+        for wave, holds in (({'--keep': 'f'}, 'keep: \u706b \u00b7 never 1st: \u6697'), ({'--keep': 'f,first'}, 'never 1st: \u706b \u00b7 never 1st: \u6697')):
+            code, text = rules.icon_question(crest, wave, None, None)
+            rule = dict(re.fullmatch('(--[a-z-]+)=([^=]+)', part).groups() for part in re.search(r'\(its rule: ([^()]*)\)', text)[1].split(' '))
+            self.assertEqual((code, rule, rules.icon_flags(crest, wave)), ('icon_uncovered', {'--first-wave-no': 'd'}, rule))
+            self.assertFalse([name for name in rule if name in wave])                 # the app adds it, as it is today
+            both = rules.check_flags({**wave, **rule})
+            self.assertIsNone(options.apart(both))
+            self.assertIsNone(self.ask(crest, both))
+            self.assertEqual(options.line(both), holds)
+        self.assertEqual(rules.typed({'--keep': 'f', '--first-wave-no': 'd'}), {'--keep': 'f', '--first-wave-no': 'd'})   # Fire in no batch, Dark not in the first one
+        for wave in ({}, {'--total-combos': '5+'}, {'--keep': 'd,first'}):
+            self.assertEqual(rules.icon_flags(crest, wave), {'--keep': 'd,first'}, wave)       # the form of the row, as before
+
+    def test_a_kept_colour_is_no_answer_to_a_text_that_names_a_colour(self):
+        """Issue #161, L6: the crossed swords want the colour of the enemy text (`--first-wave-no=X`). A wave that keeps Heart in the whole move does so for the team. `1st only`, or the option of before, is an answer."""
+        swords = reading('first_no_colour')
+        for wave in ({}, {'--keep': 'h'}, {'--keep': 'h,l'}, {'--clear-all': 'w,most'}):
+            self.assertEqual(rules.entry_lacks(rules.entry_of('first-no-colour'), swords, wave), ['--first-wave-no=X'], wave)
+        for wave in ({'--keep': 'l,first'}, {'--first-wave-no': 'l'}, {'--keep': 'h', '--first-wave-no': 'l'}):
+            self.assertEqual(rules.entry_lacks(rules.entry_of('first-no-colour'), swords, wave), [], wave)
 
     def test_an_icon_for_which_the_tools_stop_stays_closed(self):
         for seen in (CROSS, GLASS):

@@ -4690,11 +4690,15 @@ class ExactRunesSearch {
     // Frozen and cursed runes travel with a swap: with a cell that cannot dissolve on the board, a move can put such a rune into the dead
     // cell and a normal rune into a live one, so the cell count below is not a bound. No proof then (a strict refusal, not a case to handle).
     // A hazard cell (a dissolve there is refused) is such a cell as well.
-    let badRune = false, deadCell = false;
+    // Issue #161, L3: a rune of an excluded colour (kept, not in the first batch, no-entry sign) can go into the dead cell in the same way, and a counted one out of it. The colour counts are a proof there too, and of
+    // the cells every one that is not dead counts (LIVE), not only those with a counted rune in them now.
+    let badRune = false, deadCell = false, excluded = false, live = 0;
     for (let y = 0; y < board.height; y++) for (let x = 0; x < board.width; x++) {
       const v = board.get(x, y), fl0 = flags === null ? 0 : flags[y][x];
       if (v === FROZEN || isCursed(v)) badRune = true;
+      else if (v >= 0 && (noSolve.has(baseType(v)) || noFirst.has(baseType(v)))) excluded = true;
       if (sealed.includes(x) || (fl0 & CELL_FLAGS.NO_DISSOLVE) !== 0 || (hazard !== null && hazard.has(x * 10 + y))) deadCell = true;   // a hazard cell is dead too (review 61)
+      else live++;
     }
     if (badRune && deadCell) return null;
     const counts = Array(6).fill(0);
@@ -4712,6 +4716,7 @@ class ExactRunesSearch {
       counts[t]++;
       if (canDissolveHere && (hazard === null || !hazard.has(x * 10 + y))) dissolvable++;
     }
+    if (excluded && deadCell) dissolvable = live;
     const minRun = t => twoMatch.has(t) ? 2 : 3;
     const usable = counts.reduce((s, c, t) => s + (c >= minRun(t) ? c : 0), 0);
     const cap = Math.min(usable, dissolvable);
@@ -4726,5 +4731,5 @@ class ExactRunesSearch {
 
 // Export for use in content script
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, betterFirstBatch, computeMaxTotalCombosBound, START_TYPE, runesOf, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, keepOk, playFalls, fallSign, keptLines, planWorth, wishedOf, applyDragSwap};
+  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, betterFirstBatch, computeMaxTotalCombosBound, START_TYPE, runesOf, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, keepOk, playFalls, fallSign, keptLines, planWorth, FALL_SEED, wishedOf, applyDragSwap};
 }

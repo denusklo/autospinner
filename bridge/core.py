@@ -1277,7 +1277,7 @@ class Bridge:
         """Work order 138, point 2: the field `icon` of an answer: how the service reads the skill icon beside the enemy (`label`, the `flags` that it asks for, `stop`: a kind for which the tools
         always stop), and what the service must still hear about it with the rules MERGED (`code` and its words for the phone; both null when nothing is open: `_icon_open`)."""
         code, _ = self._icon_open(s, reading, merged)
-        return dict(label=reading.label, flags=rules.icon_flags(reading), stop=reading.stop, code=code, phone=phone_text(code) if code else None)
+        return dict(label=reading.label, flags=rules.icon_flags(reading, merged), stop=reading.stop, code=code, phone=phone_text(code) if code else None)
 
     def _icon(self, s, reading, merged):
         """The skill icon beside the enemy (READING of defender.py) against the flags: (warnings for preview, the field `icon`). auto-wave refuses what the flags do not cover; preview says it.

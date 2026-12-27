@@ -115,7 +115,7 @@ TABLE = (
          does='NO batch of the move clears a rune of a marked colour, so these runes stay on the board. With `1st only` the first batch clears none of them, and a later batch can (enemy text: '
               '\u9023\u64ca\u96f6\u5316).',
          why='New runes fall in at random and can still clear a marked rune. The PC takes a path with a small risk, and the status line says the rest: `\u706b stays 93%`. It counts with each type equally often: '
-             'a team with a \u5929\u964d of its own changes that. More marked colours leave fewer combos. With all six marked no rune can clear: the PC then says that there is no path. Under the green grid '
+             'a team with a \u5929\u964d of its own changes that. More marked colours leave fewer combos, and the first batch is often small (3 or 4 combos): when it counts, set `Combos, first batch` too. With all six marked no rune can clear: the PC then says that there is no path. Under the green grid '
              'only the first batch clears'),
     dict(id='--clear-all', cls=A, where='wave', title='Clear a colour', group='enemy', no_word=('most',), kind='set', join=',', short='every', choices=_colours() + [dict(value='most', label='most')],
          batch=dict(most='most'), alone="Mark the colours too: 'most' says only how many runes of them.",

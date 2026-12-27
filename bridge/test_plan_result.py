@@ -262,15 +262,17 @@ class NoGo(tb.Http):
         self.assertEqual(self.said(self.app.plan(self.shot(50, tb.other_board(2)))), ([], [], None))
 
     def test_in_auto_wave_nothing_changes(self):
-        self.moved()
-        self.next()   # nobody has read it, and then he starts auto-wave
+        type(self).screen = dict(hp=(300, 1000))
+        self.moved(80, 60)
+        self.assertEqual(len(self.next(60)['warnings']), 1)   # nobody has read it, and then he starts auto-wave
+        type(self).screen = {}
         self.app.post('session/wave', dict(step='same', mode='auto-wave'))
-        plan = self.next()
+        plan = self.next(60)
         self.assertEqual((self.said(plan), plan['auto']['may_continue']), (([], None, None), True))
-        self.assertTrue(self.app.confirm(plan['plan'], lambda: self.shot(100, tb.other_board()))['go'])
-        self.judged(plan['plan'], self.shot(70, tb.other_board(2)))
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: self.shot(60, tb.other_board()))['go'])
+        self.judged(plan['plan'], self.shot(50, tb.other_board(2)))
         self.app.post('session/wave', dict(step='same', mode='preview'))
-        self.assertEqual(self.said(self.app.plan(self.shot(70, tb.other_board(2)))), ([], [], None))   # auto-wave has played since then
+        self.assertEqual(self.said(self.app.plan(self.shot(50, tb.other_board(2)))), ([], [], None))   # auto-wave has played since then: the line is about an older move
 
 
 class Square(tb.Http):

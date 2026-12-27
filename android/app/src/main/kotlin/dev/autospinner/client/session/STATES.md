@@ -453,7 +453,7 @@ Auto does not look at the switch. With NO TOUCH the helper is not asked, and the
 | a check that refuses the picture takes the word of the tap: Plan is dead in front of that path, and only Go plays it (REFUSED, or STRATEGY when the refusal opens the rules) | N `a check that refuses takes the word of the tap too - ...` |
 | a picture that is not clear: another one as in auto, inside the same bounds, and the move only after the GO for the newest one | N `a live picture that is not clear - ...`, `a wish for another live picture is followed only inside the bounds of auto - ...`, `the real service - a tap on Plan looks again ...` (recorded) |
 | after the fifth live picture only Go plays the path | N `after the fifth live picture - ...` |
-| between two live pictures: a finger, Stop, Fold; Next wave and Strategy are dead; a slow picture, a late GO, a lost answer, no picture | N `between two live pictures - ...`, `each live picture has its own three seconds - ...` |
+| between two live pictures: a finger, Stop, Fold; Next wave and Strategy are dead; a slow picture, a late GO, a lost answer, no picture | N `between two live pictures - ...`, `each live picture has its own three seconds - ...`; between the pictures of the plan: `between the pictures of the plan - ...` |
 | "no rule" counts after a look that saw the enemy, and it is gone when none did | N `no rule still counts after a second look ...` |
 | each reason of the table: no touch, Plan is dead, the words of the bar, Go plays; with the switch off the bar of before | N `a path that needs his eye waits for Go - ...`, `the arena - ...` |
 | a line that only informs, to the letter | N `a line that only informs does not stop the move - ...` |

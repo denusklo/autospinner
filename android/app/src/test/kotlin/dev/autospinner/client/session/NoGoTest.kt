@@ -411,10 +411,13 @@ class NoGoTest {
      * last one. [open]: the rules are to check now. The wave is the plain one of [AnyOrder].
      */
     private fun unclear(n: Int, look: String? = "bar_hidden", code: String = "wave_not_same", hint: String = "fresh_frame", tries: String = "\"try\": $n, \"of\": 5", open: Boolean = false): String {
-        val real = looks.first { it.call == "confirm" && "\"refused\"" in it.answer && ("\"try\": 1, \"of\": 5" in it.answer || (look == null && "\"again\": {" !in it.answer)) && ("\"again\": {" in it.answer) == (look != null) }
-        return real.answer.replace(Regex("\"rules_now\": \\{.*?\"ends\": [^}]*}"), if (open) AnyOrder.PLAIN.replace("\"open\": false", "\"open\": true") else AnyOrder.PLAIN)
-            .replace("\"code\": \"bar_hidden\"", "\"code\": \"$look\"").replace("\"code\": \"wave_not_same\"", "\"code\": \"$code\"").replace("\"try\": 1, \"of\": 5", tries).replace("\"again\": \"fresh_frame\"", "\"again\": \"$hint\"")
+        val real = looks.first { it.call == "confirm" && "\"refused\"" in it.answer && if (look == null) "\"again\": {" !in it.answer else "\"try\": 1, \"of\": 5" in it.answer }
+        return plain(real, open).replace("\"code\": \"bar_hidden\"", "\"code\": \"$look\"").replace("\"code\": \"wave_not_same\"", "\"code\": \"$code\"").replace("\"try\": 1, \"of\": 5", tries).replace("\"again\": \"fresh_frame\"", "\"again\": \"$hint\"")
     }
+
+    /** The answer of [row] in the plain wave of [AnyOrder]. */
+    private fun plain(row: Row, open: Boolean = false) =
+        row.answer.replace(Regex("\"rules_now\": \\{.*?\"ends\": [^}]*}"), if (open) AnyOrder.PLAIN.replace("\"open\": false", "\"open\": true") else AnyOrder.PLAIN)
 
     private fun Rig.confirms() = service.seen.filter { it.call == "confirm" }
 
@@ -520,6 +523,29 @@ class NoGoTest {
             assertTrue("$name: the tap counts", counts)
             assertEquals("$name: one move, for the tap after it", listOf(1, 1), listOf(rig.plays.size, waits))
             if (what == "finger" && at != "the wait") assertEquals("$name: the PC hears it", "not_sent", rig.told().first())
+        }
+    }
+
+    @Test
+    fun `between the pictures of the plan - a Stop and a Fold end the turn, after a finger on the game the path waits, and nothing is played`() {
+        val need = plain(looks.first { "\"need\": {" in it.answer }) // three more pictures: his picture moves
+        for (what in listOf("finger", "Stop", "Fold")) {
+            lateinit var here: Rig
+            val rig = play(switch(true), AnyOrder(plan = { n, a -> if (n == 1) need else a }), start, press("Plan"), { v ->
+                assertEquals(what, if (what == "finger") listOf(Phase.READY, "touched", null, 0) else listOf(Phase.IDLE, "stopped", null, 0), listOf(v.phase, v.code, v.go.why, here.plays.size))
+                press("Plan")(v)
+            }, { Tap.End }) {
+                here = this
+                val good = picture
+                picture = { i ->
+                    if (i == 3) { // the first one, and then the second one of the three
+                        assertEquals("The enemy picture moves. Looking again.", views.last().said)
+                        if (what == "finger") hands.incrementAndGet() else assertTrue(turns.tap(if (what == "Stop") Tap.Stop else Tap.Fold))
+                    }
+                    good(i)
+                }
+            }
+            assertEquals("$what: one move, for the tap after it", 1, rig.plays.size)
         }
     }
 

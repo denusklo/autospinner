@@ -2143,6 +2143,7 @@ class DoraSolver {
       if (byWorth && a.worth !== b.worth) return a.worth > b.worth;
       if (this.rankCombosFirst) {
         if (!byWorth && a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
+        if (this._turns && a.firstCombos !== b.firstCombos) return a.firstCombos > b.firstCombos;   // (work order 173: as the combo policy ranks its steps. The route is longer then)
         if (a.moves.length !== b.moves.length) return a.moves.length < b.moves.length;
         return a.weight > b.weight;
       }

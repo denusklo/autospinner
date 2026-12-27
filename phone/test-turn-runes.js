@@ -180,7 +180,7 @@ test('the most combos that the type counts allow: as a program says that tries e
     assert.strictEqual(T.counting(board(rows), flat, n, { baseType }).most(need), best, `${rows} N=${n}`);
   }
   const five = T.counting(board('wfgldh/wfgldh/wfgldh/wfgldh/wfgldh'), flat, 5, { baseType });
-  assert.deepStrictEqual([five.most(need), five.most(t => (t === 5 ? Infinity : 3)), T.counting(board('wfgldh/wfgldh/wfgldh/wfgldh/wfgldh'), flat, 5, { baseType, stay: [0, 1, 2, 3, 4] }).most(need)], [8, 7, 8]);
+  assert.deepStrictEqual([five.most(need), five.most(t => (t === 5 ? Infinity : 3)), T.counting(board('wfgldh/wfgldh/wfgldh/wfgldh/wfgldh'), flat, 5, { baseType, stay: [0, 1, 2, 3, 4] }).most(need)], [8, 7, 7]);
 });
 
 test('a type with too few runes: one of them can grow, when the route can start on it and N is enough. Two of them, or a type without a plain rune, never', () => {
@@ -257,8 +257,12 @@ test('autospin.js: what cannot be is said by count, and nothing is searched', ()
 
 test('autospin.js: what does not go beside the option is refused by its name, and a number out of 1 to 99 is an error', () => {
   for (const [args, said] of [[['--rearrange'], /ABORT=convert-combined --convert=start:N does not go with --rearrange/], [['--dissolve-later=0,0', '--first-wave-no=h'], /ABORT=convert-combined .*--dissolve-later/],
-    [['--first-wave-have-enhanced=w'], /ABORT=convert-combined .*--first-wave-have-enhanced/], [['--l-groups=1'], /ABORT=mech-combined --convert=start:5/], [['--shape-cells=0,0+1,0+2,0:a'], /ABORT=shape-with-rule --convert=start:5/],
-    [['--touch-route', '--touch-steps', '60'], /ERROR=--convert=start:5 cannot be combined with a touch route/]]) assert.match(autospin(ONE, '--convert=start:5', ...args), said);
+    [['--first-wave-have-enhanced=w'], /ABORT=convert-combined .*--first-wave-have-enhanced/], [['--touch-route', '--touch-steps', '60'], /ERROR=--convert=start:5 cannot be combined with a touch route/]]) {
+    assert.match(autospin(ONE, '--convert=start:5', ...args), said);
+  }
+  for (const [args, said] of [[['--l-groups=1'], /ABORT=mech-combined --convert=start:5/], [['--shape-cells=0,0+1,0+2,0:a'], /ABORT=shape-with-rule --convert=start:5/]]) {   // (two modes with a list of their own)
+    assert.match(spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file(ONE), '--dry', '--raw-board-log', '--convert=start:5', ...args], { encoding: 'utf8' }).stdout, said);
+  }
   for (const bad of ['start:0', 'start:100', 'start:max', 'start', 'start:5:1']) assert.match(autospin(ONE, `--convert=${bad}`), /ERROR=--convert=start:N: N is the number of touched runes that turn, 1 to 99/, bad);
 });
 

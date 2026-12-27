@@ -84,10 +84,12 @@ function betterSol(a, b) {
 }
 const mergePick = (a, b) => (b !== null && b !== undefined && betterSol(b, a ?? null) ? b : (a ?? null));
 // Work order 59: ranking for the escalation ladder (option rankCombosFirst): more total combos, then a shorter route, then weight.
-function betterCombosFirst(a, b) {
+// TURNED (work order 173): and before the route more combos in the first batch.
+function betterCombosFirst(a, b, turned = false) {
   if (b === null) return true;
   if (a.worth !== undefined && b.worth !== undefined && a.worth !== b.worth) return a.worth > b.worth;   // work order 170, as above
   if (a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
+  if (turned && a.firstCombos !== b.firstCombos) return a.firstCombos > b.firstCombos;
   if (a.moves.length !== b.moves.length) return a.moves.length < b.moves.length;
   return a.score > b.score;
 }
@@ -249,7 +251,7 @@ async function solveDoraParallel(board, options = {}, workers = defaultWorkers()
   const beamWidth = opts.beamWidth ?? 450;
   const maxPath = opts.maxPath ?? 30;
   // Work order 59: work counted in states (workStates on the result); maxStates and deadline stop the search between steps.
-  const rank = opts.rankCombosFirst ? betterCombosFirst : betterSol;
+  const rank = opts.rankCombosFirst ? (a, b) => betterCombosFirst(a, b, opts.convertType === START_TYPE) : betterSol;
   const mergePick = (a, b) => (b !== null && b !== undefined && rank(b, a ?? null) ? b : (a ?? null));
   if (workers <= 1 || maxPath <= 4) {
     const solver = new DoraSolver(board, opts);

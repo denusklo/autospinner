@@ -101,7 +101,8 @@ class Still(base.Http):
         first, second = self.capture(self.still), self.capture(self.still)   # sent 1.5 s apart, made at one moment
         self.assertIs(self.app.result(plan, first)['settled'], False)
         self.clock.forward(1.5)
-        self.assertEqual({k: self.app.result(plan, second).get(k) for k in ('settled', 'refused')}, dict(settled=False, refused=None))
+        answer = self.app.result(plan, second)
+        self.assertEqual((answer.get('refused'), answer.get('settled')), (None, False), answer)
         self.assertIs(self.app.result(plan, self.still)['settled'], True)
 
     def test_a_move_that_the_game_did_not_take(self):

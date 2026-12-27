@@ -30,13 +30,16 @@ class ResultPaneTest {
         val views = ArrayList<Pair<String, String?>>() // each view: its phase, and the text of the line that is on the screen
     }
 
-    /** One overlay with the answers [rows] in their order (a call more gets the end). The user taps [key] at the first rest, then Go one time, and closes the overlay at the next rest or path. */
-    private fun play(rows: List<Row>, key: String, then: (PaneRig, Bar) -> Unit = { rig, _ -> rig.close() }): Seen {
+    /** One overlay with the answers [rows] in their order (a call more gets the end). The user taps [key] at the first rest, then Go one time, and closes the overlay at the next rest or path. [finger]: a real finger touches the game during the move. */
+    private fun play(rows: List<Row>, key: String, finger: Boolean = false, then: (PaneRig, Bar) -> Unit = { rig, _ -> rig.close() }): Seen {
         val act: (Int, Request) -> Act = { i, r -> Act.Answer(200, if (r.call == "session/stop" || i >= rows.size) "{}" else rows[i].answer.also { check(rows[i].call == r.call) { "call $i: ${r.call}, recorded ${rows[i].call}" } }) }
         val rig = PaneRig(act)
         val seen = Seen(rig)
         rig.onCapture = { seen.pictures += listOf(Pane.RESULT in rig.on, Pane.RESULT in rig.blank) }
-        rig.onPlay = { seen.moves += listOf(rig.on.toSet(), Pane.RESULT in rig.blank) }
+        rig.onPlay = {
+            seen.moves += listOf(rig.on.toSet(), Pane.RESULT in rig.blank)
+            if (finger) rig.fingers.outside(4)
+        }
         var step = 0
         rig.user = { bar ->
             seen.views += rig.phase to bar.result?.let(ResultLine::text)
@@ -67,6 +70,7 @@ class ResultPaneTest {
         val lines = seen.views.filterIndexed { i, one -> i == 0 || one != seen.views[i - 1] }
         val next = "首消: 水3 火3 光3+3 暗3 心3 | 之後: –"
         assertEquals(listOf("OFF" to null, "STARTING" to null, "IDLE" to null, "PLANNING" to null, "READY" to first, "CHECKING" to first, "WATCHING" to first, "PLANNING" to null, "READY" to next), lines.map { (phase, line) -> phase to line })
+        seen.rig.panes.close()
         assertEquals("the end of the overlay", emptySet<Pane>(), seen.rig.on)
         // the bar, the path and each other window go before the move as before this order
         val log = seen.rig.log.filter { it[0] == '+' || it[0] == '-' || it == "UP" }.filterNot { it.startsWith("+line") }
@@ -90,7 +94,7 @@ class ResultPaneTest {
         val rows = recorded("uncertain").map { if (it.call == "plan") it.withClears(0) else it }
         var step = 0
         val on = ArrayList<Set<Pane>>()
-        val seen = play(rows, "Plan") { rig, bar ->
+        val seen = play(rows, "Plan", finger = true) { rig, bar -> // the touch is not sure, so the app rests after this move
             on += rig.on.toSet()
             when (step++) {
                 0 -> rig.tap(Tap.Fold)

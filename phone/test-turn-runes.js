@@ -128,8 +128,10 @@ test('no turning move enters a cell with NO_TURN and no route starts there; afte
     entered += at.slice(n + 1).filter(Boolean).length;
   }
   assert(entered > 0, 'a cell with a mark is entered when nothing turns any more');
-  const walled = new DoraSolver(board(ONE), { ...beam, convertCount: 2, flags: flagsAt(cellsOf(ONE, 'h').concat(cellsOf(ONE, 'd')).map(p => `${p.x},${p.y}`), CELL_FLAGS.NO_TURN) }).solve();
-  assert(!'hd'.includes(ONE.split('/')[walled.startY][walled.startX]));
+  // a route that must start on such a cell is none, for each search. (Without turned runes the flag says nothing: the same start gives a plan)
+  const pinned = { ...beam, convertCount: 2, startCells: [{ x: 1, y: 1 }], flags: flagsAt(['1,1'], CELL_FLAGS.NO_TURN), firstWaveHaveTypes: [3, 4, 5], minFirstRunes: 9, exactBeamWidth: 60, maxStates: 60000, haveBeamWidth: 600 };
+  assert.deepStrictEqual([new DoraSolver(board(ONE), pinned).solve().moves.length, new HaveSearch(board(ONE), pinned).solve(), new ExactRunesSearch(board(ONE), pinned).solve()], [0, null, null]);
+  assert(new DoraSolver(board(ONE), { ...pinned, convertType: null, convertCount: 0 }).solve().moves.length > 0);
 });
 
 // ---- the runes that must stay, and those that must all clear ----
@@ -193,6 +195,23 @@ test('a type with too few runes: one of them can grow, when the route can start 
   assert.deepStrictEqual(at(rows, 9).stillShort([...short, { t: 0, n: 2, need: 3 }]).length, 2);
 });
 
+test('the last look at a plan, by code that is not the search: another board, a rune with a mark, a kept rune that turns away, and a route with a jump are named', () => {
+  const flat = flagsAt([], 0), n = 5, plan = new DoraSolver(board(ONE), { ...beam, convertCount: n, startCells: cellsOf(ONE, 'l') }).solve();
+  const said = (sol = plan, number = n, flags = flat, stay = []) => T.replayed(board(ONE), sol, number, flags, stay, baseType).problem;
+  assert.strictEqual(said(), null);
+  assert.match(said(plan, n - 1), /^the replay of the route leaves another board than the search at \d,\d/);   // the search turned one more than it says
+  const other = plan.board.clone();
+  other.set(3, 3, (other.get(3, 3) + 1) % 6);
+  assert.strictEqual(said({ ...plan, board: other }), 'the replay of the route leaves another board than the search at 3,3');
+  const third = plan.path[2], sixth = plan.path[6];
+  assert.strictEqual(said(plan, n, flagsAt([`${third.x},${third.y}`], CELL_FLAGS.NO_TURN)), `the turning moves enter ${third.x},${third.y}, and no recording shows what turns there`);
+  if (!plan.path.slice(0, 6).some(c => c.x === sixth.x && c.y === sixth.y)) assert.strictEqual(said(plan, n, flagsAt([`${sixth.x},${sixth.y}`], CELL_FLAGS.NO_TURN)), null);   // the sixth move turns nothing
+  const gone = [...LETTERS].findIndex((c, t) => t !== 3 && plan.path.slice(1, 6).some(p => ONE.split('/')[p.y][p.x] === c));
+  assert.strictEqual(said(plan, n, flat, [gone]), `a turned rune takes ${NAMES[gone]} away that has to stay or to clear`);
+  assert.strictEqual(said(plan, n, flat, [3]), null);
+  assert.match(said({ ...plan, path: [plan.path[0], ...plan.path.slice(2)] }), /not one orthogonal step/);
+});
+
 // ---- the worker threads ----
 test('the plan is the same with one thread and with three, and the workers count the turned runes from the first move of the route', async () => {
   const options = { beamWidth: 200, maxPath: 20, convertType: START_TYPE, convertCount: 6, minFirstCombos: 4, rankCombosFirst: true };
@@ -201,9 +220,12 @@ test('the plan is the same with one thread and with three, and the workers count
   parallel.setThreads(null);
   assert.deepStrictEqual(plans[0].path, plans[1].path);
   assert(judged(ONE, plans[0], 6).batches[0].groups >= 4);
-  const all = await parallel.solveDoraParallel(board(TWO), { ...options, minFirstCombos: 0, maxPath: 40, beamWidth: 600, clearTypes: [2] }, 6);
-  const { after, batches } = judged(TWO, all, 6);
-  assert.strictEqual(count(batches[0].letters, 'g'), count(after, 'g'));
+  // every rune of a type must clear: the driver judges the plans of the workers by the runes that are of the type when the finger lifts (and one that turned into it is one of them)
+  for (const [rows, letter] of [[TWO, 'g'], [TWO, 'd'], [ONE, 'h'], [ONE, 'g'], [ONE, 'l'], [TWO, 'h']]) for (const starts of [null, cellsOf(rows, letter)]) {
+    const all = await parallel.solveDoraParallel(board(rows), { ...options, minFirstCombos: 0, maxPath: 30, beamWidth: 300, clearTypes: [LETTERS.indexOf(letter)], startCells: starts }, 6);
+    const { after, batches } = judged(rows, all, 6);
+    assert.strictEqual(count(batches[0].letters, letter), count(after, letter), `${rows} ${letter} ${starts ? 'from a rune of it' : ''}`);
+  }
   const exact = await parallel.solveExactRunesParallel(board(TWO), { ...options, minFirstCombos: 0, minFirstRunes: 12, exactFirstRunes: true, exactBeamWidth: 60, maxStates: 60000 }, 4);
   assert.strictEqual(judged(TWO, exact.solution, 6).batches[0].letters.length, 12);
 });

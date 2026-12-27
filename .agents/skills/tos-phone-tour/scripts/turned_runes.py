@@ -34,7 +34,8 @@ def plain(frame):
     """{(x, y): colour name} of the runes of FRAME that a turning touch may enter: a cell that IS a saved plain rune (the limits of rule a of turn.ordinary, with the nearest saved rune of any colour and never one
     with a skull), or one with the eye badge whose colour the reader names (the recorded moves start on such runes and turn them)."""
     board, names = drag.board(frame), turn.NAMES
-    gallery = turn.atlas()[:-6]   # (the last six have a Pandora skull)
+    saved = turn.atlas()   # (the last six are the runes with a Pandora skull, and one cell of the boards before them is the same picture: rune 53)
+    gallery = [(name, cell) for name, cell in saved[:-6] if not any(np.array_equal(cell, skull) for _, skull in saved[-6:])]
     small = [np.asarray(_small(cell)) for _, cell in gallery]
     out = {}
     for i, cell in enumerate(turn.tiles(board)):

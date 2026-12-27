@@ -5,9 +5,12 @@ Rule: plan_replay.moved against a slow drag of its own on random boards. Check: 
 spin.sh, the replay of a session, the fake phone. The searches: phone/test-turn-runes.js. Through the service: bridge/test_turned.py. No device, no recording.
 """
 import json
+import os
 from pathlib import Path
 import random
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 import drag
@@ -67,7 +70,7 @@ def log(rows, path, number, *more, said=None, two='', **wrong):
 
 
 # The finger starts on the Heart at 0,4 and enters Wood, Wood, Fire: with two turned runes three Hearts lie in the bottom row, and the start rune goes up to 2,3.
-BOARD, PATH = 'wflwfl/flwflw/wflwfl/dlfwlw/hggwfd', '0,4 1,4 2,4 2,3'
+BOARD, PATH = 'wflwfl/flwflw/wflfwl/dlfwlw/hggwfd', '0,4 1,4 2,4 2,3'
 
 
 class Rule(unittest.TestCase):
@@ -99,6 +102,7 @@ class Check(unittest.TestCase):
         self.assertIsNone(self.says(log(BOARD, PATH, 3), 3))
         self.assertIsNone(self.says(log(BOARD, PATH, 2), 2))   # a path without a clear is no lie
         self.assertIsNone(self.says(log(BOARD, PATH, 0), 0))
+        self.assertEqual([len(plan_replay.batches(plan_replay.moved(cells(BOARD), route(PATH), n))) for n in range(4)], [0, 0, 0, 1])   # only the third turned rune makes the line of Hearts
         self.assertEqual(self.says(log(BOARD, PATH, 2), 3), 'the solver counted with 2 runes that turn, and the wave has 3')
         self.assertEqual(self.says(log(BOARD, PATH, 0), 3), 'the solver counted with 0 runes that turn, and the wave has 3')
         self.assertEqual(self.says(log(BOARD, PATH, 3), 0), 'the solver counted with 3 runes that turn, and the wave has 0')
@@ -190,36 +194,49 @@ class After(unittest.TestCase):
                 self.assertEqual(said[name, number], 'the rule did NOT hold: this is the board of 10 turned runes', name)
 
     def test_a_board_of_another_number_and_what_the_line_says(self):
-        path = '0,0 1,0 2,0 2,1 1,1 0,1 0,2 1,2 2,2 3,2 3,1 3,0 4,0'
-        before = cells('hwfgld/gdwflg/wflgdw/fgdlwf/dwgfgl')
-        for number in (3, 5):
-            for true in (number - 1, number, number + 1):
-                found = plan_replay.batches(plan_replay.moved(before, route(path), true))
-                rest, dice = plan_replay.moved(before, route(path), true), random.Random(5)
-                for batch in found:
-                    rest = plan_replay.fallen(rest, batch.cells)
-                new = {(x, y): dice.choice('wfgldh') for y in range(5) for x in range(6)}
-                seen = {cell: rest.get(cell, new[cell]) for cell in new}
-                if plan_replay.in_line(seen):
-                    continue
-                result, said = turned_runes.compare(before, route(path), number, seen)
-                self.assertEqual(said, 'the rule held' if true == number else f'the rule did NOT hold: this is the board of {true} turned runes', (number, true))
-                here, stay, fell, board = result[true]
-                self.assertEqual((here, fell), (stay, 0))
-                self.assertEqual(board.replace('.', ''), ''.join(rest[c] for c in sorted(rest, key=lambda c: (c[1], c[0]))))
+        dice, told = random.Random(173), dict(right=0, wrong=0)
+        path = route('2,1 1,1 1,2 2,2 3,2 3,3 2,3 1,3 1,4 2,4 3,4 4,4 4,3 5,3 5,2')
+        for _ in range(60):
+            before = {(x, y): dice.choice('wfgldh') for y in range(5) for x in range(6)}
+            number, true = 5, dice.choice((4, 5, 5, 6))
+            rest = plan_replay.moved(before, path, true)   # what a card does that turns TRUE runes
+            for batch in plan_replay.batches(rest):
+                rest = plan_replay.fallen(rest, batch.cells)
+            while plan_replay.in_line(seen := {**{(x, y): dice.choice('wfgldh') for y in range(5) for x in range(6)}, **rest}):
+                pass   # (new runes that make no line)
+            result, said = turned_runes.compare(before, path, number, seen)
+            here, stay, fell, board = result[true]
+            self.assertEqual((here, fell), (stay, 0), said)   # the true number always explains the board
+            self.assertEqual(board.replace('.', '').replace('/', ''), ''.join(rest[c] for c in sorted(rest, key=lambda c: (c[1], c[0]))))
+            if said == 'the rule held':
+                self.assertEqual(true, number)   # never said of a card that counts otherwise
+                told['right'] += 1
+            elif 'did NOT hold' in said:
+                self.assertNotEqual(true, number)
+                self.assertRegex(said, rf'this is the board of .*\b{true}\b.* turned runes')
+                told['wrong'] += 1
+            else:
+                self.assertIn('this move does not decide it', said)
+        self.assertGreater(min(told.values()), 10, told)
         text = turned_runes.line(result, said, {**seen, (5, 0): None})
         self.assertRegex(text, r'^the rule .* \| read [wfgldh]{5}\?/\S+ \| 4 turned: \d+ of \d+ runes that stay are in place, \S+ \| 5 turned: .* \| 6 turned: ')
-        self.assertEqual(turned_runes.compare(before, route('0,0 1,0 2,0'), 5, before)[1], 'not decided: the route has only 2 moves')
+        self.assertEqual(turned_runes.compare(before, path[:3], 5, before)[1], 'not decided: the route has only 2 moves')
         self.assertIsNone(turned_runes.after_move(log(BOARD, PATH, 0), None))   # a move without turned runes: no line
 
 
 class Places(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('bash'), 'no bash')
     def test_spin_sh(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+
         def said(*args):
-            return subprocess.run(['bash', str(HERE / 'spin.sh'), '/no/such/folder', 'a', *args], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60).stderr
+            done = subprocess.run([shutil.which('bash'), str(HERE / 'spin.sh'), str(tmp), 'turned', *args, '--dry'], capture_output=True, text=True, encoding='utf-8', errors='replace', env=dict(os.environ, TOS_SERIAL='none'), timeout=60)
+            return done.stdout + done.stderr
         for bad in ('--convert=start:0', '--convert=start:100', '--convert=wood:5', '--convert=start', '--convert=start:5,turn'):
             self.assertIn('Invalid value for --convert', said(bad), bad)
-        self.assertNotIn('--convert', said('--convert=start:5'))
+        self.assertNotRegex(said('--convert=start:5'), 'Unsupported spin option|Invalid value|solved alone')
+        self.assertIn('--convert=start:', (HERE / 'help' / 'spin.txt').read_text(encoding='utf-8'))
         self.assertIn('A mechanic target is solved alone: remove --convert', said('--l-groups=1', '--convert=start:5'))
 
     def test_the_replay_of_a_session_and_the_fake_phone(self):

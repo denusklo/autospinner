@@ -215,7 +215,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
     }
 
     /** A plan on new [frames], or the wish of the service for more frames. Exactly one of the two is not null. */
-    fun plan(frames: List<Frame>, stopped: () -> Boolean = NEVER, unseen: Boolean = false): Pair<Plan?, Need?> =
+    fun plan(frames: List<Frame>, unseen: Boolean = false, stopped: () -> Boolean = NEVER): Pair<Plan?, Need?> =
         plan(mapOf("session" to session, "device" to device(frames.last())) + word(unseen), frames, null, stopped)
 
     /** The field of a `plan` and of a `confirm` for a move that nobody looks at. Only true is said: each other request is the one of before. */
@@ -243,7 +243,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         post("ticket", mapOf("session" to session, "plan" to plan), limits.ticket, stopped) { it.text("ticket").ifBlank { throw Broken("`ticket` is empty") } }
 
     /** Returns only for `go: true`. */
-    fun confirm(plan: String, ticket: String, frame: Frame, capturedMsAgo: Long, stopped: () -> Boolean = NEVER, unseen: Boolean = false): Go {
+    fun confirm(plan: String, ticket: String, frame: Frame, capturedMsAgo: Long, unseen: Boolean = false, stopped: () -> Boolean = NEVER): Go {
         val fields = mapOf("session" to session, "plan" to plan, "ticket" to ticket, "device" to device(frame), "captured_ms_ago" to capturedMsAgo) + word(unseen)
         return post("confirm", fields, limits.confirm, stopped, listOf(frame), Answers::go)
     }

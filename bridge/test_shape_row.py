@@ -274,7 +274,7 @@ class Plans(Http):
             plan = self.planned(value)
             self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
             answer = self.judged(plan['plan'], after)
-            self.service.bridge.afterwards()
+            self.app.post('session/rules', {})   # (the line is written when the answer has left: the next call on this connection waits for it)
             return plan, answer, [line.partition(' | ')[2] for line in self.log().splitlines() if ' | shapes | ' in line]
         plan, _, lines = moved('T,1', self.shot(40, base.other_board()))
         self.assertEqual(len(lines), 1)
@@ -285,7 +285,7 @@ class Plans(Http):
         plan = self.app.plan(self.shot())
         self.app.confirm(plan['plan'], self.shot)
         self.judged(plan['plan'], self.shot(40, base.other_board()))
-        self.service.bridge.afterwards()
+        self.app.post('session/rules', {})
         self.assertNotIn('| shapes |', self.log())
 
 

@@ -503,6 +503,18 @@ def another_enemy(t):
     t.say('session/stop')
 
 
+def clears(t):
+    """Order 172 (issue #165): each plan says what its path clears, by batch and rune type (`clears`). One move, and the next plan says its own."""
+    t.start(flags={})
+    plan = t.plan(raw(filled(80)))
+    groups = {part: sum(len(one['groups']) for one in plan['clears'][part]) for part in ('first', 'later')}
+    assert groups == dict(first=plan['first_batch']['combos'], later=plan['combos'] - plan['first_batch']['combos']) and groups['later'], plan
+    assert sum(sum(one['groups']) for one in plan['clears']['first']) == len(plan['first_batch']['cells']), plan
+    said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
+    assert t.plan(frame=said['frame_ids'][-1])['clears'] not in (None, plan['clears'])
+    t.say('session/stop')
+
+
 def rejected(t):
     """A flag that the service does not know (400), and a session that another start has ended."""
     t.start(flags={'--dry': ''})
@@ -595,7 +607,7 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
               enemy_bar_ended=enemy_bar(80, 99, 'ended', 'unknown'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
               auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, enemy_off=enemy_off,
-              enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, rules=rules, rules_open=rules_open, rules_more=rules_more)
+              enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, clears=clears, rules=rules, rules_open=rules_open, rules_more=rules_more)
 
 
 def live(folder):

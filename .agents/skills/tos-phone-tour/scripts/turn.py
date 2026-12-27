@@ -951,22 +951,30 @@ def stands_out(cell, name, place, mask=None, middle=True, glow=None):
 # Issue #175: a cell that the owner set counts on no side, so beside 4 set runes and more fewer than 21 cells differ from the exemplars. Then the old look for a line comes (edge_line_ok), and it compares a plain
 # rune with exemplars of OTHER places: on 1,008 recorded boards it refused a plain rune on 6 percent of the draws with 4 set runes and on 49 percent with 8. Where the pictures of today can be used, the old
 # question is asked against the picture of the same place: a cell that equals it is plain. In any other cell an edge line with more than CELL_EDGE_LINE pixels that differ is a stop as before, but for the light
-# of a neighbour. All 300 recorded edges with such a line lie beside a cell that is no plain rune (the gold ring of an eye badge, a fire hazard, lightning, the glow of a locked rune, the sparks of GO and END).
-# 293 of them have at most 7 darker pixels in the four lines: light adds, and the gold ring covers a few. A line over 8 of the 9 parts of an edge and a mark in the middle are a stop there too (stands_out).
+# of a neighbour. Of 300 recorded edges with such a line 298 lie beside a cell under a known mark or one that is no plain rune (the gold ring of an eye badge, a fire hazard, lightning, the glow of a locked rune,
+# the sparks of GO and END); the two others have 11 and 12 pixels. 293 have at most 7 darker pixels in the four lines: light adds, and the gold ring covers a few. A line over 8 of the 9 parts of an edge and a
+# mark in the middle are a stop there too (stands_out).
 CELL_EDGE_DARKER = 8
+CELL_LIGHT = 2000   # so many pixels of a cell that is no plain rune differ from each plain rune of today (recorded: a rune with a skull 2,277 and more, an enhanced one 4,406, one with an eye badge 5,286; a plain
+#                     rune with the light of a neighbour in it 1,702 at most). Without it two halves of one line, on two plain runes beside each other, would each be the light of the other
 SIDES = (((0, -1), False, slice(1, 5)), ((0, 1), False, slice(85, 89)), ((-1, 0), True, slice(1, 5)), ((1, 0), True, slice(85, 89)))   # (the step to the neighbour, are its edge lines columns, these lines)
 
 
-def neighbours_light(cells, name, place, mask=None):
+def gives_light(cell, place, known=()):
+    """Issue #175: True when the CELL at PLACE can throw light on the cells beside it: it lies under a known mark (KNOWN: these cells), or it is no plain rune of any colour (CELL_LIGHT)."""
+    return (place % 6, place // 6) in known or all(int(unlike_today(cell, name, place)[0].sum()) >= CELL_LIGHT for name in NAMES.values())
+
+
+def neighbours_light(cells, name, place, mask=None, known=()):
     """Issue #175: True when each edge line of the cell at PLACE of CELLS (the 30 tiles of a board) that differs from the plain rune NAME of today in more than CELL_EDGE_LINE pixels shows the light of a
-    neighbour: on that side of the cell (straight or at a corner) lies a rune that is no plain rune of today, and at most CELL_EDGE_DARKER pixels of the four lines are darker. MASK as in stands_out."""
+    neighbour: on that side of the cell (straight or at a corner) lies one that gives_light, and at most CELL_EDGE_DARKER pixels of the four lines are darker. MASK as in stands_out; KNOWN: the cells under a mark."""
     seen, darker = unlike_today(cells[place], name, place, mask)
     for (dx, dy), columns, lines in SIDES:
         side, dark = (seen.T[lines], darker.T[lines]) if columns else (seen[lines], darker[lines])
         if int(side.sum(1).max()) <= CELL_EDGE_LINE:
             continue
         beside = [(place % 6 + dx + a * dy, place // 6 + dy + a * dx) for a in (-1, 0, 1)]
-        if int(dark.sum()) > CELL_EDGE_DARKER or not any(0 <= x < 6 and 0 <= y < 5 and not any(as_today(cells[6 * y + x], other, 6 * y + x) for other in NAMES.values()) for x, y in beside):
+        if int(dark.sum()) > CELL_EDGE_DARKER or not any(0 <= x < 6 and 0 <= y < 5 and gives_light(cells[6 * y + x], 6 * y + x, known) for x, y in beside):
             return False
     return True
 
@@ -1257,7 +1265,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         mask = both_masks(masks.get((col, row)), spills.get((col, row)))
         takes = lambda saved: tolerant_cell_match(cells[i], label, saved, bottom=row == 4, mask=mask)   # noqa: E731, B023  (called in this pass of the loop only)
         fine = takes(gallery) and (whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=others >= CELL_SHIMMER_MIN, mask=mask)
-                                   or today and (looks[i] or neighbours_light(cells, label, i, mask)))   # issue #175: the same question against the picture of this place
+                                   or today and (looks[i] or neighbours_light(cells, label, i, mask, exempt)))   # issue #175: the same question against the picture of this place
         odd = stands_out(cells[i], label, i, mask, middle=mask is None, glow=glows.get(i)) if fine and today and not looks[i] else ''
         if odd and takes(atlas()[-6:]):   # a saved rune with a Pandora skull: the skull is no line and no crack
             odd = ''

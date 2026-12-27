@@ -96,6 +96,17 @@ class SetRunes(unittest.TestCase):
                         self.check(board, given)
             self.assertEqual(len(self.check(board)), 24)   # (without a set rune the board is accepted, as before)
 
+    def test_two_halves_of_one_line_are_no_light_of_each_other(self):
+        """A faint line over the border of two plain runes, one half on each; also when the owner has set one of the two."""
+        board = today.board_of_today(LABELS)
+        for place, columns in ((14, 87), (15, 2)):
+            line = turn.tiles(board)[place][20:65, columns]
+            line[:] = np.clip(line.astype(int) + 23, 0, 255)
+        for given in self.draws(5, {*REFUSED, 8, 9, 10, 13, 14, 15, 16, 20, 21, 22}):
+            for more, first in (((), 14), ((14,), 15), ((15,), 14)):
+                with self.subTest(given=given, more=more), self.assertRaisesRegex(turn.Stop, f'^unknown_or_special_cell:{first % 6},{first // 6}$'):
+                    self.check(board, [*given, *more])
+
     def test_nothing_changes_without_the_pictures_of_today(self):
         """A board that the game draws in another way (one level on every pixel): the old look alone, as before."""
         board = today.board_of_today(LABELS)
@@ -122,6 +133,7 @@ class Light(unittest.TestCase):
                 self.assertEqual(turn.neighbours_light(cells, name, place), 'fire hazard' not in what)   # the smoke of a burning rune makes 26 pixels of the four lines darker: that stays a stop
                 cells[beside[place]][:] = turn.today_atlas()['Fire', beside[place]]   # a plain rune of another colour than the label gives no light either
                 self.assertFalse(turn.neighbours_light(cells, name, place))
+                self.assertEqual(turn.neighbours_light(cells, name, place, known={cell_at(beside[place]): 'x'}), 'fire hazard' not in what)   # but a known mark on it can
 
     def lit(self, place, rows, columns, by, special):
         cells = turn.tiles(today.board_of_today(LABELS))
@@ -144,6 +156,21 @@ class Light(unittest.TestCase):
         self.assertTrue(self.lit(0, 40, 40, 23, []))
         for rows, columns in ((2, slice(20, 60)), (slice(20, 60), 2)):   # the first rune of the board: nothing lies above it or on its left, so no light comes from there
             self.assertFalse(self.lit(0, rows, columns, 23, range(1, 30)))
+
+    def test_what_gives_light(self):
+        """At least 2,000 pixels that are no plain rune of any colour: the recorded runes with a skull, enhanced ones, and one with an eye badge."""
+        for place in (0, 8, 29):
+            for (name, at), cell in turn.today_atlas().items():
+                if at == place:
+                    self.assertFalse(turn.gives_light(cell, place), name)
+                    part = cell.copy()
+                    part[2:24, 0:90] = 255 - part[2:24, 0:90]      # 1,980 pixels
+                    self.assertFalse(turn.gives_light(part, place), name)
+                    part[24:26, 0:90] = 255 - part[24:26, 0:90]
+                    self.assertEqual(turn.gives_light(part, place), (turn.unlike_today(part, name, place)[0].sum() >= 2000), name)
+            for name, cell in [*turn.atlas()[-6:], *turn.enhanced_atlas()]:
+                self.assertTrue(turn.gives_light(cell, place), name)
+        self.assertTrue(turn.gives_light(turn.today_atlas()['Wood', 8], 8, known={(2, 1)}))
 
     def test_light_does_not_darken(self):
         """The gold ring of an eye badge covers at most 7 pixels of the four lines; half a dark line has 40."""

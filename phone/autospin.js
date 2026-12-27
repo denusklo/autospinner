@@ -3838,6 +3838,9 @@ async function mainSolve() {
     // Work order 179: the demands of an enemy's shield: what cannot go together, and what counting says before any search. A rune that is counted although it cannot clear only makes the number larger, so
     // these are proofs too. (With the conversion of a card with ONE type nobody counts.)
     const haveTypes = [...new Set([...firstWaveHaveTypes, ...(demands?.equal ?? [])])];   // the types of --equal-groups must each clear in the first batch: the searches for --first-wave-have find them
+    const eachType = new Set([...haveTypes, ...firstWaveHaveEnhancedTypes]).size;   // so many types must clear in the first batch, each one: from three on HaveSearch looks first
+    // The planner lays no line for a number of runes. But a plan that clears EVERY rune of the type has them, so after the beams it lays the lines of a clear-all. (Not with turned runes: they are not there yet.)
+    const plannerClear = demands?.runes && turns === null ? [...new Set([...clearTypes, demands.runes.type])] : clearTypes;
     if (demands !== null) {
       for (const line of shieldDemands.targetLines(demands)) console.log('[TOS] ' + line);
       const counted = turns === null ? null : turnRunes.counting(board, flagGrid, turns, { start: startCell, stay: [...keepTypes, ...clearTypes], baseType });
@@ -4172,7 +4175,7 @@ async function mainSolve() {
       // Work order 47 (backlog A2b): three or more --first-wave-have colours use the targeted search first.
       // It replays every plan with the full simulator; when it finds none, the ordinary solver below runs as before.
       // Strict: the search knows no combo, attribute-combo or want-group target; with one of those the old solver runs.
-      if (haveTypes.length >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null) {
+      if (eachType >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null) {
         const hs = new HaveSearch(board, {
           haveBeamWidth: Math.max(4000, Number(argValue('--beam') ?? 0)),
           maxPath: capPath(Number(argValue('--max-path') ?? 30)),
@@ -4183,7 +4186,7 @@ async function mainSolve() {
         sol = hs.solve();
         step0Work += hs.stats.states;
         console.log(`[TOS] HAVE_SEARCH_STATES=${hs.stats.states} (work done; ${hs.stats.ms} ms is information only)`);
-        if (sol) engine = `HaveSearch(colours=${haveTypes.length},evaluated=${hs.stats.evaluated})`;
+        if (sol) engine = `HaveSearch(colours=${eachType},evaluated=${hs.stats.evaluated})`;
         else console.log('[TOS] HAVE_SEARCH=none found; trying the ordinary solver');
       }
       if (!sol) {
@@ -4407,8 +4410,8 @@ async function mainSolve() {
         } else if (plannerImpossible) {   // (issue #149: only a real proof; an empty list of the planner on a board with a shielded rune or a TOUCH_ENDS cell is none, and the ladder runs)
           console.log('[TOS] NOT_FOUND by count: the planner shows that no board arrangement can meet the demand (reason=no-feasible-target; a wider search cannot change this)');
         } else {
-          const plannerApplies = turns === null && minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && (minFirstArg > 0 || minFirstAttr > 0 || clearTypes.length > 0 || firstWaveNoTypes.length > 0 || haveTypes.length > 0);
-          const haveSearchApplies = haveTypes.length >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null;
+          const plannerApplies = turns === null && minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && (minFirstArg > 0 || minFirstAttr > 0 || plannerClear.length > 0 || firstWaveNoTypes.length > 0 || haveTypes.length > 0);
+          const haveSearchApplies = eachType >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null;
           const deadline = searchMs > 0 ? t0 + searchMs : Infinity;
           const doraOptions = (beamWidth, maxPath, budget) => ({
             beamWidth, maxPath,
@@ -4476,8 +4479,8 @@ async function mainSolve() {
                 cands.push({s: dsol, engine: `DoraSolver(beam=${beam},maxPath=${eff})`});
               }
             } else {
-              const popts = makePlannerOpts(beam, eff, {...budget(), minBeam: beam});
-              const planned = clearTypes.length
+              const popts = makePlannerOpts(beam, eff, {...budget(), minBeam: beam, clearTypes: plannerClear});
+              const planned = plannerClear.length
                 ? await solveClearAllParallel(board, popts, workers)
                 : haveTypes.length
                   ? await solveHaveParallel(board, popts, workers)

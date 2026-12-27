@@ -18,6 +18,7 @@ import route_limit
 import outline_play
 import plan_replay
 import shape_groups
+import shield_counts
 import special_cells
 import team_profile
 import turn
@@ -726,7 +727,7 @@ def _run(folder, name, flags):
             options = options + turned_runes.flag(unturned)
         grid_lines, floor, keep = [], None, kept_colours(options)
         if only_first:   # work order 164: a later batch clears nothing
-            options, floor, grid_lines = first_batch_options(prefer_first_batch(keep_first_batch(options)))
+            options, floor, grid_lines = first_batch_options(shield_counts.first_batch(prefer_first_batch(keep_first_batch(options))))   # (work order 179: the demands of a shield count in the first batch too)
             grid_lines += [TWOS_LATER_LINE] if '--2-match-when=later' in options else []
             grid_lines += [] if grid else [GRID_UNSEEN_LINE]
         under_marks = turn.shield_under_marks(shielded, route_marked['exempt'])   # work order 127 (issue #79): a glass rune under GO or END keeps its shield mark (`g@`): the plan then lists it in SHIELD_CELLS
@@ -765,6 +766,7 @@ def _run(folder, name, flags):
     prefer_counted(options, plan.read_text(encoding='utf-8-sig'))   # and one of a wave that wants many runes of some types
     turned_runes.counted(options, plan.read_text(encoding='utf-8-sig'), unturned, keep)   # work order 173: and one in which runes turn
     shape_groups.counted(options, plan.read_text(encoding='utf-8-sig'))   # work order 177: and one for the shapes L, T and +
+    shield_counts.counted(options, plan.read_text(encoding='utf-8-sig'))   # work order 179: and one for the shields that count runes, groups or combos
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:

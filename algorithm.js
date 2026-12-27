@@ -4475,12 +4475,14 @@ function solveMaxFirstCombos(board, options = {}) {
  * (NO_DISSOLVE / NO_PICKUP / NO_SWAP), startCells, endCells, avoidEndCells,
  * fireRoute, convert, hazard/shield/reserve/curse gates, firstWaveNo, clearTypes,
  * avoidClearTypes, maxPath (move limit).
+ * Work order 179: also for --first-wave-have-enhanced with three types or more. Each rune of a group stands in a line of three (or two), so a group with an enhanced rune is a line with one.
  */
 class HaveSearch {
   constructor(board, options = {}) {
     this.board = board;
     this.engine = new DoraSolver(board, options);
-    this.need = this.engine.firstWaveHaveTypes;
+    this.enhanced = new Set(this.engine.firstWaveHaveEnhancedTypes);
+    this.need = [...new Set([...this.engine.firstWaveHaveTypes, ...this.enhanced])];
     this.beamWidth = options.haveBeamWidth ?? 4000;
     this.maxPath = options.maxPath ?? 30;
     this.extraSteps = options.extraSteps ?? 6;
@@ -4533,16 +4535,40 @@ class HaveSearch {
     const dist = (a, b) => Math.abs(a % W - b % W) + Math.abs(((a / W) | 0) - ((b / W) | 0));
     // type of a cell for the heuristic: -1 if it cannot take part (cursed, frozen)
     const tyOf = v => (v < 0 || isCursed(v) || v === FROZEN) ? -1 : baseType(v);
-    const need = this.need;
+    const need = this.need, enhanced = this.enhanced;
     const hasLine = (f, t) => {
       for (const l of lines[lenOf(t)]) {
         let ok = true;
         for (const i of l) if (tyOf(f[i]) !== t) { ok = false; break; }
-        if (ok) return true;
+        if (ok && (!enhanced.has(t) || l.some(i => isEnhanced(f[i])))) return true;
       }
       return false;
     };
+    /** The same as `cost` below for a type that needs an ENHANCED rune in its line: the nearest rune for each cell of the line, but one of them is an enhanced one. */
+    const enhancedCost = (f, t) => {
+      const cells = [], len = lenOf(t);
+      for (let i = 0; i < N; i++) if (tyOf(f[i]) === t) cells.push(i);
+      const bright = cells.filter(i => isEnhanced(f[i]));
+      if (cells.length < len || bright.length === 0) return 99;
+      let best = 99;
+      for (const l of lines[len]) for (const at of l) {
+        let first = 99, rune = -1;
+        for (const c of bright) { const d = dist(c, at); if (d < first) { first = d; rune = c; } }
+        const used = new Set([rune]);
+        let s = first;
+        for (const m of l) {
+          if (m === at) continue;
+          if (s >= best) break;
+          let b = 99, bi = -1;
+          for (const c of cells) if (!used.has(c)) { const d = dist(c, m); if (d < b) { b = d; bi = c; } }
+          used.add(bi); s += b;
+        }
+        if (s < best) best = s;
+      }
+      return best;
+    };
     const cost = (f, t) => {
+      if (enhanced.has(t)) return enhancedCost(f, t);
       const cells = [];
       for (let i = 0; i < N; i++) if (tyOf(f[i]) === t) cells.push(i);
       const len = lenOf(t);

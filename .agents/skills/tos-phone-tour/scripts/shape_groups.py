@@ -88,24 +88,29 @@ def after_move(text, frame):
 
 
 def _landed(text, frame):
-    """Is the board on FRAME the one of the plan? The settled board also holds what the enemy did to it, so a cell that differs can have that reason too: the numbers say how many."""
+    return landing(text, frame)[0]
+
+
+def landing(text, frame):
+    """(words, how many new runes cleared on their way: 0, 1 or None: nobody can say it). Is the board on FRAME the one of the plan? The settled board also holds what the enemy did to it, so a cell that differs can
+    have that reason too: the numbers say how many."""
     import spin_one   # (it imports this module)
     import special_cells
     import turned_runes
     plan = plan_replay.played(text)
     if frame is None:
-        return 'no still board of a battle is on the picture after the move'
+        return 'no still board of a battle is on the picture after the move', None
     if plan is None:
-        return 'not decided: the board of the plan cannot be read again'
+        return 'not decided: the board of the plan cannot be read again', None
     try:
         clean, grid = spin_one.take_grid(frame)
         seen = turned_runes.read(clean)
     except (turn.Stop, special_cells.Refused):
-        return 'not decided: the board after the move could not be read'
+        return 'not decided: the board after the move could not be read', None
     if sum(letter is not None for letter in seen.values()) < 20:
-        return 'not decided: the board after the move could not be read'
+        return 'not decided: the board after the move could not be read', None
     before, path, still, dead = plan
     here, stay, fell, _ = turned_runes.landed(before, path, seen, plan_replay.twos(text), plan_replay.kind(text), still, dead, last=1 if grid else None)
     if fell is not None:
-        return f'the move went as planned: {here} of {stay} runes that stay are in place' + (', when one new rune cleared on its way' if fell else '')
-    return f'NOT proven that the move went as planned: {here} of {stay} runes that stay are in place (new runes cleared too, the enemy changed the board, or the finger went another way)'
+        return f'the move went as planned: {here} of {stay} runes that stay are in place' + (', when one new rune cleared on its way' if fell else ''), fell
+    return f'NOT proven that the move went as planned: {here} of {stay} runes that stay are in place (new runes cleared too, the enemy changed the board, or the finger went another way)', None

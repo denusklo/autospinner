@@ -143,7 +143,7 @@ STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new e
 OTHER_ENEMY = 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Go.'
 # Work order 171: a line of `warnings` of each plan after the move that used 2消 for one turn up (`over`; `back`: the one of the battle counts again), or after a move that nobody saw played (`kept`):
 # twos.Twos.says. OTHER_BATTLE: the words of `rules_check` when 2消 was set for another battle.
-TURN = dict(kept='The PC did not see if the last move was played: 2\u6d88 (1 turn) still counts.', over='2\u6d88 (1 turn) is over.',
+TURN = dict(kept='Was the last move played? 2\u6d88 (1 turn) still counts.', over='2\u6d88 (1 turn) is over.',
             back='2\u6d88 (1 turn) is over: the 2\u6d88 of the battle counts again.')
 OTHER_BATTLE = 'Another battle has begun. Check 2\u6d88 (tap Strategy, then Use), then tap Auto.'
 

@@ -116,8 +116,9 @@ other stop kind of the icon (sticky, shock, time cut) stays a stop. `OUTLINE not
 
 FREE CUSTOM STAGE (召喚師自設關卡, preview; work order 133; replay-proven, NOT phone-proven)
 The key 離開預覽 at the top left is no dialog any more: with the bright key the screen check passes (before: `dialog_or_menu`). A dim key stops with `preview_busy: ...` (a popup, the banner of a wave, a move
-that still plays). The loop still sends NOTHING on this stage: the scene check outside the arena compares the HUD, the clock, the enemy and the portraits pixel for pixel, and they move there (`hp_hud_changed` or
-`wave_stage_or_dialog_changed` on 13 of 13 recorded pairs of captures, before the touch). Play the free stage with `spin.sh` (`spin.sh --help`, FREE CUSTOM STAGE).
+that still plays). Issue #93: with the bright key on both captures the scene check has a rule of its own (`preview_scene`): the clock and the pause sign do not count. The enemy, his HP bar, his CD, the portraits, the
+team HP and the frame of the screen do. It passes on 100 of 100 recorded pairs (planning capture, capture before the touch); before, on none. Its stops: `preview_enemy_changed: ...`, `preview_enemy_bar_changed: ...`
+(a bar that is higher; before the touch also one that is lower), `hp_hud_changed`, `wave_stage_or_dialog_changed`. NOT phone-proven: the first use is ONE supervised move (`--max-turns 1`).
 
 SELECTION PROMPT (work order 118; `selection_prompt.py`)
 The loop stops with `selection_prompt: ...` (exit 2, nothing planned, nothing sent) when the game waits for the choice of a skill (a gold frame with red gems round every cell, a pointing hand), at the start, on every

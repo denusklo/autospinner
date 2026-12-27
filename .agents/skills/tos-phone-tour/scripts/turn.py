@@ -15,6 +15,7 @@ from uuid import uuid4
 import cv2
 import numpy as np
 
+import bar_ends
 import defender
 import drag
 import enemy
@@ -540,7 +541,68 @@ def quiet(frame):
     return out
 
 
+# Issue #93: the free custom stage (召喚師自設關卡). Its clock, the glow of its pause sign and the clouds behind the enemy move all the time, so two captures of one board are never equal pixel for pixel: all 13 recorded
+# pairs of dmg-1218 were refused. Its key 離開預覽 is bright on BOTH pictures of such a pair; with a dim key (a dialog, the popup of the enemy, the banner of a wave) or without the key the rule below is not asked.
+# Measured on 100 recorded pairs (the planning picture and the picture before the touch, 2026-12-10 to 2026-12-27) and on 444 pictures of the free stage with 18 looks of the panel:
+#   - PREVIEW_HUD (the frame above the field, the gear key, the rows under the board) never changes: 0 pixels on 100 of 100 pairs.
+#   - PREVIEW_ENEMY, where the one enemy stands: the edges miss 1.5% at most on a still pair; another enemy, or one that dissolves, misses 37.8% or more; a target mark that comes or goes 6%.
+#   - the HP bar of the enemy, read from its two ends (bar_ends.py): on all 100 pairs one bar, the same place within 1 px, the same percentage within 1.
+#   - the strip of the team HP: the GO mark on the first rune of the top row shines over its columns 52 to 87 (4 pairs); the digits begin at column 325.
+PREVIEW_HUD = ((0, 99, 0, 540), (99, 120, 440, 540), (1070, 1170, 0, 540))   # (y0, y1, x0, x1)
+PREVIEW_ENEMY = (270, 475, 150, 390)
+PREVIEW_MISS = 0.05
+PREVIEW_GO_LIGHT = 90     # first column of the HP strip that the light of a GO mark at 0,0 does not reach
+PREVIEW_BAR_END, PREVIEW_BAR_PCT = 2, 1
+
+
+def preview_pair(ref, frame):
+    """Both pictures show the free custom stage at rest: its key 離開預覽 is bright on both."""
+    return screen.preview_key(ref) == 'lit' and screen.preview_key(frame) == 'lit'
+
+
+def preview_bars(ref, frame, still=False):
+    """The HP bars of the enemy on both pictures of a preview_pair: the same bars at the same places, and none is higher than before (a refilled bar is another enemy). STILL: no move lies between the two, so none is lower either."""
+    old, new = bar_ends.read(ref), bar_ends.read(frame)
+    if not old or len(old) != len(new):
+        raise Stop('preview_enemy_bar_changed: the HP bar of the enemy is not on both pictures')
+    for a, b in zip(old, new):
+        if abs(a[0] - b[0]) > PREVIEW_BAR_END or abs(a[1] - b[1]) > PREVIEW_BAR_END:
+            raise Stop('preview_enemy_bar_changed: the HP bar of the enemy is at another place')
+        for before, after in zip(a[2:], b[2:]):
+            if before is None and after is None:
+                continue   # no second bar on both pictures
+            if not isinstance(before, int) or not isinstance(after, int):
+                raise Stop('preview_enemy_bar_changed: an HP bar of the enemy cannot be read')
+            if after > before + PREVIEW_BAR_PCT or (still and after < before - PREVIEW_BAR_PCT):
+                raise Stop(f'preview_enemy_bar_changed: an HP bar of the enemy had {before} percent and has {after} now')
+
+
+def preview_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
+    """exact_scene for a preview_pair (see above). Raises Stop when the enemy, his HP bar, his CD, the team, the team HP or the frame of the screen is another one."""
+    before, after = ref[596:620], frame[596:620]
+    if strip_changes(before, after)[:, PREVIEW_GO_LIGHT:].any():
+        arena_same_hp(before, after, old_hp, new_hp)
+    elif old_hp is not None and tuple(old_hp) != tuple(new_hp):
+        raise Stop('hp_reading_changed_without_pixels')
+    for y, Y, x, X in PREVIEW_HUD:
+        if int((channel_max(cv2.absdiff(ref[y:Y, x:X], frame[y:Y, x:X])) > ARENA_STRIP_LEVEL).sum()) > ARENA_STRIP_PIXELS:
+            raise Stop('wave_stage_or_dialog_changed')
+    if edge_miss(ref[503:596], frame[503:596]) > ARENA_LIMITS['party']:
+        raise Stop('wave_stage_or_dialog_changed')
+    y, Y, x, X = PREVIEW_ENEMY
+    if edge_miss(ref[120:503], frame[120:503]) > ARENA_LIMITS['enemy'] or edge_miss(ref[y:Y, x:X], frame[y:Y, x:X]) > PREVIEW_MISS:
+        raise Stop('preview_enemy_changed: the picture of the enemy is another one')
+    shift = hue_shift(ref[120:503], frame[120:503])
+    if shift is not None and shift > ENEMY_HUE:
+        raise Stop('preview_enemy_changed: the field has other colours')
+    if not arena_cd_unchanged(old_cd, new_cd, ref, frame):
+        raise Stop('preview_enemy_changed: the CD of the enemy is not at its place')
+    preview_bars(ref, frame)
+
+
 def same_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
+    if not ARENA and preview_pair(ref, frame):
+        return preview_scene(ref, frame, old_hp, new_hp, old_cd, new_cd)
     try:
         return exact_scene(ref, frame, old_hp, new_hp, old_cd, new_cd)
     except Stop as e:
@@ -3204,6 +3266,7 @@ def _run_turns(a, adb, output, profile, session):
                         raise Stop('enemy_cd_region_changed')
                     # Use the same reviewed phases before touch. No OCR or disk reads inside this gate.
                     same_scene(frame, live)
+                    if not ARENA and preview_pair(frame, live): preview_bars(frame, live, still=True)   # issue #93: no move lies between these two pictures
                     go_end = marked_board.go_end_only(marked, animated.cells)
                     locked = None if special_cells.OUTLINE_IGNORED is not None else glow_board.only(marked, animated.cells, frozen, shielded)
                     if animated.sticky:

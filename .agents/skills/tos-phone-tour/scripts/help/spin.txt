@@ -160,7 +160,7 @@ No arena mark is on this screen: without `--defender` and `--arena` no read step
 A new NAME without `--dry` sends. The name adds one stop: `start_end_marks_not_seen` when no GO tag is read. `--team-incomplete-ok` is the commander's decision (a part of the text of 1-29 and 1-30 was
 never read). Only team 1-29 has the icon of 起結有序 lit; with 1-28 and 1-30 it is greyed (the team ignores the rule), so a pass there proves the tool and not the rule of the game.
 The pause sign on the key glows. The wave signal can take the glow for a step of the coin counter (22 of 616 recorded pairs of captures, all with one team and board): `read_defender ... the chest or
-coin counter stepped`. Nothing was sent: make the read step again, or leave `--defender` out. turn.py plans on this stage but sends nothing (`turn.py --help`, FREE CUSTOM STAGE).
+coin counter stepped`. Nothing was sent: make the read step again, or leave `--defender` out. turn.py has a scene check of its own for this stage (`turn.py --help`, FREE CUSTOM STAGE).
 
 GREEN GRID 結界地型 (work order 164, issue #145; phone-proven on 2026-12-26: ten moves of the app, all with --l-groups=3)
 ------------------------------------------------------------------------------------------------------------------

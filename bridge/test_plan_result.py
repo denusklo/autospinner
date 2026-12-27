@@ -277,8 +277,13 @@ class NoGo(tb.Http):
         self.app.post('session/wave', dict(step='next'))
         self.assertEqual(self.said(self.app.plan(new(120, 3))), ([], [], None))   # the answer: it is the enemy of the new wave
         self.assertEqual(self.said(self.app.plan(new(200, 3))), ([], [], line))
-        self.app.rules({})   # Strategy, Use: for the enemy that stands there now
-        self.assertEqual(self.said(self.app.plan(new(200, 3))), ([], [], None))
+        self.assertEqual(self.said(self.app.plan(new(120, 3))), ([], [], None))   # the enemy of the wave stands there after all
+        for flags in ({}, {'--total-combos': '5+'}):   # Strategy, Use: for the enemy that stands there now, also with a rule about him
+            self.assertEqual(self.said(self.app.plan(new(200, 3))), ([], [], line))
+            self.app.rules(flags)
+            self.assertEqual(self.said(self.app.plan(new(200, 3))), ([], [], None))
+            self.app.post('session/wave', dict(step='next'))
+            self.assertEqual(self.said(self.app.plan(new(120, 3))), ([], [], None))
 
     def test_in_auto_wave_nothing_changes(self):
         type(self).screen = dict(hp=(300, 1000))

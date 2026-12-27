@@ -909,7 +909,8 @@ class Bridge:
         name, old = s.told or (None, [])
         bars = [enemy.active(lower, upper) for _, _, lower, upper in rules.stack(rules.bars(frame, self._arena(s, frame)))]
         lower = bool(bars) and all(bar != '?' and bar < enemy.FRESH_PCT for bar in bars)
-        old = [line for line in old if name not in (exclude or ()) and line not in lines and not (lower and line == phone_texts.STILL_FULL)]
+        answered = {phone_texts.STILL_FULL: lower, phone_texts.OTHER_ENEMY: s.other is None}   # by the picture; the second one also by a wave step or a set of rules
+        old = [line for line in old if name not in (exclude or ()) and line not in lines and not answered.get(line)]
         old, s.news = [line for line in old if line not in s.news] + s.news, []   # and what this picture says to such an app alone
         s.told = plan, old + lines
         return old
@@ -1193,7 +1194,7 @@ class Bridge:
             raise Refusal('another_enemy', f'the planning frame shows another enemy than the frames of this wave before it: {why}. Another battle or wave: make the wave step `next`. The same enemy: make the wave '
                           'step `same` with the flags of this wave', cells=[])
         if another is False:
-            s.met = frame
+            s.met, s.other, s.news = frame, None, []
         elif another and (s.other is None or wave_look.another_enemy(s.other, frame)[0] is not False):
             s.other, s.news = frame, [phone_texts.OTHER_ENEMY]
 

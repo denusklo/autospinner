@@ -449,9 +449,9 @@ class NobodyLooks(tb.Http):
         self.clean(self.app.plan(empty()))
 
     def test_what_stops_auto_wave_after_a_move(self):
-        """The board is the same, the app is not sure of its touch, the time is wrong. Auto-wave stops there and says it; the next plan of preview did not say it."""
+        """The app is not sure of its touch, or the time is wrong (p19, row 8a). Auto-wave stops there and says it; the next plan of preview did not say it. (The same board again is `same_move` in both modes.)"""
         after = lambda: self.old(60, tb.other_board())   # noqa: E731
-        for name, line, touch, picture, late in (('the same board', 'the board did not change', 'sent', lambda: self.old(60), 0), ('the touch', 'the app is not sure of its touch', 'uncertain', after, 0), ('the time', 'the move took', 'sent', after, 9000)):
+        for name, line, touch, picture, late in (('the touch', 'the app is not sure of its touch', 'uncertain', after, 0), ('the time', 'the move took', 'sent', after, 9000)):
             with self.subTest(name):
                 self.app.start(**self.OFF)
                 plan = self.go(self.old(), self.old())
@@ -481,7 +481,7 @@ class NobodyLooks(tb.Http):
         self.assertEqual(self.needs, 'bar_hidden')
         self.clean(plan)
         self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.heart(False), nobody_looks=True)['go'])
-        veiled = lambda: tb.raw(tb.veil(tb.filled(80)))   # noqa: E731  (an effect over a part of the bar: p19, row 2)
+        veiled = lambda: tb.raw(tb.veil(tb.filled(100), 300, 520, strength=0.7))   # noqa: E731  (an effect over the end of the bar: p19, row 2)
         self.app.start(**self.OFF)
         self.waits(self.alone(veiled), phone_texts.NO_BAR, veiled)
 

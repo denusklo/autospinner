@@ -2678,7 +2678,8 @@ async function mainSolve() {
           console.log(`[TOS] ABORT=puzzle_outline cells=${outline.join(',')}`);
           return;
         }
-        console.log(`[TOS] OUTLINE_SEEN=complete cells=${outline.join(',')}`);
+        // Issue #132: a gold border that only weak edges close is read, but the decision of the profile keeps its word of before: only a border without a gap is `complete` for it.
+        console.log(outline.gaps ? `[TOS] OUTLINE_SEEN=uncertain: ${outline.gaps} weak edge(s) of the gold border cells=${outline.join(',')}` : `[TOS] OUTLINE_SEEN=complete cells=${outline.join(',')}`);
       }
     } catch (e) {
       if (!outlineIgnored) {
@@ -4455,7 +4456,7 @@ async function mainSolve() {
               if (ok) { sol = dsol; engine = `DoraSolver(beam=${beam},maxPath=${eff},wide) after ladder`; found = true; break; }
             }
             if (!found && !stopped && used >= searchStates) stopped = 'states';
-            if (!found && !stopped && Date.now() > wideDeadline) stopped = 'time';
+            if (!stopped && Date.now() > wideDeadline) stopped = 'time';   // also when that rung still met the demand (issue #78): the cap cut it, so another run can give another plan
             workUsed = used;
             console.log(`[TOS] WIDE_WORK states=${used - usedBeforeWide} of ${searchStates} ms=${Date.now() - wideStart}${stopped ? ' stopped_by=' + stopped : ''}${found ? ' result=found' : ' result=not-found'}`);
           }

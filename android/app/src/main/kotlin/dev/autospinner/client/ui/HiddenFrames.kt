@@ -10,13 +10,14 @@ import java.io.IOException
 interface Windows {
     /**
      * Returns when the display shows [bar], and nothing is above the board without a [drawing]. The panel of the rules is on the screen exactly while [Bar.panel] is set (work order 153).
-     * The pane "Board" is there exactly while [Bar.pad] is set (work order 162). An exception: nobody knows what the display shows.
+     * The pane "Board" is there exactly while [Bar.pad] is set (work order 162), and the line at the top of the screen exactly while [Bar.result] is set (work order 172). An exception: nobody knows what the
+     * display shows.
      */
     fun show(bar: Bar, drawing: Drawing?)
 
     /**
-     * Returns when no pixel of the app is on the display. The panel of the rules and the pane "Board" are REMOVED for it, as the path is. An exception as in [show], also when a window cannot be removed, and
-     * also while the bar is folded: the handle stays, and there is no picture.
+     * Returns when no pixel of the app is on the display. The panel of the rules and the pane "Board" are REMOVED for it, as the path is. The bar and the line at the top draw nothing. An exception as in [show],
+     * also when a window cannot be removed, and also while the bar is folded: the handle stays, and there is no picture.
      */
     fun hide()
 
@@ -24,7 +25,8 @@ interface Windows {
     fun unhide()
 
     /**
-     * For a move: takes BOTH windows off the screen, so that no window of the app covers a part of the game and no tap can land on the bar. Returns after the display had the frames to follow.
+     * For a move: takes the bar and the path off the screen, so that no tap can land on the bar and nothing is above the board. ONE window stays, by the word of the owner: the line at the top of the screen
+     * ([Pane.RESULT], work order 172), which takes no touch. Returns after the display had the frames to follow.
      * Android has no call that says "the input system has forgotten the window": see `Overlay`. An exception as in [show]. [unhide] or the next [show] brings the bar back.
      * The panel of the rules and the pane "Board" leave too; a panel that cannot be removed is the exception, and no move follows.
      * Folded: the handle leaves the screen too, and then the exception comes all the same: no move begins from a folded bar.
@@ -46,6 +48,7 @@ class HiddenFrames(private val windows: Windows, private val source: FrameSource
         if (Lamp.isOn(frame)) throw IOException("the bar is still on it")
         if (Lamp.isOn(frame, Lamp.HANDLE)) throw IOException("the handle of the bar is still on it")
         if (Lamp.isOn(frame, Lamp.RULES)) throw IOException("the panel of the rules is still on it")
+        if (Lamp.isOn(frame, Lamp.RESULT)) throw IOException("the line at the top is still on it")
         return frame
     }
 
@@ -57,6 +60,7 @@ class HiddenFrames(private val windows: Windows, private val source: FrameSource
  * The handle of a folded bar has the same square at its left end ([HANDLE], work order 150): a picture that shows the handle is thrown away in the same way.
  * The panel of the rules has its own square too ([RULES], work order 153): the panel is a window above the team and the board, and a picture of it must never be the picture of a plan.
  * The pane "Board" (work order 162) has the frame of that panel and the SAME square at the same place: one look finds both. The service looks for it too, because that pane has no veil.
+ * The line at the top of the screen has its own square ([RESULT], work order 172), and the service looks for that one too.
  * The places are pixels of the screen (1080x2340).
  */
 object Lamp {
@@ -81,6 +85,12 @@ object Lamp {
      * The same square at the top left corner of the panel would have scenery under it: 1,396 distinct sets, and the nearest frame 126 levels away.
      */
     val RULES = Mark(X, 1204)
+
+    /**
+     * The square of the line at the top of the screen (work order 172), at the left end of its window. The game draws its black ornament there. In the 3,183 recorded frames (19 distinct sets of the four points;
+     * `HiddenFramesTest` has them) the frame that comes nearest has a point that is 220 levels away in its worst channel, and the nearest single point is 148 levels away.
+     */
+    val RESULT = Mark(ResultPlace.LEFT + 8, ResultPlace.TOP + 8)
     private const val WIDTH = 540
     private const val HEIGHT = 1170
     private const val NEAR = 60

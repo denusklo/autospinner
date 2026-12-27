@@ -30,6 +30,7 @@ import gate_area
 import options
 import phone_texts
 import plan_replay
+import plan_result
 import replay_session
 import route_limit
 import rules
@@ -727,6 +728,9 @@ class Bridge:
                 s.bases.popitem(last=False)
             if board_pane.square(frame):   # work order 161: the pane has no veil, so a picture of it would read as a board. Each frame of plan, confirm, result and session/wave comes here
                 raise Refusal('overlay_on_frame', 'the square of a window of the app (the board pane or the panel of the rules) is on the picture: it is no picture of the game alone. No touch.', 'fresh_frame', cells=[])
+            if plan_result.square(frame):   # work order 172: the same for the line at the top of the screen, the one window that stays there during a move
+                text = 'the line of the app at the top of the screen is on the picture: it is no picture of the game alone. No touch.'
+                raise Refusal('overlay_on_frame', text, 'fresh_frame', cells=[], why=Why('line_on_frame', text))
             return Shot(raw, frame, said if said == 'reduced' else kind, said, arrived.sent.stamp)
         except (seam.BadFrame, ValueError, cv2.error) as error:
             raise Refusal('bad_frame', f'Frame refused: {error}. No touch.', 'fresh_frame') from error
@@ -1297,6 +1301,7 @@ class Bridge:
             results={**facts['results'], **({'CLEAR_ALL': facts['clear_all']} if facts['clear_all'] else {})},
             **({'kept': dict(zip(('types', 'stays', 'falls'), stays, strict=True))} if (stays := plan_replay.stays(text)) else {}),   # work order 170: the kept rune types against what falls in
             **({'preferred': dict(zip(('types', 'cleared', 'of', 'first_batch'), wished, strict=True))} if (wished := plan_replay.wished(text)) else {}),   # and how many of the wished ones clear
+            **plan_result.field(text, call.get('overlay') == 'grid' or '--overlay' in merged, lambda why: self._log(s, f'{name} | {why}')),   # work order 172: the groups by batch and rune type, for the line of the app
             enemy_hp=rules.hp_text(rules.bars(frame, s.plan['arena'])), **({'first_live_kind': first_live.label(held)} if held else {}), auto=self._auto(s))
 
     @staticmethod

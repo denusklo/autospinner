@@ -84,19 +84,23 @@ def in_line(board, two='', still=()):
     return out
 
 
-def combos(board, cells):
-    """How many groups the CELLS make: cells of one colour that touch are one."""
-    left, count = set(cells), 0
+def parts(board, cells):
+    """The groups that the CELLS make, each one as the list of its cells: cells of one colour that touch are one group."""
+    left, out = set(cells), []
     while left:
-        count += 1
-        todo = [left.pop()]
-        while todo:
-            x, y = todo.pop()
+        part = [left.pop()]
+        for x, y in part:   # (the list grows while it is read)
             for near in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
                 if near in left and board[near] == board[x, y]:
                     left.discard(near)
-                    todo.append(near)
-    return count
+                    part.append(near)
+        out.append(part)
+    return out
+
+
+def combos(board, cells):
+    """How many groups the CELLS make."""
+    return len(parts(board, cells))
 
 
 def batches(board, two='', still=(), when='all'):
@@ -219,6 +223,20 @@ def prefers(text, types, want='', when='all', first_only=False):
         after = fallen(after, batch.cells)
     mine = (runes[0] if first_only and runes else sum(runes), sum(_letter(token) in types for token in start.values()), runes[0] if runes else 0)
     return None if mine == said[1:] else f'{mine[0]} of {mine[1]} runes clear by the second count ({mine[2]} in the first batch), {said[1]} of {said[2]} ({said[3]}) in the plan'
+
+
+def groups(text, first_only=False):
+    """(problem, batches) of the plan of the log TEXT for the screen of the phone (work order 172, issue #165). BATCHES: for each batch its groups as (letter, how many runes); they are the groups that `check`
+    counts, from the same call. PROBLEM: what `check` says about the numbers of the plan; the batches are None then, because nobody knows which of the two counts is right. FIRST_ONLY: the green grid, where
+    no batch after the first one clears."""
+    problem, found = _counted(text, twos(text), kind(text))
+    if problem:
+        return problem, None
+    board, out = {cell: _letter(token) for cell, token in _rows(text, 'BOARD_AFTER_ROW').items()}, []
+    for batch in found[:1 if first_only else None]:
+        out.append([(board[part[0]], len(part)) for part in parts(board, batch.cells)])
+        board = fallen(board, batch.cells)
+    return None, out
 
 
 def left_to_clear(text, blocked, want='', when='all'):

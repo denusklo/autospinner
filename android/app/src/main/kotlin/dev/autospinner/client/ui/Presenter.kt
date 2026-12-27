@@ -1,6 +1,7 @@
 package dev.autospinner.client.ui
 
 import dev.autospinner.client.net.Cell
+import dev.autospinner.client.net.Clears
 import dev.autospinner.client.net.Draft
 import dev.autospinner.client.net.SetCell
 import dev.autospinner.client.net.WaveStep
@@ -33,10 +34,11 @@ class Key(val label: String, val tap: Tap?, val restMs: Long = KeyRest.DEAD_MS, 
  * [fold]: the key at the end of the status line that folds the bar to its handle (work order 150); null: this bar has no such key (the test screen).
  * [folded]: the bar is NOT on the screen. Only its handle is, and nothing of the app is above the board ([Handle], `Panes`).
  * [panel]: the panel of the rules, above the team and the board; null in each phase but RULES. [pad]: the pane "Board" at the same place; null in each phase but BOARD.
+ * [result]: what the path clears, for the line at the top of the screen (work order 172, [ResultLine]); null: there is no such line. It is no part of the bar: it has a window of its own.
  */
 class Bar(
     val status: String, val tone: Tone, val keys: List<Key>, val enemy: Key? = null, val fold: Key? = null, val folded: Boolean = false,
-    val rules: Key? = null, val panel: Panel? = null, val board: Key? = null, val pad: Pad? = null,
+    val rules: Key? = null, val panel: Panel? = null, val board: Key? = null, val pad: Pad? = null, val result: Clears? = null,
 ) {
     /**
      * The eight places of the row of keys, in their order: the six [keys], Strategy, Enemy read (or Board). A place without a key is a dead key without a label, so each key keeps its place and its
@@ -97,7 +99,7 @@ class Presenter(private val clock: Clock) {
         val fold = Key(FOLD, Tap.Fold.takeIf { view.takes(it.button) })
         // The key Strategy exists only with a list of the service, and it is alive only when the state machine takes its tap: in each phase of a session at rest (work order 157).
         val rules = if (view.listed) Key(STRATEGY, Tap.Rules.takeIf { view.phase != Phase.MOVING && view.takes(it.button) }) else null
-        return Bar(status(view, doubt, form), tone, keys(view, form), enemy = enemy(view), fold = fold, folded = view.folded, rules = rules, panel = panel(view, form), board = Runes.key(view), pad = Runes.pad(view))
+        return Bar(status(view, doubt, form), tone, keys(view, form), enemy = enemy(view), fold = fold, folded = view.folded, rules = rules, panel = panel(view, form), board = Runes.key(view), pad = Runes.pad(view), result = view.clears)
     }
 
     /** The eighth place has this key while the app can answer, else the key Board (`Runes.key`) or nothing. In the question about the enemy it is gone again: a second tap there answers nothing. */

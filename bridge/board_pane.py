@@ -90,18 +90,25 @@ def warning(cells):
 # ---- the square of the pane ------------------------------------------------------------------------------------------------------------
 # Lamp.RULES, Lamp.SIZE, Lamp.COLOR and Lamp.NEAR of android/.../ui/HiddenFrames.kt, in pixels of the screen (1080x2340). test_board_pane.py reads the Kotlin file and compares.
 SQUARE, SIZE, NEAR = (8, 1204), 24, 60
-POINTS = tuple((y // 2, x // 2) for y in (SQUARE[1] + SIZE // 4, SQUARE[1] + 3 * SIZE // 4) for x in (SQUARE[0] + SIZE // 4, SQUARE[0] + 3 * SIZE // 4))   # (row, column) of Lamp.points on the frame
 
 
-def square(frame):
+def points(corner):
+    """The four points of Lamp.points, as (row, column) on the frame, for a square with its upper left CORNER there on the screen."""
+    return tuple((y // 2, x // 2) for y in (corner[1] + SIZE // 4, corner[1] + 3 * SIZE // 4) for x in (corner[0] + SIZE // 4, corner[0] + 3 * SIZE // 4))
+
+
+POINTS = points(SQUARE)
+
+
+def square(frame, where=POINTS):
     """True when the 540x1170 FRAME (BGR) shows the square of the pane (or of the panel of the rules, which has the same one): all four points of Lamp.points inside NEAR levels of FF00FF in each channel.
-    The game stays visible below the marks of the pane, so a picture of it would read as a board."""
-    return all(blue > 255 - NEAR and green < NEAR and red > 255 - NEAR for blue, green, red in (frame[at].tolist() for at in POINTS))
+    The game stays visible below the marks of the pane, so a picture of it would read as a board. WHERE: the points of another square (plan_result.py)."""
+    return all(blue > 255 - NEAR and green < NEAR and red > 255 - NEAR for blue, green, red in (frame[at].tolist() for at in where))
 
 
-def distances(frame):
+def distances(frame, where=POINTS):
     """How far each of the four points is from the colour of the square, in its worst channel: 0 is the square itself, and `square` is true when each one is below NEAR."""
-    return tuple(max(255 - blue, green, 255 - red) for blue, green, red in (frame[at].tolist() for at in POINTS))
+    return tuple(max(255 - blue, green, 255 - red) for blue, green, red in (frame[at].tolist() for at in where))
 
 
 # ---- the reading: what the tools said about the frame ----------------------------------------------------------------------------------

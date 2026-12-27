@@ -73,11 +73,12 @@ class Need(val frames: Int, val gapMs: Int, val phone: String? = null)
  * never plays such a plan. [rules]: the line of the rules that this plan was made with, as in [Started].
  * [reading]: how the PC reads the board of this plan, with the runes of the owner that it counts (work order 162); from a service with the feature `board` only. Null: it does not say it, and the
  * plan has no rune of the owner.
+ * [clears]: what the path clears, by batch and rune type (work order 172). Null: the PC does not say it, and there is no line at the top of the screen.
  */
 class Plan(
     val id: String, val wave: Int, val frame: String, val path: List<Cell>, val events: List<TouchEvent>, val firstCombos: Int, val combos: Int,
     val warnings: List<String>, val enemyHp: String?, val enemyIcon: String?, val auto: Auto?, val firstLiveKind: String? = null, val rules: Rules? = null,
-    val reading: Reading? = null,
+    val reading: Reading? = null, val clears: Clears? = null,
 ) {
     /** The runes of the owner in this plan, as the service counted them. The screen draws these, and never what the owner tapped. */
     val runes: List<SetCell> get() = reading?.cells.orEmpty()
@@ -219,10 +220,11 @@ internal object Answers {
         val frame = a.textsOrNull("frame_ids")?.firstOrNull() ?: named ?: throw Broken("the planning frame has no ID")
         val reading = if (boards) reading(a) else null
         if (reading != null && reading.frame != frame) throw Broken("the reading is of another picture than the plan")
+        val first = a.fields("first_batch").int("combos")
         return Plan(
             id(a, "plan"), a.int("wave"), frame, path, events(a, path),
-            a.fields("first_batch").int("combos"), a.int("combos"), a.textsOrNull("warnings").orEmpty(), a.textOrNull("enemy_hp"), a.textOrNull("enemy_icon"), auto(a),
-            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") }, must(a, listed), reading,
+            first, a.int("combos"), a.textsOrNull("warnings").orEmpty(), a.textOrNull("enemy_hp"), a.textOrNull("enemy_icon"), auto(a),
+            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") }, must(a, listed), reading, Clears.of(a, first, a.int("combos")),
         )
     }
 

@@ -69,6 +69,7 @@ import kotlin.concurrent.withLock
  * - "Another enemy?" (work order 162; review 159, M1): with OFF the service refuses the first plan of auto that shows another enemy while nobody tapped Next wave (`another_enemy`). That question
  *   ([strange]) is answered by the next tap on Auto, and by no other tap: only its step names the rules of the wave again ([step]), which says "they are for this enemy". When the answer of the
  *   service with the question is lost, the app does not know it: then the step names nothing, and the service asks again.
+ * - The line at the top of the screen (work order 172; [Outcome]): each view has what the path clears ([View.clears]), from the path on, while the finger moves and after it. Nothing here decides from it.
  * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
  */
 class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val screen: Screen) {
@@ -110,6 +111,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var known = true // false: an answer of `session/rules` with rules was lost, so the service has the old rules or the new ones
     private var draft: Draft? = null // the marks of the panel, in RULES only
     private val board = BoardMemory() // the reading of the board of this wave, and the runes that the owner set on it
+    private val outcome = Outcome() // the line at the top of the screen: what the path clears (work order 172)
     private var enemy: Enemy? = null // the open question of the service about the enemy of this wave
     private var textRead = false // the arena: the service has the read of this enemy, or perhaps has it. It then takes each icon, so [named] looks at it
     private var strange = false // the service asked "another enemy?", and the bar has said it: the next tap on Auto is the answer "the same enemy"
@@ -240,6 +242,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         Tap.Yes -> step(question!!)
         Tap.No -> if (plan != null) ready() else rest(if (unsure) "Look at the game: is it still wave $wave?" else "Wave $wave")
         Tap.Stop -> {
+            outcome.end()
             doubt() // work order 137, decision 7: after Stop the user can play by hand, and the app does not see that
             // From IDLE (a Stop at rest, which counts only for this) there is nothing more to end: the word is gone, the view says so, and nothing is sent. Work order 150, point 6 (review 137,
             // N1): a view at rest that names a reason keeps it. Before, "Stopped" came in the place of the stop text of auto, and a brown bar became a normal one.
@@ -249,6 +252,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             // A view without a reason that has the word (it can be the answer itself, "Wave 1. Enemy read: no rule") would say the opposite of what the fold does to the word: the unfold
             // then shows the plain text of a rest. A view that names a reason keeps it.
             val plain = if (icon != null && seen?.reasoned == false) "Wave $wave" else null
+            outcome.end()
             doubt() // a Stop too: the user goes to the keys of the game below the bar, and the app does not see what he does there
             again(text = plain) // [next] has set [folded]
         }
@@ -766,6 +770,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private fun move(): Next? {
         val p = plan!!
         plan = null // one use
+        outcome.take(p)
         val permit = permit(p) ?: return null
         val (go, asked, downBefore) = Triple(permit.go, permit.asked, permit.downBefore)
         doubtful = false // the service judged the newest picture from zero: it shows the enemy of the planning frame
@@ -787,6 +792,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             notSent(Fault(Fault.Kind.PHONE, "not_sent", played.why))
         }
         board.forget() // the finger moved, or can have moved: the board is another one, and no rune of the owner is proposed for it
+        outcome.moved()
         val sure = played is Played.Sent && played.downMs in asked..downBefore && played.upMs >= played.downMs
         if (sure) owed = Report(p.id, "sent", (played as Played.Sent).let { it.upMs - it.downMs })
         val said = watch()
@@ -976,7 +982,10 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val view = lock.withLock {
             // Review 137, L1: a Stop that [tap] took in a busy phase, and that no part of the worker saw before this rest (the call was not cut, or its answer came first). It is a Stop of the
             // user all the same: the word about the enemy is gone, as after each Stop. Before, the flag was only cleared here, and the word stayed behind a key that is dead at rest.
-            if (still && stop) doubt()
+            if (still && stop) {
+                doubt()
+                outcome.end()
+            }
             val read = if (next == Phase.IDLE || next == Phase.READY) reading() else if (next == Phase.ASKING) question?.takeIf { it.read != null }?.step else null
             val panel = if (next == Phase.RULES) draft else null // the panel exists in this phase only
             if (next != Phase.BOARD) board.close() // and so does the pane
@@ -994,7 +1003,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             pending = null
             if (still) stop = false
             // [folded] is true here only after a fault in the app while the bar is folded: the handle stays, and the view of the unfold says what happened.
-            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null, folded, options != null, rules, !known && !over, panel, panel != null && ahead, first, board.now, used).also { seen = it; reads = it.takes(Button.BOARD) }
+            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null, folded, options != null, rules, !known && !over, panel, panel != null && ahead, first, board.now, used, outcome.of(next, plan)).also { seen = it; reads = it.takes(Button.BOARD) }
         }
         try {
             screen.show(view)

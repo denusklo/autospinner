@@ -94,16 +94,19 @@ function firstGroups(flat) {
   return BoardSimulator.findComboGroups(toBoard(flat)).map(g => ({ type: g.type, cells: g.cells.map(([x, y]) => y * WIDTH + x).sort((a, b) => a - b) }));
 }
 
-// What `colour` can say: null (each type), one type, or a list of types.
-const typesOf = colour => (colour === null ? [0, 1, 2, 3, 4, 5] : [].concat(colour));
-
-// The groups of the first batch whose cell set is exactly one placement of SHAPE (SHAPES key), optionally of one colour (or of a list of them).
+// The groups of the first batch whose cell set is exactly one placement of SHAPE (SHAPES key), optionally of one colour.
 function shapeGroups(flat, shape, colour = null) {
   const keys = new Set(placements(SHAPES[shape]).map(p => p.key));
-  const groups = firstGroups(flat), wanted = typesOf(colour);
-  const hits = groups.filter(g => wanted.includes(g.type) && keys.has(g.cells.join(',')));
+  const groups = firstGroups(flat);
+  const hits = groups.filter(g => (colour === null || g.type === colour) && keys.has(g.cells.join(',')));
   return { hits, groups };
 }
+
+// Issue #155, L4 (the owner: Heart comes last, because a Heart group does not attack in most teams): how many of COUNT groups of the shape must be Heart ones with the groups HITS. The option `hearts` of the
+// searches below is the most of them that a plan may need; without it each type counts alike.
+const HEART = 5;
+const heartsNeeded = (hits, count) => Math.max(0, count - hits.filter(h => h.type !== HEART).length);
+const holds = (flat, o) => { const { hits } = shapeGroups(flat, o.shape, o.colour); return hits.length >= o.count && heartsNeeded(hits, o.count) <= o.hearts; };
 
 function firstCount(flat, colour) {   // runes of COLOUR in the first batch
   let n = 0;
@@ -130,12 +133,12 @@ function assignCost(have, targets, boundary) {
 
 // Candidate configurations: COUNT disjoint placements, each with a colour; two placements of one colour must not touch (their groups would merge)
 // and the board must hold enough runes of the colour. Ranked by the greedy cost on the start board, ties by the placement order (deterministic).
-// EACH: how many colourings of one set of placements count, the cheapest first. One for L. The + has 12 places and few sets of them, so there the next colourings are what is left to try (work order 177).
-function configurations(types, rots, count, colourFilter, limit, each = 1) {
+// HEARTS: the most placements that can be Heart ones.
+function configurations(types, rots, count, colourFilter, limit, hearts = Infinity) {
   const counts = colourCounts(types);
   const size = rots[0].length;
   const places = placements(rots);
-  const colours = typesOf(colourFilter);
+  const colours = (colourFilter === null ? [0, 1, 2, 3, 4, 5] : [colourFilter]).filter(c => c !== HEART || hearts > 0);
   const have = colours.map(c => types.reduce((bits, t, i) => t === c ? bits | (1 << i) : bits, 0));
   const bits = p => p.cells.reduce((b, i) => b | (1 << i), 0);
   const pbits = places.map(bits);
@@ -157,9 +160,11 @@ function configurations(types, rots, count, colourFilter, limit, each = 1) {
   leaves.sort((a, b) => a.lower - b.lower || (a.pick < b.pick ? -1 : a.pick > b.pick ? 1 : 0));
   // the colours of the best-looking placement sets (brute force over the colour of each placement, at most 6^3)
   for (const { pick: chosen } of leaves.slice(0, Math.max(limit * 12, 200))) {
-    const found = [], assign = [];
+    let best = null;
+    const assign = [];
     const go = k => {
       if (k === count) {
+        if (assign.filter(ci => colours[ci] === HEART).length > hearts) return;
         const perColour = new Map();
         for (let j = 0; j < count; j++) perColour.set(assign[j], [...(perColour.get(assign[j]) ?? []), j]);
         let cost = 0;
@@ -168,7 +173,7 @@ function configurations(types, rots, count, colourFilter, limit, each = 1) {
           for (let a = 0; a < js.length; a++) for (let b = a + 1; b < js.length; b++) if (adjacent(places[chosen[js[a]]].cells, places[chosen[js[b]]].cells)) return;
           cost += js.length === 1 ? single[chosen[js[0]]][ci] : assignCost(have[ci], js.flatMap(j => places[chosen[j]].cells), []);
         }
-        found.push({ cost, colours: assign.map(ci => colours[ci]) });
+        if (best === null || cost < best.cost) best = { cost, colours: assign.map(ci => colours[ci]) };
         return;
       }
       for (let ci = 0; ci < colours.length; ci++) {
@@ -177,7 +182,7 @@ function configurations(types, rots, count, colourFilter, limit, each = 1) {
       }
     };
     go(0);
-    for (const one of found.sort((a, b) => a.cost - b.cost).slice(0, each)) out.push({ placements: chosen.map(i => places[i]), colours: one.colours, cost: one.cost, order: chosen.slice() });   // (a stable sort: of equal ones the first)
+    if (best) out.push({ placements: chosen.map(i => places[i]), colours: best.colours, cost: best.cost, order: chosen.slice() });
   }
   out.sort((a, b) => a.cost - b.cost || (a.order < b.order ? -1 : a.order > b.order ? 1 : 0));
   return out.slice(0, limit);
@@ -225,24 +230,24 @@ function beamToConfiguration(types, config, o) {
   return { path: null, states: used };
 }
 
-// planShapes(types, {shape: a name of SHAPES, count, colour: 0..5 | [types] | null, maxMoves, beam, states, configs, each, late})
+// planShapes(types, {shape: a name of SHAPES, count, colour: 0..5|null, hearts, maxMoves, beam, states, configs, late})
 // -> {path, hits, groups, states, config} or {path: null, why, states, late}. `hits` are the matching first-batch groups of the replayed route. late(): the time limit is reached (it can only cut).
 function planShapes(types, opt) {
-  const o = { count: 1, colour: null, maxMoves: 30, beam: 300, states: 600000, configs: 60, each: 1, late: () => false, ...opt };
+  const o = { count: 1, colour: null, maxMoves: 30, beam: 300, states: 600000, configs: 60, hearts: Infinity, late: () => false, ...opt };
   if (!(o.shape in SHAPES)) throw Error('unknown shape ' + o.shape);
   const rots = SHAPES[o.shape];
   const counts = colourCounts(types);
   const size = rots[0].length;
-  const colours = typesOf(o.colour), named = o.colour === null ? 'any colour' : colours.map(c => NAMES[c]).join(', ');
-  const possible = colours.reduce((n, c) => n + Math.floor(counts[c] / size), 0);
-  if (possible < o.count) return { path: null, why: `count: the board holds ${counts.map((n, c) => `${NAMES[c]} ${n}`).join(', ')}: at most ${possible} group(s) of ${size} runes of ${named} can form (a proof by colour counts)`, states: 0, proven: true };
+  const colours = o.colour === null ? [0, 1, 2, 3, 4, 5] : [o.colour];
+  const possible = colours.reduce((n, c) => n + Math.min(Math.floor(counts[c] / size), c === HEART ? o.hearts : Infinity), 0);
+  if (possible < o.count) return { path: null, why: `count: the board holds ${counts.map((n, c) => `${NAMES[c]} ${n}`).join(', ')}: at most ${possible} group(s) of ${size} runes of ${o.colour === null ? 'any colour' : NAMES[o.colour]} can form (a proof by colour counts)`, states: 0, proven: true };
   // the board may already meet the target without a move: no (a drag is at least one swap; a zero-move plan is not a drag)
-  const configs = configurations(types, rots, o.count, o.colour, o.configs, o.each);
+  const configs = configurations(types, rots, o.count, o.colour, o.configs, o.hearts);
   if (!configs.length) return { path: null, why: 'no configuration of ' + o.count + ' separate group(s) fits the colour counts', states: 0, proven: true };
   let total = 0;
   // one configuration gets what a beam needs to reach the full route length (beam x 3 children x moves); more configurations are tried as far as the budget goes
   const share = Math.min(o.states, Math.max(1000, o.beam * 3 * o.maxMoves));
-  const accept = flat => shapeGroups(flat, o.shape, o.colour).hits.length >= o.count;
+  const accept = flat => holds(flat, o);
   let best = null, late = false;
   for (const [i, config] of configs.entries()) {
     const limit = best ? best.path.length - 2 : o.maxMoves;
@@ -382,16 +387,16 @@ function beamBeside(types, config, o) {
 }
 
 /**
- * The second phase of --l-groups. FOUND: the plan of planShapes, or null when it found none. OPT: the options of planShapes, with STATES = the budget of this phase (a configuration that has begun ends),
+ * The second phase of --l-groups and --shape-groups. FOUND: the plan of planShapes, or null when it found none. OPT: the options of planShapes, with STATES = the budget of this phase (a configuration that has begun ends),
  * late() = the time limit is reached (it can only cut) and onPlan(plan, {beam, states}). Each rung is a beam and a route length; it tries the configurations in their rank order, but not those whose runes
  * allow no more combos than the best plan has. Returns {best, states, over: 'states' | 'time' | null}: BEST is FOUND, or a plan {path, after, hits, groups} with at least COUNT groups that has more first-batch
  * combos, or as many combos and fewer moves. (A group above COUNT, which the first route can have by chance, is not kept: the shield does not ask for it, and the combos decide the damage.)
  */
 const MORE_RUNGS = [[100, 60], [300, 60], [300, 999], [1000, 60], [1000, 999]];
 function moreCombos(types, found, opt) {
-  const o = { count: 1, colour: null, maxMoves: 30, states: 12000000, configs: 60, each: 1, rungs: MORE_RUNGS, late: () => false, onPlan: () => {}, ...opt };
+  const o = { count: 1, colour: null, maxMoves: 30, states: 12000000, configs: 60, hearts: Infinity, rungs: MORE_RUNGS, late: () => false, onPlan: () => {}, ...opt };
   if (o.late()) return { best: found, states: 0, over: 'time' };
-  const counts = colourCounts(types), size = SHAPES[o.shape][0].length, configs = configurations(types, SHAPES[o.shape], o.count, o.colour, o.configs, o.each);
+  const counts = colourCounts(types), size = SHAPES[o.shape][0].length, configs = configurations(types, SHAPES[o.shape], o.count, o.colour, o.configs, o.hearts);
   // no first batch with the groups of a configuration has more combos: each other combo takes three runes of one colour that no group holds
   const most = configs.map(c => o.count + counts.reduce((sum, n, colour) => sum + Math.floor(Math.max(0, n - size * c.colours.filter(x => x === colour).length) / 3), 0));
   const walk = path => path.map(i => ({ x: i % WIDTH, y: (i / WIDTH) | 0 }));
@@ -402,7 +407,7 @@ function moreCombos(types, found, opt) {
     if (most[i] <= first) continue;
     if (used >= o.states) return { best, states: used, over: 'states' };
     const r = beamBeside(types, config, { beam, moves, first, length: best ? best.path.length - 1 : 0, most: most[i], late: o.late,
-      proven: path => shapeGroups(replay(types, walk(path)), o.shape, o.colour).hits.length >= o.count });
+      proven: path => holds(replay(types, walk(path)), o) });
     used += r.states;
     if (r.path) {
       const path = walk(r.path), after = replay(types, path);
@@ -471,4 +476,4 @@ function planColourRuns(types, opt) {
   return { path, matched: firstCount(after, colour), cap, states: used, after };
 }
 
-module.exports = { SHAPES, placements, firstGroups, shapeGroups, firstCount, planShapes, moreCombos, configurations, beamBeside, COMBO_POINTS, planColourRuns, replay, colourCounts, LETTERS, NAMES, WIDTH, HEIGHT, SIZE };
+module.exports = { SHAPES, HEART, heartsNeeded, placements, firstGroups, shapeGroups, firstCount, planShapes, moreCombos, configurations, beamBeside, COMBO_POINTS, planColourRuns, replay, colourCounts, LETTERS, NAMES, WIDTH, HEIGHT, SIZE };

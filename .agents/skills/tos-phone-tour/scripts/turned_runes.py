@@ -163,7 +163,7 @@ def line(found, said, seen):
 
 def read(frame):
     """{(x, y): letter, or None} of the board on FRAME: the runes that the reader of the tools names without a mark, and those with the eye badge. A cell with any other mark is None: nobody reads it here."""
-    marked = {(x, y) for x, y, _ in special_cells.inspect(frame)}
+    marked = {(x, y) for x, y, _ in special_cells.inspect(frame) or ()}
     names = {cell: turn.LETTER.get(label) for cell, label in special_cells.plain_labels(frame).items() if cell not in marked}
     return {(x, y): special_cells.badges_of(frame).accepted.get((x, y)) or names.get((x, y)) for y in range(5) for x in range(6)}
 
@@ -180,5 +180,7 @@ def after_move(text, frame):
         seen = read(clean)
     except (turn.Stop, special_cells.Refused):
         return None
+    if sum(letter is not None for letter in seen.values()) < 20:
+        return None   # (a shape on the board, or a board full of marks: too little to say something)
     before, path, still_columns, dead = plan
     return line(*compare(before, path, number, seen, plan_replay.twos(text), plan_replay.kind(text), still_columns, dead, last=1 if grid else None), seen)

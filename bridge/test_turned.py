@@ -76,7 +76,7 @@ class Plans(Turned):
             path = route(answer)
             after = plan_replay.moved(cells(ONE), path, number)
             found = plan_replay.batches(after)
-            self.assertEqual((answer['first_batch'], answer['combos']), (found[0].combos, sum(b.combos for b in found)))   # the numbers on the phone are those of the board after the turned runes
+            self.assertEqual((answer['first_batch']['combos'], answer['combos']), (found[0].combos, sum(b.combos for b in found)))   # the numbers on the phone are those of the board after the turned runes
             names = ['turned_runes'] + ['turned_number'] * (number != 10) + ['turned_start'] * (cells(ONE)[path[0]] in 'wfh')
             self.assertEqual(answer['first_live_kind'].split('+'), names)
             self.assertIn(first_live.warning(names), answer['warnings'])
@@ -126,7 +126,7 @@ class Plans(Turned):
             path, two = route(answer), flags.get('--2-match', '').replace(',', '')
             after = plan_replay.moved(cells(ONE), path, 5)
             found = plan_replay.batches(after, two)
-            self.assertEqual(answer['first_batch'], found[0].combos, flags)
+            self.assertEqual(answer['first_batch']['combos'], found[0].combos, flags)
             self.assertTrue(true is None or true(found), flags)
             count = lambda board, letter: list(board.values()).count(letter)   # noqa: E731
             for letter in flags.get('--keep', '') + flags.get('--clear-all', ''):

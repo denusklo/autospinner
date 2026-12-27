@@ -2678,7 +2678,8 @@ async function mainSolve() {
           console.log(`[TOS] ABORT=puzzle_outline cells=${outline.join(',')}`);
           return;
         }
-        console.log(`[TOS] OUTLINE_SEEN=complete cells=${outline.join(',')}`);
+        // Issue #132: a gold border that only weak edges close is read, but the decision of the profile keeps its word of before: only a border without a gap is `complete` for it.
+        console.log(outline.gaps ? `[TOS] OUTLINE_SEEN=uncertain: ${outline.gaps} weak edge(s) of the gold border cells=${outline.join(',')}` : `[TOS] OUTLINE_SEEN=complete cells=${outline.join(',')}`);
       }
     } catch (e) {
       if (!outlineIgnored) {

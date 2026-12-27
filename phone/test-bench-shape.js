@@ -233,10 +233,16 @@ test('the frame of the recorder is made larger pixel for pixel, a native picture
 });
 
 test('the border reader on tracked frames of the recorder size: complete with its cells, uncertain, none', () => {
-  const read = name => bench.borderOf(bench.native(bench.picture(path.join(FRAMES, `${name}.png`))));
-  const complete = read('b3w2');
-  assert.deepEqual([complete.state, bench.cellsText(complete.cells)], ['complete', '1,1;2,1;3,1;1,2;1,3;1,4']);
-  const partial = read('b8w1');
+  const frame = name => bench.native(bench.picture(path.join(FRAMES, `${name}.png`)));
+  // b6w1 to b10w1 (issue #132): the GOLD border of the strict shield. Some of its edges are weak at this size. The cells are the ones of the native picture of the same board.
+  for (const [name, gaps, cells] of [['b3w2', undefined, '1,1;2,1;3,1;1,2;1,3;1,4'], ['b7w1', undefined, '4,0;4,1;4,2;4,3;4,4'], ['b6w1', 1, '3,2;1,3;2,3;3,3;3,4'], ['b8w1', 3, '0,2;0,3;1,3;2,3;0,4'],
+    ['b9w1', 2, '1,2;1,3;2,3;3,3;1,4'], ['b10w1', 2, '3,2;1,3;2,3;3,3;3,4']]) {
+    const border = bench.borderOf(frame(name));
+    assert.deepEqual([border.state, bench.cellsText(border.cells || []), (border.cells || []).gaps], ['complete', cells, gaps], name);
+  }
+  const broken = frame('b8w1');
+  for (let y = 1590; y < 1620; y++) broken.buf.fill(0, (y * 1080 + 20) * 4, (y * 1080 + 160) * 4);   // the upper edge of the cell 0,2 is gone
+  const partial = bench.borderOf(broken);
   assert.deepEqual([partial.state, partial.cells], ['uncertain', null]);
   assert.match(partial.why, /ambiguous/);
   assert.deepEqual(bench.borderOf({ w: 1080, h: 2340, buf: Buffer.alloc(1080 * 2340 * 4) }), { state: 'none', cells: null, why: '' });

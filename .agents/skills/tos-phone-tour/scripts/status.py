@@ -44,7 +44,8 @@ touch. The next drag must start there, and the checks of spin.sh and turn.py ref
 A dark board (a story dialog over the board, a fade, a menu page) is `screen=other board=not-a-board ... other=board_dark` (issue #94): no rune is read. Look at the picture, and capture again when it is clear.
 enemy_hp: the fill of each enemy HP bar left to right (`100%,40%`; `0%` = dying), `-` on a screen without enemies.
   A boss with two bars prints `ACTIVE+NEXT` (work order 117): `12%+100%` = the active upper bar has 12 percent, a full bar follows; `?+100%` = the active bar is not readable.
-  `?` for one bar: an effect or a banner hides a part of it, so the percentage is not known: read the picture before you decide about the kill move.
+  `?` for one bar: an effect or a banner hides a part of it, so the percentage is not known: read the picture before you decide about the kill move. An enemy with three bars has `?` for the active one.
+  Issue #80: a bar behind a ring or a glow is read from its two gold ends (bar_ends.py). The wave signal does not use that reading: `sub_wave=unknown` can stand beside a number.
 screen=dialog adds `dialog=<text>`, screen=result adds `result=<name>` (戰鬥結算 when its title is read, else complete).
 
 The free custom stage (召喚師自設關卡, preview; work order 133) has the key 離開預覽 at the top left of the battle screen. The picture of the key at its place is read (screen.preview_key), never its text alone.

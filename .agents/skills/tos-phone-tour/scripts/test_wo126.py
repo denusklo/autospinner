@@ -92,11 +92,12 @@ class EveryBar(unittest.TestCase):
             for _, _, lower, upper in enemy.hp_stack(frame(name)):
                 self.assertIn('?', (lower, upper), name)
 
-    def test_the_text_is_made_from_the_same_reading(self):
-        for name in ('two_a81', 'two_a11', 'one_a100', 'one_b5', 'video_a', 'glow_left', 'glow_right', 'alone_pair', 'one_glow22'):
-            show = lambda value: '?' if value == '?' else f'{value}%'   # noqa: E731
-            want = ','.join(show(lower) if upper is None else f'{show(upper)}+{show(lower)}' for _, _, lower, upper in enemy.hp_stack(frame(name))) or None
-            self.assertEqual(enemy.hp_text(frame(name)), want, name)
+    def test_the_text_for_a_person_has_the_numbers_of_the_signal_and_completes_the_others(self):
+        """Issue #80: `?` of enemy.hp_stack (the wave signal) can be a number in enemy.hp_text (from the two ends of the bar), and no number is another one."""
+        for name, signal, text in (('two_a81', '81%+100%', '81%+100%'), ('two_a11', '11%+100%', '11%+100%'), ('one_a100', '100%', '100%'), ('one_b5', '5%', '5%'), ('alone_pair', '100%,100%', '100%,100%'),
+                                   ('video_a', '?+100%', '81%+100%'), ('glow_left', '?+?', '100%+100%'), ('glow_right', '?+100%', '100%+100%'), ('one_glow22', '?', '21%')):
+            self.assertEqual((enemy.text_of(enemy.hp_stack(frame(name))), enemy.hp_text(frame(name))), (signal, text), name)
+        self.assertIsNone(enemy.hp_text(frame(None)))
 
     def test_the_fingerprint_keeps_every_bar_and_a_state_of_before_still_loads(self):
         print_ = wc.fingerprint(frame('two_a81'))
@@ -194,7 +195,8 @@ class WaveSignal(unittest.TestCase):
             self.assertTrue(line.startswith('STATUS wave_changed=no bar_changed=yes sub_wave=ended hp='), line)
             self.assertIn(' enemy_hp=100% ', line)
             line = status.build(frame('video_a'), None, before=frame('two_a81', rows=0))
-            self.assertIn(' enemy_hp=?+100% ', line)
+            self.assertIn(' enemy_hp=81%+100% ', line)   # issue #80: the text for a person; the signal still says that it cannot read the bar
+            self.assertIn(' sub_wave=unknown ', line)
             with tempfile.TemporaryDirectory() as tmp:
                 first = frame('two_a81')
                 moved = frame('two_a40')

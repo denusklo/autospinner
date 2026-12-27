@@ -779,7 +779,8 @@ class PresenterTest {
         val rules = presenter.bar(listed(Phase.RULES, "x", Rules(all, true), Draft.of(turned, emptyMap())), Form(team = "1-28")).panel!!.head
         assertTrue(rules, all in rules && lines(rules, room) <= 3) // in the width of today, beside the switch (review REL5, L4)
         val view = PaneRig.source("RulesView.kt")
-        assertEquals("a cut has a mark: the head, a title, a part", 3, Regex("ellipsize = TextUtils\\.TruncateAt\\.END").findAll(view).count())
+        assertEquals("a cut has a mark: the head, and each title and each part (the texts without a box)", 2, Regex("ellipsize = TextUtils\\.TruncateAt\\.END").findAll(view).count())
+        assertTrue("if (face.ground == null) {" in view.substringBeforeLast("ellipsize = TextUtils.TruncateAt.END"))
     }
 
     @Test

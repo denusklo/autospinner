@@ -145,6 +145,36 @@ class ScrollPanelTest {
     }
 
     @Test
+    fun `quick taps on the shape, the number and the type give what he tapped, and a double tap on the shape is one tap`() {
+        // Review 178, L4: the numbers come alive with the shape. Before, a tap on 2 in the half second after T did not count, and the path had one T in the place of two
+        fun key(panel: Panel, label: String) = panel.keys.indexOf(panel.rows.single { it.title == "Shape alone, 1st batch" }.lines.flatMap { it.keys }.single { it.label == label })
+        fun marks(bar: Bar) = bar.panel!!.marks.single().substringAfter(": ")
+        val rig = play(
+            strategy,
+            open { panel -> reach(panel, key(panel, "T")) },
+            { bar ->
+                same("the shape brings its number", "T, 1", marks(bar))
+                clock.pass(80)
+                same("the second tap of a double tap on T: nothing, and no other key", false, poke(bar.panel!!, key(bar.panel, "T")))
+                clock.pass(40)
+                poke(bar.panel, key(bar.panel, "2"))
+            },
+            { bar -> same("T, 2", "T, 2", marks(bar)); clock.pass(80); poke(bar.panel!!, key(bar.panel, "\u6C34")) },
+            { bar ->
+                same("T, 2, and the type", "T, 2, \u6C34", marks(bar))
+                clock.pass(80)
+                same("a double tap on the type", false, poke(bar.panel!!, key(bar.panel, "\u6C34")))
+                same("nor on the number: its mark is new", false, poke(bar.panel, key(bar.panel, "2")))
+                after(500) { finger("Clear") }
+            },
+            // the row is empty again, and its other keys are grey. T, and then the key that got its mark by itself: nothing changes
+            { bar -> bar.panel!!.marks.isEmpty() && after(500) { poke(bar.panel, key(bar.panel, "+")) } },
+            { bar -> same("begins with 1", "+, 1", marks(bar)); same("1 has its mark only now", false, poke(bar.panel!!, key(bar.panel, "1"))); clock.pass(499); same("499 ms", false, poke(bar.panel, key(bar.panel, "+"))); true },
+        )
+        assertEquals(emptyList<String>(), rig.game)
+    }
+
+    @Test
     fun `a service of today - the app asks for the list of today and says nothing more, and all of it is on the screen, without a sign`() {
         val rig = play(strategy, open { panel ->
             same("the rows", 12, panel.rows.size)
@@ -423,10 +453,16 @@ class ScrollPanelTest {
             "signs.show(PanelSigns.shapes(hand.top, hand.above, hand.below))",
             "if (hand.runs) postOnAnimation(step)",
             // where the parts are: the numbers of `PanelPlace` and `PanelLines`, and no other ones
-            "keys = lines.keys.map { a ->",
-            "at(a.left - PanelPlace.LEFT, a.top, a.right - a.left, a.bottom - a.top)",
+            // what it draws: one view for each face, with the text and the colours of THAT face, also when the list of before had another text there (review 178, L5)
+            "draw(PanelDrawing.faces(panel))",
+            "        if (now.map { it.at } != faces.map { it.at }) {\n            faces = emptyList()\n            list.removeAllViews()\n            for (face in now) list.addView(TextView(context), at(face.at.left - PanelPlace.LEFT, face.at.top, face.at.right - face.at.left, face.at.bottom - face.at.top))",
+            "        for ((i, face) in now.withIndex()) if (face != faces.getOrNull(i)) dress(list.getChildAt(i) as TextView, face)\n        faces = now\n",
+            "view.text = face.text\n        view.setTextColor(face.ink)\n        view.setTypeface(null, if (face.bold) Typeface.BOLD else Typeface.NORMAL)",
+            "InsetDrawable(ColorDrawable(face.ground), PanelPlace.SIDE, PanelPlace.GAP, PanelPlace.SIDE, PanelPlace.GAP)",
             "place(window, PanelPlace.LEFT, hand.top, PanelPlace.BOTTOM - hand.top)",
             "addView(head, at(PanelPlace.LEFT, 0, PanelPlace.HEAD_WIDTH, PanelPlace.HEAD))",
+            // the head measures as it draws (review 178, L2): else the last of three lines with Chinese signs loses its foot
+            "isFallbackLineSpacing = false", "breakStrategy = Layout.BREAK_STRATEGY_SIMPLE", ".setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setUseLineSpacingFromFallbacks(false)",
             "addView(noGo, PanelPlace.NO_GO.let { at(it.left, it.top, it.right - it.left, it.bottom - it.top) })",
             "addView(note, at(PanelPlace.LEFT, PanelPlace.HEAD, PanelPlace.RIGHT - PanelPlace.LEFT, PanelPlace.NOTE))",
         )) assertEquals(line, 1, view.split(line).size - 1)

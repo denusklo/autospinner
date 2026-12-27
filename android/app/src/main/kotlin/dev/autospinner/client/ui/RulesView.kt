@@ -38,7 +38,14 @@ import dev.autospinner.client.session.Tap
  * At the right end of the head: the switch "no Go" ([NoGoKey], work order 172). It has the last number of [Panel.rests].
  */
 class RulesView(context: Context, private val fingers: Fingers, private val rest: KeyRest, private val onTap: (Tap) -> Unit) : FrameLayout(context) {
-    private val head = text(0f).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_VERTICAL; breakStrategy = Layout.BREAK_STRATEGY_SIMPLE; setAutoSizeTextTypeUniformWithConfiguration(SMALLEST, 30, 1, TypedValue.COMPLEX_UNIT_PX) }
+    private val head = text(0f).apply {
+        maxLines = 3
+        ellipsize = TextUtils.TruncateAt.END
+        gravity = Gravity.CENTER_VERTICAL
+        breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
+        isFallbackLineSpacing = false // a line with a Chinese sign is as high as one without: three higher ones needed 87 of the 80 pixels, and the last one lost its foot (review 178, L2)
+        setAutoSizeTextTypeUniformWithConfiguration(SMALLEST, 30, 1, TypedValue.COMPLEX_UNIT_PX)
+    }
     private val note = text(28f).apply { maxLines = 2; gravity = Gravity.CENTER_VERTICAL; setTextColor(0xFFFFC107.toInt()) }
     private val noGo = NoGoKey(context)
     private val window = FrameLayout(context) // what is outside of its frame is not drawn
@@ -46,8 +53,7 @@ class RulesView(context: Context, private val fingers: Fingers, private val rest
     private val signs = Signs(context)
     private val hand = PanelHand()
     private var panel: Panel? = null
-    private var keys = emptyList<TextView>()
-    private var built: List<Any?>? = null // the texts for which [list] has its views
+    private var faces = emptyList<Face>() // what [list] shows, one view for each
     private val step = Runnable {
         hand.pass(AnimationUtils.currentAnimationTimeMillis())
         roll()
@@ -72,60 +78,45 @@ class RulesView(context: Context, private val fingers: Fingers, private val rest
         if (panel == null) return
         rest.set(panel.rests)
         val text = panel.headline(::fits)
-        head.text = SpannableString(text).apply { setSpan(ForegroundColorSpan(MARK), text.indexOf('\n') + 1, text.length, 0) } // the marks have the colour of a marked key: they are no word of the PC
+        head.text = SpannableString(text).apply { setSpan(ForegroundColorSpan(PanelDrawing.MARK), text.indexOf('\n') + 1, text.length, 0) } // the marks have the colour of a marked key: they are no word of the PC
         note.text = panel.note.orEmpty()
         noGo.set(panel.noGo)
-        build(panel)
-        for ((view, key) in keys.zip(panel.keys)) dress(view, key)
+        draw(PanelDrawing.faces(panel))
         place(window, PanelPlace.LEFT, hand.top, PanelPlace.BOTTOM - hand.top)
         roll()
     }
 
-    /** The views of the rows, one time for a list: a mark changes only how a key looks. (40 lines have 400 views, and to make them again at each tap would take longer than a frame.) */
-    private fun build(panel: Panel) {
-        val texts = panel.rows.flatMap { row -> listOf(row.title) + row.lines.flatMap { line -> listOf(line.part, line.groups, line.keys.size) } }
-        if (texts == built) return
-        built = texts
-        list.removeAllViews()
-        val lines = PanelLines(panel)
-        place(list, 0, 0, lines.height)
-        var number = 0
-        for (row in panel.rows) for ((n, line) in row.lines.withIndex()) {
-            val y = lines.tops[number++]
-            // the title in the first line of its row, and the word of a part ("at least") below it; a later line of the same row has only its part
-            val part = if (line.part == null) 0 else PART_HEIGHT
-            if (n == 0) list.addView(text(0f).apply {
-                text = row.title
-                maxLines = if (line.part == null) 3 else 2 // room for three lines of the smallest letters, or for two and a part
-                ellipsize = TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER_VERTICAL
-                setAutoSizeTextTypeUniformWithConfiguration(SMALLEST, 30, 1, TypedValue.COMPLEX_UNIT_PX)
-            }, at(0, y, TITLE_WIDTH, PanelPlace.LINE - part))
-            if (line.part != null) list.addView(
-                text(PART).apply { text = line.part; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_VERTICAL },
-                if (n == 0) at(0, y + PanelPlace.LINE - part, TITLE_WIDTH, part) else at(0, y, TITLE_WIDTH, PanelPlace.LINE),
-            )
+    /**
+     * One view for each text of the rows ([PanelDrawing.faces]), in their order. A mark changes only how some of them look, so the views stay, and only those with another face are dressed again. (40 lines have 400 views, and to
+     * make them again at each tap would take longer than a frame.)
+     */
+    private fun draw(now: List<Face>) {
+        if (now.map { it.at } != faces.map { it.at }) {
+            faces = emptyList()
+            list.removeAllViews()
+            for (face in now) list.addView(TextView(context), at(face.at.left - PanelPlace.LEFT, face.at.top, face.at.right - face.at.left, face.at.bottom - face.at.top))
+            place(list, 0, 0, now.maxOfOrNull { it.at.bottom } ?: 0)
         }
-        keys = lines.keys.map { a ->
-            text(0f).apply {
-                maxLines = 2
-                gravity = Gravity.CENTER
-                setAutoSizeTextTypeUniformWithConfiguration(20, 34, 1, TypedValue.COMPLEX_UNIT_PX)
-            }.also { list.addView(it, at(a.left - PanelPlace.LEFT, a.top, a.right - a.left, a.bottom - a.top)) }
-        }
+        for ((i, face) in now.withIndex()) if (face != faces.getOrNull(i)) dress(list.getChildAt(i) as TextView, face)
+        faces = now
     }
 
-    /** Marked: bright, with dark bold text; not marked: the blue of a key of the bar; grey: it cannot go with a marked value. */
-    private fun dress(view: TextView, key: PanelKey) {
-        val look = Triple(key.label, key.on, key.tap == null)
-        if (view.tag == look) return
-        view.tag = look
-        view.text = key.label
-        view.setTextColor(if (key.tap == null) Color.GRAY else if (key.on) Color.BLACK else Color.WHITE)
-        view.setTypeface(null, if (key.on) Typeface.BOLD else Typeface.NORMAL)
-        // the view has the whole height of the line and its share of the width, and a tap counts in all of it ([PanelLines]); only the box is drawn smaller
-        view.background = InsetDrawable(ColorDrawable(if (key.on) MARK else if (key.tap == null) 0xFF2A2F36.toInt() else 0xFF1565C0.toInt()), PanelPlace.SIDE, PanelPlace.GAP, PanelPlace.SIDE, PanelPlace.GAP)
-        view.setPadding(PanelPlace.SIDE + 6, PanelPlace.GAP, PanelPlace.SIDE + 6, PanelPlace.GAP) // behind the background, which sets a padding of its own
+    private fun dress(view: TextView, face: Face) {
+        view.text = face.text
+        view.setTextColor(face.ink)
+        view.setTypeface(null, if (face.bold) Typeface.BOLD else Typeface.NORMAL)
+        view.includeFontPadding = false
+        view.maxLines = face.lines
+        if (face.low < face.high) view.setAutoSizeTextTypeUniformWithConfiguration(face.low, face.high, 1, TypedValue.COMPLEX_UNIT_PX) else view.setTextSize(TypedValue.COMPLEX_UNIT_PX, face.high.toFloat())
+        if (face.ground == null) {
+            view.gravity = Gravity.CENTER_VERTICAL
+            view.ellipsize = TextUtils.TruncateAt.END
+        } else {
+            view.gravity = Gravity.CENTER
+            // the view has the whole height of the line and its share of the width, and a tap counts in all of it ([PanelLines]); only the box is drawn smaller
+            view.background = InsetDrawable(ColorDrawable(face.ground), PanelPlace.SIDE, PanelPlace.GAP, PanelPlace.SIDE, PanelPlace.GAP)
+            view.setPadding(PanelPlace.SIDE + 6, PanelPlace.GAP, PanelPlace.SIDE + 6, PanelPlace.GAP) // behind the background, which sets a padding of its own
+        }
     }
 
     /** The list is where [hand] says, with its signs. While it runs by itself, the next frame of the display asks again. */
@@ -136,10 +127,10 @@ class RulesView(context: Context, private val fingers: Fingers, private val rest
         if (hand.runs) postOnAnimation(step)
     }
 
-    /** The head has the room for this text in its smallest letters. */
+    /** The head has the room for this text in its smallest letters. It measures as [head] draws: the same way to break a line, and the same height of a line with Chinese signs. */
     private fun fits(text: String): Boolean {
         val paint = TextPaint(head.paint).apply { textSize = SMALLEST.toFloat() }
-        return StaticLayout.Builder.obtain(text, 0, text.length, paint, PanelPlace.HEAD_WIDTH).setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build().let { it.lineCount <= 3 && it.height <= PanelPlace.HEAD }
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint, PanelPlace.HEAD_WIDTH).setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setUseLineSpacingFromFallbacks(false).build().let { it.lineCount <= 3 && it.height <= PanelPlace.HEAD }
     }
 
     /** As the bar: each touch of the window is told. The panel does not ask for the touches outside of it (the bar does). */
@@ -199,12 +190,7 @@ class RulesView(context: Context, private val fingers: Fingers, private val rest
     internal companion object {
         const val TITLE_WIDTH = PanelPlace.TITLE
 
-        /** The smallest letters of the head and of a title, and the letters of a part, in pixels. */
-        const val SMALLEST = 20
-        private const val PART = 22f
-        private const val PART_HEIGHT = 27
-
-        /** The colour of a mark: on its key, and its words in the head. */
-        private const val MARK = 0xFFFFD54F.toInt()
+        /** The smallest letters of the head, in pixels. */
+        const val SMALLEST = PanelDrawing.SMALLEST
     }
 }

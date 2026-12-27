@@ -395,7 +395,7 @@ You asked for it on 2026-12-27 (issue #166). The switch is in the panel **Strate
   - you set a rune (Board);
   - the kind of board or rule was never played live ("First live use ...", for example 2消);
   - the PC warns: maybe a new enemy ("The enemy HP bar is still full ...", "Another enemy? ..."), `strategy?`, the question about the enemy icon, the green grid that it does not see, a text of the screen after the last move. Look, then tap Go. A line that only tells you something (`水火 14/16`, `火 stays 93%`, "2消 (1 turn) is over.") does not stop the move.
-- **With the box Enemy read on, each path waits until the question about the enemy icon is answered** (Enemy read, then No rule): in the recorded sessions 95 of 131 paths came with that question. With the box off (you read each enemy yourself) 17 of 27 recorded paths would have been played at once.
+- **With the box Enemy read on, each path waits until the question about the enemy icon is answered** (Enemy read, then No rule): in the recorded sessions 95 of 131 paths came with that question. With the box off (you read each enemy yourself) 17 of 27 recorded paths had nothing to look at.
 - **Do not touch the game after your tap.** A finger on the game between the tap and the move ends it: "You touched the game: nothing was played." The path waits on the board, or you tap Plan again. Stop and Fold end it too. A second tap on Plan does nothing.
 - After "Still wave N?" and Yes, after Re-plan and after Use the path waits: tap Plan or Go.
 - With NO TOUCH nothing moves, as with Go. Auto does not change.

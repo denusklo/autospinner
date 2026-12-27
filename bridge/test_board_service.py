@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import sys
 import unittest
 from unittest.mock import patch
@@ -307,6 +308,26 @@ class Cells(Pane):
                 else:
                     self.assertEqual(self.refused(answer, 'owner_cell_mark')['phone'], phone_texts.LATER['owner_cell_closed'])
 
+    def test_the_first_refusal_says_that_no_word_helps(self):
+        """Issue #153, L5: at a rune that the owner cannot set, the app said `Tap Board to set it.` behind the first refusal, and he made 6 taps for nothing. The words `Play this turn by hand.` take that hint
+        away (Runes.hint of the app). A rune that he can set keeps the text of before."""
+        closed, of_before = phone_texts.LATER['unknown_closed'], core.PHONE['unknown_rune']
+        by_hand = re.search(r'BY_HAND = "(.+)"', (HERE.parent / 'android/app/src/main/kotlin/dev/autospinner/client/ui/Runes.kt').read_text(encoding='utf-8'))[1]
+        self.assertIn(by_hand, closed)
+        self.assertNotIn(by_hand, of_before)
+        fog = tb.PLAIN.copy()
+        te.cell_of(fog, 5, 0)[:] = cv2.resize(cv2.imread(str(HERE.parent / 'phone' / 'tools' / 'fixtures' / 'review-states' / 'fogged.png')), (90, 90), interpolation=cv2.INTER_AREA)
+        for name, board, marks, phone in (('frozen', FROZEN, {'1,3': 'frozen'}, closed), ('a glow', GLOW, {'3,0': 'glow'}, closed), ('frozen Hearts that no reader names', HEARTS, dict.fromkeys(('1,2', '2,2', '3,2'), 'unclear'), closed),
+                                          ('the orange sign', SIGNED, {'2,3': 'dimmed'}, closed), ('fog', fog, {'5,0': 'fog'}, closed),
+                                          ('a mark that nobody names', SPOT, {'2,2': '?'}, of_before), ('a look without a name', WEATHERED, {'3,0': '?'}, of_before)):
+            with self.subTest(name):
+                answer = self.asked(board)
+                self.assertEqual((answer['refused']['phone'], answer['reading']['marks']), (phone, marks), answer['refused'])
+        icon = self.app.start() or self.app.plan(tb.frame())['enemy_icon']
+        self.app.post('session/wave', dict(step='same', mode='auto-wave', icon_read=icon))
+        answer = self.refused_plan(FROZEN)
+        self.assertEqual((answer['refused']['phone'], answer['auto']['code'], answer['auto']['phone']), (closed, 'unknown_rune', closed), answer)   # the stop of auto-wave has the same words
+
     def test_a_mark_that_the_tools_see_with_the_colour_of_the_owner(self):
         """The orange no-entry sign on a Light rune (work order 160: `dimmed`). Where the PC reads Light itself, the pane has the word from the start. Where only the owner says Light, the answer with the
         stop has it; what the PC reads by itself does not change, and the next answer says that again."""
@@ -463,6 +484,7 @@ class Grid(Pane):
         self.assertEqual((plan['warnings'][0], plan['board'], plan['reading']), (spin_one.FIRST_BATCH_LINE, LETTERS, dict(frame='f1', rows=LETTERS, marks={}, cells=[], known=[])))
         refused = self.asked_under_grid(SPOT)
         self.assertEqual((refused['refused']['cells'], refused['reading']), (['2,2'], dict(frame='f1', rows=LETTERS, marks={'2,2': '?'}, cells=[], known=[])))
+        self.assertEqual(refused['refused']['phone'], phone_texts.LATER['unknown_closed'])   # issue #153: the pane cannot help here either (the next test)
 
     def asked_under_grid(self, board, phase=0.1):
         self.app.start()

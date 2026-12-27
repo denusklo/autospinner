@@ -941,6 +941,8 @@ class Bridge:
                 return self._look_again(s, 'lock_sparkle', refusal.text, warnings)
             if refusal.code == 'owner_cell_mark' and not (board_pane.box_helps(refusal.text) and any(cells.get(cell, ('', False))[1] for cell in refusal.cells)):   # work order 161: `Tap Don't touch` is not true for a cell that has it already, nor for a mark that this box does not open
                 refusal.why = Why('owner_cell_closed', refusal.text)
+            elif refusal.code == 'unknown_rune' and (board_pane.no_word_helps(self.look, refusal.cells) or set(refusal.cells) & self._by_lock(frame)):   # the text says at once that the board pane does not help
+                refusal.why = Why('unknown_closed', refusal.text)
             elif refusal.code == 'grid_with_mark' and cells:   # with set cells this stop is always about them (spin_one.take_grid, before any reader): the text of the tool speaks of a mark
                 refusal.why, refusal.cells = Why('owner_cell_grid', refusal.text), list(cells)
             elif refusal.code == 'no_plan' and self._time_ended(self._log_text(s, name)):

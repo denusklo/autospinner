@@ -107,6 +107,7 @@ LATER = {
     # work order 161 (issue #144): a rune that the owner set carries a mark that the tools name (the tool gives the code), and a picture with the square of a window of the app on it
     'owner_cell_mark': "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.",
     'owner_cell_closed': 'The PC cannot play a rune with this mark. Play this turn by hand.',   # the same refusal for a cell that has `Don't touch` already, and for a mark that this box does not open (board_pane.box_helps)
+    'unknown_closed': 'The PC cannot play this rune. Tap Plan again. Still so? Play this turn by hand.',   # issue #153: `unknown_rune` at a rune that the owner cannot set (board_pane.no_word_helps, core.Bridge._by_lock)
     'owner_cell_grid': 'Under the green grid the PC takes no rune that you set. Clear them, then tap Plan.',   # `grid_with_mark` of the tools (work order 164) for a plan with set cells
     'owner_cell_lock': 'A rune beside a locked one cannot be set. Clear it, then tap Plan.',   # issue #194: the light of a locked rune moves over it
     'overlay_on_frame': 'The board pane is on the picture. Close it, then tap Plan.',

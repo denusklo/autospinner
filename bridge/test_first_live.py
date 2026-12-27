@@ -262,8 +262,9 @@ class Sparks(tb.Http):
             out[90 * y:90 * y + 90, 90 * x:90 * x + 90] = cv2.imread(str(HERE / 'golden' / 'spark-beside-lock.png'))
         return tb.frame(out, **look)
 
-    def refused(self, answer, *cells):
-        self.assertEqual((answer['refused']['code'], answer['refused']['cells'], answer['refused']['phone']), ('unknown_rune', list(cells), core.PHONE['unknown_rune']), answer)
+    def refused(self, answer, *cells, text=phone_texts.LATER['unknown_closed']):
+        """TEXT: beside a locked rune he cannot set this one, so the text does not send him to the board pane (issue #153)."""
+        self.assertEqual((answer['refused']['code'], answer['refused']['cells'], answer['refused']['phone']), ('unknown_rune', list(cells), text), answer)
 
     def test_one_more_picture(self):
         for mode in ('preview', 'auto-wave'):
@@ -296,8 +297,8 @@ class Sparks(tb.Http):
     def test_every_other_unknown_rune_is_refused_at_once(self):
         """No locked rune beside it, no locked rune on the board, a rune that the owner set (his word is about ONE picture), and another path for the same picture."""
         self.app.start()
-        self.refused(self.app.plan(self.picture((5, 0))), '5,0')
-        self.refused(self.app.plan(self.picture((3, 4), of=None)), '3,4')
+        self.refused(self.app.plan(self.picture((5, 0))), '5,0', text=core.PHONE['unknown_rune'])
+        self.refused(self.app.plan(self.picture((3, 4), of=None)), '3,4', text=core.PHONE['unknown_rune'])
         first = self.app.plan(self.picture((3, 4)))
         self.assertEqual(first['need']['code'], 'lock_sparkle')
         self.refused(self.app.plan(frame=first['frame_ids'][0], cells=[dict(cell='5,0', base='f', touch=True)]), '3,4')

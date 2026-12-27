@@ -4517,7 +4517,7 @@ class HaveSearch {
       return L.filter(l => l.every(i => usable[i]));
     };
     const twoSet = new Set(BoardSimulator.twosIn(1, E.twoMatch) ?? []);   // work order 168: the lines of this search are lines of the first batch
-    const lines = {2: mkLines(2), 3: mkLines(3)};
+    const lines = {2: mkLines(2), 3: mkLines(3)}, lineMasks = {2: lines[2].map(l => l.reduce((bits, i) => bits | (1 << i), 0)), 3: lines[3].map(l => l.reduce((bits, i) => bits | (1 << i), 0))};
     const lenOf = t => twoSet.has(t) ? 2 : 3;
     const nb = [];
     const endsAt = new Uint8Array(N);   // work order 61: a touch on this cell ends the move (the route may end here, never pass)
@@ -4536,57 +4536,34 @@ class HaveSearch {
     // type of a cell for the heuristic: -1 if it cannot take part (cursed, frozen)
     const tyOf = v => (v < 0 || isCursed(v) || v === FROZEN) ? -1 : baseType(v);
     const need = this.need, enhanced = this.enhanced;
-    const hasLine = (f, t) => {
-      for (const l of lines[lenOf(t)]) {
-        let ok = true;
-        for (const i of l) if (tyOf(f[i]) !== t) { ok = false; break; }
-        if (ok && (!enhanced.has(t) || l.some(i => isEnhanced(f[i])))) return true;
-      }
-      return false;
-    };
-    /** The same as `cost` below for a type that needs an ENHANCED rune in its line: the nearest rune for each cell of the line, but one of them is an enhanced one. */
-    const enhancedCost = (f, t) => {
-      const cells = [], len = lenOf(t);
-      for (let i = 0; i < N; i++) if (tyOf(f[i]) === t) cells.push(i);
-      const bright = cells.filter(i => isEnhanced(f[i]));
-      if (cells.length < len || bright.length === 0) return 99;
+    // This is the inside of the search: up to two types of each child are scored here (work order 179: without a Set and a closure for each line the search is more than two times as fast, with the same numbers).
+    const far = Uint8Array.from({length: N * N}, (_, i) => dist((i / N) | 0, i % N)), cells = new Int8Array(N), bright = new Int8Array(N);
+    /** 0 when a line of type T stands (with an enhanced rune in it, for a type that needs one); else 20 and the steps of the cheapest line: the nearest rune for each cell, the first one of equal ones. */
+    const colourScore = (f, t) => {
+      const len = lenOf(t), shines = enhanced.has(t);
+      let count = 0, lit = 0, all = 0, light = 0;   // ALL, LIGHT: the cells of the type, and those with an enhanced rune, as bits
+      for (let i = 0; i < N; i++) if (tyOf(f[i]) === t) { cells[count++] = i; all |= 1 << i; if (shines && isEnhanced(f[i])) { bright[lit++] = i; light |= 1 << i; } }
+      const masks = lineMasks[len];
+      for (const mask of masks) if ((all & mask) === mask && (!shines || (light & mask) !== 0)) return 0;
+      if (count < len || (shines && lit === 0)) return 20 + 99;
       let best = 99;
-      for (const l of lines[len]) for (const at of l) {
-        let first = 99, rune = -1;
-        for (const c of bright) { const d = dist(c, at); if (d < first) { first = d; rune = c; } }
-        const used = new Set([rune]);
-        let s = first;
-        for (const m of l) {
-          if (m === at) continue;
-          if (s >= best) break;
-          let b = 99, bi = -1;
-          for (const c of cells) if (!used.has(c)) { const d = dist(c, m); if (d < b) { b = d; bi = c; } }
-          used.add(bi); s += b;
+      for (const l of lines[len]) for (let k = shines ? 0 : -1; k < (shines ? len : 0); k++) {   // K: the cell of the line that gets an enhanced rune
+        let used = 0, s = 0;
+        if (k >= 0) {
+          let b = 99, bi = 0;
+          for (let j = 0; j < lit; j++) { const d = far[bright[j] * N + l[k]]; if (d < b) { b = d; bi = bright[j]; } }
+          used = 1 << bi; s = b;
+        }
+        for (let m = 0; m < len && s < best; m++) {
+          if (m === k) continue;
+          let b = 99, bi = 0;
+          for (let j = 0; j < count; j++) { const c = cells[j]; if ((used & (1 << c)) !== 0) continue; const d = far[c * N + l[m]]; if (d < b) { b = d; bi = c; } }
+          used |= 1 << bi; s += b;
         }
         if (s < best) best = s;
       }
-      return best;
+      return 20 + best;
     };
-    const cost = (f, t) => {
-      if (enhanced.has(t)) return enhancedCost(f, t);
-      const cells = [];
-      for (let i = 0; i < N; i++) if (tyOf(f[i]) === t) cells.push(i);
-      const len = lenOf(t);
-      if (cells.length < len) return 99;
-      let best = 99;
-      for (const l of lines[len]) {
-        const used = new Set(); let s = 0;
-        for (const m of l) {
-          let b = 99, bi = -1;
-          for (const c of cells) if (!used.has(c)) { const d = dist(c, m); if (d < b) { b = d; bi = c; } }
-          used.add(bi); s += b;
-          if (s >= best) break;
-        }
-        if (s < best) best = s;
-      }
-      return best;
-    };
-    const colourScore = (f, t) => hasLine(f, t) ? 0 : 20 + cost(f, t);
     // A swap changes two cells only, so only the colours of those cells (and the convert colour) are scored again.
     const childScores = (parent, f, touched) => {
       const cc = parent.slice();
@@ -4619,7 +4596,7 @@ class HaveSearch {
       return false;
     };
     let best = null, firstFoundStep = -1;
-    const seen = new Set();
+    const seen = new Set(), signs = new Uint16Array(N + 2);
     let evaluated = 0, states = 0, ticks = 0, timedOut = false;
     for (let step = 1; step <= this.maxPath; step++) {
       if (firstFoundStep >= 0 && step > firstFoundStep + this.extraSteps) break;
@@ -4643,7 +4620,9 @@ class HaveSearch {
           if (turning) f[n] = baseType(s.f[s.pos]);
           else if (E.convertType !== null && !E._turns && s.path.length <= E.convertCount) { f[n] = E.convertType; touched.add(E.convertType); }
           const tmp = f[s.pos]; f[s.pos] = f[n]; f[n] = tmp;
-          const key = f.join(',') + '|' + n + (turning ? '|' + s.path.length : '');   // (the same board a few moves later has fewer runes to turn: another state)
+          for (let i = 0; i < N; i++) signs[i] = f[i] + 40;
+          signs[N] = 100 + n; signs[N + 1] = turning ? 200 + s.path.length : 200;   // (the same board a few moves later has fewer runes to turn: another state)
+          const key = String.fromCharCode.apply(String, signs);
           if (seen.has(key)) continue;
           seen.add(key);
           states++;

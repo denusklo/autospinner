@@ -4180,9 +4180,13 @@ async function mainSolve() {
       // It replays every plan with the full simulator; when it finds none, the ordinary solver below runs as before.
       // Strict: the search knows no combo, attribute-combo or want-group target; with one of those the old solver runs.
       if (eachType >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null) {
+        // Work order 179: beside a demand of a shield a narrower beam and a longer route, inside the budget of the call (32 boards with five enhanced types: 2000/60 finds 29 of the 31 paths that
+        // are known, 2000/30 finds 22). The search for --first-wave-have alone stays as it was.
+        const shielded = demands !== null || enhancedOn;
         const hs = new HaveSearch(board, {
-          haveBeamWidth: Math.max(4000, Number(argValue('--beam') ?? 0)),
-          maxPath: capPath(Number(argValue('--max-path') ?? 30)),
+          haveBeamWidth: Math.max(shielded ? 2000 : 4000, Number(argValue('--beam') ?? 0)),
+          maxPath: capPath(Number(argValue('--max-path') ?? (shielded ? 60 : 30))),
+          ...(shielded ? { maxStates: searchStates, deadline: searchMs > 0 ? t0 + searchMs : Infinity } : {}),
           sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null,
           convertType, convertCount, startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes,
           firstWaveNoTypes, firstWaveHaveTypes: haveTypes, firstWaveHaveEnhancedTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,

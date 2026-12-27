@@ -62,7 +62,7 @@ again = replay_client.another   # the same screen in a second capture
 
 
 def raw(image, board=None):
-    """Raw bytes of IMAGE as a new capture: a running number in the first pixel, because two captures of a phone are never the same bytes."""
+    """Raw bytes of IMAGE as a new capture: a running number in the first pixel, because two captures of a phone are other bytes when anything moves (nothing moves: test_still_screen.py)."""
     image = image.copy()
     if board is not None:
         image[620:1070] = board
@@ -136,6 +136,18 @@ def heart(covered=True, board=PLAIN, **look):
     return raw(out, board)
 
 
+def shape(cells):
+    """Raw bytes of a frame with the gold border of a shape round CELLS, drawn over the plain board (issue #132). The solver asks eight points of each edge, none near a corner: gold corners are the mark of a position."""
+    out = filled(80)
+    for x, y in cells:
+        left, top = 90 * x, 620 + 90 * y
+        across, down = (left + 15, left + 75), (top + 15, top + 75)
+        for beside, rows, columns in (((x, y - 1), (top - 4, top + 7), across), ((x, y + 1), (top + 86, top + 97), across), ((x - 1, y), down, (max(0, left - 4), left + 5)), ((x + 1, y), down, (left + 86, left + 95))):
+            if beside not in cells:
+                out[slice(*rows), slice(*columns)] = (45, 115, 140)
+    return raw(out)
+
+
 def with_icon(picture, name, side=None):
     """PICTURE (540x1170) with the skill icon NAME of the tracked examples of defender.py under a `CD` label, and with the timed mark SIDE at the left edge: the service names it as on a recorded
     frame (the way of the recorder of the app, android/app/src/test/record/record_answers.py)."""
@@ -192,6 +204,10 @@ class Http(unittest.TestCase):
     @property
     def session(self):
         return self.bridge.session
+
+    def capture(self, picture=None):
+        """ONE capture of PICTURE, made now: it keeps its time stamp. (Bytes without a stamp are a new capture each time they go out: replay_client.App.)"""
+        return replay_client.taken(picture or frame(), self.clock.stamp())
 
     def auto(self, first=None):
         """An auto-wave session (the icon of the fixture picture is said to be read: the label that a plan gives as `enemy_icon`)."""
@@ -383,6 +399,16 @@ class Frames(Http):
         refusal = self.refused(frame(board))
         self.assertIn('2,1', refusal['cells'], refusal)
 
+    def test_a_board_with_a_shape_is_refused_with_the_cells_of_the_shape(self):
+        """Issue #132: the solver names them by their numbers, row by row, and `cells=2,3,4,9,15` was read as ONE rune, 2,3. The phone marked it, and it is not in the shape. Shapes of recorded boards."""
+        for numbers in ((0, 1, 2, 7, 13), (2, 3, 4, 8, 14), (2, 3, 4, 9, 15), (1, 2, 3, 6, 7, 8), (15, 19, 20, 21, 27)):
+            with self.subTest(numbers):
+                cells = [(n % 6, n // 6) for n in numbers]
+                refusal = self.refused(shape(cells))
+                self.assertIn('ABORT=puzzle_outline cells=' + ','.join(map(str, numbers)), refusal['text'])
+                self.assertEqual((refusal['code'], refusal['phone'], refusal['cells']), ('shape_outline', 'The board shows a shape. Play this turn by hand.', [f'{x},{y}' for x, y in cells]))
+        self.assertEqual(core.named('solver_refused:[TOS] ABORT=puzzle_outline_uncertain: Puzzle outline border is partial or ambiguous').cells, [])   # no list: no rune is marked
+
 
 class Gate(Http):
     def test_plan_then_confirm(self):
@@ -432,7 +458,7 @@ class Gate(Http):
 
     def test_the_planning_frame_again_is_no_live_frame(self):
         self.app.start(flags={'--first-combos': '3+'})
-        one = frame()
+        one = self.capture()
         answer = self.app.confirm(self.app.plan(one)['plan'], lambda: one)
         self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['again']), (False, 'old_frame', 'fresh_frame'))
 
@@ -564,6 +590,27 @@ class Gate(Http):
         self.assertEqual((answer['refused']['code'], answer['search']['ran']), ('no_plan', 'full after fast'))
         self.assertTrue((self.session.folder / 't002.log').is_file())
         self.assertIn('--search-states=2', self.bridge.seam.pool.last_search)
+
+    def test_no_second_search_for_l_shapes_when_the_first_one_looked_at_all(self):
+        """Issue #155, L2: no route of two steps makes an L here. The first search ends by itself (`finished=all_rungs`), so the second one is the same search: the owner waited 4.5 to 7.1 s for the two. A search that its
+        budget ended is followed by the second one, as before."""
+        flags = {'--l-groups': '1', '--max-moves': '2'}
+        for first, ran, logs in ((('--search-ms=0',), 'fast', ['t001.log']), (('--search-ms=0', '--search-states=50'), 'full after fast', ['t001.log', 't002.log'])):
+            with self.subTest(first), patch.dict(self.bridge.speeds, fast=(first, ('--search-ms=0', '--search-states=60'))):
+                self.app.start(flags=flags, speed='fast')
+                answer = self.app.plan(frame())
+                self.assertEqual((answer['refused']['code'], answer['search']['ran'], sorted(p.name for p in self.session.folder.glob('t*.log'))), ('no_plan', ran, logs), answer)
+                self.assertIn('finished=all_rungs' if ran == 'fast' else 'stopped_by=states', (self.session.folder / 't001.log').read_text(encoding='utf-8'))
+
+    def test_the_words_when_the_time_ended_the_search(self):
+        """Issue #151 (review 168B, L2): `No path meets the rules of this wave.` also came when the time ended the search, and that says nothing about the rules."""
+        for search, phone in ((('--search-ms=1',), 'No path found in the time. Tap Plan again.'), (('--search-ms=0', '--search-states=1'), core.PHONE['no_plan'])):
+            with self.subTest(search), patch.dict(self.bridge.speeds, full=(search, None)):
+                self.app.start(flags={'--first-combos': '8+'})   # as many as the runes of the gallery board allow: 9 is refused by count
+                refused = self.app.plan(frame())['refused']
+                self.assertEqual((refused['code'], refused['phone'], refused['again']), ('no_plan', phone, 'look'), refused)
+        proven = 'solver_refused:[TOS] ABORT=total-combos-infeasible at most 8 combo(s) on this board, required >=9 (no touch sent)'   # a reason that the solver has proven keeps its own words
+        self.assertIn('8 at most', core.Refusal('no_plan', proven, why=core.Why('no_plan_time', proven)).answer()['phone'])
 
     def test_a_search_that_its_time_ended(self):
         cut = lambda text, ms, seconds: core.Bridge._cut(text, [f'--search-ms={ms}'] if ms is not None else [], seconds)['cut_by_time']   # noqa: E731
@@ -697,7 +744,7 @@ class AutoWave(Http):
         following = self.app.plan(frame=answer['frame_ids'][0])
         self.assertIn('plan', following, following)
         self.assertNotEqual(following['plan'], plan)
-        self.assertEqual(self.app.confirm(following['plan'], lambda: after)['refused']['code'], 'old_frame')
+        self.assertTrue(self.app.confirm(following['plan'], lambda: after)['go'])   # the first picture after the move again, in a new capture: nothing has moved since then (work order 176)
 
     def stopped(self, answer):
         self.assertFalse(answer['auto']['may_continue'], answer)
@@ -1089,7 +1136,7 @@ class Looks(Http):
     def test_an_enemy_behind_a_shield_ring(self):
         """117 of 793 recorded moves had no readable bar before the touch, most of them because a translucent ring stands in front of it for the whole wave: auto-wave never played such an enemy."""
         ring = lambda percent, board=PLAIN, **look: raw(veil(filled(percent, **look)), board)   # noqa: E731
-        self.assertIsNone(enemy.hp_text(veil(filled(80))))
+        self.assertEqual(enemy.hp_stack(veil(filled(80))), [])   # the wave signal of the tools
         self.auto(ring(80))
         plan = self.app.plan(ring(80))
         self.assertEqual(plan['enemy_hp'], '80%')
@@ -1809,29 +1856,31 @@ class WaveRules(Http):
 
 
 class OldFrames(Http):
-    """Review 120 round 1: an old picture never counts as a new capture."""
+    """Review 120 round 1: an old picture never counts as a new capture. Its time stamp says that it is old: `capture` is one capture, which keeps its stamp however often it goes out. Work order 176: equal pixels with a
+    newer stamp are a new capture of a screen on which nothing moves (test_still_screen.py)."""
 
     def start_plan(self):
         self.app.start(flags={'--first-combos': '3+'})
         return self.app.plan(frame())['plan']
 
     def test_a_live_frame_that_was_too_old_is_not_fresh_with_a_new_ticket(self):
-        plan, live = self.start_plan(), frame()
+        plan, kept = self.start_plan(), []
 
         def late():
+            kept.append(self.capture())
             self.clock.forward(3.2)
-            return live
+            return kept[0]
         self.assertEqual(self.app.confirm(plan, late)['refused']['code'], 'capture_too_old')
-        answer = self.app.confirm(plan, lambda: live)
+        answer = self.app.confirm(plan, lambda: kept[0])
         self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['again']), (False, 'old_frame', 'fresh_frame'))
-        self.assertIn('`confirm`', answer['refused']['text'])
+        self.assertIn('The time stamp of this frame is not newer', answer['refused']['text'])
         self.assertTrue(self.app.confirm(plan, frame)['go'])
 
     def test_a_frame_from_before_the_ticket(self):
         """The age comes from the time stamp of the picture: 4 s then. A picture that came before is found also when the phone says 0."""
         plan = self.start_plan()
         self.assertEqual(self.app.confirm(plan, frame, captured_ms_ago=4000)['refused']['code'], 'capture_too_old')
-        asleep = frame()
+        asleep = self.capture()
         with self.assertRaisesRegex(ValueError, '^400 '):   # a request that is not valid counts too
             self.app.post('plan', dict(device='x'), [asleep])
         plan = self.app.plan(frame())['plan']
@@ -1840,7 +1889,7 @@ class OldFrames(Http):
     def test_the_same_result_picture_twice_never_settles(self):
         self.auto()
         plan = self.go(raw(filled(80)), raw(filled(80)))
-        after = raw(filled(60), other_board())
+        after = self.capture(raw(filled(60), other_board()))
         self.assertFalse(self.app.result(plan, after)['settled'])
         self.clock.forward(1.5)
         answer = self.app.result(plan, after)
@@ -1850,17 +1899,19 @@ class OldFrames(Http):
 
     def test_every_call_and_every_format(self):
         self.app.start(flags={'--first-combos': '3+'})
-        one = frame()
+        one = self.capture()
         plan = self.app.plan(one)
-        png = cv2.imencode('.png', drag.raw_frame(one))[1].tobytes()
+        png = replay_client.taken(cv2.imencode('.png', drag.raw_frame(one))[1].tobytes(), one.stamp)
         self.assertEqual(self.app.plan(one)['refused']['code'], 'old_frame')
-        self.assertEqual(self.app.plan(png)['refused']['code'], 'old_frame')   # the same pixels in other bytes
+        self.assertEqual(self.app.plan(png)['refused']['code'], 'old_frame')   # the same capture in other bytes
         self.assertEqual(self.app.read(one)['refused']['code'], 'old_frame')
-        plan = self.go(frame(), live := frame())
-        self.assertEqual(self.app.result(plan, live)['refused']['code'], 'old_frame')
+        kept = []
+        plan = self.app.plan(frame())['plan']
+        self.assertTrue(self.app.confirm(plan, lambda: kept.append(self.capture()) or kept[0])['go'])
+        self.assertEqual(self.app.result(plan, kept[0])['refused']['code'], 'old_frame')
         self.app.start(flags={'--first-combos': '3+'})   # another session has its own memory
         self.assertIn('plan', self.app.plan(one))
-        two = frame()
+        two = self.capture()
         self.assertEqual(self.app.plan(two, two)['refused']['code'], 'old_frame')   # twice in one request
 
 
@@ -2838,6 +2889,10 @@ class NotSeen(Http):
         answer = self.held('preview', lambda: three(other_board()), ('unknown', 'unknown'), 'an enemy HP bar cannot be read before the move', first=three)
         self.assertIn('the service cannot see if a bar ended', answer['why'][0])
         self.assertIn('plan', self.app.plan(three(other_board()), wave_step=dict(step='same')))
+        veiled = filled(80).copy()   # issue #137, R2-L2: a sign over the end of the fill, BEFORE the move only
+        veiled[438:460, 270:413] = (205, 190, 255)
+        self.assertEqual([rules.readable(rules.bars(picture)) for picture in (veiled, filled(60))], [False, True])
+        self.held('preview', lambda: raw(filled(60), other_board()), ('unknown', 'unknown'), 'an enemy HP bar cannot be read before the move', first=lambda: raw(veiled))
 
     def test_a_picture_between_the_limits(self):
         """(Work order 167: with a bar that did not fall. A lower bar is the bar of the same enemy: test_same_enemy.py.)"""
@@ -2864,6 +2919,10 @@ class NotSeen(Http):
                 for _ in range(2):
                     self.assertIn(why, self.refused(self.app.plan(after()))['text'])
                 self.assertIn('plan', self.app.plan(after(), wave_step=dict(step='same')))
+        self.app.start()   # issue #137, R2-L2: the same picture, and a bar that cannot be read: nobody can see if it ended
+        self.go(raw(three_bars()), raw(three_bars()))
+        for _ in range(2):
+            self.assertIn('(wave no: the same bars and the same picture; HP bar unknown', self.refused(self.app.plan(raw(three_bars(), other_board())))['text'])
 
     def test_a_frame_that_reads_the_same_wave_needs_no_step(self):
         """As before: the same wave with readable bars. A lower bar goes on by the frame ID; a bar that is full before and after is `unknown` for the HP bars and stops auto-wave, and preview
@@ -2933,6 +2992,18 @@ class StillFull(Http):
         first = self.app.plan(self.shot(100, other_board()))
         second = self.app.plan(self.shot(100, other_board()))
         self.assertEqual((first['warnings'][-1], second['warnings']), (self.LINE, [self.ICON]), second)
+
+    def test_the_bar_of_the_planning_picture_is_lower(self):
+        """Issue #137, R3-L1: he played by hand after that move, so the bar is not full any more. The line said `is still full`. It stays, because a NEW enemy can stand there too, and its words are true."""
+        was, moved = phone_texts.WAS_FULL, (lambda percent: self.shot(percent, other_board()))
+        self.moved()
+        self.assertEqual(self.app.plan(moved(60), wave_step=dict(step='same'))['warnings'], [self.ICON, was])
+        self.assertEqual(self.app.plan(moved(60))['warnings'], [self.ICON])   # one time
+        self.moved()
+        plan = self.app.plan(raw(three_bars(), other_board()), wave_step=dict(step='same'))   # a bar that nobody can read is not surely lower
+        self.assertEqual(plan['warnings'][-1], self.LINE)
+        self.assertLessEqual(len(was), 90)
+        self.assertRegex(was, r'^The HP bar was full after the last move: no damage, or a NEW enemy\. New: tap Next wave\.$')
 
     def test_it_is_the_only_new_line(self):
         """With rules that leave no other sentence (the icon is covered by the flags of the wave) only the sentence about the rules stands beside the line; a plan that is refused first does not use it up. When he has

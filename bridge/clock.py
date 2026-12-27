@@ -19,6 +19,7 @@ REAL = {
     ('core.py', 'time.time_ns'): 'the name of a gate file (drag-gate-NUMBER.raw): the time of day, as drag.py names it',
     ('core.py', 'datetime.now'): 'the time of day in the log lines, in bridge.jsonl and in the name of the run folder',
     ('core.py', 'timeout='): 'the wait of 1 s for another request of the same service that still runs (`busy`): two threads, not two frames',
+    ('board_pane.py', 'time.sleep'): 'the wait for the lock file of the answer store (20 times 0.05 s at most), which a tool of the PC holds while it writes: another process needs real seconds',
     ('seam.py', 'getattr(time)'): 'what drag.py and spin_one.py ask of `time` besides monotonic, sleep and time_ns. Today one call: time.time() in drag.check_series_fresh, the age of the capture '
                                   'files of a --shocked-series (a file has the time of day, so the real clock is the right one there)',
     ('nodepool.py', 'time.perf_counter'): 'the stopwatch of the node calls (the stages `read` and `solve`)',

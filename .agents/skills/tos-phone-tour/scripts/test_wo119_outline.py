@@ -72,8 +72,9 @@ class Replay(unittest.TestCase):
     def test_the_reader_stops_without_the_flag_and_reads_the_typed_board_with_it(self):
         for name, s in SENDS.items():
             with self.subTest(name):
-                stop = 'puzzle_outline_uncertain' if s['seen'] == 'uncertain' else 'puzzle_outline'
-                self.assertRegex(node('--turn-frame', '--dry', '--inspect-cells', image=frame(name)), rf'\[TOS\] ABORT={stop}\b')
+                # issue #132: a gold border reads whole here too (the word of the profile below stays). c1w5b: its shape touches the top of the board, and this crop has no pixels above the board
+                stop = 'puzzle_outline_uncertain:' if name == 'c1w5b' else 'puzzle_outline cells='
+                self.assertIn(f'[TOS] ABORT={stop}', node('--turn-frame', '--dry', '--inspect-cells', image=frame(name)))
                 text = node('--turn-frame', '--dry', '--inspect-cells', '--outline-ignored', image=frame(name))
                 self.assertIn(f'[TOS] OUTLINE_SEEN={s["seen"]}', text)
                 if name == 'c1w5c':   # one cell under the border has 0.69 of the votes, the limit is 0.7: the reader still refuses the board

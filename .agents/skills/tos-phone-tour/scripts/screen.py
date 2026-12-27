@@ -77,6 +77,16 @@ def read_frame(path):
     return frame
 
 
+CARD_KEYS = (100, 2190, 730, 2280)   # the page of a card: its keys 主動技 隊長技 隊伍技 at the bottom, the centres of their OCR labels in the 1080x2340 frame (recorded: x 166, 414 and 662, y 2234)
+
+
+def card_keys(full):
+    """True when FULL (rows) has the keys of the page of a card. The leader skill tab has no badge SLv, only these keys tell the page there (issue #152). OCR reads 隊長技 as 隧長技 and can miss a dim key, so two labels of
+    three characters that end with 技, at the place of the keys, are enough."""
+    x1, y1, x2, y2 = CARD_KEYS
+    return sum(bool(s >= .70 and x1 < x < x2 and y1 < y < y2 and re.fullmatch('..技', normalize(t))) for t, s, x, y in full) >= 2
+
+
 def rows(reader, image, x=0, y=0):
     result, _ = reader(image)
     readings = []
@@ -129,7 +139,7 @@ def parse(full, hud, battle):
     warnings = [t for t, line in zip(lines, norm) if any(w in line for w in WARNING_KEYS)] or ([] if full else None)
     buttons = [b for b in BUTTONS if normalize(b) in norm]
     title = caption(HUD('title'))
-    card_name = caption(HUD('card_name')) if any('生命力' in t for t in norm) and any('slv' in t for t in norm) else None
+    card_name = caption(HUD('card_name')) if any('生命力' in t for t in norm) and (any('slv' in t for t in norm) or card_keys(full)) else None
     pack = souls = None
     if any('背包' in line or '分解封印卡' in line for line in norm):
         pack = unique(values(full, HUD('pack_count'), r'(\d+/[1-9]\d*)'))

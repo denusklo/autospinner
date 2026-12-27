@@ -219,7 +219,8 @@ def plan_facts(text):
     m = re.search(r'^\[TOS\] CLEAR_ALL=(.*)$', text, re.M)
     facts['clear_all'] = m[1].strip() if m else None
     # Work order 128 (issue #78): the wide rungs of the solver (work order 112) run after the ladder and have a line of their own, WIDE_WORK. The time cap can end either.
-    facts['cut_by_time'] = [name for name in ('LADDER_WORK', 'WIDE_WORK') if re.search(rf'{name} .*stopped_by=time', text)]
+    # Issue #155, L6: so have the two searches with a time limit of their own (phone/search-limit.js): the L groups and the shape.
+    facts['cut_by_time'] = [name for name in ('LADDER_WORK', 'WIDE_WORK', 'L_GROUPS_WORK', 'SHAPE_WORK') if re.search(rf'{name} .*stopped_by=time', text)]
     facts['stopped_by_time'] = bool(facts['cut_by_time'])
     m = re.search(r'^\[TOS\] LADDER_WORK states=(\d+) of (\d+) ms=(\d+)(?: stopped_by=(\w+))?', text, re.M)
     m2 = re.search(r'^\[TOS\] WORKERS=(\d+)', text, re.M)

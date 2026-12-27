@@ -37,10 +37,10 @@ The bar as a witness for the same enemy (work order 167, issue #146; `by_the_bar
 first picture that shows them. So a bar that is lower at its place after ONE move, not empty and SURELY below full, is the bar of the same enemy, also when the picture moved by a share between the
 two limits or something moved behind the counter; and `full before and after` is only a bar that really reads full. This part of the rule needs two things that no tool gives: NEAR (the caller knows
 that nothing but this one move, or nothing at all, lies between the two frames; a frame of a run folder can come after several moves by hand) and the `limits` of every bar in both fingerprints (how
-far the fill goes at least and at most: bridge/bar_ends.py). Only the service of the phone app gives them, and never in the arena, so every answer of the tools is the one of before.
+far the fill goes at least and at most: bar_ends.py). Only the service of the phone app gives them, and never in the arena, so every answer of the tools is the one of before.
 
 The state file is not the only witness (work order 126, issue #83): `capture_check` compares the planning capture of every arena move with the last judged frame of the run folder, so
-that a wave that ended outside spin.sh and turn.py (a typed plan through drag.py, a hand move) stops the next tool move. Its text says exactly what is compared, the rule for a
+that a wave that ended by a hand move stops the next tool move (drag.py sets the mark of `mark_touch` in a run folder that has a state). Its text says exactly what is compared, the rule for a
 defender whose HP bar is found on neither frame (only a picture share of enemy.SAME_SHARE or less passes), and what the check does NOT see (another defender behind the same effect
 with the same icon and nearly the same picture; a second equal defender; a stage; turn.py, which has no capture check).
 
@@ -385,7 +385,7 @@ def pending(run_dir):
 
 
 def mark_touch(run_dir):
-    """A move is about to touch the phone (arena run). Until a frame after it is judged `no`, the next arena move is refused: after exit 3 (the outcome is uncertain, there is no
+    """A move is about to touch the phone (an arena move of spin.sh or turn.py; any move of drag.py in a folder with a state). Until a frame after it is judged `no`, the next arena move is refused: after exit 3 (the outcome is uncertain, there is no
     STATUS line) the wave may have changed. A folder without a state gets one."""
     state = load_state(run_dir) or new_state()
     state['touch_pending'] = True
@@ -402,7 +402,7 @@ def clear_touch(run_dir):
 
 
 def undo_touch(run_dir, before):
-    """The move of turn.py was refused before the touch: the state is again what it was (BEFORE: load_state before mark_touch, None = there was none: still an unread battle)."""
+    """The move of turn.py or drag.py was refused before the touch: the state is again what it was (BEFORE: load_state before mark_touch, None = there was none: still an unread battle)."""
     save_state(run_dir, before or new_state())
 
 
@@ -474,7 +474,7 @@ def capture_check(run_dir, frame, arena=True):
     """Work order 126 (issue #83): the planning capture of a move against the LAST JUDGED FRAME of the run folder (`fp` and `icon` of wave-state.json: the frame after the last move that
     status.py judged, or the frame of the last read step). Returns None (the same enemy: go on) or the text of the stop.
 
-    Why: the state file knows only the moves of spin.sh and turn.py. A wave that was ended in another way (a typed plan through drag.py, a hand move) leaves no mark in it, and the next
+    Why: the state file knows only the moves of spin.sh, turn.py and (since 2026-12-27) drag.py. A wave that was ended in another way (a hand move) leaves no mark in it, and the next
     tool move on the NEXT defender passed without a read (11 of 92 recorded wave changes). What is compared, exactly:
       bars     the enemy HP bars: how many enemies, the place of each, EVERY bar of each (enemy.hp_stack); `judge` with MOVED false (no tool sent a move between the two frames)
       picture  the enemy area (rows 150 to 440 of the 540x1170 frame) as a grid of 27x14 cells: the share of cells that changed
@@ -537,7 +537,7 @@ def capture_check(run_dir, frame, arena=True):
 
 def capture_line(why):
     """The READ_DEFENDER line of a capture_check stop."""
-    return (f'READ_DEFENDER: {why}. A wave that ended outside spin.sh and turn.py (a typed plan through drag.py, a hand move) leaves no mark in the run folder: this capture is the only witness. '
+    return (f'READ_DEFENDER: {why}. A wave that ended by a hand move leaves no mark in the run folder: this capture is the only witness. '
             'Look at the screen. Another defender: long-press the enemy (540,620), read its text, close the dialog, then `status.py --capture --run RUN_DIR --defender NAME` '
             '(a name of defender_list.py list, or unlisted). The same defender behind an effect: run the move again with a new name (nothing was sent, a new capture is judged), '
             'or make the read step (its frame becomes the last judged one). '

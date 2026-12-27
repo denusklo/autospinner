@@ -77,8 +77,7 @@ class NodeReader(unittest.TestCase):
     def test_without_the_flag_the_reader_stops_on_every_recorded_outline_as_before(self):
         for name in NAMES:
             text = node(name, '--turn-frame', '--dry', '--inspect-cells')
-            stop = 'puzzle_outline_uncertain' if SEEN[name] == 'uncertain' else 'puzzle_outline'
-            self.assertRegex(text, rf'\[TOS\] ABORT={stop}\b', name)
+            self.assertRegex(text, r'\[TOS\] ABORT=puzzle_outline cells=\d', name)   # issue #132: the gold borders too (uncertain before); the decision of the profile below keeps its word for them
             self.assertNotIn('ORDINARY_CELLS', text, name)
 
     def test_with_the_flag_it_reads_all_30_cells_and_they_are_the_cells_the_commander_typed(self):

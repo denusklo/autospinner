@@ -183,7 +183,7 @@ class Enemy(Folder):
     """Step 2.18, wave 5."""
 
     def test_the_bars_as_status_prints_them(self):
-        for bars, text in (('two_a81', '81%+100%'), ('two_b100', '100%+100%'), ('one_b5', '5%'), ('alone_pair', '100%,100%'), ('video_a', '?+100%'), (None, '?')):
+        for bars, text in (('two_a81', '81%+100%'), ('two_b100', '100%+100%'), ('one_b5', '5%'), ('alone_pair', '100%,100%'), ('video_a', '81%+100%'), (None, '?')):
             image = frame(bars=bars)
             for name, data in (('a.raw', raw(image)), *([('a.png', png(image)), ('native.png', png(image, 2))] if bars == 'two_a81' else [])):   # one picture in each form that the tool takes
                 with self.subTest(bars=bars, name=name):
@@ -295,6 +295,17 @@ class SameShots(Folder):
         code, out, err = self.look()
         self.assertEqual((code, err), (1, ''))
         self.assertRegex(out, r'^t003\.ref\.raw = t004\.ref\.raw: bridge\.jsonl has this picture 2 times\nf3 \(\S+ plan\) = f4 \(\S+ plan\): the phone sent ONE picture more than one time\n$')
+
+    def test_a_screen_on_which_nothing_moves(self):
+        """Work order 176: two captures of it are equal, and the second one has a newer time stamp. The service plans on both. One of them that comes again is the fault."""
+        self.service.still = True
+        self.service.plan('t004', 'plan 4', (shot(3)[0], 'f4'))
+        self.assertEqual(self.look(), (0, 't003.ref.raw = t004.ref.raw: bridge.jsonl has this picture 2 times, each time with a newer time stamp: a screen on which nothing moved. No fault\n', ''))
+        self.service.still = False
+        self.service.refuse('plan', 'old_frame', 'The time stamp of this frame is not newer', (shot(3)[0], 'f5'), device={})
+        code, out, err = self.look()
+        self.assertEqual((code, err), (1, ''))
+        self.assertRegex(out, r'^t003\.ref\.raw = t004\.ref\.raw: bridge\.jsonl has this picture 3 times\nf4 \(\S+ plan\) = f5 \(\S+ plan, refused old_frame\): the phone sent ONE picture more than one time\n$')
 
     def test_a_file_that_is_no_picture_of_this_session(self):
         """Review 139, L2: a cut, an empty or a foreign file is different from every other one, so the command printed nothing and had exit 0."""

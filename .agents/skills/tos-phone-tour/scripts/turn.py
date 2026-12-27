@@ -759,6 +759,16 @@ def atlas():
     return plain + [('Water',water)] + marked + [('Light', skull)]
 
 
+@lru_cache(maxsize=1)
+def today_atlas():
+    """{(colour name, place 0 to 29): 90x90 picture}: the six plain runes at each of the 30 places of the board, as the game draws them today (issue #95): fixtures/turn-today.png, six boards one below the
+    other, made by make_today_atlas.py. ordinary() uses them for one more LOOK only (stands_out): nothing passes because of them."""
+    image = screen.read_frame(HERE / 'fixtures/turn-today.png')
+    if image.shape != (2700, 540, 3):
+        raise ValueError('Invalid reference of the runes of today.')
+    return {(NAMES[k], i): cell for k, board in zip('wfgldh', np.vsplit(image, 6), strict=True) for i, cell in enumerate(tiles(board))}
+
+
 # A reinstall or a graphics change (for example 60 -> 120 FPS) redraws every rune a little differently, so a rune
 # may differ from a saved exemplar pixel for pixel. Work order 52: every cell that is not pixel-identical is judged
 # on its own (a few odd cells are as normal as a whole board that is shifted). It passes by ONE of three rules:
@@ -890,6 +900,42 @@ def edge_line_ok(cell, label, gallery, bottom=False, shimmer=False, mask=None):
     if nearest is None:
         return True
     return shimmer and _edge_top(nearest[1], CELL_EDGE_STRONG, bottom, nearest[2]) <= CELL_EDGE_STRONG_LINE
+
+
+# Issue #95: the look above comes only on a board with at most 20 cells that differ from the exemplars, and no board of today is one: a rune is drawn a little differently at each place (two tones of wood, the
+# size), and the exemplars have 34 of the 180 pairs of a colour and a place. At ONE place the game draws a plain rune the same every time, pixel for pixel (23,917 recorded cells: 88 percent equal the most
+# common picture of their pair). So today_atlas() has that picture for each pair. Where 10 cells or more of a board equal it, each other cell that rule a takes is asked one thing more: does a LINE or a CRACK
+# stand out? The limits are the ones of the strict form (CELL_WEAK, CELL_EDGE_LINE). The light of a neighbour is no line: the gold ring of an eye badge covers 24 pixels of an edge in 3 of its 9 parts (10
+# pixels each), a fire hazard 44 in 5, the sparks of GO and END up to 7 parts. So a line must reach LINE_PARTS parts. A cell with pixels that rule a leaves out (beside GO or END, in or beside a yellow bracket,
+# iced) is asked for a line only: sparks and the shine of a bracket reach the middle of a rune.
+# On the 807 recorded boards with 10 such cells or more this look stops no plain rune. The glow of a special rune fills an edge beside it on 3 of them: the reader stops on that rune before.
+LINE_PARTS = 8
+CELL_MIDDLE = slice(20, 70)
+
+
+def as_today(cell, name, place):
+    """True when the 90x90 CELL is the plain rune NAME at PLACE as the game draws it today, pixel for pixel. Not compared: the top row (the tip of the rune above reaches into it) and, in the bottom row
+    of the board, the band (CELL_BOTTOM_BAND)."""
+    example, end = today_atlas().get((name, place)), CELL_BOTTOM_BAND if place >= 24 else 90
+    return example is not None and np.array_equal(cell[1:end], example[1:end])
+
+
+def stands_out(cell, name, place, mask=None, middle=True):
+    """What stands out on CELL against the plain rune NAME at PLACE as the game draws it today: words for the stop, or '' (issue #95). MASK: the pixels that rule a leaves out for this cell. MIDDLE False: the
+    middle of the rune is not asked."""
+    example = today_atlas()[name, place]
+    seen = channel_max(cv2.absdiff(cell, example)) > CELL_WEAK
+    seen[0] = False
+    if place >= 24:
+        seen[CELL_BOTTOM_BAND:] = False
+    own = resolve_mask(mask, cell, example)
+    if own is not None:
+        seen[own] = False
+    for line in [seen[n] for n in EDGE_LINES] + [seen[:, n] for n in EDGE_LINES]:
+        if int(line.sum()) > CELL_EDGE_LINE and int(line.reshape(9, 10).any(1).sum()) >= LINE_PARTS:
+            return f'a line along an edge of the rune ({int(line.sum())} pixels)'
+    count = int(seen[CELL_MIDDLE, CELL_MIDDLE].sum())
+    return f'a mark or a crack in the middle of the rune ({count} pixels)' if middle and count > CELL_EDGE_LINE else ''
 
 
 def within_band(cell, example, mask=None):
@@ -1156,6 +1202,9 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     # Work order 155 (issue #135): the edge form that rule a asks on THIS board, in words, for the mark guard of rule b (a provisional answer is asked the same form).
     # It is read from the two values that rule a itself reads below (whole_board, and OTHERS: the inexact cells that nobody set, work order 160); rule a is not changed.
     edge = 'none' if whole_board else 'shimmer' if others >= CELL_SHIMMER_MIN else 'strict'
+    # Issue #95: one more look, with the runes of today. TODAY: 10 cells or more equal them (the count of WHOLE_BOARD: an exempt cell lowers the number, a cell that the owner set does not).
+    looks = {i: as_today(cells[i], labels[i], i) for i in range(30) if (i % 6, i // 6) not in exempt and (i % 6, i // 6) not in owner}
+    today = any(looks.values()) and sum(not same for same in looks.values()) < CELL_GLOBAL_MIN - len(set(exempt) - set(owner))
     flagged = None   # cells that autospin's reader flags; read once, only when a cell passes the pixel limits
     notes, covered, enhanced_cells = [], set(), None
     skulls = None
@@ -1166,14 +1215,18 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             continue
         where, label = f'{col},{row}', labels[i]
         mask = both_masks(masks.get((col, row)), spills.get((col, row)))
-        if tolerant_cell_match(cells[i], label, gallery, bottom=row == 4, mask=mask) and (
-                whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=others >= CELL_SHIMMER_MIN, mask=mask)):
+        takes = lambda saved: tolerant_cell_match(cells[i], label, saved, bottom=row == 4, mask=mask)   # noqa: E731, B023  (called in this pass of the loop only)
+        fine = takes(gallery) and (whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=others >= CELL_SHIMMER_MIN, mask=mask))
+        odd = stands_out(cells[i], label, i, mask, middle=mask is None) if fine and today and not looks[i] else ''
+        if odd and takes(atlas()[-6:]):   # a saved rune with a Pandora skull: the skull is no line and no crack
+            odd = ''
+        if fine:   # (also when the look stops the cell: rule d below must know what the reader says of it)
             if flagged is None:
                 try:
                     flagged = reader_flags(framed, {*exempt, *owner}, soft, spill, labels, notes)   # the reader misreads a mark: marks.py explained it
                 except special_cells.Refused as e:
                     raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
-            if (col, row) not in flagged:
+            if not odd and (col, row) not in flagged:
                 slivers = left_out.get((col, row))
                 notes.append(f'cell {where} {label}: not pixel-identical, accepted by rule a (tolerant match, reader sees an ordinary cell)'
                              + (f'; {slivers} spark sliver pixels of the GO/END mark were left out (work order 110)' if slivers else ''))
@@ -1188,8 +1241,10 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
 
         def reader_says(cell=(col, row), where=where):
             """Work order 148 round 2: True when the reader flags this cell on the live board. Asked only for a PROVISIONAL answer (board_answers.match): such an answer
-            never stands in for the reader. The flags are read once, as for rule a."""
+            never stands in for the reader, and not for the look with the pictures of today (issue #95). The flags are read once, as for rule a."""
             nonlocal flagged
+            if odd:   # noqa: B023  (called in this pass of the loop only)
+                return True
             if flagged is None:
                 try:
                     flagged = reader_flags(framed, {*exempt, *owner}, soft, spill, labels, notes)
@@ -1230,7 +1285,8 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         if (col, row) in badges.refused or (col, row) in badges.unsure:
             names, why = badges.refused.get((col, row)) or badges.unsure[(col, row)]
             raise Stop(f'unknown_or_special_cell:{where}: eye badge (race_badge), base colour not confident, candidates {names} ({why})' + (f'; {unused}' if unused else ''))
-        raise Stop(f'unknown_or_special_cell:{where}' + (f': {unused}' if unused else ''))
+        why = '; '.join(filter(None, (odd, unused)))
+        raise Stop(f'unknown_or_special_cell:{where}' + (f': {why}' if why else ''))
     # A cell that the reader flags and no answer or enhanced rule explained keeps the stop (a flagged exact cell too).
     if flagged is None:   # every inexact cell was explained by an answer or the enhanced rule: the reader still must agree
         try:
@@ -1533,15 +1589,6 @@ def require_shield_decision(shields, flags):
         import special_cells
         where = ' '.join(f'{x},{y}' for x, y in sorted(shields, key=lambda c: (c[1], c[0])))
         raise Stop(f'plan_handoff:shield_decision: shielded runes at {where}. {special_cells.SHIELD_DECISION}')
-
-
-def locked_flags(flags, marked):
-    """Work order 127 (owner decision 2 of 2026-12-22: a plan never clears a locked rune): FLAGS for a board with locked runes (MARKED: the mark_info result). The penalty of --avoid-clear counts in
-    the plain solver only; the combo policy picks its targets without it (arena-t1 v2-now through the loop: the policy plan cleared 6 locked runes, the plain solver 0). So the policy is turned off
-    for such a board; a typed target stays (the solver then says `ABORT=avoid-clear-unsupported` where it cannot count the penalty). Without locked runes the flags are unchanged."""
-    if not marked or not marked.get('locked'):
-        return flags
-    return [f for f in flags if not f.startswith('--combo-policy=')] + ['--combo-policy=off']
 
 
 def shield_under_marks(shielded, named):
@@ -1851,7 +1898,7 @@ def mark_info(frame, user_flags=(), more=None):
     Returns dict(exempt={(x, y): colour}, flags=[...], route=(go, end) or None, locked=[cells], blocked=[colours]).
     Rules (backlog A1, A1b): GO and END only together (start and end pinned to them); a no-entry sign blocks the colour
     for every batch (--no-solvable, the sign moves with the rune) and only if every rune of that colour carries it;
-    a lock glow makes the colour soft-avoided in every batch (--avoid-clear) and the plan reports the count. A colour that cannot be read under a mark stops the turn.
+    a lock glow makes the colour soft-avoided in every batch (--avoid-clear) and the plan reports the count; the combo policy counts it too (issue #96). A colour that cannot be read under a mark stops the turn.
     """
     found = marks.analyse(frame)
     if found.go and not found.end and more is not None:
@@ -2947,7 +2994,6 @@ def _run_turns(a, adb, output, profile, session):
                     wave_flags = [f for f in wave_flags if f[2:].partition('=')[0] not in mech_turn.drop] + mech_turn.flags
                     record['flags'] = wave_flags
                 marked = mark_info(frame, wave_flags, more=more)
-                wave_flags = locked_flags(wave_flags, marked)   # work order 127: locked runes: the plain solver (the combo policy does not count the penalty of --avoid-clear)
                 if ARENA and read_waves.get(a.wave) is not None and read_waves[a.wave].kind == 'start_end' and not marked['route']:
                     # Work order 80: the icon says start/end and the board shows no GO and END (a dialog, an effect, the wrong frame): never played plain.
                     raise Stop('plan_handoff:defender_skill:start_end_marks_not_seen')

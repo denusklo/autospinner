@@ -374,7 +374,7 @@ def play(plan, run_dir, prep_frame, send=False, hearts=None, gauge_seen=None, ou
             continue
         if move['route'] == 'hand':
             raise Stop('this move is a HAND move in the plan: ' + '; '.join(move.get('hand', [])))
-        if move['route'] == 'touch-route':
+        if move['route'] == 'touch-route' and wave.get('sheet', {}).get('tool_notes', {}).get('start') != 'none':   # issue #163: a wave without a start/end rule (its sheet says so) needs no pins
             raise Stop('a touch-route move needs --start/--end (the GO and END cells that the operator reads on the frame): HAND; the plan names the flags: ' + ' '.join(planner_flags(plan, wave, move, seen_hearts)))
         ask('cast done (or none) and the dissolve is over? press Enter: ')
         ref, small = capture(f'hr{n}.ref.raw')

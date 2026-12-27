@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 
 if __name__ == '__main__':   # the table: the service sets the import path of the tools before it loads this file
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -270,6 +271,7 @@ def field(frame_id, seen, cells, known):
 
 
 # ---- the records: what the owner said, for the confirm on the PC -----------------------------------------------------------------------
+LOCK = 'labels.lock'      # review_queue.change makes it while it writes the sheet of the answers
 PICTURES = 'app-frames'   # the folder of the review data with the picture of each planning frame that a record names. README.md: do not delete it
 
 
@@ -292,13 +294,22 @@ def picture(review, frame):
     return path
 
 
+def locked(review):
+    """True while a tool of the PC writes the sheet of the answers (review_queue.change)."""
+    return (Path(review) / LOCK).exists()
+
+
 def write(review, session, frame_id, frame, new):
     """One provisional record of the source `app` for each cell of NEW ({cell: letter}): state normal, handling normal, with the picture of FRAME. SESSION: the name of the run folder; FRAME_ID: the frame
-    as this session names it. The item is made as the pane of the PC makes it (ask_user.ask). Returns [(cell, letter, why the store refused it or '')]; it raises only when no item can be made at all."""
+    as this session names it. The item is made as the pane of the PC makes it (ask_user.ask). Returns [(cell, letter, why the store refused it or '')]; it raises only when no item can be made at all:
+    FileExistsError when the PC saves its answers just now (`locked`). Then nothing is stored, and the same call can come again.
+    A record that the store refuses leaves no row in the sheet of the answers (issue #159, L5): an empty row there is an open question for the owner. A row that was there before stays."""
     import ask_user   # not above: the review tools take a moment to load, and only a service that takes records needs them
     import judge_store
     import review_queue
-    path = picture(review_queue.store(review), frame)
+    if locked(review):
+        raise FileExistsError(LOCK)
+    path, before = picture(review_queue.store(review), frame), set(review_queue.sheet(review_queue.store(review)))
     with contextlib.redirect_stdout(io.StringIO()):
         _, keys = ask_user.ask(path.parent, [text_of(cell) for cell in new], image=path.name, review=Path(review), reask=True)
     out = []
@@ -308,6 +319,19 @@ def write(review, session, frame_id, frame, new):
             out.append((cell, letter, ''))
         except (ValueError, OSError, KeyError) as error:
             out.append((cell, letter, f'{type(error).__name__}: {error}'))
+    fresh = [key for (*_, why), key in zip(out, keys, strict=True) if why and key not in before]
+    if fresh:
+        def take_out(rows):
+            for key in fresh:
+                if key in rows and not any(value for name, value in rows[key].items() if name != 'id'):
+                    del rows[key]
+        for _ in range(20):
+            try:
+                review_queue.change(review, take_out)
+                return out
+            except FileExistsError:   # the PC saves: it holds the lock for some milliseconds
+                time.sleep(0.05)
+        out = [(cell, letter, f'{why} (its empty row stays: {LOCK})' if key in fresh else why) for (cell, letter, why), key in zip(out, keys, strict=True)]
     return out
 
 

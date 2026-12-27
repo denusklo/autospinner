@@ -36,10 +36,11 @@ marks FRAME [FRAME ...]   (step 2.24, and 2.31 for the two cells)
   - The colors come from the cell where the GO tag is. The typed line of the plan always read the cell 0,0.
   - Without a GO tag every value is `?`, also END. The sparks of END are red lines, and runes, cards and menus have red lines too. The typed line named an END there.
 
-same-shots SESSION-FOLDER (step 1.3, record: the pictures of the ten plans must all be different)
+same-shots SESSION-FOLDER (step 1.3, record: no capture of the ten plans comes two times)
   $P $S/session_look.py same-shots phone/screenshots/bridge/SESSION
-  Prints nothing when all is right. Give it a session with two plans or more. Else one line for each group of equal pictures:
+  Prints nothing when all pictures are different. Give it a session with two plans or more. Else one line for each group of equal pictures:
   - `t001.ref.raw = t002.ref.raw: ONE picture came, and the service planned on it again`: a Re-plan, or the second search of `fast`. No fault, exit 0.
+  - `t001.ref.raw = t002.ref.raw: bridge.jsonl has this picture 2 times, each time with a newer time stamp`: two captures of a screen on which nothing moved. No fault, exit 0.
   - `f3 (11:22:12 plan) = f7 (11:22:20 plan, refused old_frame): the phone sent ONE picture more than one time`: this is the fault that the step looks for.
     The service refuses such a picture before it saves it. So no pair of saved files can show it, and `sha256sum | uniq` prints nothing. Only bridge.jsonl shows it.
   Exit 2 when a file is no whole picture, or when bridge.jsonl does not have it: a cut or a foreign file is different from every other one, and that proves nothing.

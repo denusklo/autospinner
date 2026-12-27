@@ -7,6 +7,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import queue
 import sys
 import unittest
 from unittest.mock import patch
@@ -125,6 +126,9 @@ class Pane(tb.Http):
     def asked(self, board=SPOT):
         """A preview session whose plan stopped on a rune of BOARD that the PC does not know. Returns the refusal."""
         self.app.start()
+        return self.refused_plan(board)
+
+    def refused_plan(self, board):
         answer = self.app.plan(tb.frame(board))
         self.refused(answer, 'unknown_rune')
         return answer
@@ -369,6 +373,32 @@ class Cells(Pane):
         self.assertNotEqual(other['path'][-1], plan['path'][-1])
         self.assertEqual((other['reading'], other['first_live_kind']), (plan['reading'], 'owner_cells'))
         self.refused(self.app.plan(frame=first['reading']['frame'], exclude=[plan['plan'], other['plan']]), 'unknown_rune')   # the set comes with each request
+
+    def test_another_plan_beside_a_rune_that_must_not_be_touched(self):
+        """Issue #159, N4: the closed rune and the end cells of the earlier plans go to the solver in ONE option (--no-end-cell). Without the older ones the same path would come again."""
+        first, cells, plans = self.asked(), (cell('2,2', 'w'), cell('0,0', LETTERS[0][0], False)), []
+        for _ in range(3):
+            plan = self.set(first, *cells, **(dict(exclude=[p['plan'] for p in plans]) if plans else {}))
+            self.assertIn('plan', plan, plan)
+            plans.append(plan)
+        self.assertEqual(len({tuple(p['path'][-1]) for p in plans}), 3)
+        self.assertFalse([p['path'] for p in plans if '0,0' in p['path']])
+
+    def test_the_second_search_has_the_set_too(self):
+        """Issue #159, N4: when the short search of a fast session finds no plan, the same picture is searched once more, with the runes that the owner set."""
+        real, calls, short = self.bridge.seam.plan, [], ('--search-ms=0', '--search-states=5000')
+
+        def plan(*args, **kw):
+            calls.append(kw['owner_cells'])
+            if len(calls) == 1:
+                raise turn.Stop('no_plan: made up')
+            return real(*args, **kw)
+        with patch.dict(self.bridge.speeds, fast=(short, short)):
+            self.app.start(speed='fast')
+            answer = self.refused_plan(SPOT)
+            with patch.object(self.bridge.seam, 'plan', plan):
+                self.assertIn('plan', self.set(answer, cell('2,2', 'w')))
+        self.assertEqual(calls, [{(2, 2): ('w', True)}] * 2)
 
     def test_the_live_frame_is_judged_with_the_set(self):
         """The check of the live frame knows the set cells, also when an answer file changed since the plan and the planning frame is judged again (a new PreTouch); another board gets no GO."""
@@ -625,6 +655,20 @@ class Square(Pane):
         self.seen(self.app.plan(with_square(tb.raw(tb.filled(80)))))
         self.refused(self.app.plan(tb.raw(tb.filled(80))), 'auto_stopped')
 
+    def test_each_picture_of_a_request(self):
+        """Issue #159, N4: not only the first one."""
+        self.app.start()
+        self.seen(self.app.plan(tb.frame(), with_square(tb.frame())))
+        self.seen(self.app.plan(tb.raw(tb.filled(80)), tb.raw(tb.filled(79)), with_square(tb.raw(tb.filled(80)))))
+
+    def test_a_picture_of_the_phone_size(self):
+        """Issue #159, N4: 1080x2340 pixels, as a PNG and as `screencap` gives them."""
+        native = cv2.resize(drag.raw_frame(with_square(tb.frame())), (1080, 2340), interpolation=cv2.INTER_NEAREST)
+        shot = tb.seam.SCREENCAP + cv2.cvtColor(native, cv2.COLOR_BGR2RGBA).tobytes()
+        for data in (cv2.imencode('.png', native)[1].tobytes(), shot):
+            self.app.start()
+            self.seen(self.app.plan(data))
+
     def test_all_four_points(self):
         self.app.start()
         for n in range(4):
@@ -658,22 +702,57 @@ class Records(Pane):
         self.assertTrue(np.array_equal(cv2.imread(str(path))[620:1070], SPOT))
         self.assertIn('| app record | 2,2 w | stored', self.log())
 
+    def test_a_refused_confirm_leaves_no_record(self):
+        """Issue #159 (review 161, L2)."""
+        before = set(judge_store.load(self.review))
+        plan = self.play(cell('2,2', 'w'), go=False)
+        self.refused(self.app.confirm(plan['plan'], lambda: tb.frame(tb.other_board())), 'board_changed')
+        self.assertEqual(self.bridge.later, [])
+        self.app.result(plan['plan'], None, touch='not_sent')
+        self.assertNotIn('| app record |', self.log())
+        self.assertEqual(set(judge_store.load(self.review)), before)
+
+    def test_a_record_waits_while_the_pc_saves(self):
+        """Issue #159 (review 161, L4): `labels.lock` is there while a tool of the PC writes the answers. The record was lost then."""
+        lock = self.review / board_pane.LOCK
+        for tries, stored in ((core.STORE_TRIES, True), (0, False)):   # and a lock that stays (a tool that was ended): one line, no more
+            before = judge_store.load(self.review)
+            lock.touch()
+            try:
+                with patch.object(core, 'STORE_TRIES', tries):
+                    plan = self.play(cell('2,2', 'w'))
+                self.assertEqual(judge_store.load(self.review), before)
+                self.assertNotIn('| app record | 2,2', self.log())
+            finally:
+                lock.unlink()
+            self.app.result(plan['plan'], None, touch='not_sent')   # any request after it
+            self.assertEqual(('| app record | 2,2 w | stored' in self.log(), '| after the answer: FileExistsError: labels.lock' in self.log()), (stored, not stored))
+            self.assertEqual((judge_store.load(self.review) != before, self.bridge.later), (stored, []))
+
     def test_the_answer_does_not_wait_for_the_store(self):
         first = self.asked()
         plan = self.set(first, cell('2,2', 'w'))
-        waiting = []
-        with patch.object(self.bridge, 'afterwards', lambda: waiting.append(len(self.bridge.later))):   # server.py calls it when the answer has left
+        waiting = queue.Queue()
+        with patch.object(self.bridge, 'afterwards', lambda: waiting.put(len(self.bridge.later))):   # server.py calls it when the answer has left, so the test waits for it (issue #163)
             answer = self.app.confirm(plan['plan'], lambda: tb.frame(SPOT))
+            calls = [waiting.get(timeout=60)]
+            while not calls[-1]:
+                calls.append(waiting.get(timeout=60))
         self.assertTrue(answer['go'])
-        self.assertEqual((waiting, len(self.bridge.later)), ([0, 1], 1))   # after the ticket nothing waits; after the GO one record does
+        self.assertIn(calls, ([0, 1], [0, 0, 1]))   # after the ticket nothing waits; after the GO one record does (the call for the plan can come late: it is the first 0 of three)
+        self.assertEqual(len(self.bridge.later), 1)
         self.app.result(plan['plan'], None, touch='not_sent')   # the next request does it first
         self.assertEqual(self.bridge.later, [])
         self.assertIn('| app record | 2,2 w |', self.log())
 
     def test_a_store_that_refuses_is_a_line_and_no_stop(self):
+        fresh = SPOT.copy()   # a picture that no other test plays: its item is new
+        fresh[449, 539] = 1
+        rows = review_queue.sheet(self.review)
         with patch.object(judge_store, 'put', side_effect=judge_store.StoreError('made up')):
-            self.play(cell('2,2', 'w'))
+            self.play(cell('2,2', 'w'), board=fresh)
         self.assertIn('| app record | 2,2 w | the store did not take it: StoreError: made up', self.log())
+        self.assertEqual(review_queue.sheet(self.review), rows)   # issue #159 (review 161, L5): no empty row, which is an open question for the owner
         with patch.object(board_pane, 'write', side_effect=OSError('no disk')):
             self.play(cell('2,2', 'w'))
         self.assertIn('| after the answer: OSError: no disk', self.log())
@@ -699,6 +778,19 @@ class Records(Pane):
         key, = (key for key, record in judge_store.load(self.review).items() if record['cell'] == '3,0')
         judge_store.mark_wrong(self.review, key)   # the verdict of the owner on the PC
         self.assertEqual(self.asked(WEATHERED)['reading']['known'], [])
+
+    def test_two_plays_on_a_still_screen_leave_one_record(self):
+        """Work order 176: the second Go is for a new capture with equal pixels (the first one was not played). The picture is stored one time, and the last word of the owner about the rune is the record."""
+        before, pictures = set(judge_store.load(self.review)), lambda: set((self.review / board_pane.PICTURES).glob('*'))
+        still, there = tb.frame(SPOT), pictures()
+        self.app.start()
+        for letter in 'wf':
+            plan = self.set(self.app.plan(still), cell('2,2', letter))
+            self.assertTrue(self.app.confirm(plan['plan'], lambda: still)['go'])
+            self.app.result(plan['plan'], None, touch='not_sent')
+        new = [record for key, record in judge_store.load(self.review).items() if key not in before]
+        self.assertEqual([(record['cell'], record['base'], record['session_frame']) for record in new], [('2,2', 'fire', 'f3')])
+        self.assertEqual(len(pictures() - there), 1)
 
     def test_a_skull_leaves_no_record(self):
         """A record says `normal`. For a rune with a mark that the tools name that is not true, so a set skull (it can be set with "Don't touch") is not stored."""

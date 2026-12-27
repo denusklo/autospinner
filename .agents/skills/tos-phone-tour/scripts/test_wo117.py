@@ -38,6 +38,11 @@ def bars_frame(name):
     return frame
 
 
+def signal_text(frame):
+    """What the wave signal reads (enemy.hp_stack). It is stricter than the text for a person (enemy.hp_text, issue #80)."""
+    return enemy.text_of(enemy.hp_stack(frame))
+
+
 class TwoBars(unittest.TestCase):
     def test_the_active_upper_bar_comes_first(self):
         for name, text in (('two_a81', '81%+100%'), ('two_a40', '40%+100%'), ('two_a11', '11%+100%'), ('two_b67', '67%+100%'), ('two_b100', '100%+100%')):
@@ -50,7 +55,7 @@ class TwoBars(unittest.TestCase):
                 self.assertEqual(enemy.hp_text(bars_frame(name)), text)
 
     def test_an_upper_bar_that_is_not_readable_is_a_question_mark(self):
-        self.assertEqual(enemy.hp_text(bars_frame('video_a')), '?+100%')
+        self.assertEqual((signal_text(bars_frame('video_a')), enemy.hp_text(bars_frame('video_a'))), ('?+100%', '81%+100%'))   # the two ends of the bar say more
         frame = bars_frame('two_a40')
         frame[424:441, 200:240] = 255                       # a damage number over a part of the upper bar
         self.assertEqual(enemy.hp_text(frame), '?+100%')
@@ -93,8 +98,11 @@ class PiecesOfABar(unittest.TestCase):
         self.assertEqual(enemy.hp_bars(bars_frame('glow_left')), [(102, 166, 100)])
         for percent in (100, 90, 70, 50, 20, 0):
             with self.subTest(percent):
-                self.assertEqual(enemy.hp_text(self.darkened('glow_right', percent)), '?+100%')   # the piece is full up to the real right end: a full lower bar
-                self.assertEqual(enemy.hp_text(self.darkened('glow_left', percent)), '?+?')
+                self.assertEqual(signal_text(self.darkened('glow_right', percent)), '?+100%')   # the piece is full up to the real right end: a full lower bar
+                self.assertEqual(signal_text(self.darkened('glow_left', percent)), '?+?')
+                for name in ('glow_right', 'glow_left'):   # issue #80: from the two ends of each bar, behind the glow; `?`: the glow covers the edge of the fill
+                    self.assertIn(enemy.hp_text(self.darkened(name, percent)), (f'{percent}%+100%', '?+100%'))
+        self.assertEqual([enemy.hp_text(self.darkened('glow_right', percent)) for percent in (100, 90, 50, 20, 0)], ['100%+100%', '90%+100%', '50%+100%', '20%+100%', '0%+100%'])
 
     def test_the_frame_of_the_upper_bar_outside_the_piece_is_enough(self):
         frame = self.darkened('glow_right', 50)
@@ -115,7 +123,23 @@ class PiecesOfABar(unittest.TestCase):
     def test_a_piece_of_a_single_bar(self):
         frame = bars_frame('one_glow22')
         self.assertEqual(enemy.hp_bars(frame), [(357, 427, 0)])
-        self.assertEqual(enemy.hp_text(frame), '?')          # it was 0% ("dying"); the bar has 22 percent
+        self.assertEqual((signal_text(frame), enemy.hp_text(frame)), ('?', '21%'))   # it was 0% ("dying"); the bar has 21 or 22 percent
+
+    def test_a_piece_that_is_full_up_to_the_right_end_keeps_its_number(self):
+        """Issue #80 (dmg-1218/b8/f26): a heart hides the left end of a full bar. The ends alone say nothing there."""
+        frame = bars_frame('one_a100')
+        frame[440:458, 111:125] = (60, 60, 230)
+        with patch('bar_ends.read', return_value=[(111, 429, '?', None)]):
+            with patch.object(enemy, 'hp_stack', return_value=[(125, 429, 100, None)]):
+                self.assertEqual(enemy.hp_text(frame), '100%')
+            with patch.object(enemy, 'hp_stack', return_value=[(125, 429, '?', None)]):
+                self.assertEqual(enemy.hp_text(frame), '?')
+
+    def test_an_enemy_with_three_bars_has_no_number_for_the_active_one(self):
+        """Issue #80: gods-night/b, m43 (three full bars) was `100%+100%`. The crop is the one of the bridge tests."""
+        frame = np.full((1170, 540, 3), 45, np.uint8)
+        frame[408:458, 88:456] = cv2.imread(str(Path(__file__).resolve().parents[4] / 'bridge' / 'golden' / 'three-bars.png'))
+        self.assertEqual((signal_text(frame), enemy.hp_text(frame)), ('100%+100%', '?+100%'))
 
     def test_a_single_bar_on_a_background_like_a_frame_is_not_two_bars(self):
         self.assertEqual(enemy.hp_text(bars_frame('alone_25')), '25%')

@@ -79,6 +79,8 @@ LATER = {
     'last_hit': 'The HP bar is empty and the enemy still stands: give the last hit with Go.',
     # review 137: `capture_too_old` of core.PHONE says `Capturing again.` That is true only while the service asks for another capture and the app takes it by itself (auto-wave, `again` beside
     # the refusal). In every other case the refusal keeps its code and carries one of these texts (core.Bridge.confirm): what the user must tap
+    # issue #151 (review 168B, L2): `no_plan` when its time ended the search: that says nothing about the rules. The sentence of core.PHONE stays for a search that looked at all that it can look at
+    'no_plan_time': 'No path found in the time. Tap Plan again.',
     'too_old_go': 'The picture was too old. Tap Go again.',
     'too_old_plan': 'The picture was too old again. This plan is closed: tap Plan.',
     'too_old_auto': 'The picture was too old. Auto has stopped: tap Auto to go on.',
@@ -147,6 +149,11 @@ STOPS = {
 # Review 138 round 2 (R2-M1): the last line of `warnings` of the first preview plan after a move that read `the same wave` with an HP bar that was full before and after it (core.make_plan). No
 # code: it is a warning, not a refusal and not a stop. test_phone_texts.py holds it to the rules of the short texts.
 STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave.'
+WAS_FULL = 'The HP bar was full after the last move: no damage, or a NEW enemy. New: tap Next wave.'   # issue #137, R3-L1: the same line when each bar of the planning picture is surely lower: he played by hand since then
+# Issue #152. HP_BEFORE (L2): the words of the stop `hard_hit` after the first move of a battle: the HP that the service compares with is from the battle before, perhaps from another team. OLD_RULES (L9): a line of
+# `warnings` of the first plan after a read of the arena that followed the end of a battle: that step keeps the rules. `{}` is their line, as in `rules_now`.
+HP_BEFORE = 'The team HP is much lower than in the battle before. Look at it, then tap Auto.'
+OLD_RULES = 'The battle before is over. Its rules still count: {}.'
 # Work order 172: a line of `unread` in a preview plan, for the switch "no Go" of the app: another enemy than before stands there, and nobody made the wave step (core.Bridge._other_enemy). Auto-wave asks
 # `another_enemy` there. test_phone_texts.py holds it to the rules of the short texts.
 OTHER_ENEMY = 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Go.'
@@ -186,6 +193,13 @@ def _both(two, turned):
 # Work order 173: the same words for 轉化 (`+over`), and one line in the place of two when a move ended both (`over+back`): the room of the bar is small.
 TURN |= {f'+{word}': text.replace('2\u6d88', '\u8f49\u5316') for word, text in TURN.items()}
 TURN |= {f'{two}+{turned}': _both(two, turned) for two in ('kept', 'over', 'back') for turned in ('kept', 'over', 'back')}
+
+
+def pairs_left(signs):
+    """Issue #151 (review 168A, M1): the line of `warnings` when runes of the colours SIGNS lie side by side on the board at rest after a move, and 2消 says that they clear in twos in the later batches too
+    (core.Bridge._pairs_left). test_phone_texts.py holds it to the rules of the short texts."""
+    return f'Pairs of {signs} did not clear. Does 2\u6d88 count in the 1st batch only? Tap Strategy.'
+
 
 # Work order 157: `again.phone` of a `result` while the screen after a move shows no board (dark, or one flat colour). The code of the wish stays `board_moves`; its own text says that the board
 # still moves, which is not true there. test_phone_texts.py holds it to the rules of the short texts.

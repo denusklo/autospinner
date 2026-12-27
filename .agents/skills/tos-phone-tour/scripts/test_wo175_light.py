@@ -8,6 +8,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -111,6 +112,23 @@ class Cells(unittest.TestCase):
                 with self.subTest(f'{what} {name}'):
                     self.assertNotIn(look(picture, y).kind, ('lock', 'splash'), look(picture, y))
 
+    def test_a_rim_of_glass_is_no_lock(self):
+        """The rim score of a glass shield (0.54 and more on each recorded one, 0.47 at most on a locked rune) keeps a smooth light out, whatever its colour."""
+        kinds = rune_light._state_kinds()
+        for colour, picture, y, name in recorded('lock'):
+            self.assertLess(kinds.blessed_score(picture), rune_light.GLASS, name)
+            with patch.object(kinds, 'blessed_score', lambda cell: 0.54):
+                self.assertEqual(look(picture, y)[:2], ('light', colour), name)
+
+    def test_the_slime_is_green(self):
+        """The same light with hard edges in blue, as lightning has it, is no splash."""
+        for of, picture, _, name in recorded('splash'):
+            if name.startswith(made.WATER):
+                green, blue = (np.clip(rune_light.saved()['Heart'].middle + slime(of, picture)[..., order], 0, 255).round().astype(np.uint8) for order in ((0, 1, 2), (1, 0, 2)))
+                with self.subTest(name):
+                    self.assertEqual(look(green)[:2], ('splash', 'Heart'))
+                    self.assertNotEqual(look(blue).kind, 'splash', look(blue))
+
     def test_the_sparkles_of_a_neighbour_do_not_make_a_plain_rune_a_locked_one(self):
         for name in ('wood6', 'wood6-live', 'wood6-phone', 'wood6-phone-live', 'seven', 'seven-live'):
             looks = rune_light.board_looks(frame(name))
@@ -186,11 +204,12 @@ class Boards(unittest.TestCase):
         shocked = next(picture for _, picture, _, _ in recorded('shock'))
         put(board, (0, 0), shocked)
         self.assertEqual(set(marks.find_locked(board)), WOOD6)
-        from unittest.mock import patch
         with patch.object(marks, 'find_shocked', lambda f: {(2, 1)}):
             self.assertEqual(set(marks.find_locked(frame('wood6'))), WOOD6 - {(2, 1)})
         with patch.object(marks, 'halo_cells', lambda f: {(3, 1)}):
             self.assertEqual(set(marks.find_locked(frame('wood6'))), WOOD6 - {(3, 1)})
+        with patch.object(marks, 'find_shocked', lambda f: {(2, 1), (3, 1)}), patch.object(marks, 'halo_cells', lambda f: {(5, 1), (3, 3)}):
+            self.assertEqual(marks.find_locked(frame('wood6')), {})   # two are left: too few
 
     def test_the_splash_of_a_go_tag_and_of_the_grid_is_none(self):
         board = np.zeros((1170, 540, 3), np.uint8)

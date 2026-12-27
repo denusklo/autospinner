@@ -4,7 +4,18 @@ package dev.autospinner.client.net
  * The rules of a wave as the service has them (work order 153; DESIGN-OPTIONS section 4.4): [line] is its one line for the bar ("plain" for no rule), made by the service. [open]: the rules
  * are to check, because the enemy may be another one. The app makes neither of them.
  */
-data class Rules(val line: String, val open: Boolean)
+data class Rules(
+    val line: String, val open: Boolean,
+    /**
+     * Work order 171: the whole SET that counts, as the panel marks it; null from a service that never changes the rules by itself. One with [Bridge.stays] does: a rule for one turn is used up by a move, and
+     * a rule for the battle stays after the step to the next wave.
+     */
+    val flags: Map<String, String>? = null,
+    /** With [flags]: the rules that the step to the next wave leaves there. */
+    val stays: Map<String, String> = emptyMap(),
+    /** With [flags]: the line of the rules that go with that step; null: none goes. */
+    val ends: String? = null,
+)
 
 /** The answer of `session/rules`: the wave, the mode, the rules of the wave and their line, as the service has them after the call. */
 class Ruled(val wave: Int, val mode: String, val flags: Map<String, String>, val rules: Rules, val auto: Auto?)

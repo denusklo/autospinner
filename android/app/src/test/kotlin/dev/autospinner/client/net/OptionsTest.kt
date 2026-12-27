@@ -273,9 +273,14 @@ class OptionsTest {
             """{"rules_now": "plain"}""", """{"rules_now": ["plain"]}""",
         )) assertThrows(bad, Broken::class.java) { rules(bad) }
         assertEquals("one line", "a b", rules("""{"rules_now": {"line": " a \n b ", "open": false}}""")!!.line)
-        // the service promises 40 characters. A longer line is cut with a mark, so that the bar keeps its two lines; the mark says that something is not shown
-        assertEquals("x".repeat(40), rules("""{"rules_now": {"line": "${"x".repeat(40)}", "open": false}}""")!!.line)
-        assertEquals("x".repeat(39) + "\u2026", rules("""{"rules_now": {"line": "${"x".repeat(41)}", "open": false}}""")!!.line)
+        // the service promises 40 characters, and 56 with two rules that it always names (work order 171). A longer line is cut with a mark; the mark says that something is not shown
+        assertEquals("x".repeat(56), rules("""{"rules_now": {"line": "${"x".repeat(56)}", "open": false}}""")!!.line)
+        assertEquals("x".repeat(55) + "\u2026", rules("""{"rules_now": {"line": "${"x".repeat(57)}", "open": false}}""")!!.line)
+        // work order 171: a service that changes the rules by itself says the whole set too, what the next wave step leaves of it, and the line of what goes
+        assertEquals(Rules("a \u00B7 b", false, mapOf("--x" to "1", "--y" to "2"), mapOf("--x" to "1"), "b"), rules("""{"rules_now": {"line": "a \u00B7 b", "open": false, "flags": {"--x": "1", "--y": "2"}, "stays": {"--x": "1"}, "ends": " b "}}"""))
+        assertEquals(Rules("plain", false, emptyMap(), emptyMap(), null), rules("""{"rules_now": {"line": "plain", "open": false, "flags": {}, "stays": {}, "ends": null}}"""))
+        for (bad in listOf("\"flags\": 1", "\"flags\": {\"--x\": 1}", "\"flags\": {}, \"stays\": []", "\"flags\": {}, \"ends\": 5", "\"flags\": {}, \"ends\": \" \""))
+            assertThrows(bad, Broken::class.java) { rules("""{"rules_now": {"line": "a", "open": false, $bad}}""") }
         // an answer that must say it and has only the object `rules`: no answer
         assertThrows(Broken::class.java) { Answers.started(fields(recorded("preview")[0].answer.replaceFirst("{", "{\"rules\": {\"line\": \"plain\", \"open\": false}, ")), listed = true) }
     }

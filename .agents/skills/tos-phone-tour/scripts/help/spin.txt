@@ -264,10 +264,11 @@ CELLS THE ROUTE KEEPS OUT OF, AND THE GATE DECISIONS OF 2026-12-22 (work order 1
   `sticky_look_unnamed:C,R` (a haze of a kind that the picture cannot name: read the enemy text; ONLY when it says sticky positions `--sticky`, `--dissolve-later` for 電擊, and any other glow, a dragon
   glow or a skill effect, is the old stop for an unknown special cell: HAND), `sticky_answer_missing`, `sticky_looks_shocked`, `sticky_too_many` (more
   than 6), `sticky_colour_unreadable`, `sticky_under_mark` (also when the board has locked runes too: no such board was recorded), `sticky_with_shocked`, `outline_with_sticky_rune`; after the solver `plan_sticky_cell:C,R`. Before the touch the same picture test runs on
-  the fresh capture (the same cells still sticky and no other, none shocked, the colours unchanged). The handling of sticky is always "do not touch" (owner decision of 2026-12-22): a stored answer that
+  the fresh capture (the same cells still sticky and no other, none shocked, the colours unchanged), and no pixel may have changed that the slime does not reach (`glow_board.py`: 18 px from the nearest
+  sticky rune on nothing), else `The sticky board changed after planning: ...` (turn.py: `board_did_not_settle:sticky:...`). The handling of sticky is always "do not touch" (owner decision of 2026-12-22): a stored answer that
   calls a rune sticky with the handling normal never opens the cell as a normal rune. `--sticky` does not go with `--dissolve-later` or `--shocked-series`. A beam over a row (shot cells) is not
   planned by this rule: name the rows with `--stop-rows` as before.
-  Round 2: `--sticky` is typed for THIS move: a capture without any hazy cell stops with `sticky_declared_not_seen` (no move: a sticky rune that a capture shows without its haze would be played as a
+  Round 2: `--sticky` is typed for THIS move: a capture without any cell that looks sticky stops with `sticky_declared_not_seen` (no move: a sticky rune that a capture does not show would be played as a
   plain rune). The NUMBER of cells is not compared with the enemy text: compare the `STICKY C,R` lines with it yourself (夸父: 2).
 - **No-entry sign (消水禁咒).** The colour under the sign goes to the solver as "never dissolves" (`--no-solvable=X` and the cells as that colour) only when (1) the user answered the state no_solvable
   for THAT colour with the handling "may be moved, does not dissolve" (the stored answer names Water; else `no_solvable_answer_missing:C,R`), and (2) every rune of the colour carries the sign (else

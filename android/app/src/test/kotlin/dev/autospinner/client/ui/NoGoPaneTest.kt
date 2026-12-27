@@ -26,7 +26,7 @@ class NoGoPaneTest {
         set(rig)
         var step = 0
         rig.user = { bar ->
-            val waits = bar.folded || rig.phase in setOf("IDLE", "READY", "UNSURE") // a bar that waits for the user, and he does nothing: nothing more would come
+            val waits = bar.folded || rig.phase in setOf("IDLE", "READY", "UNSURE") || (rig.phase == "OFF" && rig.views > 1) // a bar that waits for the user, and he does nothing: nothing more would come
             if (rig.views > 80) rig.close() else if (step < steps.size && steps[step](rig, bar)) step++ else if (waits) rig.close()
         }
         rig.run()

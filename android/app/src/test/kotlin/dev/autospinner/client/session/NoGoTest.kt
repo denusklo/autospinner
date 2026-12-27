@@ -216,8 +216,7 @@ class NoGoTest {
         val asked = read[1].answer.replaceFirst("{", "{${AnyOrder.PLAIN}, ")
         val steps = read[3].answer.replaceFirst("{", "{${AnyOrder.PLAIN}, ")
         val good = AnyOrder(plan = { n, a -> if (n == 1) asked else a.replace("\"enemy_icon\": \"unknown\"", "\"enemy_icon\": \"combo_floor:5\"") })
-        val begun = AnyOrder.ROWS[0].answer.replace("\"enemy_read\": false, ", "") // ON: with OFF the icon asks nothing
-        val act = { i: Int, r: Request -> if (r.call == "session/wave") Act.Answer(200, steps) else if (r.call == "session/start") Act.Answer(200, begun) else good(i, r) }
+        val act = { i: Int, r: Request -> if (r.call == "session/wave") Act.Answer(200, steps) else good(i, r) }
         val rig = play(switch(true), act, { Tap.Start(Settings()) }, press("Plan"), press("Enemy read"), press("No rule"), press("Plan"), { v ->
             assertEquals(listOf(Phase.READY, WhyGo.ENEMY), listOf(v.phase, v.go.why))
             assertEquals("no Go | W1 \u00B7 plain | Read the enemy before Go. 6 combos, first 5. The enemy icon reads `combo_floor:5`: does the path obey its rule?", bar(v).status)

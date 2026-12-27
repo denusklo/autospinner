@@ -19,7 +19,7 @@ class AnyOrder(private val plan: (Int, String) -> String = { _, a -> a }, privat
         return Act.Answer(
             200,
             when (r.call) {
-                "session/start" -> ROWS[0].answer
+                "session/start" -> ROWS[0].answer.let { if ("enemy_read" in r.fields) it else it.replace("\"enemy_read\": false, ", "") } // the switch as the app says it
                 "session/wave" -> """{"wave": 1, "mode": "${r.fields["mode"]}", "flags": {}, $PLAIN, "auto": ${if (preview) "null" else GOES}}"""
                 "plan" -> plan(n, ROWS[1].answer.replace(ID, "plan-$n"))
                 "ticket" -> ROWS[2].answer

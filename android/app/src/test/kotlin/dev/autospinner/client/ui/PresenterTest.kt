@@ -548,6 +548,38 @@ class PresenterTest {
     }
 
     @Test
+    fun `the longest line with the three rules that are always named - two lines, and what he must do and the combos stay whole while Go can touch`() {
+        // Work order 173: the runes that turn never stand behind `+N` either. A path with them has two or three names of a first live use, and one more with 2\u6D88. When there is no room for the names, they go
+        val turned = "\u8F49\u5316"
+        val signs = "\u6C34\u706B\u6728\u5149\u5FC3"
+        val long = "2\u6D88 1st: $signs (1 turn) \u00B7 $turned 30 (1 turn) \u00B7 shield: clear none +8" // the longest one of `options.line`
+        fun letters(text: String) = text.length + text.count { it > '\u2E80' }
+        assertEquals(71, letters(long))
+        val some = "turned_runes+turned_number"
+        val every = listOf("$turned 5" to some, "$turned 5 (1 turn)" to "$some+turned_start", "first 5+ \u00B7 $turned 10" to "turned_runes", "2\u6D88: \u6C34\u706B \u00B7 $turned 5 (1 turn)" to "two_match+$some") // the lines of every day
+        var named = 0
+        for ((line, kind) in every + (long to "two_match_first+$some+turned_start") + (long to "grid+two_match_first+$some+turned_start+shocked_series")) for (open in listOf(true, false)) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) {
+            presenter.bar(view(Phase.PLANNING, wave = 12), Form(noTouch = false))
+            now += 12_340
+            val text = "First live use ($kind): look at the path before Go. ${plan.brief}"
+            val status = presenter.bar(view(Phase.READY, "$text. $turned (1 turn) is over: the $turned of the battle counts again. first live use ($kind): this board has runes that turn", wave = 12, listed = true, rules = Rules(line, open)), Form(noTouch = noTouch, enemyRead = enemyRead)).status
+            val front = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + "W12 \u00B7 ${if (open) "strategy? " else ""}$line | "
+            assertTrue(status, status.startsWith(front) && status.endsWith(" | 12.3 s") && letters(status) <= Presenter.STATUS_MOST)
+            assertTrue("${lines(status)} lines: $status", lines(status) <= 2)
+            val short = "First live use: look before Go. ${plan.brief}"
+            val said = if ("$front${text.substringBefore(". ")}" in status) text.also { named++ } else short
+            assertTrue("what he must do: $status", "$front${said.substringBefore(". ")}" in status)
+            if (!noTouch) assertTrue("the combos: $status", said in status)
+            if (line != long && !noTouch) assertEquals("the names stay where they have room: $status", text, said)
+        }
+        assertTrue("$named", named >= 24)
+        // another text of READY, and another phase: nothing is taken away
+        val other = "Look at the path before Go. ${plan.brief}. " + "x".repeat(200)
+        assertTrue("Look at the path before Go. ${plan.brief}" in bar(view(Phase.READY, other, wave = 12, listed = true, rules = Rules(long, true))).status)
+        assertTrue("First live use ($some)" in bar(view(Phase.IDLE, "First live use ($some): auto does not play this board. ${"x".repeat(200)}", wave = 12, listed = true, rules = Rules(long, true))).status)
+    }
+
+    @Test
     fun `the question about another enemy is whole in two lines - with both switches in front and with each strategy in which it can come`() {
         // Work order 162 round 2: the service asks it only with Enemy read OFF and only while no rule is about the enemy (bridge/options.py, `enemy`): then nothing is "to check" and no word about the enemy is gone.
         val question = "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again."
@@ -618,15 +650,19 @@ class PresenterTest {
         val head = presenter.bar(listed(Phase.RULES, "x", Rules("must: Water \u00B7 every: 5 colours \u00B7 path 12", true), Draft.of(options(), emptyMap())), Form(team = "a".repeat(48))).panel!!.head
         assertTrue("$head", lines(head, Place.WIDTH - 50) <= 2)
         val today = Options.of(Fields.of(Json.parse(ByHand.RECORDED), "answer"))
-        assertEquals("the list of the service of today fills the panel", Options.MOST_LINES, today.wave.sumOf { it.lines.size })
-        for (row in options().wave + today.wave) assertTrue(row.title, lines(row.title, RulesView.TITLE_WIDTH) <= if (row.lines.first().first().part == null) 3 else 2)
+        val turned = Options.of(Fields.of(Json.parse(ByHand.NUMBER), "answer"))
+        assertEquals("the list of the service for an app of before, the one for this app (work order 173), and the room", listOf(12, 13, 14), listOf(today.wave.sumOf { it.height }, turned.wave.sumOf { it.height }, Options.MOST_LINES))
+        for (row in options().wave + today.wave + turned.wave) assertTrue(row.title, lines(row.title, RulesView.TITLE_WIDTH) <= if (row.count != null || row.lines.first().first().part == null) 3 else 2)
+        val all = "2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8" // the longest line of the rules, in the head of the panel
+        val rules = presenter.bar(listed(Phase.RULES, "x", Rules(all, true), Draft.of(turned, emptyMap())), Form(team = "1-28")).panel!!.head
+        assertTrue(rules, all in rules && lines(rules, Place.WIDTH - 50) <= 2)
         val view = PaneRig.source("RulesView.kt")
         assertEquals("a cut has a mark: the head, a title, a part", 3, Regex("ellipsize = TextUtils\\.TruncateAt\\.END").findAll(view).count())
     }
 
     @Test
-    fun `the panel draws each entry of the list of the service and nothing else - a list of 0, of 1 and of 12 rows that is made for the test`() {
-        for (n in listOf(0, 1, 12)) {
+    fun `the panel draws each entry of the list of the service and nothing else - a list of 0, of 1 and of 14 rows that is made for the test`() {
+        for (n in listOf(0, 1, 14)) {
             val made = options(ByHand.made(n))
             val bar = bar(listed(Phase.RULES, "x", plain, Draft.of(made, emptyMap())))
             val panel = bar.panel!!

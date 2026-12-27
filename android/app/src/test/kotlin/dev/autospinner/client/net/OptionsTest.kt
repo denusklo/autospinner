@@ -77,13 +77,13 @@ class OptionsTest {
             assertEquals(part, listOf(null, 1), listOf(read.session, read.wave.size))
         }
         broken("""{"version": "v", "session": [], "wave": [], "presets": {}}""") // `presets` is a list
-        // the room of the panel: 12 lines of keys, 8 keys in a line
-        assertEquals(12, list(ByHand.made(12)).wave.size)
-        broken(ByHand.made(13))
+        // the room of the panel: 14 lines of keys (work order 173; before, 12), 8 keys in a line
+        assertEquals(14, list(ByHand.made(14)).wave.size)
+        broken(ByHand.made(15))
         assertEquals(8, list(ByHand.made(8, most = 8)).wave.last().choices.size)
         broken(ByHand.made(9, most = 9))
-        val parts = (1..7).joinToString(", ") { """{"value": "a$it", "label": "A", "part": "p$it"}""" } // one row with seven parts is seven lines
-        assertEquals(7, list(made(row(choices = parts))).wave[0].lines.size)
+        val parts = (1..8).joinToString(", ") { """{"value": "a$it", "label": "A", "part": "p$it"}""" } // one row with eight parts is eight lines
+        assertEquals(8, list(made(row(choices = parts))).wave[0].lines.size)
         broken(made(row(choices = parts) + ", " + row(id = "y", choices = parts)))
         // another service, or another protocol
         for (head in listOf(""""service": "other", "protocol": 1""", """"service": "bridge", "protocol": 2""")) assertThrows(Broken::class.java) { Options.of(fields("""{$head, "options": ${ByHand.LIST}}""")) }
@@ -162,6 +162,96 @@ class OptionsTest {
         assertFalse(d.marked("--clear-all", "f") || d.marked("--first-wave-have", "l"))
         assertEquals("the taps do not change what the list cannot show", d.unlisted, d.tap("--max-moves", "12")!!.cleared().unlisted)
         assertEquals(emptyMap<String, String>(), draft("--max-moves" to "32").unlisted)
+    }
+
+    // ---- a row with a number (work order 173)
+
+    private val turned = Options.of(fields(ByHand.NUMBER))
+    private val convert = "--convert"
+
+    @Test
+    fun `a row with a number - it is read from the list of the service, it has one line, and what is no number of this form is no list`() {
+        val row = turned.entry(convert)!!
+        assertEquals(listOf<Any?>("start:", 1, 30, 5, ",", false, listOf("turn")), row.count!!.let { listOf(it.before, it.least, it.most, it.begin, row.join, row.set, row.choices.map { c -> c.value }) })
+        assertEquals(listOf(1, 4), listOf(row.height, row.width))
+        assertTrue("no other row has one", turned.wave.all { (it.count != null) == (it.id == convert) })
+        assertEquals("First runes turn (\u8F49\u5316): 5, 1 turn", turned.words(convert, "start:5,turn"))
+        for (value in listOf("start:0", "start:31", "start:05", "turn:5", "5", "start:5,later", "")) assertNull(value, turned.words(convert, value))
+        fun made(before: String = "\"n\"", least: String = "1", most: String = "9", begin: String = "5", more: String = ", \"join\": \",\"", choices: String = """{"value": "turn", "label": "T"}""") =
+            """{"version": "v", "wave": [{"id": "x", "title": "T", "kind": "number", "before": $before, "least": $least, "most": $most, "begin": $begin, "choices": [$choices]$more}]}"""
+        assertEquals("n5", list(made()).wave[0].count!!.value(5)) // the control: this form is read
+        assertEquals("a number alone", listOf(0, 1, 3), list(made(choices = "")).wave[0].let { listOf(it.choices.size, it.height, it.width) })
+        assertEquals("a number without words in front", 7, list(made(before = "\"\"")).wave[0].count!!.of("7"))
+        broken(made(before = "5"))
+        broken(made(before = "null"))
+        broken(made(least = "\"1\""))
+        broken(made(least = "null"))
+        broken(made(least = "-1"))
+        broken(made(least = "6")) // begins below its range
+        broken(made(begin = "10")) // and above it
+        broken(made(least = "9", most = "1"))
+        broken(made(most = "100"))
+        broken(made(more = "")) // no `join`
+        broken(made(more = ", \"join\": \"\""))
+        broken(made(before = "\"a,b\"")) // the join would cut the number
+        broken(made(more = ", \"join\": \"5\""))
+        broken(made(choices = """{"value": "n7", "label": "7"}""")) // a choice that is a number of the row
+        broken(made(choices = """{"value": "a", "label": "A"}, {"value": "a", "label": "B"}"""))
+        fun choices(n: Int) = (1..n).joinToString(", ") { """{"value": "v$it", "label": "L"}""" }
+        assertEquals("eight keys", 8, list(made(choices = choices(5))).wave[0].width)
+        broken(made(choices = choices(6)))
+        // 14 lines: this row is one of them
+        val rows = ByHand.made(14).replace(Regex("""\{"id": "id-14".*?]}"""), """{"id": "id-14", "title": "T", "kind": "number", "before": "n", "least": 1, "most": 9, "begin": 5, "join": ",", "choices": []}""")
+        assertEquals(listOf(14, 14), list(rows).wave.let { listOf(it.size, it.sumOf { e -> e.height }) })
+        broken(rows.replace("\"wave\": [", "\"wave\": [{\"id\": \"one more\", \"title\": \"T\", \"kind\": \"one\", \"choices\": [{\"value\": \"a\", \"label\": \"A\"}]}, "))
+    }
+
+    @Test
+    fun `the marks of a number - less and more mark it, a tap on it takes the mark away, and the number stays there without counting`() {
+        fun Draft.at() = numbers.getValue(convert)
+        var d = Draft.of(turned, emptyMap())
+        assertEquals("off, with the number of the list", listOf<Any?>(5, true, emptyMap<String, String>()), listOf(d.at(), d.empty, d.flags()))
+        d = d.tap(convert, "start:5")!!
+        assertEquals(mapOf(convert to "start:5"), d.flags())
+        d = d.count(convert, 6)!!.count(convert, 7)!!
+        assertEquals(listOf<Any?>(7, mapOf(convert to "start:7")), listOf(d.at(), d.flags()))
+        assertTrue(d.marked(convert, "start:7") && !d.marked(convert, "start:5") && !d.marked(convert, "turn"))
+        d = d.tap(convert, "turn")!!
+        assertEquals(mapOf(convert to "start:7,turn"), d.flags())
+        d = d.count(convert, 6)!!
+        assertEquals("another number keeps `1 turn`", mapOf(convert to "start:6,turn"), d.flags())
+        assertEquals("`1 turn` alone goes: the battle", mapOf(convert to "start:6"), d.tap(convert, "turn")!!.flags())
+        d = d.tap(convert, "start:6")!!
+        assertEquals("the mark of the number is the mark of the row", listOf<Any?>(6, true, emptyMap<String, String>()), listOf(d.at(), d.empty, d.flags()))
+        assertEquals("the number without a mark counts nothing, also beside another rule", mapOf("--total-combos" to "5+"), d.tap("--total-combos", "5+")!!.flags())
+        assertEquals("`1 turn` marks the row", mapOf(convert to "start:6,turn"), d.tap(convert, "turn")!!.flags())
+        assertEquals("Clear takes the mark, and not the number", listOf<Any?>(8, true), d.count(convert, 7)!!.count(convert, 8)!!.cleared().let { listOf(it.at(), it.empty) })
+        // the taps that do not count
+        for (number in listOf(6, 4, 8, 0, -1, 31, 99)) assertNull("$number beside 6", d.count(convert, number))
+        for (id in listOf("--2-match", "--beam", "")) assertNull(id, d.count(id, 7))
+        for (value in listOf("start:5", "start:7", "start:", "5", "6", "")) assertFalse(value, d.takes(convert, value))
+        val (low, high) = listOf("start:1", "start:30").map { Draft.of(turned, mapOf(convert to it)) }
+        assertEquals(listOf(null, 2, 29, null), listOf(low.count(convert, 0), low.count(convert, 2), high.count(convert, 29), high.count(convert, 31)).map { it?.at() })
+        // the L shapes go alone
+        val alone = d.tap("--l-groups", "2")!!
+        assertEquals(List(3) { null }, listOf(alone.count(convert, 7), alone.count(convert, 5), alone.tap(convert, "start:6")))
+        assertNull(alone.tap(convert, "turn"))
+        assertEquals("L shapes go alone: clear the other rules first.", alone.blocked(convert, "start:6")!!.phone)
+        assertNull(d.count(convert, 7)!!.tap("--l-groups", "2"))
+        val both = Draft.of(turned, mapOf("--l-groups" to "2", convert to "start:6")) // from the service: a tap can only take a mark away
+        assertEquals(listOf(true, false, null), listOf(both.conflict != null, both.tap(convert, "start:6") == null, both.count(convert, 7)))
+    }
+
+    @Test
+    fun `the number of the panel begins as the rule of the service, else as he left it, and a number that the row does not have is counted and not marked`() {
+        fun at(flags: Map<String, String>, numbers: Map<String, Int> = emptyMap()) = Draft.of(turned, flags, numbers).let { listOf(it.numbers[convert], it.flags(), it.unlisted) }
+        val none = emptyMap<String, String>()
+        assertEquals(listOf(8, mapOf(convert to "start:8"), none), at(mapOf(convert to "start:8"), mapOf(convert to 6)))
+        assertEquals(listOf(8, mapOf(convert to "start:8,turn"), none), at(mapOf(convert to "start:8,turn")))
+        assertEquals(listOf(6, none, none), at(none, mapOf(convert to 6)))
+        for (gone in listOf(0, 31, -5)) assertEquals("another list with another range", listOf(5, none, none), at(none, mapOf(convert to gone)))
+        for (other in listOf("start:31", "start:0", "start:05", "turn", "turn,start:5", "start:5,start:6", "start:5,turn,turn", "start:5,later", "wood:10", "")) assertEquals(other, listOf(6, none, mapOf(convert to other)), at(mapOf(convert to other), mapOf(convert to 6)))
+        assertEquals("a list without such a row has no number", emptyMap<String, Int>(), Draft.of(options, emptyMap(), mapOf(convert to 6)).numbers)
     }
 
     /** The names of the fields of a JSON object. */
@@ -273,9 +363,9 @@ class OptionsTest {
             """{"rules_now": "plain"}""", """{"rules_now": ["plain"]}""",
         )) assertThrows(bad, Broken::class.java) { rules(bad) }
         assertEquals("one line", "a b", rules("""{"rules_now": {"line": " a \n b ", "open": false}}""")!!.line)
-        // the service promises 40 characters, and 56 with two rules that it always names (work order 171). A longer line is cut with a mark; the mark says that something is not shown
-        assertEquals("x".repeat(56), rules("""{"rules_now": {"line": "${"x".repeat(56)}", "open": false}}""")!!.line)
-        assertEquals("x".repeat(55) + "\u2026", rules("""{"rules_now": {"line": "${"x".repeat(57)}", "open": false}}""")!!.line)
+        // the service promises 40 characters, and 65 with the three rules that it always names (work orders 171 and 173). A longer line is cut with a mark; the mark says that something is not shown
+        assertEquals("x".repeat(72), rules("""{"rules_now": {"line": "${"x".repeat(72)}", "open": false}}""")!!.line)
+        assertEquals("x".repeat(71) + "\u2026", rules("""{"rules_now": {"line": "${"x".repeat(73)}", "open": false}}""")!!.line)
         // work order 171: a service that changes the rules by itself says the whole set too, what the next wave step leaves of it, and the line of what goes
         assertEquals(Rules("a \u00B7 b", false, mapOf("--x" to "1", "--y" to "2"), mapOf("--x" to "1"), "b"), rules("""{"rules_now": {"line": "a \u00B7 b", "open": false, "flags": {"--x": "1", "--y": "2"}, "stays": {"--x": "1"}, "ends": " b "}}"""))
         assertEquals(Rules("plain", false, emptyMap(), emptyMap(), null), rules("""{"rules_now": {"line": "plain", "open": false, "flags": {}, "stays": {}, "ends": null}}"""))
@@ -333,7 +423,7 @@ class OptionsTest {
         assertEquals("broken_answer", fault { Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": "options"}""") }.code)
         assertEquals(listOf(Fault.Kind.REJECTED, "token"), fault { Act.Answer(401, "{}") }.let { listOf(it.kind, it.code) })
         // Issue #134 (review 153, M3): an answer of the bridge with a list that this app cannot read or show is no fault. For this app the service is one without a list, and `unshown` says why
-        for (list in listOf("""{"version": "v", "session": [], "wave": [{"id": "x"}]}""", ByHand.made(13), "[]")) {
+        for (list in listOf("""{"version": "v", "session": [], "wave": [{"id": "x"}]}""", ByHand.made(15), "[]")) {
             var health = has
             FakeService(get = { if (it == "health") Act.Answer(200, health) else Act.Answer(200, ByHand.answer(list)) }) { _, _ -> Act.Answer(200, ByHand.with(recorded("preview")[0].answer, "never: Fire")) }.use { service ->
                 val bridge = service.bridge()

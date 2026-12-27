@@ -223,6 +223,13 @@ class BoardPresenterTest {
             assertTrue("the caution and the combos: $name", "${v.plan!!.caution}. 7 combos, first 5" in status)
             assertTrue("two lines of the bar: $name", wide(status) <= 1_810)
         }
+        // work order 173: three kinds more, and the longest line with three rules that are always named. The names of the kinds go, and everything else is there
+        val all = Rules("2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8", true)
+        for (n in listOf(1, 30)) for (enemyRead in listOf(true, false)) {
+            val runes = Reading.CELLS.take(n).map { SetCell(it, 'w', true) }
+            val status = bar(ready(runes, "owner_cells+turned_runes+turned_number+turned_start", all), false, enemyRead).status
+            assertTrue(status, status.startsWith((if (enemyRead) "" else "no ER | ") + "W2 \u00B7 strategy? ${all.line} | ") && Regex("(Your r|R)unes: $n\\. First live use: look before Go\\. 7 combos, first 5").containsMatchIn(status) && status.endsWith(" | 12.3 s"))
+        }
         // the four forms of the line
         val many = List(9) { SetCell(Reading.CELLS[it], 'w', it > 1) }
         assertEquals("Your runes: 3,1 Heart; 0,4 Water (not touched)", Runes.line(listOf(heart, water), 46))

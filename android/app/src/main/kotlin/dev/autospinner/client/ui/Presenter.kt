@@ -158,7 +158,7 @@ class Presenter(private val clock: Clock) {
         text = all.firstOrNull { letters(front(it)) + letters(it) <= most } ?: all.last()
         val front = front(text)
         val room = most - letters(front)
-        text = unnamed(v, text, room)
+        text = unnamed(v, text, room, form.noTouch)
         text = Runes.first(v, text, room) // the runes of the owner that this plan counts come first of all
         return front + (if (letters(text) <= room) text else cut(text, room - 1) + "\u2026") + tail
     }
@@ -174,12 +174,16 @@ class Presenter(private val clock: Clock) {
 
     /**
      * Work order 173: a path can rest on four kinds that nobody has played ("First live use (two_match_first+turned_runes+turned_number+turned_start): look at the path before Go"), and beside the longest line of the
-     * rules what he must do and the combos had no room. So when these two are not whole in [room], the names go. The line of the rules in front names the rules themselves.
+     * rules there was no room for what he must do and for the combos. When they are not whole in [room], the names go: the line of the rules in front has the rules themselves. With [noTouch] nothing is played, and
+     * only what he must do counts here.
      */
-    private fun unnamed(v: View, text: String, room: Int): String {
-        val brief = v.plan?.brief?.takeIf { v.phase == Phase.READY && it in text } ?: return text
-        val whole = letters(text) <= room || letters(text.substringBefore(brief) + brief) < room
-        return if (whole) text else text.replaceFirst(KINDS, "First live use:")
+    private fun unnamed(v: View, text: String, room: Int, noTouch: Boolean): String {
+        val plan = v.plan?.takeIf { v.phase == Phase.READY } ?: return text
+        val caution = KINDS.find(text) ?: return text
+        val combos = text.indexOf(plan.brief)
+        val end = if (noTouch || combos < 0) caution.range.last + 1 else combos + plan.brief.length
+        val needs = letters(text.take(end)) + (if (text.length > end) 1 else 0) + if (plan.runes.isEmpty()) 0 else RUNES // what stands behind it is cut with a mark, and the line about his runes comes in front
+        return if (needs <= room) text else text.replaceRange(caution.range, "First live use: look before Go")
     }
 
     /**
@@ -300,8 +304,9 @@ class Presenter(private val clock: Clock) {
         const val WHICH = "Same enemy: tap Plan or $STRATEGY. New enemy: tap Next wave."
         const val WHICH_PLAN = "Same enemy: tap Plan. New enemy: tap Next wave." // behind [UNKNOWN], which names the key Strategy already: with the longer text the longest line needs a third line
 
-        /** The caution of a plan with the names of its kinds (`Plan.caution`): [unnamed]. */
-        private val KINDS = Regex("First live use \\([a-z_+]+\\):")
+        /** The caution of a plan with the names of its kinds (`Plan.caution`), and the shortest line about the runes of the owner ("Runes: 30. "): [unnamed]. */
+        private val KINDS = Regex("First live use \\([a-z_+]+\\): look(?: at the path)?(?: before Go)?")
+        private const val RUNES = 11
 
         /** The code of the end of a battle (bridge/PROTOCOL.md): the stop of auto after a move, and the refusal of a plan. */
         private const val ENDED = "battle_over"

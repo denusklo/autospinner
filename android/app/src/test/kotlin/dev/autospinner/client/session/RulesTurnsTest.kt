@@ -212,7 +212,7 @@ class RulesTurnsTest {
     @Test
     fun `a list that the app cannot show - the session starts without the key Strategy, and one brown line says why`() {
         // Issue #134 (review 153, M3): one more row, or a new kind of row, in the list of a later service ended each start of this app
-        for (list in listOf(ByHand.made(2).replace("\"kind\": \"one\"", "\"kind\": \"stepper\""), ByHand.made(13))) for (enemyRead in listOf(true, false)) {
+        for (list in listOf(ByHand.made(2).replace("\"kind\": \"one\"", "\"kind\": \"stepper\""), ByHand.made(15))) for (enemyRead in listOf(true, false)) {
             val started = if (enemyRead) START else START.replaceFirst("{", "{\"enemy_read\": false, ")
             val rig = script("session/start" to started, "plan" to path("never: Fire"), "session/stop" to "{}", list = list) {
                 run({ Tap.Start(Settings(enemyRead = enemyRead)) }, { v ->
@@ -233,7 +233,7 @@ class RulesTurnsTest {
         // the list changes in a session, and the new one cannot be shown: the key goes, and the line says why
         var now = ByHand.LIST
         script("session/start" to START, "session/rules" to ByHand.refused("options_changed", ByHand.CHANGED, line = "plain"), "session/stop" to "{}", get = { name -> FakeService.listing(now)(name) }) {
-            run(start, rules, mark("--first-wave-no", "f"), use, { now = ByHand.made(13); Tap.Rules }, { v ->
+            run(start, rules, mark("--first-wave-no", "f"), use, { now = ByHand.made(15); Tap.Rules }, { v ->
                 assertEquals(listOf(Phase.IDLE, NO_LIST, true, false, null, false), listOf(v.phase, v.code, v.look, v.listed, v.rules, v.unknown))
                 Tap.End
             })

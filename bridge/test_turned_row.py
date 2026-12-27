@@ -353,7 +353,7 @@ class Memory(unittest.TestCase):
             two, _, turned = key.partition('+')
             if 'kept' not in key or two in ('', turned):
                 self.assertEqual(('2\u6d88' in text, '\u8f49\u5316' in text), (bool(two), bool(turned)), key)
-            self.assertEqual('did not see' in text, 'kept' in key)
+            self.assertEqual(text.startswith('Was the last move played? '), 'kept' in key)
         self.assertEqual(SAYS['over+back'], '2\u6d88 and \u8f49\u5316 (1 turn) are over: the \u8f49\u5316 of the battle counts again.')
 
 

@@ -141,15 +141,22 @@ def compare(before, path, number, seen, two='', when='all', still=(), dead='', l
     clear, the grid."""
     play = lambda board, arrive: _settled(board, two, when, still, dead, arrive, last)   # noqa: E731
     found = {count: _explained(plan_replay.moved(before, path, count), seen, play) for count in (number - 1, number, number + 1)}
-    fits = [count for count, (_, _, fell, _) in found.items() if fell is not None]
+    # The numbers that give the board as it is, and those that give it when ONE new rune cleared on its way. The second kind can fit by chance: beside one of the first kind it says nothing, and it never says that the
+    # rule did not hold.
+    whole, helped = ([count for count, (_, _, fell, _) in found.items() if fell == new] for new in (0, 1))
+    words, one = lambda counts: ' or '.join(map(str, counts)), 'one new rune that cleared on its way'   # noqa: E731
     if len(path) - 1 < number:
         said = f'not decided: the route has only {len(path) - 1} moves'
-    elif fits == [number]:
+    elif whole == [number]:
         said = 'the rule held'
-    elif number in fits:
-        said = f'the rule can hold, and {" or ".join(str(c) for c in fits if c != number)} turned runes give this board too: this move does not decide it'
-    elif fits:
-        said = f'the rule did NOT hold: this is the board of {" or ".join(map(str, fits))} turned runes'
+    elif number in whole:
+        said = f'not decided: {words(whole)} turned runes give this board'
+    elif whole:
+        said = f'the rule did NOT hold: this is the board of {words(whole)} turned runes'
+    elif helped == [number]:
+        said = f'the rule held, with {one}'
+    elif helped:
+        said = f'not decided: {words(helped)} turned runes give this board, with {one}'
     else:
         said = 'not decided: more than one new rune cleared on its way, or the finger went another way, or the card counts otherwise'
     return found, said

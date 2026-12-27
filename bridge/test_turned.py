@@ -19,7 +19,7 @@ import turn  # noqa: E402
 import turned_runes  # noqa: E402
 
 CONVERT = '--convert'
-ONE = 'hddfwd/wllwhg/gdwlhg/hldwdd/hghggl'   # a board of the owner's battle of 2026-12-25
+ONE, TWO, THREE = 'hddfwd/wllwhg/gdwlhg/hldwdd/hghggl', 'gwlfgf/fdlffw/fldhld/wfwwgh/lwdhgw', 'lghdwf/lfddff/fdggfg/dwgwhd/glwwgh'   # boards of the owner's battles of 2026-12-25
 
 
 def picture(rows):
@@ -101,11 +101,17 @@ class Plans(Turned):
     def test_a_rune_with_a_mark_does_not_turn(self):
         skull = picture(ONE)
         te.cell_of(skull, 4, 1)[:] = te.cell_of(boards.SKULL, 4, 1)
-        for board, rows, still, more in ((skull, ONE[:7] + ONE[7:11] + 'w' + ONE[12:], {(4, 1)}, {}), (boards.GLOW, None, {(3, 0)}, dict(cells=[boards.cell('3,0', 'g')]))):
-            for number in (5, 10):
-                answer = self.planned(board=board, number=number, **more)
-                self.assertRegex(self.text(), r'(?m)^\[TOS\] NO_TURN_CELLS=' + ' '.join(f'{x},{y}' for x, y in sorted(still)) + r' \(')
-                self.assertFalse(still & set(route(answer)[:number + 1]), answer['path'])
+        for number in (5, 10):
+            answer = self.planned(board=skull, number=number)
+            self.assertRegex(self.text(), r'(?m)^\[TOS\] NO_TURN_CELLS=4,1 \(')
+            self.assertNotIn((4, 1), route(answer)[:number + 1])
+        self.app.start(flags={CONVERT: 'start:10'})   # a glowing rune that the owner sets: it plays as his colour, and it does not turn
+        asked = self.app.plan(tb.frame(boards.GLOW))
+        self.assertEqual(asked['refused']['code'], 'unknown_rune', asked)
+        answer = self.app.plan(frame=asked['frame_ids'][0], cells=[boards.cell('3,0', 'g')])
+        self.assertIn('plan', answer, answer)
+        self.assertRegex(self.text(), r'(?m)^\[TOS\] NO_TURN_CELLS=3,0 \(')
+        self.assertNotIn((3, 0), route(answer)[:11])
 
     def test_the_second_look_before_the_touch(self):
         """A solver that turns another number of runes than it says, or a rune with a mark, is stopped: no plan comes to the phone."""
@@ -140,17 +146,17 @@ class Plans(Turned):
         """Only the first batch clears there. A kept type stays out of it, and no rune of it turns into another type: the solver is asked for the first batch only, so the tools name these cells to it."""
         for flags in ({}, {'--keep': 'd'}):
             self.app.start(flags={CONVERT: 'start:5', **flags})
-            answer = self.app.plan(boards.under_grid(picture(ONE)))
+            answer = self.app.plan(boards.under_grid())
             self.assertIn('plan', answer, answer)
             self.assertIn('grid', answer['first_live_kind'].split('+'))
-            path = route(answer)
-            after = plan_replay.moved(cells(ONE), path, 5)
+            path, before = route(answer), cells('/'.join(boards.LETTERS))
+            after = plan_replay.moved(before, path, 5)
             first = plan_replay.batches(after)[0]
             self.assertEqual(answer['first_batch']['combos'], first.combos)
             if flags:
                 self.assertNotIn('d', first.colours)
-                self.assertGreaterEqual(list(after.values()).count('d'), ONE.count('d'))
-                self.assertFalse('d' in {cells(ONE)[c] for c in path[:6]})
+                self.assertGreaterEqual(list(after.values()).count('d'), list(before.values()).count('d'))
+                self.assertNotIn('d', {before[c] for c in path[:6]})
 
     def test_no_path_says_why(self):
         self.app.start(flags={CONVERT: 'start:1', '--first-combos': '10+'})
@@ -164,31 +170,30 @@ class Plans(Turned):
 
 
 class After(Turned):
-    def played(self, true, dice):
+    def played(self, true, dice, rows=ONE):
         """One move of a card that turns TRUE runes, where the owner set 5. Returns the line of the log about it."""
-        shot = tb.raw(tb.filled(80, board=picture(ONE)))
+        shot = tb.raw(tb.filled(80, board=picture(rows)))
         self.app.start(flags={CONVERT: 'start:5'})
         plan = self.app.plan(shot)
         self.assertIn('plan', plan, plan)
         self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.again(shot)).get('go'))
-        seen = game(cells(ONE), route(plan), true, dice)
+        seen = game(cells(rows), route(plan), true, dice)
         self.judged(plan['plan'], tb.raw(tb.filled(60, board=picture(seen))))
         self.app.post('session/rules', dict(options='a request'))   # what waited for the end of the answer is done before the next request
         lines = [line for line in self.log().splitlines() if '| turned runes |' in line]
-        print(true, plan['path'], lines)
         self.assertEqual(len(lines), 1, self.log())
         return lines[0], seen
 
     def test_the_log_says_if_the_rule_held(self):
         dice, words = random.Random(173), []
         for true in (5, 4, 6):
-            for _ in range(4):
-                line, seen = self.played(true, dice)
+            for rows in (ONE, TWO, THREE) * 2:
+                line, seen = self.played(true, dice, rows)
                 self.assertIn('| read ' + '/'.join(''.join(seen[x, y] for x in range(6)) for y in range(5)) + ' |', line)
                 self.assertRegex(line, r'\| 4 turned: .* \| 5 turned: .* \| 6 turned: ')
                 words.append((true, 'held' if 'the rule held' in line else 'not' if 'the rule did NOT hold' in line else 'open'))
         self.assertIn((5, 'held'), words)
-        self.assertTrue({(4, 'not'), (6, 'not')} & set(words), words)
+        self.assertIn((4, 'not'), words)
         self.assertFalse({(5, 'not'), (4, 'held'), (6, 'held')} & set(words), words)
 
     def test_a_board_that_nobody_can_read_and_a_move_without_turned_runes(self):

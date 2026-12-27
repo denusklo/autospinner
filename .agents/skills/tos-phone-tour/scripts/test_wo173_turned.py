@@ -178,7 +178,7 @@ class Cells(unittest.TestCase):
 
 class After(unittest.TestCase):
     def test_the_recorded_moves(self):
-        """Six recorded moves with N 10 (work order 131). The board of the next picture never says another number, and when the owner had set 9 or 11 the log names the 10 on the two moves that can tell them apart."""
+        """Six recorded moves with N 10 (work order 131). The board of the next picture never says another number. On two of them only the 10 gives it, so when the owner had set 9 or 11, the log names the 10."""
         said = {}
         for move in json.loads(FIXTURE.read_text(encoding='utf-8'))['moves']:
             if not move['after'] or move['expect'] != 'reproduced':
@@ -186,12 +186,12 @@ class After(unittest.TestCase):
             rows = lambda some: cells('/'.join(''.join(token[0] for token in row.split()) for row in some))   # noqa: E731
             for number in (9, 10, 11):
                 said[move['name'], number] = turned_runes.compare(rows(move['before']), route(move['path']), number, rows(move['after']))[1]
-        self.assertEqual({name for name, number in said if number == 10 and said[name, 10] == 'the rule held'}, {'preset-run/s2/c1', 'preset-run/s2/c3'})
+        self.assertEqual({name for name, number in said if number == 10 and said[name, 10].startswith('the rule held')}, {'preset-run/s2/c1', 'preset-run/s2/c3'})
         for (name, number), words in said.items():
-            self.assertFalse(number == 10 and 'did NOT hold' in words, (name, words))
+            self.assertNotIn('did NOT hold', words, (name, number))
         for name in ('preset-run/s2/c1', 'preset-run/s2/c3'):
             for number in (9, 11):
-                self.assertEqual(said[name, number], 'the rule did NOT hold: this is the board of 10 turned runes', name)
+                self.assertEqual(said[name, number], 'not decided: 10 turned runes give this board, with one new rune that cleared on its way', name)
 
     def test_a_board_of_another_number_and_what_the_line_says(self):
         dice, told = random.Random(173), dict(right=0, wrong=0)
@@ -207,7 +207,7 @@ class After(unittest.TestCase):
             here, stay, fell, board = result[true]
             self.assertTrue(fell is None or fell == 1 or here == stay, said)
             self.assertEqual([c for c in board if c not in './'].__len__(), stay)
-            if said == 'the rule held':
+            if said.startswith('the rule held'):
                 self.assertEqual(true, number)   # never said of a card that counts otherwise
                 told['right'] += 1
             elif 'did NOT hold' in said:
@@ -215,7 +215,7 @@ class After(unittest.TestCase):
                 self.assertRegex(said, rf'this is the board of .*\b{true}\b.* turned runes')
                 told['wrong'] += 1
             else:
-                self.assertRegex(said, 'this move does not decide it|not decided: more than one new rune')
+                self.assertRegex(said, '^not decided: ')
         self.assertGreater(min(told.values()), 8, told)
         text = turned_runes.line(result, said, {**seen, (5, 0): None})
         self.assertRegex(text, r'^the rule .* \| read [wfgldh]{5}\?/\S+ \| 4 turned: \d+ of \d+ runes that stay are in place, \S+ \| 5 turned: .* \| 6 turned: ')

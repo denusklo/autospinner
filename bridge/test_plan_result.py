@@ -334,6 +334,17 @@ class NoGo(tb.Http):
                 for art in (168, 152):
                     self.assertEqual(self.said(self.app.plan(new(art, 70, 2))), ([], [], None), art)
                 self.assertEqual(self.said(self.app.plan(new(120, 100, 3))), ([], [], line))   # and a third one is told
+        # Issue #195, L5: also a third one whose picture is not clear beside the second one. Nobody knows if it is the same, so he is told
+        third = tb.filled(100, art=200)
+        third[150:212] = 90   # 3 of the 14 rows of the enemy picture: a share between the two limits
+        self.assertEqual([core.wave_look.another_enemy(core.drag.raw_frame(one), third)[0] for one in (new(45, 60), new(200))], [True, None])
+        self.moved(80, 60)
+        self.next(60)
+        plan = self.app.plan(new(200))
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: new(200))['go'])
+        self.app.result(plan['plan'], None, touch='not_sent')
+        self.assertEqual(self.said(self.app.plan(new(200, board=2))), ([], [], None))
+        self.assertEqual(self.said(self.app.plan(tb.raw(third, tb.other_board(3)))), ([], [], line))
 
     def test_in_auto_wave_nothing_changes(self):
         type(self).screen = dict(hp=(300, 1000))

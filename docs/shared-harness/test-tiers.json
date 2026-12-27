@@ -85,6 +85,7 @@
     "bridge/test_bridge_frames.py": 3,
     "bridge/test_gate_area.py": 3,
     "bridge/test_grid.py": 3,
+    "bridge/test_plan_result.py": 3,
     "phone/tools/test_judge.py": 3,
     "phone/tools/test_judge_79_phone.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_turn.py": 6,

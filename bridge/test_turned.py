@@ -174,6 +174,23 @@ class Plans(Turned):
                 self.assertGreaterEqual(list(after.values()).count('d'), list(before.values()).count('d'))
                 self.assertNotIn('d', {before[c] for c in path[:6]})
 
+    def test_the_wish_for_many_runes_of_a_type(self):
+        """Review 173, H1: `most` of the row `Clear a colour` beside turned runes gave no path at all (`prefer_count`, 4 of 4). The numbers on the phone (`\u706b 11/12`) are those of the board that the finger leaves."""
+        grid = '/'.join(boards.LETTERS)
+        for rows, wish, number in ((ONE, 'f', 5), (ONE, 'w,h', 10), (TWO, 'f', 10), (grid, 'f', 5), (grid, 'w,h', 10)):
+            with self.subTest(wish, number=number, grid=rows is grid):
+                self.app.start(flags={CONVERT: f'start:{number}', '--clear-all': f'{wish},most'})
+                answer = self.app.plan(boards.under_grid() if rows is grid else tb.frame(picture(rows)))
+                self.assertIn('plan', answer, answer)
+                letters, after = wish.replace(',', ''), plan_replay.moved(cells(rows), route(answer), number)
+                count = lambda some: sum(rune in letters for rune in some)   # noqa: E731
+                there, clears = count(after.values()), []
+                for batch in plan_replay.batches(after)[:1 if rows is grid else None]:   # (under the grid only the first batch clears)
+                    clears.append(count(after[cell] for cell in batch.cells))
+                    after = plan_replay.fallen(after, batch.cells)
+                self.assertEqual(answer['preferred'], dict(types=letters, cleared=sum(clears), of=there, first_batch=clears[0] if clears else 0), answer)
+                self.assertIn(f'{tb.core.options.signs(letters)} {sum(clears)}/{there}', answer['warnings'])
+
     def test_no_path_says_why(self):
         self.app.start(flags={CONVERT: 'start:1', '--first-combos': '10+'})
         answer = self.app.plan(tb.frame(picture(ONE)))

@@ -136,6 +136,22 @@ class Check(unittest.TestCase):
         self.assertIsNone(self.says(log(BOARD, whole, 2), 2, every='h'))
         self.assertIsNone(self.says(log(BOARD, whole, 0), 0, every='g'))   # without turned runes this look says nothing: the solver and the gate have their own
 
+    def test_the_wished_runes_are_those_of_the_board_that_the_finger_leaves(self):
+        """Review 173, H1: the second count of a wish (`most`) took the runes of the board of before, and the solver those of the board with the turned runes. So each right plan with both was stopped (`prefer_count`)."""
+        wish = lambda number, said, types='h', **kw: plan_replay.prefers(log(BOARD, PATH, number, f'PREFER_RESULT={said} ok'), types, **kw)   # noqa: E731
+        self.assertEqual([list(board.values()).count('h') for board in (cells(BOARD), plan_replay.moved(cells(BOARD), route(PATH), 3))], [1, 4])
+        for first_only in (False, True):
+            self.assertIsNone(wish(3, 'h 3 of 4 (first batch 3)', first_only=first_only))
+            self.assertEqual(wish(3, 'h 3 of 1 (first batch 3)', first_only=first_only), '3 of 4 runes clear by the second count (3 in the first batch), 3 of 1 (3) in the plan')
+        self.assertIsNone(wish(3, 'g 0 of 0 (first batch 0)', 'g'))   # the two Wood of the board turn away
+        self.assertIsNone(wish(3, 'f,h 3 of 11 (first batch 3)', 'fh'))   # 8 Fire and 1 Heart lie there now; two Wood and one Fire turn into Hearts
+        self.assertIsNone(wish(0, 'f,h 0 of 9 (first batch 0)', 'fh'))   # without turned runes a path only moves the runes: the number of before
+        self.assertIsNotNone(wish(3, 'h 2 of 4 (first batch 2)'))
+        options = ['--convert=start:3', '--prefer=h']
+        spin_one.prefer_counted(options, log(BOARD, PATH, 3, 'PREFER_RESULT=h 3 of 4 (first batch 3) ok'))
+        with self.assertRaisesRegex(turn.Stop, 'prefer_count: '):
+            spin_one.prefer_counted(options, log(BOARD, PATH, 3, 'PREFER_RESULT=h 3 of 1 (first batch 3) ok'))
+
     def test_too_few_runes_on_the_board_is_no_proof_when_runes_turn(self):
         """Under the green grid a path that clears nothing is no path, and `too few` is a proof by the runes of the board. Two turned runes make three Hearts of the one on this board: then nobody has proven it."""
         keep = 'wflgd'

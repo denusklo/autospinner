@@ -254,19 +254,20 @@ def keeps(text, keep, want='', when='all', first_only=False):
 
 def prefers(text, types, want='', when='all', first_only=False):
     """Work order 170 (`--prefer`): None when the numbers of the line PREFER_RESULT of the log TEXT are the ones of this count, for the wished colours TYPES (letters), else one line. A wish is never a reason to
-    refuse a plan for what it clears: only numbers that are not true are. FIRST_ONLY: the green grid, where the first batch alone counts."""
-    said, start = wished(text), _rows(text, 'BOARD_ROW')
+    refuse a plan for what it clears: only numbers that are not true are. FIRST_ONLY: the green grid, where the first batch alone counts. `N of M`: M is the number of these runes on the board that the finger leaves
+    (review 173, H1). A path only moves runes, so it is the number of the board of now; with turned runes (work order 173) it is another one, and the solver counts there too."""
+    said = wished(text)
     if said is None or set(said[0]) != set(types):
         return f'the solver was asked to clear many of {_name(said[0] if said else "", "all")}, and the wave wants {_name(types, "all")}'
     problem = check(text, want, when)
     if problem:
         return problem
-    after = {cell: _letter(token) for cell, token in _rows(text, 'BOARD_AFTER_ROW').items()}
-    found, runes = _counted(text, want, when)[1], []
+    after = {cell: _letter(token) for cell, token in _rows(text, 'BOARD_AFTER_ROW').items()}   # (`check` has played the path to exactly this board)
+    found, runes, there = _counted(text, want, when)[1], [], sum(letter in types for letter in after.values())
     for batch in found:
         runes.append(sum(after[cell] in types for cell in batch.cells))
         after = fallen(after, batch.cells)
-    mine = (runes[0] if first_only and runes else sum(runes), sum(_letter(token) in types for token in start.values()), runes[0] if runes else 0)
+    mine = (runes[0] if first_only and runes else sum(runes), there, runes[0] if runes else 0)
     return None if mine == said[1:] else f'{mine[0]} of {mine[1]} runes clear by the second count ({mine[2]} in the first batch), {said[1]} of {said[2]} ({said[3]}) in the plan'
 
 

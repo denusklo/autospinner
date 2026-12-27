@@ -1202,25 +1202,26 @@ class Looks(Http):
                 self.assertIn(f'wave {wave}: ', answer['refused']['text'])
                 self.assertEqual(self.app.plan(self.shot(60, other_board(), **look))['refused']['code'], 'auto_stopped')
 
-    def test_the_scene_behind_the_counts_stops(self):
-        """30 of 542 recorded pairs of one still screen: clouds, books or rays moved behind the numbers, and the rule says `the chest or coin counter stepped`. Round 1 let the digits decide (the same
-        digits: the same wave). They decide nothing now: auto-wave stops, with a text that does not say that an enemy died, and the log keeps what the digits said. (Work order 167: where the HP bar proves
-        nothing. Here it is full before the GO, and it does not fall with the move: test_same_enemy.py has the other cases.)"""
+    def test_the_scene_behind_the_counts(self):
+        """Issue #90: clouds, books or rays move behind the numbers, and the rule of the tools says `the chest or coin counter stepped`. The digits are the same: no count stepped, so auto-wave goes on when the bars and the
+        picture say `the same`: at the live frame, after the move and at the next plan. The next test has the digits that stop it. Digits that nobody can read stop it too."""
         still, moved = dict(count=(1, 250), sky=45), dict(count=(1, 250), sky=230)
         one, two = (filled(100, **look) for look in (still, moved))
         self.assertEqual(wave_change.judge_frames(one, two, moved=False).code, 'counter')
         self.auto(raw(one))
-        plan = self.app.plan(raw(one))['plan']
-        answer = self.app.confirm(plan, lambda: raw(two))
-        self.assertEqual((answer['go'], answer['refused']['code'], answer.get('again'), answer['auto']['may_continue']), (False, 'wave_not_same', None, False), answer)
-        self.assertIn('wave unsure: the chest or coin counter stepped', answer['refused']['text'])
-        self.assertIn('bridge | a reading that decides nothing: `counter`', self.log())
+        self.assertTrue(self.app.confirm(self.app.plan(raw(one))['plan'], lambda: raw(two))['go'])
         plan = self.move(80, **still)
         answer = self.after(plan, self.shot(80, other_board(), **moved))
-        self.assertEqual((answer['wave'], answer['sub_wave'], answer.get('again')), ('unknown', 'same', None), answer)
-        self.assertEqual(answer['auto'], dict(may_continue=False, reason=answer['auto']['reason'], code='count_scene', phone=phone_texts.STOPS['count_scene']), answer)
-        self.assertIn('a reading that decides nothing: `counter`', self.log())
-        self.assertEqual(self.app.plan(self.shot(80, other_board(), **still))['refused']['code'], 'wave_unsure')
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']), ('same', 'same', dict(may_continue=True, reason=None)), answer)
+        plan = self.app.plan(self.shot(80, other_board(), **still))['plan']
+        self.assertTrue(self.app.confirm(plan, lambda: self.shot(80, other_board(), **moved))['go'])
+        # a white thing in front of the chests: nobody can say that no enemy died, and the text does not say that one did
+        covered = filled(100, **moved)
+        covered[104:130, 36:60] = 240
+        self.auto(raw(one))
+        answer = self.app.confirm(self.app.plan(raw(one))['plan'], lambda: raw(covered))
+        self.assertEqual((answer['go'], answer['refused']['code'], answer['auto']['may_continue']), (False, 'wave_not_same', False), answer)
+        self.assertIn('wave unsure: the chest or coin counter stepped', answer['refused']['text'])
         # Issue #113: no digits can be read (a practice stage). The text said `The coin count went up: an enemy died.`, and nobody had read that
         self.auto(raw(scene(filled(80), 45)))
         plan = self.go(raw(scene(filled(80), 45)), raw(scene(filled(80), 45)))
@@ -1229,15 +1230,16 @@ class Looks(Http):
         self.assertNotIn('a reading that decides nothing', self.log())
 
     def test_a_real_step_of_a_count_stops(self):
-        """gods-night/b p1: the next wave had the same two enemies with full bars at the same places. Only the coin count told the two waves apart."""
-        for count in ((1, 375), (2, 250), (1, 251)):
-            with self.subTest(count):
+        """gods-night/b p1: the next wave had the same two enemies with full bars at the same places. Only the coin count told the two waves apart. Issue #90: also when nothing else moved there (SKY 45): one digit is too
+        few pixels for the rule of the tools."""
+        for count, sky in itertools.product(((1, 375), (2, 250), (1, 251)), (230, 45)):
+            with self.subTest(count=count, sky=sky):
                 plan = self.move(80, count=(1, 250))
-                answer = self.after(plan, self.shot(60, other_board(), count=count, sky=230))
+                answer = self.after(plan, self.shot(60, other_board(), count=count, sky=sky))
                 self.assertEqual((answer['wave'], answer['auto']['may_continue'], answer['auto']['code'], answer.get('again')), ('unknown', False, 'count_stepped', None), answer)
-                self.auto(self.shot(80, count=(1, 250)))
-                plan = self.app.plan(self.shot(80, count=(1, 250)))['plan']
-                self.assertEqual(self.app.confirm(plan, lambda: self.shot(80, count=count, sky=230))['refused']['code'], 'wave_not_same')   # noqa: B023
+                self.auto(self.shot(100, count=(1, 250)))
+                plan = self.app.plan(self.shot(100, count=(1, 250)))['plan']
+                self.assertEqual(self.app.confirm(plan, lambda: self.shot(100, count=count, sky=sky))['refused']['code'], 'wave_not_same')   # noqa: B023
 
     def test_a_moving_picture_with_the_same_counts_stops(self):
         """Plates that turn, a glow, a frozen enemy: the picture is another one, the bar is lower at its place and the digits of the counts are the same. Round 1 went on by the digits. Now the service

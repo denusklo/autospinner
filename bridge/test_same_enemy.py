@@ -180,7 +180,8 @@ class Rule(unittest.TestCase):
                     if name != 'the same picture':
                         self.assertEqual(verdict.code, 'bar')
                         self.assertIn(f'a bar is lower at its place ({before}% to {after}%): the same enemy, a new one has a full bar (', verdict.reason)
-                    self.assertFalse(name != 'the same picture' and wave_look.is_same(wave_look.judge_frames(one, new)))
+                    plain = wave_look.judge_frames(one, new)   # without NEAR neither a picture that moved nor a bar that is full for the rule before and after is the same enemy. (The digits say that no count stepped: issue #90)
+                    self.assertEqual(wave_look.is_same(plain), name in ('the same picture', 'a book behind the count') and after < enemy.FRESH_PCT, plain)
 
     def test_full_means_full(self):
         """`Full before and after` only when both really read full: then nobody can tell a move without damage from a new enemy."""
@@ -236,8 +237,8 @@ class Rule(unittest.TestCase):
                 for sky in (45, 230):
                     verdict = self.judge(old, turned(shot(after, count=count, sky=sky)))
                     self.assertEqual((verdict.changed, verdict.proof, verdict.held), ('unsure', '', False), (count, sky))
-        verdict = self.judge(shot(100, count=COUNT), shot(97, count=(1, 251)))   # the digits say it and the grid of the picture does not
-        self.assertEqual((verdict.changed, verdict.sub_wave, wave_look.is_same(verdict)), ('no', 'unknown', False))
+        verdict = self.judge(shot(100, count=COUNT), shot(97, count=(1, 251)))   # the digits say it and the grid of the picture does not (issue #90: then the digits count)
+        self.assertEqual((verdict.changed, verdict.code, verdict.sub_wave, wave_look.is_same(verdict)), ('unsure', 'counter', 'unknown', False))
         self.assertEqual(self.said(shot(99), shot(97, art=200)), (('unsure', 'same'), ('yes', 'unknown')))   # a bar at 97 percent is no bar of a new enemy: not `another wave`
         self.assertEqual(self.said(shot(99), shot(100, art=200))[0][0], 'yes')
         verdict = self.judge(strip('foot'), two(100))   # a smaller bar inside the place of the old one, whose edge was hidden: another enemy, and nothing to look at again

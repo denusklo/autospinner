@@ -1359,7 +1359,7 @@ class Bridge:
         return Refusal('last_hit', 'an enemy HP bar is empty and the enemy still stands (a rest of HP below one percent): auto-wave does not give the last hit. Plan in preview and tap Go', cells=[])
 
     def _note(self, s, name, verdict):
-        """Review 130: the digits of the two counts decide nothing. The log keeps what they said beside an answer that is not `the same wave`, so that the two frames can be looked at afterwards."""
+        """Review 130: the same digits of the two counts say nothing about another enemy picture. The log keeps them beside such an answer, so that the two frames can be looked at afterwards."""
         if verdict.note:
             self._log(s, f'{name} | a reading that decides nothing: `{verdict.note}`: the digits of the chest and coin count are the same, and the rule says: wave {verdict.changed}: {verdict.reason}')
 
@@ -1944,7 +1944,7 @@ class Bridge:
             alive = verdict.changed == 'no' and verdict.code == 'same' and not verdict.bar_changed and any(enemy.active(lower, upper) == 0 for _, _, lower, upper in bars[1])
             return 'last_hit' if alive else 'bar_ended'
         if verdict.code == 'counter':
-            return 'count_stepped' if verdict.digits is False else 'count_scene'   # the same digits, or digits that nobody can read (a practice stage has none): the text for the phone must not say that an enemy died (issue #113)
+            return 'count_stepped' if verdict.digits is False else 'count_scene'   # digits that nobody can read (a practice stage has none): the text for the phone must not say that an enemy died (issue #113)
         if verdict.code in ('between', 'picture'):
             return 'picture_moved'
         if verdict.sub_wave == 'unknown':

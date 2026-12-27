@@ -185,7 +185,7 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | OVER | Start, Wave (next only), Fold, End; Rules when the service gave its list | the battle is over (work order 157, below). No tap that plans or plays counts. Rules opens the panel for the next wave (E `the battle is over - one clear state ...`) |
 | PLANNING | Stop, End | capture, `plan` |
 | READY | Go, Re-plan, Auto, Wave, Stop, End; Enemy read when `read` has an answer; Rules when the service gave its list; Board (the plan has its reading) | preview only: the path is on the screen |
-| CHECKING | Stop, End | the path is hidden; `ticket`, capture, `confirm`. Auto: again with a new ticket and a new picture while the service asks for another live frame (`said` says why) |
+| CHECKING | Stop, End | the path is hidden; `ticket`, capture, `confirm`. Auto, and the move of a tap on Plan at rest with "no Go" on: again with a new ticket and a new picture while the service asks for another live frame (`said` says why) |
 | MOVING | Stop, End | the finger; a Stop waits for the UP |
 | WATCHING | Stop, End | capture and `result` until the service has judged |
 | ASKING | Yes, No, Stop, End | the question "Wave N+1?" before each step to the next wave, "Still wave N?" when nobody knows it, and the question about the enemy (`read` is what Yes sends) |
@@ -416,6 +416,7 @@ The owner, 2026-12-27: "now is everytime planing need a 'go'? at strategy can we
 
 - A tap on Plan is the word for one move. `NoGo.taken` keeps it, and `NoGo.plays` spends it before the move, also when its answer is no. Each tap of the user begins anew there, so no other tap finds a word of an earlier one.
 - The move is the one of a Go (`Turns.move`): ticket, live picture, `confirm`, each limit, each look at Stop. No path is on the screen before it: the line at the top says what clears.
+- **The app looks again before the path waits, exactly as in auto.** When the picture of the plan does not surely show the enemy of this wave, the PC asks for three more (`need`). When a live picture does not, the app follows the wish for another one (`Turns.more`, the same bounds: `LOOKS`, 5 live pictures). Each one has its own ticket and its own 3.0 s, and only the GO for the newest one plays. After the last one the path waits, and only Go plays it (REFUSED below). This is only for the tap on Plan at rest (`NoGo.unseen`). In front of a path he looked: there a refused check waits for the next tap, as with Go.
 - The next path comes by itself, as after a Go, and waits in READY. So does each path that comes without that tap: after Yes ("Still wave N?"), after Re-plan, after Use of the pane "Board", after Back and No, and after a check that refused the picture.
 - In front of a path that waits, the key Plan is alive and plays THAT path (`Tap.Go` with `byPlan`: it names the path). So each move is one tap on Plan, and nothing is searched two times. Go does the same there, as before.
 
@@ -427,7 +428,8 @@ The owner, 2026-12-27: "now is everytime planing need a 'go'? at strategy can we
 | FIRST_LIVE | `first_live_kind` | "First live use (NAME): look at the path before Go" |
 | STRATEGY | `rules_now.open`, also of a refused `confirm` or Re-plan | `strategy?` in the head, "Check the strategy before Go" |
 | ENEMY | the PC asks about the enemy icon; in the arena an icon that has a rule | "Read the enemy before Go" |
-| OLD_PC | the answer has no `infos`: a PC service from before this order | "No Go needs a newer PC service: look at the path before Go" |
+| REFUSED | the last check refused the move of a tap on Plan at rest, and the path is still open: nobody has seen it yet | "Look, then tap Go", then the words of the refusal |
+| OLD_PC | the answer has no `infos`, or the PC does not know `nobody_looks`: an older PC service | "No Go needs a newer PC service: look at the path before Go" |
 | WARNING | a line of `warnings` that is not in `infos`, or a line in `unread` | "Read the warning before Go", and that line is the first one behind the combos |
 
 `infos` names the lines that ONLY INFORM (bridge/PROTOCOL.md, 'The switch "no Go" of the app', has the verdict for each line). So a line that the PC or this app does not know waits for Go by itself.
@@ -436,7 +438,7 @@ The owner, 2026-12-27: "now is everytime planing need a 'go'? at strategy can we
 
 - Stop, as always.
 - Fold: it is a Stop there.
-- A finger on the game: each real touch outside of the windows of the app (`Fingers.game`) that comes after the tap. The tap itself and a second tap on the bar are none. While the path is made, the path is not lost: it waits in READY, and a new tap on Plan plays it. Later the PC hears `not_sent`. `Moves` has its own rule for each move, from before the last look of the state machine until the DOWN, so no touch falls between the two.
+- A finger on the game: each real touch outside of the windows of the app (`Fingers.game`) that comes after the tap. The tap itself and a second tap on the bar are none. While the path is made, the path is not lost: it waits in READY, and a new tap on Plan plays it. Later the PC hears `not_sent`; between two live pictures the app takes no other one. `Moves` has its own rule for each move, from before the last look of the state machine until the DOWN, so no touch falls between the two.
 
 Auto does not look at the switch. With NO TOUCH the helper is not asked, and the bar has the words of a Go.
 
@@ -447,6 +449,10 @@ Auto does not look at the switch. With NO TOUCH the helper is not asked, and the
 | nothing plays after Use of the pane "Board", also with an empty set | W `the switch no Go - a tap on Use never plays, ...` |
 | each further tap on Plan in the same turn is dropped; a late tap plays no other path | N `one tap is one move at most - ...`; `NoGoPaneTest`, `the switch in the panel, ...` (a double tap with its half seconds) |
 | a check that refuses the picture takes the word of the tap; a refusal that opens the rules makes Go necessary | N `a check that refuses takes the word of the tap too - ...` |
+| a picture that is not clear: another one as in auto, inside the same bounds, and the move only after the GO for the newest one | N `a live picture that is not clear - ...`, `a wish for another live picture is followed only inside the bounds of auto - ...`, `the real service - a tap on Plan looks again ...` (recorded) |
+| after the fifth live picture only Go plays the path | N `after the fifth live picture - ...` |
+| between two live pictures: a finger, Stop, Fold; Next wave and Strategy are dead; a slow picture, a late GO, a lost answer, no picture | N `between two live pictures - ...`, `each live picture has its own three seconds - ...` |
+| "no rule" counts after a look that saw the enemy, and it is gone when none did | N `no rule still counts after a second look ...` |
 | each reason of the table: no touch, Plan is dead, the words of the bar, Go plays; with the switch off the bar of before | N `a path that needs his eye waits for Go - ...`, `the arena - ...` |
 | a line that only informs, to the letter | N `a line that only informs does not stop the move - ...` |
 | maybe a new enemy; a warning that Stop cut away comes again; another enemy that nobody told the PC of | N `the real service - after a move without damage ...` (recorded) |
@@ -540,9 +546,10 @@ With OFF the service asks nothing about the enemy icon (`bridge/PROTOCOL.md`, "E
 | READY | Stop | IDLE. "No rule" is gone (`dropped`), as after each Stop | `No goes back, and nothing is sent`, `Stop takes the word about the enemy away - ...` |
 | CHECKING | `go: true` for this plan, path and list, in time | MOVING | `preview - ...`, `the clock runs from the request of the ticket` |
 | CHECKING | refused with `fresh_frame`, preview | READY with the same plan; it needs another Go | `a refused confirm - another picture can help, ...` |
-| CHECKING | auto: refused with `fresh_frame`, and `again` beside `refused` inside its bounds: a reason of `LOOKS` (`bar_hidden`, `picture_moves`, `too_old`), `try` is the number of live pictures that the app has sent for this plan, `try` is less than `of`, and `of` is 5 or less | CHECKING again: wait `after_ms`, a NEW ticket, a NEW picture, `confirm`. The 3.0 s run from the request of the new ticket. No touch before the GO for the newest picture | `auto - the service refuses a live picture and asks for another one - ...`, `the second live frame with the real service - ...` (3 tests) |
+| CHECKING | auto, or the move of a tap on Plan at rest with "no Go" on: refused with `fresh_frame`, and `again` beside `refused` inside its bounds: a reason of `LOOKS` (`bar_hidden`, `picture_moves`, `too_old`), `try` is the number of live pictures that the app has sent for this plan, `try` is less than `of`, and `of` is 5 or less | CHECKING again: wait `after_ms`, a NEW ticket, a NEW picture, `confirm`. The 3.0 s run from the request of the new ticket. No touch before the GO for the newest picture | `auto - the service refuses a live picture and asks for another one - ...`, `the second live frame with the real service - ...` (3 tests); N `a live picture that is not clear - ...` |
+| CHECKING | that move of "no Go": refused with `fresh_frame`, without a wish inside these bounds (after the fifth live picture) | READY with the same plan. Plan is dead, and only Go plays it (REFUSED, or STRATEGY). "No rule" is gone when one of its live pictures was refused with a code that is not kept | N `after the fifth live picture - ...`, `a wish for another live picture is followed only inside the bounds of auto - ...`, `no rule still counts after a second look ...` |
 | CHECKING | auto: refused with `again` outside these bounds, or without `again`; any other refusal in each mode | IDLE. "No rule" by the code, and gone when an earlier picture of this plan was refused with a code that is not kept | `auto - a wish for another live picture is followed only inside the bounds of the service - ...`, `auto - the enemy stays hidden - ...`, `auto does not try a second picture when the service does not ask for one`, `a refused confirm - the board changed`, `the enemy may be another one - ...`, `each refusal code of the service - ...` |
-| CHECKING | auto, in the wait for another live picture: Stop, a lost answer, more than 3.0 s since the new ticket | IDLE; a lost answer: `not_sent` first. No touch | `auto - while the app waits for another live picture, ...` |
+| CHECKING | auto, or that move of "no Go", in the wait for another live picture: Stop, a lost answer, more than 3.0 s since the new ticket ("no Go" also: Fold, a finger on the game) | IDLE; a lost answer: `not_sent` first. No touch | `auto - while the app waits for another live picture, ...`; N `between two live pictures - ...`, `each live picture has its own three seconds - ...` |
 | CHECKING | auto, the second live picture: the capture fails, or the phone does not show the game any more | IDLE (`no_capture`, `phone_state`); the picture is not sent, nothing is owed, no touch | the same test (its last three cases: review 137, L6) |
 | CHECKING | a GO for another plan, path or list | `not_sent`, IDLE | `a GO that is not for this plan, this path and this list is no GO` |
 | CHECKING | no answer, a broken answer, Stop | `not_sent`, IDLE | `whatever breaks ...`, `a time-out at each call`, `Stop cuts ...` |

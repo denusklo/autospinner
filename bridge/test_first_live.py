@@ -29,7 +29,9 @@ import enhanced  # noqa: E402
 import first_live  # noqa: E402
 import replay_session  # noqa: E402
 import rules  # noqa: E402
+import spin_one  # noqa: E402
 import turn  # noqa: E402
+import turned_runes  # noqa: E402
 
 FIX = tb.FIX
 SHOTS = replay_session.data_root()
@@ -253,11 +255,11 @@ class Recorded(tb.Http):
 class Sparks(tb.Http):
     """Issue #185: the light of a locked rune sparkles, and now and then a spark lies over the rune beside it (1 of 13 recorded pictures of one still board, 2026-12-27). The tools do not know such a rune.
     golden/spark-beside-lock.png is that rune, a Heart of 90x90 pixels. The Heart 3,4 of the board stands beside the locked rune 4,4, and no locked rune touches 5,0."""
-    def picture(self, *cells, of='lock_glow'):
+    def picture(self, *cells, of='lock_glow', **look):
         out = board(of) if of else tb.PLAIN.copy()
         for x, y in cells:
             out[90 * y:90 * y + 90, 90 * x:90 * x + 90] = cv2.imread(str(HERE / 'golden' / 'spark-beside-lock.png'))
-        return tb.frame(out)
+        return tb.frame(out, **look)
 
     def refused(self, answer, *cells):
         self.assertEqual((answer['refused']['code'], answer['refused']['cells'], answer['refused']['phone']), ('unknown_rune', list(cells), core.PHONE['unknown_rune']), answer)
@@ -280,6 +282,15 @@ class Sparks(tb.Http):
         for _ in range(2):
             self.assertEqual(self.app.plan(self.picture((3, 4)))['need']['code'], 'lock_sparkle')
             self.refused(self.app.plan(self.picture((3, 4)), self.picture((3, 4))), '3,4')
+
+    def test_what_the_first_picture_said_goes_with_the_plan(self):
+        """A move without a result: the first picture after it says that the HP bar was full before and after. That line comes with the plan, also when the service asks for more pictures in between."""
+        full = dict(bars='one_a100')
+        self.app.start()
+        self.go(tb.frame(**full), tb.frame(**full))
+        self.assertEqual(self.app.plan(self.picture((3, 4), **full))['need']['code'], 'lock_sparkle')
+        plan = self.app.plan(self.picture(**full), self.picture(**full))
+        self.assertEqual(len([line for line in plan['warnings'] if 'was full before and after the move' in line]), 1, plan)
 
     def test_every_other_unknown_rune_is_refused_at_once(self):
         """No locked rune beside it, no locked rune on the board, a rune that the owner set (his word is about ONE picture), and another path for the same picture."""
@@ -570,6 +581,17 @@ class Proofs(unittest.TestCase):
             text = (SHOTS / row['run'] / row['log']).read_text(encoding='utf-8')
             board = [''.join(LETTER[re.match('[A-Za-z]+', cell)[0]] for cell in line.split(',')) for line in re.findall(r'^\[TOS\] BOARD_ROW[0-4]=(.*)$', text, re.M)]
             self.assertEqual((' '.join(board), re.search(r'^\[TOS\] PATH=(.*)$', text, re.M)[1].strip()), (row['start'], row['route']), name)
+
+    @unittest.skipUnless((SHOTS / 'op-20261227').is_dir(), 'the recordings of the main folder are not on this machine')
+    def test_the_file_has_what_the_pictures_after_the_moves_show(self):
+        """Issue #173 (review 174, F4): the board after each move, which was read by eye, is the one that the reader of the tools reads on the settled picture. It reads no rune with a mark (GO, END, glass, a badge)."""
+        for name, row in self.MOVES.items():
+            self.assertEqual('settled' in row, row['after'] is not None, name)
+            if row['after']:
+                frame, _ = spin_one.take_grid(tb.seam.decode((SHOTS / row['settled']).read_bytes())[1])
+                seen, board = turned_runes.read(frame), Move(row).after
+                self.assertEqual({cell: letter for cell, letter in seen.items() if letter not in (None, board[cell])}, {}, name)
+                self.assertGreaterEqual(sum(letter is not None for letter in seen.values()), 28, name)
 
 
 if __name__ == '__main__':

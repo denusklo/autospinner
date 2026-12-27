@@ -359,15 +359,16 @@ class Service(base.Http):
     """Through HTTP, as the app plays. The clock moves only when the test moves it."""
     played = None   # the open move of one real plan and GO
 
-    def moved(self, before, after, first=None, mode=None, earlier=None, real=False):
+    def moved(self, before, after, first=None, mode=None, earlier=None, real=False, flags=None):
         """A move from the picture BEFORE (the live frame; EARLIER: the planning frame), and the judged frame AFTER it (FIRST: another picture on the first of the two settled frames). A plan needs the
-        solver (1 to 2 s), so the move of one real GO is put into the session with other pictures; REAL: with its own plan and GO."""
+        solver (1 to 2 s), so the move of one real GO is put into the session with other pictures; REAL: with its own plan and GO. FLAGS: the rules of the wave."""
         planning = before if earlier is None else earlier
         if not real and type(self).played is None:
             self.app.start()
             self.go(raw(shot(80)), raw(shot(80)))
             type(self).played = dict(self.session.move), self.app.touch_ms
         self.auto(raw(planning)) if mode == 'auto-wave' else self.app.start()
+        self.session.flags = dict(flags or {})
         if real:
             plan = self.go(raw(planning), raw(before))
         else:
@@ -414,6 +415,20 @@ class Service(base.Http):
         plan = self.app.plan(raw(shot(100)))['plan']
         refused = self.app.confirm(plan, lambda: raw(turned(shot(100))))
         self.assertEqual((refused['refused']['code'], refused['again']['code']), ('wave_not_same', 'picture_moves'), refused)
+
+    def test_a_shield_for_shapes_that_holds(self):
+        """Issue #173: such a shield makes the damage 1, and a bar below full does not show it. With a rule for L, T or + shapes a move after which no bar is lower stops auto-wave, and the rules are to check. Without
+        that rule auto-wave goes on, as before. A full bar before and after a move has its own stop, with every rule."""
+        fell = (shot(80), shot(79)), (shot(80), shot(60)), (shot(100, count=COUNT), turned(shot(97, count=COUNT, sky=230))), (strip('planning'), sign('arc')), (two(97, 80), two(97, 60))
+        for flags in ({'--l-groups': '3'}, {'--shape-groups': 'T,2'}, {'--total-combos': '5+'}, {}):
+            shapes = bool(set(flags) & {'--l-groups', '--shape-groups'})
+            for before, after, code in [(shot(80), shot(80), 'shield_held' if shapes else None), (two(97, 80), two(97, 80), 'shield_held' if shapes else None), (shot(100), shot(100), 'no_damage'), *((*pair, None) for pair in fell[:5 if shapes else 1])]:
+                answer, _ = self.moved(before, after, mode='auto-wave', flags=flags)
+                self.assertEqual((answer['auto']['may_continue'], answer['auto'].get('code')), (code is None, code), (flags, answer))
+                if code == 'shield_held':
+                    self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']['phone'], answer['rules_now']['open']), ('same', 'same', phone_texts.STOPS[code], True), answer)
+        answer, _ = self.moved(shot(80), shot(80), flags={'--l-groups': '3'})   # preview: no question about the enemy. A tap on Plan that nobody looks at (the switch "no Go") waits for Go
+        self.assertEqual((answer['auto'], self.session.need_step, self.session.after.code), (None, None, 'shield_held'), answer)
 
     def test_what_is_still_asked(self):
         """The same questions as before: a full bar with a picture that moved, a bar that is full again, another picture, a count that stepped, no damage, a new enemy at the same place."""

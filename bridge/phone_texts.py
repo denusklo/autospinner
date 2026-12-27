@@ -134,6 +134,7 @@ STOPS = {
     'bar_unclear': 'An enemy HP bar is not where it was, or it rose. Look at the game.',
     # review 138 round 2 (R2-M1): a kill in ONE move with the next enemy behind it (the same bar place, a small picture) looks like a move without damage. The text names both readings and both keys
     'no_damage': 'The enemy HP bar is still full. No damage: tap Auto. A NEW enemy: tap Next wave.',
+    'shield_held': 'The HP bar did not fall. Does the shield still hold? Check the shapes, then tap Auto.',   # issue #173: a rule for L, T or + shapes
     'picture_moved': 'The enemy picture changed. Is it the same enemy? Look at the game.',
     'count_stepped': 'The coin count went up: an enemy died. Look at the game.',
     'count_scene': 'The picture behind the coin count moved. Is it the same enemy? Look at the game.',

@@ -69,7 +69,7 @@ class Lists(unittest.TestCase):
 
     def test_who_has_the_row(self):
         self.assertEqual([options.own_rows(**knows) for knows in (OLD, STAYS, KNOWS)], [(), (), (NO,)])
-        self.assertEqual({name: tuple(knows) for name, knows in server.LISTS.items() if NO in options.own_rows(**knows)}, {'/v1/' + LIST: ('twos_stay', 'turned_runes')})
+        self.assertEqual({name: tuple(knows) for name, knows in server.LISTS.items() if NO in options.own_rows(**knows)}, {'/v1/' + LIST: ('twos_stay', 'turned_runes'), '/v1/' + LIST + '&long_list': ('twos_stay', 'turned_runes', 'long_list')})
         self.assertEqual(sum(len(options.keys(r)) for r in options.wave_rows(**KNOWS)), 14)   # the room of the installed app (Options.MOST_LINES)
         for knows in (OLD, STAYS):
             option, _ = refusal({NO: 'w'}, **knows)

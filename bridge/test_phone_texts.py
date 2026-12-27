@@ -181,12 +181,12 @@ class Texts(unittest.TestCase):
 
     def test_the_words_when_auto_wave_holds_for_a_rule_of_the_owner(self):
         """Review 173P, L5: 2消 and 轉化 come from his own panel, so the words name the rule. Each other kind keeps the text of the code. Each name of the two rules in first_live.HELD is one of them."""
-        for kinds, rule in ((['two_match'], '2\u6d88'), (['two_match_first'], '2\u6d88'), (['turned_runes', 'turned_number'], '\u8f49\u5316'), (['sticky', 'two_match_later', 'turned_start'], '2\u6d88 and \u8f49\u5316')):
+        for kinds, rule in ((['two_match'], '2\u6d88'), (['two_match_first'], '2\u6d88'), (['turned_runes', 'turned_number'], '\u8f49\u5316'), (['sticky', 'two_match_later', 'turned_start'], '2\u6d88 and \u8f49\u5316'), (['t_shape'], 'T shapes'), (['plus_shape'], '+ shapes')):
             text = phone_texts.not_yet(kinds)
             self.assertEqual(text, f'Auto does not play with {rule} yet. Tap Plan, look at the path, then tap Go.')
             self.assertLessEqual(len(text), 90)
         own = [kind for kind in first_live.HELD if phone_texts.not_yet([kind])]
-        self.assertEqual(own, [kind for kind in first_live.HELD if 'two_match' in kind or 'turned' in kind])
+        self.assertEqual(own, [kind for kind in first_live.HELD if 'two_match' in kind or 'turned' in kind or kind.endswith('_shape')])   # (work order 177: T and + come from the row of the shapes)
         self.assertIsNone(phone_texts.not_yet([kind for kind in first_live.HELD if kind not in own]))
 
     def test_the_text_of_a_bar_that_still_falls(self):
@@ -204,7 +204,7 @@ class Texts(unittest.TestCase):
         def refused(flags, rows):
             board = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'board.txt'
             board.write_text(rows.replace('/', '\n') + '\n', encoding='utf-8')
-            done = subprocess.run(['node', str(seam.ROOT / 'phone' / 'autospin.js'), '--board', str(board), '--dry', *(() if '--l-groups' in flags[0] else ('--workers=2', '--search-ms=2000', '--search-states=20000')), *flags],
+            done = subprocess.run(['node', str(seam.ROOT / 'phone' / 'autospin.js'), '--board', str(board), '--dry', *(() if re.match('--(?:l|shape)-groups', flags[0]) else ('--workers=2', '--search-ms=2000', '--search-states=20000')), *flags],
                                   capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
             with self.assertRaises(turn.Stop) as stop:
                 turn.parse_plan(0, done.stdout)
@@ -218,6 +218,13 @@ class Texts(unittest.TestCase):
             'Must clear is not possible: only 2 Fire, 2 Dark can clear (3 are necessary). Tap Rules.': (['--first-wave-have=w,f,d'], two),   # three colours: another line of the solver
             'This board has runes for 2 L shapes at most.': (['--l-groups=3', '--max-moves=48'], 'w w w w w w/w w f f f f/f f g g g g/l l l l d d/d d h h h h'),
             'The PC cannot make L shapes on a board with these marks. Play this turn by hand.': (['--l-groups=1', '--start=0,0'], one),
+            # work order 177: T and +, and a type that he marked
+            'This board has runes for 2 T shapes at most.': (['--shape-groups=T,3', '--max-moves=48'], 'w w w w w w/w w f f f f/f f g g g g/l l l l d d/d d h h h h'),
+            'This board has Light runes for 1 + shape at most.': (['--shape-groups=+,2,l'], one),
+            'This board has 1 Dark rune, and a T shape needs five.': (['--shape-groups=T,1,d'], one),
+            'This board has 3 Water runes, and an L shape needs five.': (['--l-groups=1,w'], one),
+            'The PC cannot make T shapes on a board with these marks. Play this turn by hand.': (['--shape-groups=T,1', '--start=0,0'], one),
+            'The PC cannot make + shapes on a board with these marks. Play this turn by hand.': (['--shape-groups=+,1', '--start=0,0'], one),
             'Must clear enhanced Water is not possible: the PC sees no such rune. Tap Rules.': (['--first-wave-have-enhanced=w'], one),
             'Must clear enhanced Dark is not possible: the board has 1 Dark rune. Tap Rules.': (['--first-wave-have-enhanced=d'], one.replace('d', 'de')),
             'So many non-Heart combos are not possible: with these rules 6 at most. Tap Rules.': (['--first-attr-combos=7+', '--first-wave-no=f'], one),
@@ -251,6 +258,7 @@ class Texts(unittest.TestCase):
         self.assertEqual(refused(['--keep=w,g,l,d,h', '--max-moves=1'], one)['phone'], core.PHONE['no_plan'])   # work order 170: nor beside kept runes
         # work order 166 (review 158, M1): nor is a search for L shapes that ran out of room. The text says what the PC did, and what to try
         self.assertEqual(refused(['--l-groups=3', '--max-moves=4', '--search-states=20000'], one)['phone'], 'The PC found no path with so many L shapes. Play this turn by hand.')
+        self.assertEqual(refused(['--shape-groups=T,3', '--max-moves=4', '--search-states=20000'], one)['phone'], 'The PC found no path with so many T shapes. Play this turn by hand.')
         self.assertEqual(core.PHONE['no_plan'], 'No path meets the rules of this wave.')   # the copy of the app
 
     def test_the_last_look_of_the_solver_at_turned_runes(self):
@@ -278,6 +286,9 @@ class Texts(unittest.TestCase):
         self.assertIn('2500', {c['value'] for c in core.options.row('--move-time-ms')['choices']})
         self.assertEqual(said('no configuration of 3 separate group(s) fits the colour counts'), 'The PC found no places for 3 L shapes on this board. Play this turn by hand.')
         self.assertEqual(said('no configuration of 1 separate group(s) fits the colour counts'), 'The PC found no places for 1 L shape on this board. Play this turn by hand.')
+        for shape in 'T+':   # work order 177: the same lines, with the name of the shape in front
+            self.assertEqual(said(f'{shape} shape: no configuration of 2 separate group(s) fits the colour counts'), f'The PC found no places for 2 {shape} shapes on this board. Play this turn by hand.')
+            self.assertEqual(said(f'{shape} shape: no exact route within 120 moves and 360000 states (60 configurations tried; NOT a proof)'), f'The PC found no path with so many {shape} shapes. Try Move time 2.5 s, or play by hand.')
         for _, words in phone_texts.PROOFS:   # nothing here says `No path makes`
             self.assertNotIn('No path makes', inspect.getsource(words))
 

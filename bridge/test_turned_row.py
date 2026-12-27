@@ -192,7 +192,7 @@ class AnotherBattle(Row):
 class OtherApps(battle.Moves):
     """An app from before this order: its list, its version and its answers are those of before, and the row is not there for it."""
     def test_the_three_lists_and_the_words(self):
-        self.assertEqual(self.app.get('health')['features'], ['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks'])
+        self.assertEqual(self.app.get('health')['features'], ['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks', 'long_list'])
         lists = [self.app.get(name)['options'] for name in ('options', 'options?twos_stay', LIST)]
         self.assertEqual([CONVERT in {r['id'] for r in one['wave']} for one in lists], [False, False, True])
         self.assertEqual(len({one['version'] for one in lists}), 3)
@@ -222,7 +222,7 @@ class OtherApps(battle.Moves):
             with self.subTest(bad), self.assertRaisesRegex(ValueError, '^400.*turned_runes'):
                 self.app.start(**bad)
         self.app.start(twos_stay=True, turned_runes=False)
-        self.assertEqual(self.session.twos.asks, dict(twos_stay=True, turned_runes=False))
+        self.assertEqual(self.session.twos.asks, dict(twos_stay=True, turned_runes=False, long_list=False))
         self.assertNotIn('turned_runes', (self.session.folder / 'actions.log').read_text(encoding='utf-8'))
 
 
@@ -236,7 +236,7 @@ class Lists(unittest.TestCase):
             keep['choices'] = [*keep['choices'], dict(value='first', label='1st only')]
             self.assertEqual({**less, 'version': None}, {**old, 'version': None})
             self.assertNotEqual(old['version'], new['version'])
-            self.assertEqual([p for p in new['not_together'] if CONVERT in p['ids']], [dict(ids=['--l-groups', CONVERT], rule='both', phone='L shapes go alone: clear the other rules first.')])
+            self.assertEqual([p for p in new['not_together'] if CONVERT in p['ids']], [dict(ids=['--l-groups', CONVERT], rule='both', phone='L shapes go alone: clear the other rules first.')])   # (with `long_list` the row of the three shapes has this pair)
             self.assertEqual({r['kind'] for r in old['wave']}, {'one', 'set'})   # an app of before knows no other kind
             self.assertEqual([sum(len(options.keys(r)) for r in options.wave_rows(stay, turned)) for turned in (False, True)], [12, 14])
 
@@ -248,7 +248,7 @@ class Lists(unittest.TestCase):
                                                                choices=[dict(value='turn', label='1 turn')]))
         self.assertEqual(options.keys(ROW), [(None, ['\u2212', '5', '+', '1 turn'])])
         self.assertTrue(ROW['least'] <= ROW['begin'] <= ROW['most'])
-        self.assertEqual({r['id'] for r in options.TABLE if 'room' in r}, {CONVERT, '--first-wave-no'})
+        self.assertEqual({r['id'] for r in options.TABLE if 'room' in r}, {CONVERT, '--first-wave-no', '--shape-groups'})   # (the last one: work order 177, for `long_list`)
         self.assertEqual({r['room'] for r in options.TABLE if 'room' in r}, set(server.FEATURES) & {r['id'] for r in options.TABLE if r['where'] == 'session'} - {'twos_stay'})   # the word of `health`, of the query and of the session start
 
 

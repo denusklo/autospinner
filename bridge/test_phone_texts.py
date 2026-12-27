@@ -173,6 +173,16 @@ class Texts(unittest.TestCase):
         self.assertLessEqual(len(phone_texts.OTHER_ENEMY), 90)
         self.assertNotIn(phone_texts.OTHER_ENEMY, [text for table in TABLES.values() for text in table.values()])
 
+    def test_the_words_when_auto_wave_holds_for_a_rule_of_the_owner(self):
+        """Review 173P, L5: 2消 and 轉化 come from his own panel, so the words name the rule. Each other kind keeps the text of the code. Each name of the two rules in first_live.HELD is one of them."""
+        for kinds, rule in ((['two_match'], '2\u6d88'), (['two_match_first'], '2\u6d88'), (['turned_runes', 'turned_number'], '\u8f49\u5316'), (['sticky', 'two_match_later', 'turned_start'], '2\u6d88 and \u8f49\u5316')):
+            text = phone_texts.not_yet(kinds)
+            self.assertEqual(text, f'Auto does not play with {rule} yet. Tap Plan, look at the path, then tap Go.')
+            self.assertLessEqual(len(text), 90)
+        own = [kind for kind in first_live.HELD if phone_texts.not_yet([kind])]
+        self.assertEqual(own, [kind for kind in first_live.HELD if 'two_match' in kind or 'turned' in kind])
+        self.assertIsNone(phone_texts.not_yet([kind for kind in first_live.HELD if kind not in own]))
+
     def test_the_text_of_a_bar_that_still_falls(self):
         """Work order 167: a wish with the code `board_moves` and its own words, because the board stands still there. It is in no table (it has no code of its own)."""
         self.assertRegex(phone_texts.BAR_MOVES, r'^An enemy HP bar [a-z ]+\. Looking again\.$')

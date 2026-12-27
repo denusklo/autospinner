@@ -162,7 +162,7 @@ class Presenter(private val clock: Clock) {
         text = all.firstOrNull { letters(front(it)) + letters(it) <= most } ?: all.last()
         val front = front(text)
         val room = most - letters(front)
-        text = unnamed(v, text, room, form.noTouch)
+        text = unnamed(v, text, room)
         text = Runes.first(v, text, room) // the runes of the owner that this plan counts come first of all
         return front + (if (letters(text) <= room) text else cut(text, room - 1) + "\u2026") + tail
     }
@@ -178,17 +178,18 @@ class Presenter(private val clock: Clock) {
 
     /**
      * Work order 173: a path can rest on four kinds that nobody has played ("First live use (two_match_first+turned_runes+turned_number+turned_start): look at the path before Go"). The bar breaks no word, so such a long
-     * one left a hole in its two lines, and the combos were lost behind them. More than [MOST_NAMES] letters of names: the first one, and how many more. When what he must do and the combos are still not whole in
-     * [room], no name: the line of the rules in front has the rules themselves. With [noTouch] nothing is played, and only what he must do counts here.
+     * one left a hole in its two lines, and the combos were lost behind them. More than [MOST_NAMES] letters of names: the first one, and how many more. When what he must do, the combos and the word about a rule for
+     * one turn behind them ([ONE_TURN]; review 173P, L2) are still not whole in [room], no name: the line of the rules in front has the rules themselves. With NO TOUCH it is the same (L3).
      */
-    private fun unnamed(v: View, text: String, room: Int, noTouch: Boolean): String {
+    private fun unnamed(v: View, text: String, room: Int): String {
         val plan = v.plan?.takeIf { v.phase == Phase.READY } ?: return text
         val names = KINDS.find(text)?.groupValues?.get(1) ?: return text
         val kinds = names.split('+')
         val some = if (names.length <= MOST_NAMES || kinds.size == 1) text else text.replaceFirst("($names)", "(${kinds[0]} + ${kinds.size - 1} more)")
         val caution = KINDS.find(some)!!.range
         val combos = some.indexOf(plan.brief)
-        val end = if (noTouch || combos < 0) caution.last + 1 else combos + plan.brief.length
+        val turn = if (combos < 0) -1 else some.indexOf(ONE_TURN, combos) // "轉化 (1 turn) is over", "Was the last move played? 2消 (1 turn) still counts"
+        val end = if (combos < 0) caution.last + 1 else if (turn < 0) combos + plan.brief.length else some.indexOfAny(charArrayOf('.', ':'), turn).let { if (it < 0) some.length else it }
         val needs = letters(some.take(end)) + (if (some.length > end) 1 else 0) + if (plan.runes.isEmpty()) 0 else RUNES // what stands behind it is cut with a mark, and the line about his runes comes in front
         if (needs <= room) return some
         val short = "First live use: look before Go"
@@ -354,6 +355,9 @@ class Presenter(private val clock: Clock) {
 
         /** With [NO_GO] in front a long line has no room for all words of a caution ("look at the path before Go"): then these go ("look before Go"). The combos behind it stay whole, and more of a warning. */
         private const val AT_THE_PATH = " at the path"
+
+        /** In the word about a rule for one turn, which `Turns.ready` puts directly behind the combos. */
+        private const val ONE_TURN = "(1 turn)"
 
         /** So long takes the key Go no tap after a path came that is the answer to Use of the pane "Board" or to Yes ([View.used]), and the key Auto after the question "Another enemy?" came. */
         const val AFTER_USE_MS = 1_500L

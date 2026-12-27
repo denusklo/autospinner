@@ -104,6 +104,25 @@ class TurnedRunesTest {
     }
 
     @Test
+    fun `the battle is over - the panel for the next battle still has the number of the rule that ended, without a mark`() {
+        // review 173P, L4: the recorded conversation up to the judgement of the move, and that one says here that the battle is over
+        val rows = recorded("turned_battle")
+        val last = rows.indexOfLast { it.call == "result" }
+        val over = rows.take(last) + rows[last].replace("\"battle_over\": false", "\"battle_over\": true") + rows.last()
+        Rig(get = ByHand.TURNED, act = Rig.follow(over, errors)).use { rig ->
+            rig.run(start, rules, step(+1), mark(total.first, total.second), use, plan, go, { v ->
+                assertEquals(listOf(Phase.OVER, null), listOf(v.phase, v.rules))
+                rules(v)
+            }, { v ->
+                assertTrue("the panel is for the next battle", v.ahead)
+                panel(v, 6, emptyMap())
+                Tap.End
+            })
+            assertEquals(listOf(emptyList<String>(), over.map { it.call }), listOf(errors, rig.service.calls))
+        }
+    }
+
+    @Test
     fun `one turn above the number of the battle - a plan, Re-plan and a refused Go keep it, the played move uses it up, and the panel marks the older number again`() {
         val turn = "$sign 5 (1 turn)"
         val rig = play("turned_turn", user = arrayOf(start, rules, step(+1), step(+1), step(+1), use, { v ->

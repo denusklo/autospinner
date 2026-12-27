@@ -159,6 +159,8 @@ class Turn(Row):
         self.step('same', mode='auto-wave', icon_read='unknown')
         held = self.app.plan(shot())
         self.assertEqual((held['auto']['may_continue'], held['auto']['code'], held['rules_now']['line']), (False, 'first_live_kind', TURN), held)
+        said = 'Auto does not play with \u8f49\u5316 yet. Tap Plan, look at the path, then tap Go.'   # review 173P, L5: the rule that he set, and not `a rare kind of board`
+        self.assertEqual((held['auto']['phone'], self.app.confirm(held['plan'], shot)['refused']['phone']), (said, said))
         self.judged(self.moved(flags={CONVERT: 'start:5,turn'}))
         self.step('same', mode='auto-wave', icon_read='unknown')
         plan = self.app.plan(shot(60, other()))

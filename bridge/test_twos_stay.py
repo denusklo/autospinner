@@ -248,7 +248,8 @@ class Turn(Stay):
         self.app.start(mode='auto-wave', flags={TWO: 'h,turn'})
         self.step('same', mode='auto-wave', icon_read='unknown')
         held = self.app.plan(shot())
-        self.assertEqual((held['first_live_kind'], held['auto']['may_continue'], held['auto']['code']), ('two_match', False, 'first_live_kind'), held)
+        self.assertEqual((held['first_live_kind'], held['auto']['may_continue'], held['auto']['code'], held['auto']['phone']),
+                         ('two_match', False, 'first_live_kind', 'Auto does not play with 2\u6d88 yet. Tap Plan, look at the path, then tap Go.'), held)
         self.assertEqual(self.app.confirm(held['plan'], shot)['refused']['code'], 'auto_stopped')
         self.counts(self.step('same'), {TWO: 'h,turn'}, TURN, ends=TURN)
         self.judged(self.moved(flags={TWO: 'h,turn'}))

@@ -155,6 +155,17 @@ OTHER_ENEMY = 'Another enemy? New battle or wave: tap Next wave. The same enemy:
 NO_BAR = 'No enemy HP bar can be read. The same enemy: tap Go. A new one: tap Next wave.'
 SAME_GO = 'Is it still the same enemy? The same one: tap Go. A new one: tap Next wave.'
 SAME_PLAN = 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Plan.'
+# Review 173P, L5: the words of the stop `first_live_kind` when the kind comes from a rule that the owner set himself (core.Bridge._planned). The text of the code speaks of a board, and of a path that is not on the screen then.
+NOT_YET = 'Auto does not play with {} yet. Tap Plan, look at the path, then tap Go.'
+OWN_KINDS = (('two_match', '2\u6d88'), ('turned_', '\u8f49\u5316'))   # how the names in first_live.HELD begin, and the rule
+
+
+def not_yet(kinds):
+    """The words for the phone when auto-wave holds for KINDS (first_live.kinds), or None: none of them comes from a rule of the owner."""
+    own = [rule for begin, rule in OWN_KINDS if any(kind.startswith(begin) for kind in kinds)]
+    return NOT_YET.format(' and '.join(own)) if own else None
+
+
 # Work order 171: a line of `warnings` of each plan after the move that used 2消 for one turn up (`over`; `back`: the one of the battle counts again), or after a move that nobody saw played (`kept`):
 # twos.Twos.says. OTHER_BATTLE: the words of `rules_check` when 2消 was set for another battle.
 TURN = dict(kept='Was the last move played? 2\u6d88 (1 turn) still counts.', over='2\u6d88 (1 turn) is over.',

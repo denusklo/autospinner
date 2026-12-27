@@ -140,7 +140,8 @@ TABLE = (
               '(the skill of a card); a \u8f49\u5316 of the battle that you had before comes back then.',
          why='It is off until you mark it. A tap on the number marks it or takes the mark away. The keys `\u2212` and `+` change the number (1 to 30) and mark it. A number without a mark counts nothing. Mark it only when a card '
              'or the team does it: without it the runes do not turn, and the move is another one. No live wave has proven it yet: Auto holds, and you look at the path and tap Go. It goes with every other rule but the L '
-             'shapes. It goes away when the battle ends, and at Start. The PC does not always see a move that you play by hand: then take the mark away yourself. An app from before 2026-12-28 does not have this row'),
+             'shapes. It goes away when the battle ends, and at Start. The PC does not always see a move that you play by hand: then set this row as it was before the card, the '
+             'number of your team or no mark. An app from before 2026-12-28 does not have this row'),
     dict(id='--shield-rule', cls=A, where='wave', title='Shielded runes', group='enemy', kind='one', word='shield:',
          choices=[dict(value='clear_all', label='all in 1st', short='shield: all in 1st'),   # (issue #138, L5: `clear all` did not say in which batch)
                   *(dict(value='keep_one' if n == 1 else f'keep:{n}', label=f'keep {n}+', short=f'shield: keep {n}+') for n in range(1, 7)),

@@ -1443,6 +1443,8 @@ class Bridge:
             self._log(s, f'{name} | first_live_kind: {first_live.label(held)} | ' + ('auto-wave holds this turn' if s.mode == 'auto-wave' else 'preview: the user decides'))
             if s.mode == 'auto-wave':
                 s.stop = s.stop or Why('first_live_kind', first_live.reason(held))
+                if s.stop.code == 'first_live_kind':
+                    s.stop.phone = s.stop.words = phone_texts.not_yet(held)   # (None: the text of the code)
         return dict(
             plan=s.plan['id'], wave=s.wave, board=list(s.plan['rows']), rules=self._sources(s, search, merged, own),
             path=[f'{x},{y}' for x, y in call['path']],

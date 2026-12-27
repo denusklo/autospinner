@@ -1888,7 +1888,7 @@ class Bridge:
         the HP bars of the enemies before the move and now (SEEN). A bar that fell, or an enemy that died, says that his shield took them. END: what became of the wave. Only for a kind that still needs its proof
         (`first_live.AFTER`). It waits until the answer has left, and it changes no answer."""
         plan = m['plan']
-        needed = [word for word, kinds in first_live.AFTER.items() if set(kinds) & set(plan['first_live'])]
+        needed = [word for word, kinds in first_live.AFTER.items() if set(kinds) & set(plan.get('first_live', ()))]   # (a move that a replay puts in has no plan of the solver: auto_stops.by_hand, replay_client.py)
         if not needed:
             return
         text, before, after = self._log_text(s, m['name']), rules.hp_text(m['bars']) or '?', rules.hp_text(seen) or '?'

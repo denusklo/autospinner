@@ -19,6 +19,7 @@ import defender
 import drag
 import enemy
 import helptext
+import lock_board
 import marked_board
 import marks
 import mechanics
@@ -1544,6 +1545,27 @@ def locked_flags(flags, marked):
     return [f for f in flags if not f.startswith('--combo-policy=')] + ['--combo-policy=off']
 
 
+NOTHING_FREE = 'plan_handoff:locked_runes_cleared: '   # the phone says: No path keeps every locked rune
+
+
+def free_of_locks(frame, marked, flags):
+    """Work order 175: a Stop when no path can clear anything without a locked rune, before the search. `--avoid-clear` keeps every rune of a colour that has a locked rune (as before this order), so on a board
+    where all 30 runes are locked (each stage of 弱化符石 begins so) nothing is left. The solver gave a path that clears nothing there, or it took the glow for the outline of a shape. FRAME: the planning
+    capture; MARKED: its mark_info result; FLAGS: the options of the move (--2-match). A rune whose colour the reader does not know counts for every colour: then the solver decides."""
+    if not marked or not marked.get('locked'):
+        return
+    import plan_replay
+    import rune_light
+    two = plan_replay.letters(','.join(f.partition('=')[2] for f in flags if f.startswith('--2-match=')))
+    looks = rune_light.board_looks(frame).values()
+    unknown = sum(look.kind not in ('plain', 'lock') for look in looks)
+    locked = {look.colour for look in looks if look.kind == 'lock'}
+    free = [colour for colour in NAMES.values() if colour not in locked and unknown + sum(look.colour == colour for look in looks) >= plan_replay.need(LETTER[colour], two)]
+    if not free:
+        raise Stop(NOTHING_FREE + 'each rune type that has runes enough for a group on this board has a locked rune, so a path that clears no locked rune clears nothing. Owner decision of 2026-12-22: a plan never '
+                   'clears a locked rune. HAND')
+
+
 def shield_under_marks(shielded, named):
     """Work order 127 (issue #79): a glass-shield rune that ALSO carries a mark whose colour another reader named (the GO tag, the END mark, a bracket, a shock): NAMED is {(x, y): colour name}.
     The plan must keep the shield of such a cell (`--mark-cells=x,y:d@`, so that the log has its SHIELD_CELLS entry and the rule of the wave counts it); before, the plain colour of the mark
@@ -1557,29 +1579,34 @@ def shield_under_marks(shielded, named):
 
 
 def sticky_marks(frame, declared, review=None, skip=(), must=False):
-    """Work order 127 (issue #3): the sticky cells of FRAME as solver input. Returns ({(x, y): colour name}, [log lines]); ({}, []) when no cell has the glow haze.
+    """Work order 127 (issue #3): the sticky cells of FRAME as solver input. Returns ({(x, y): colour name}, [log lines]); ({}, []) when no cell looks sticky.
     MUST (round 2, review 127): the operator typed --sticky for THIS capture (spin.sh: every move; turn.py: the first capture of the run). Then a capture without any hazy cell stops
     (`sticky_declared_not_seen`): a sticky rune that one capture shows without its haze would be planned as a plain rune. The NUMBER of cells is not compared with the enemy text (the operator does).
 
-    The picture gives the POSITIONS (marks.sticky_look: the glow haze of state_kinds). It cannot give the KIND: a shocked rune in its white phase has the same haze. So the cells are played only when
+    The picture gives the POSITIONS (marks.sticky_look: the glow haze of state_kinds, or the splash of rune_light.py). It cannot give the KIND: a shocked rune in its white phase has the same haze. So the cells are played only when
       * DECLARED (the operator's --sticky: the enemy text of the wave says sticky), or every hazy cell is close to a sticky example that the user answered (state_kinds, the rule of work order 62);
       * the user answered the state sticky (the handling is read as "do not touch", owner decision of 2026-12-22);
       * no hazy cell looks shocked on this capture (the white test or lightning), at most marks.STICKY_MAX cells;
-      * the colour of each is read from the ring of the gem (marks.sticky_colour: Water, Light, Dark; Heart with a confident symbol; Fire and Wood have no recorded sample).
+      * the colour of each is read (marks.sticky_colour: Water and Light from the rune below the splash; else from the ring of the gem: Water, Light, Dark; Heart with a confident symbol; Fire and Wood have
+        no recorded sample).
     Everything else stops BY NAME before the solver: sticky_look_unnamed, sticky_answer_missing, sticky_looks_shocked, sticky_too_many, sticky_colour_unreadable.
     The caller passes the cells as their colour with --stop-cell and --no-end-cell: the route never enters one (a touch stops the move), the rune may still dissolve in a group.
-    Only cells that the tools refused before are judged: a hazy cell counts when the cell reader flags it as a glow (`X^`) and it is no confirmed enhanced rune (enhanced_marks) and not in SKIP
-    (the shocked cells of the move). So a board that was planned before this work order is planned exactly as before."""
+    Work order 175 (issue #169): a sticky rune that also looks enhanced is never dropped. A cell with the splash (marks.splashed) counts always. With DECLARED so does each cell with the haze, whatever the cell
+    reader says and also when it is a confirmed enhanced rune (enhanced_marks): the route then keeps out of one rune too many, or a check behind this one stops (sticky_under_mark). Without DECLARED a cell
+    with the haze alone counts as before: when the cell reader flags it as a glow (`X^`) and it is no confirmed enhanced rune. So a board without a splash is planned exactly as before.
+    No cell of SKIP (the shocked cells of the move) and no locked rune (marks.find_locked) is judged here."""
     look = marks.sticky_look(frame)
-    if look:
+    known = set(skip) | set(marks.find_locked(frame)) if look else set()
+    haze = set(look) - known - set(marks.splashed(frame)) if look and not declared else set()   # the cells that only the haze names, and nobody declared
+    if haze:
         sys.path.insert(0, str(PHONE / 'tools'))
         import special_cells
         try:
             glow = {(x, y) for x, y, label in special_cells.inspect(frame) or [] if '^' in label}
         except special_cells.Refused:
             glow = set()   # the reader stopped on the frame (an outline, a dark board): the old stop of the caller follows
-        known = set(skip) | (set(enhanced_marks(frame)[0]) if glow & set(look) else set())
-        look = {c: v for c, v in look.items() if c in glow and c not in known}
+        known |= {c for c in haze if c not in glow} | (set(enhanced_marks(frame)[0]) & haze if glow & haze else set())
+    look = {c: v for c, v in look.items() if c not in known}
     if not look:
         if declared and must:
             raise Stop('sticky_declared_not_seen: sticky positions were declared for this board (--sticky) and no cell of this capture has the glow haze. A sticky rune that a capture shows without its haze '
@@ -1604,7 +1631,8 @@ def sticky_marks(frame, declared, review=None, skip=(), must=False):
             raise Stop('sticky_look_unnamed:' + ' '.join(f'{x},{y}' for x, y in unsure) + ': a glow haze of a kind that the picture cannot name (not close to a sticky example that the user answered). '
                        'It can be a sticky rune, a shocked rune in its white phase, or another glow (a dragon glow, a skill effect): read the enemy text. '
                        'ONLY when the text says sticky positions (黏附): run again with --sticky. When it says 電擊: --dissolve-later C,R --first-wave-no X or --shocked-series. '
-                       'Every other glow is the stop for an unknown special cell, as before work order 127: HAND')
+                       'Every other glow is the stop for an unknown special cell, as before work order 127: HAND'
+                       + (f'. (Also glowing, and close to such an example: {" ".join(f"{x},{y}" for x, y in cells if (x, y) not in unsure)})' if len(unsure) < len(cells) else ''))   # work order 175: the app marks every cell of this text
     try:
         pre._stop_answer('sticky', cells)
     except special_cells.Refused as error:
@@ -1626,6 +1654,14 @@ def sticky_marks(frame, declared, review=None, skip=(), must=False):
         raise Stop('sticky_colour_unreadable:' + '; '.join(unread) + '. The colour under a sticky glow is not guessed: HAND')
     lines.append('STICKY_SOURCE: ' + ('the operator declared the kind (--sticky, from the enemy text)' if declared else 'every cell is close to a sticky example that the user answered') + '; the cells and colours are read from this capture')
     return out, lines
+
+
+def sticky_without_locks(sticky, marked):
+    """Work order 175: a Stop when the board with the sticky cells STICKY has locked runes too (MARKED: the mark_info result, or None): no board with both was recorded."""
+    locked = (marked or {}).get('locked')
+    if sticky and locked:
+        text = lambda cells: ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))   # noqa: E731
+        raise Stop(f'sticky_under_mark: sticky cells ({text(sticky)}) and locked runes ({text(locked)}) on one board: no such board was recorded. HAND')
 
 
 def sticky_flags(flags, cells):
@@ -1694,10 +1730,13 @@ def merge_mark_cells(flags, marks):
 
 
 def enhanced_letters(framed, cells):
-    """{(x, y): note} of the cells that are enhanced runes with a confident base colour (work order 48); {} if unusable."""
+    """{(x, y): note} of the cells that are enhanced runes with a confident base colour (work order 48); {} if unusable. Work order 175: never a plain rune with a light over it (rune_light.lit: a sticky or a
+    locked rune)."""
     sys.path.insert(0, str(PHONE / 'tools'))
     import enhanced
+    import rune_light
     import special_cells
+    cells = [cell for cell in cells if tuple(cell) not in rune_light.lit(framed)]
     def taught():   # work order 62: the answered enhanced crops (any colour) teach the kind; read only when a colour needs them
         import board_answers
         import known_states
@@ -2063,6 +2102,8 @@ def check_marked_plan(marked, path, labels, text, record):
         record['locked_cleared_predicted'] = int(result[1])
         if int(result[1]) > special_cells.LOCKED_CLEAR_LIMIT:   # work order 127 (owner decision 2026-12-22, issue #16): limit 0; a board that cannot be played without it is a hand-off
             raise Stop(f'plan_handoff:locked_runes_cleared:{result[1]}: ' + special_cells.locked_refusal(int(result[1])))
+        if not special_cells.first_batch(text):   # work order 175: with the largest penalty the best plan of a board on which nearly every colour is locked is a path that clears nothing: a lost turn
+            raise Stop(NOTHING_FREE + 'the best path that keeps every locked rune clears nothing. Owner decision of 2026-12-22: a plan never clears a locked rune. HAND')
     if marked['exempt'] or marked.get('plain'):
         record['marks'] = dict(cells={f'{x},{y}': n for (x, y), n in sorted({**marked['exempt'], **marked.get('plain', {})}.items())}, flags=marked['flags'],
                                blocked=marked['blocked'], locked=[f'{x},{y}' for x, y in marked['locked']])
@@ -2948,6 +2989,7 @@ def _run_turns(a, adb, output, profile, session):
                     record['flags'] = wave_flags
                 marked = mark_info(frame, wave_flags, more=more)
                 wave_flags = locked_flags(wave_flags, marked)   # work order 127: locked runes: the plain solver (the combo policy does not count the penalty of --avoid-clear)
+                free_of_locks(frame, marked, wave_flags)   # work order 175
                 if ARENA and read_waves.get(a.wave) is not None and read_waves[a.wave].kind == 'start_end' and not marked['route']:
                     # Work order 80: the icon says start/end and the board shows no GO and END (a dialog, an effect, the wrong frame): never played plain.
                     raise Stop('plan_handoff:defender_skill:start_end_marks_not_seen')
@@ -2974,6 +3016,7 @@ def _run_turns(a, adb, output, profile, session):
                     shielded, shield_lines = shield_marks(frame)   # work order 74
                     shield_under_marks(shielded, marked['exempt'])   # work order 127 (issue #79): a glass rune under GO or END keeps its shield mark; the two readers must name one colour
                     animated.under_mark({**enhanced, **frozen, **shielded, **marked['exempt'], **marked.get('plain', {})})
+                    sticky_without_locks(animated.sticky, marked)   # work order 175
                     if shield_lines:
                         record['shield_cells'] = shield_lines
                         with (output/'actions.log').open('a', encoding='utf-8') as f:
@@ -3065,6 +3108,7 @@ def _run_turns(a, adb, output, profile, session):
                     # Use the same reviewed phases before touch. No OCR or disk reads inside this gate.
                     same_scene(frame, live)
                     go_end = marked_board.go_end_only(marked, animated.cells)
+                    locked = None if special_cells.OUTLINE_IGNORED is not None else lock_board.only(marked, animated.cells, frozen, shielded)
                     if animated.cells:
                         # work order 127: the shocked and sticky cells flicker: they are left out of the comparison (the tolerant compare of the gate, as spin.sh); the picture test proves each of them again on THIS capture
                         if drag.changed_cells(board, drag.board(live), animated.cells):
@@ -3075,6 +3119,11 @@ def _run_turns(a, adb, output, profile, session):
                         problem = marked_board.check(board, live, go_end, marked['exempt'], labels)
                         if problem:
                             raise Stop(f'board_did_not_settle:go_end:{problem}')
+                    elif locked:
+                        # work order 175 (issue #168): a board with locked runes: their glow moves. Every rune read again, and no pixel changed that the glow does not reach (as spin.sh).
+                        problem = lock_board.check(frame, live, locked, labels)
+                        if problem:
+                            raise Stop(f'board_did_not_settle:locked:{problem}')
                     elif not np.array_equal(board, drag.board(live)):
                         raise Stop('board_did_not_settle')
 

@@ -21,12 +21,8 @@ Work order 44 (review_queue states `no_solvable` and `locked`):
         board 0.57 at most; a screen that a dialog dims has dim runes everywhere and is not accepted: at least
         NOENTRY_CONTEXT other cells must be bright). Only a Water rune with the sign has been seen; any other
         colour has no template, so it is not recognised (the reader then still refuses).
-  LOCKED   lock glow on every rune of one colour ("each locked rune cleared = team attack -20%"). The glow lifts
-        the Wood rune to disc mean V >= LOCK_V (v2-now: 217-249; plain Wood at most 208 outside lock frames) with
-        no white symbol (an enhanced rune has white symbol pixels). It is accepted only if ALL Wood runes of the
-        board glow and there are at least LOCK_MIN_RUNES of them (the lock covers every rune of the colour). The glow
-        pulses: a board at the dim end of the pulse is not recognised and then refuses (safe side). Only Wood
-        was seen; no other colour is recognised.
+  LOCKED   lock glow ("each locked rune cleared = team attack -20%"). Work order 175: read on each rune by itself, for all six
+        colours, by the light that lies over the plain rune (rune_light.py); at least LOCK_MIN_RUNES on the board.
 
 Work order 77 (user, 2026-12-12, shown the picture p01.png of emulator tour 2; the skill 符石轉光 says "at the end of the turn every rune of
 the same kind as the runes at the specified positions becomes Light"):
@@ -54,9 +50,6 @@ NOENTRY_V = (95, 135)
 NOENTRY_CONTEXT = 8
 NOENTRY_WEAK = 0.75     # work order 127: the sign in its brighter phase (0.80 and 0.81 on the two recorded cells), accepted only with the context of find_noentry
 NOENTRY_WEAK_CONTEXT = 3
-LOCK_V = 210
-LOCK_VHI = 0.5
-LOCK_WHITE_MAX = 0.02
 LOCK_MIN_RUNES = 3
 POSITION_SHARE = 0.6
 POSITION_CORNERS = 3
@@ -419,32 +412,61 @@ def sign_over(frame, x, y):
 # STICKY_RING_MIN of the saturated ring pixels are in that hue band (recorded: 0.92 to 1.00) and no confident symbol says another colour; Heart when the Heart band has STICKY_HEART_MIN, Heart and
 # Fire band together STICKY_RING_MIN (a Heart rim reaches into the Fire band: recorded 0.87 to 1.00) AND the symbol reads Heart with confidence (a Fire rim under light can show Heart pink, so the ring
 # alone never names Heart). Fire and Wood have NO recorded sticky sample: no answer (the callers stop by name).
+# Work order 175 (issue #169): the haze is seen in some phases of the splash only (a sticky Light rune: 1 of 63 pictures), and in others the same rune looks like an enhanced one. The splash itself is seen in
+# every phase: the plain rune lies whole below a light with hard edges (rune_light.py; 247 of 247 recorded pictures, also the one on which a new splash begins). So a sticky cell is one with the haze OR with
+# the splash. The colour of a rune under the splash is the one of the saved rune that lies below it: Water and Light, the colours of the pictures of 2026-12-27 (242, three boards of the skill 黏腐之地).
+# For every other colour nothing changed: the ring, and only with the haze.
 STICKY_MAX = 6            # the most sticky cells a board may show (2 per wave were seen; 6 is the limit of unknown animation of drag.py --animated)
 STICKY_RING_MIN = 0.85
 STICKY_HEART_MIN = 0.25
 STICKY_SAMPLED = ('Water', 'Light', 'Dark', 'Heart')
+STICKY_WHOLE = ('Water', 'Light')   # the colours that `sticky_colour` reads from the rune below the splash
 
 
-def sticky_look(frame):
-    """{(x, y): (S, V, gradient)} of the cells with the glow haze of a sticky rune (state_kinds.hazy), outside beam rows and glass shields. Positions only: a shocked rune in its white phase
-    looks the same on one capture."""
+def splashed(frame):
+    """{(x, y): rune_light.Look} of the cells that show the splash of a sticky rune (rune_light.py). Left out: beam rows; the GO cell (its white tag and green sparks are a light with hard edges too); and a
+    board under an overlay that lays its own light on every rune (find_overlays: the white lines of the green grid)."""
+    import rune_light   # it imports this module
+    found = {cell: look for cell, look in rune_light.board_looks(frame).items() if look.kind == 'splash'}
+    if found and find_overlays(frame):
+        return {}
+    if found:
+        rows, go = _state_kinds().shot_rows(board(frame)), find_go(frame)
+        found = {cell: look for cell, look in found.items() if cell[1] not in rows and cell != go}
+    return found
+
+
+def _state_kinds():
     import sys
     sys.path.insert(0, str(HERE.parents[3] / 'phone' / 'tools'))
     import state_kinds
+    return state_kinds
+
+
+def sticky_look(frame):
+    """{(x, y): (S, V, gradient)} of the cells with the look of a sticky rune, outside beam rows and glass shields: the glow haze (state_kinds.hazy) or the splash (`splashed`, work order 175). Positions only:
+    a shocked rune in its white phase has the haze too."""
+    state_kinds = _state_kinds()
     b = board(frame)
-    rows = state_kinds.shot_rows(b)
+    rows, splash = state_kinds.shot_rows(b), splashed(frame)
     out = {}
     for y in range(5):
         for x in range(6):
             cell = cell_of(b, x, y)
-            if y not in rows and state_kinds.hazy(cell) and state_kinds.blessed_score(cell) < state_kinds.BLESSED_MIN:
+            if (x, y) in splash or (y not in rows and state_kinds.hazy(cell) and state_kinds.blessed_score(cell) < state_kinds.BLESSED_MIN):
                 out[(x, y)] = tuple(round(v) for v in state_kinds.haze(cell))
     return out
 
 
 def sticky_colour(frame, x, y):
-    """(colour name or None, text): the colour of the rune under a sticky glow, from the ring of the gem (see STICKY_RING_MIN). None = no answer, never a guess."""
+    """(colour name or None, text): the colour of the rune under a sticky glow. Under a splash (work order 175) the saved rune that lies whole below it, for the colours of STICKY_WHOLE; else, and only with the
+    haze, the ring of the gem (see STICKY_RING_MIN). None = no answer, never a guess."""
     import symbol_runes
+    look = splashed(frame).get((x, y))
+    if look is not None and look.colour in STICKY_WHOLE:
+        return look.colour, f'the saved {look.colour} rune lies whole below the splash ({look.under} pixels are darker, {look.second} for the nearest other colour)'
+    if look is not None and not _state_kinds().hazy(cell_of(board(frame), x, y)):
+        return None, f'a splash on a {look.colour} rune without the haze: no sticky {look.colour} rune was recorded in this phase'
     shares = ring_shares(frame, x, y)
     if shares is None:
         return None, 'the ring of the rune has too few saturated pixels'
@@ -893,18 +915,16 @@ def buoy_cell(frame):
 
 
 def find_locked(frame):
-    """{(x, y): 'Wood'} when every Wood rune of the board glows (at least LOCK_MIN_RUNES of them), else {}."""
-    wood, glowing = [], []
-    for y in range(5):
-        for x in range(6):
-            hue, s, v, vhi, white = disc_stats(frame, x, y)
-            if 37 <= hue <= 88:
-                wood.append((x, y))
-                if v >= LOCK_V and vhi >= LOCK_VHI and white <= LOCK_WHITE_MAX:
-                    glowing.append((x, y))
-    if len(wood) >= LOCK_MIN_RUNES and len(glowing) == len(wood):
-        return {cell: 'Wood' for cell in glowing}
-    return {}
+    """{(x, y): colour name} of the runes under the lock glow, {} when fewer than LOCK_MIN_RUNES show it. Work order 175: each cell by itself and for all six colours (rune_light.py: the plain rune lies whole
+    below a smooth light); before, only a board on which every Wood rune glows was known. A cell that the reader cannot decide is not in the answer: it stays a rune that no rule knows, and the tools stop.
+    A shocked rune has a smooth light too (find_shocked, halo_cells: no locked one passes them), and so has a board under an overlay (find_overlays): no such cell is called locked."""
+    import rune_light   # it imports this module
+    locked = {cell: look.colour for cell, look in rune_light.board_looks(frame).items() if look.kind == 'lock'}
+    if len(locked) < LOCK_MIN_RUNES or find_overlays(frame):
+        return {}
+    shocked = find_shocked(frame) | halo_cells(frame)
+    locked = {cell: name for cell, name in locked.items() if cell not in shocked}
+    return locked if len(locked) >= LOCK_MIN_RUNES else {}
 
 
 class Marks:

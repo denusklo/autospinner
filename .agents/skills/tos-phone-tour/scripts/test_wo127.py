@@ -333,9 +333,14 @@ class StickyPlanning(unittest.TestCase):
         self.assertEqual(self.marks_of('shocked-a15b1w3-gate', False, [(4, 4)], skip=[(4, 4)]), ({}, []))   # named as shocked by the caller: not judged here
 
     def test_a_cell_that_the_tools_accepted_before_is_not_judged(self):
+        """Without the declaration. Work order 175 (issue #169): a declared cell with the haze is never dropped, also when it is a confirmed enhanced rune or the reader flags nothing."""
         self.assertEqual(self.marks_of('sticky-b4w5', False, []), ({}, []))   # the reader flags no glow: the old path decides
-        with patch.object(special_cells, 'inspect', glow([(0, 2), (3, 3)])), patch.object(turn, 'enhanced_marks', lambda f: ({(0, 2): 'w', (3, 3): 'l'}, [])):
-            self.assertEqual(turn.sticky_marks(frame('sticky-b4w5'), True), ({}, ['STICKY declared (--sticky) but no cell of this capture has the glow haze: planned as an ordinary board']))   # confirmed enhanced runes: as before
+        cells = {(0, 2): 'Water', (3, 3): 'Light'}
+        with patch.object(special_cells, 'inspect', glow([(0, 2), (3, 3)])), patch.object(turn, 'enhanced_marks', lambda f: ({(0, 2): 'w', (3, 3): 'l'}, [])), \
+                patch.object(special_cells.PreTouch, '_rules', lambda self: Rules({('water', 'sticky'): DO_NOT_TOUCH})):
+            self.assertEqual(turn.sticky_marks(frame('sticky-b4w5'), False), ({}, []))   # confirmed enhanced runes: as before
+            self.assertEqual(turn.sticky_marks(frame('sticky-b4w5'), True, must=True)[0], cells)
+        self.assertEqual(self.marks_of('sticky-b4w5', True, [])[0], cells)
         self.assertEqual(self.marks_of('glass-cd399', True, [])[0], {})
 
     def test_the_other_stops_have_names(self):
@@ -829,9 +834,6 @@ class Round2(unittest.TestCase):
         planning = StickyPlanning()
         with self.assertRaisesRegex(Stop, 'sticky_declared_not_seen: .*no cell of this capture has the glow haze'):
             planning.marks_of('glass-cd399', True, [], must=True)
-        with patch.object(special_cells, 'inspect', glow([(0, 2), (3, 3)])), patch.object(turn, 'enhanced_marks', lambda f: ({(0, 2): 'w', (3, 3): 'l'}, [])):
-            with self.assertRaisesRegex(Stop, 'sticky_declared_not_seen'):   # the only hazy cells are confirmed enhanced runes: no sticky cell is seen
-                turn.sticky_marks(frame('sticky-b4w5'), True, must=True)
         self.assertEqual(planning.marks_of('glass-cd399', False, [], must=True), ({}, []))   # not declared: nothing changes
         self.assertEqual(planning.marks_of('sticky-b4w5', True, [(0, 2), (3, 3)], must=True)[0], {(0, 2): 'Water', (3, 3): 'Light'})
         self.assertEqual(planning.marks_of('glass-cd399', True, [])[1], ['STICKY declared (--sticky) but no cell of this capture has the glow haze: planned as an ordinary board'])

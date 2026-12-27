@@ -6,6 +6,17 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 
 ## Position and view
 
+### 弱化圍城 / 弱化符石 (locked runes)
+- Free stage 召喚師自設關卡 (符石狀態 3/2): 「弱化圍城 10% ‧ 水弱化符石 10%」 (one variant for each type). Each locked rune that clears takes a part of the team attack away. 千變靈狐・稻荷 (arena) locks the Wood runes before each move: 20% for each one.
+- **Phone-proven** (free stage, 2026-12-27): at entry all 30 runes are locked. A rune that is locked at entry stays locked until it dissolves. From the end of turn 1 on the enemy locks the runes of its own type. 10 locked runes that cleared at 10% each gave an attack of 0. A locked rune can be moved.
+- Look: a soft glow with sparkles that drift. Tools (work order 175): the glow is read for all six types; a plan never clears a locked rune and stops when no other type has runes enough ([rune-states.md](rune-states.md)). Replay-proven; the send with `spin.sh` is NOT proven on the phone.
+
+### 黏腐之地 / 黏附 (sticky runes)
+- Free stage (地型 3/3, one variant for each type): a touch at these places ends the move. Arena 夸父: 「敵人會隨機黏附 2 個位置，該位置的符石一經觸碰，即時停止…」.
+- **Phone-proven** (free stage, 2026-12-27): the skill works from the end of turn 1 on; the first board has no mark, and a route through these runes lands whole. Then all runes of the type are sticky (1 Light, 3 Water).
+- Look: a splash of green slime with a hot middle, again every 10 to 15 s. Tools: `--sticky` (work orders 127 and 175): the route keeps out of each sticky rune, in each phase of the splash. Replay-proven; NOT proven on the phone.
+- 黏腐之軌 is another skill: each rune that the finger touches is sticky at once, inside the same move, and a second touch ends the move (phone-proven, 2026-12-27: a plan of 26 steps was cut at step 10). The board shows no mark; the tools do not know it (issue #170).
+
 ### 迷霧 / 霧化 (fog)
 - Text, relic 撒達 bar 1: 「霧化第 3 橫行的符石位置。」 Nothing about moving, touching, dissolving or end. (SAT)
 - Text, creator list: 【迷霧】 隨機霧化 2 / 4 / 6 / 8 / 10 個位置; 【迷霧符石轉水】 to 【…轉心】: 回合結束時，將霧化位置的符石轉化為 水/火/木/光/暗/心符石. No row fog in the list. (FOG)

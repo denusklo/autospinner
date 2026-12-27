@@ -93,6 +93,10 @@ Work order 127 (owner decisions of 2026-12-22, issues #16, #6, #3, #79):
   sticky, and the route never enters one (no start, no pass, no end).
   淨化印記 under --allow-kind purify_mark: the rune under the mark must be a CLEAN rune (marks.sign_over): a no-entry sign over it refuses by rule (gods-night/b c44-after.png).
 
+Work order 175 (issues #168, #169; the reader is rune_light.py): a plain rune with a light over it is never an enhanced one (_enhanced_notes). Locked runes: a plan on a board with locked runes carries
+AVOID_CLEAR_RESULT also when the node reader flags none of them (it calls a locked Fire rune plain), and its colour at each is the one of the saved rune that lies below the glow (_rune_states). Sticky
+runes: no route enters a cell with the splash, in no phase of it and in no plan (_kinds: it refuses, it explains nothing); with STICKY_DECLARED each such cell must be a declared one (_sticky).
+
 Work order 160 (issue #144): the runes that the OWNER set in the app (OWNER_CELLS; the rules are in owner_cells.py). PreTouch._owner judges them on every capture and the rules above do not judge
 them again: no mark that the word of the owner does not cover, the plan plays the colour of the owner, the route keeps out of a cell that it must not touch, and the capture before the touch shows
 the pixels of the planning capture there and nothing new. Every other cell keeps every rule.
@@ -791,10 +795,13 @@ class PreTouch:
         return set(accepted)
 
     def _enhanced_notes(self, frame, candidates):
-        """{cell: note} of the CANDIDATES (cells that the node reader calls a glow) that are enhanced runes with a confident base colour (enhanced.resolve)."""
+        """{cell: note} of the CANDIDATES (cells that the node reader calls a glow) that are enhanced runes with a confident base colour (enhanced.resolve). Work order 175: never a plain rune with a light
+        over it (rune_light.lit: a sticky or a locked rune)."""
         sys.path.insert(0, str(PHONE/'tools'))
         import cv2
         import enhanced
+        import rune_light
+        candidates = [cell for cell in candidates if tuple(cell) not in rune_light.lit(_small(frame))]
         native = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_NEAREST) if frame.shape == (1170, 540, 3) else frame
         return enhanced.resolve(upscale(frame), candidates, self.enhanced_data, colour=native,
                                 exemplars=lambda: self._rules().exemplars_with_base('enhanced'))
@@ -913,16 +920,19 @@ class PreTouch:
             for cell in set(found.noentry) & flagged:
                 self._colour_agrees(frame, cell)
                 known.add(cell)
-        if found.locked and flagged & set(found.locked):
+        if found.locked:   # work order 175: flagged or not (the node reader calls a locked Fire rune, and some locked Water and Light ones, a plain rune)
             counted = re.search(r'^\[TOS\] AVOID_CLEAR_RESULT=\S+ locked_cleared=(\d+) ', self.plan_text or '', re.M)
             if not counted:
                 raise Refused('Locked runes are on the board: the plan must avoid clearing them (--avoid-clear) and report the count '
                               '(AVOID_CLEAR_RESULT). No touch.')
             if int(counted[1]) > LOCKED_CLEAR_LIMIT:   # work order 127 (owner decision 2026-12-22, issue #16)
                 raise Refused(locked_refusal(int(counted[1])) + ' No touch.')
-            for cell in set(found.locked) & flagged:
-                self._colour_agrees(frame, cell, glow=True)
-                known.add(cell)
+            import marks
+            for cell, name in sorted(found.locked.items(), key=lambda t: (t[0][1], t[0][0])):   # the colour of the saved rune that lies below the glow (rune_light.py): the median hue calls a locked Heart Dark
+                planned = self.letters.get(cell)
+                if planned is not None and planned != marks.LETTERS[name]:
+                    raise Refused(f'The plan has {planned} at {cell} but the locked rune there is {name}. No touch.')
+            known |= set(found.locked) & flagged
         return known
 
     def _kind_exemplars(self):
@@ -1368,10 +1378,17 @@ class PreTouch:
         Sticky and shot cells are looked for on EVERY cell (the reader may not flag them) because the route must avoid them.
         Blessed shields and thorn columns only explain cells that the reader flagged."""
         import state_kinds
+        import marks
         if seen is None:
             seen = self._recognise(frame)
         labels = {(x, y): label for x, y, label in self._flagged}
-        stop = {cell: s.state for cell, kinds in seen.cells.items() for s in kinds if s.state in state_kinds.STOP_KINDS and s.confident}
+        locked = getattr(found, 'locked', None) or {}   # work order 175: a locked rune is no sticky one, also where its glow has the haze (rune_light.py tells the two lights apart)
+        stop = {cell: s.state for cell, kinds in seen.cells.items() for s in kinds if s.state in state_kinds.STOP_KINDS and s.confident and not (s.state == 'sticky' and cell in locked)}
+        # Work order 175 (issue #169): a cell with the splash of a sticky rune is a cell that no route enters, in every phase of the splash and for every plan, also a typed one. The splash EXPLAINS nothing
+        # here: a cell that the reader flags still needs what it needed before (the declared cells: _sticky).
+        splash = set(marks.splashed(_small(frame))) - set(stop) - set(self.sticky)
+        if splash:
+            self._stop_route(dict.fromkeys(splash, 'sticky (a splash of slime over the rune)'))
         explained = set()
         if stop:
             for state in sorted(set(stop.values())):

@@ -46,6 +46,7 @@ One pair for the proof, after EACH merge from the start of the proof: (1) the fu
 - **Missing local data there are never a PASS of `remote-run.js`.** INCOMPLETE, with the number and the names: a recording of the PC that a test there did not find; a folder that the tests listed with fewer recordings there than here; a run in a worktree there (another layout than the merge check); a test that was skipped there and is not in `platform-skips.json`.
 - The reason of a skip cannot be judged from the PC. A skip there counts only when a report of the PC for the same commit, in the folder of `--out`, shows the same test as skipped (the full check of the PC with `RUN_TESTS_JSON`). Without such a report, remove the cause (send the recordings) or read the names in the line.
 - Not seen by any of this: a recording that a child process of a test or a library opens by itself, and the content of a recording with the right name.
+- **The saved answers of the user name their evidence with the paths of the PC, so no gate there counts them as they are.** Each run in the clone makes its own copy with the names of that machine (`run-tests.js`, line `SAVED ANSWERS`, issue #176) and removes it at the end. The answers in the clone are only read, and nothing is sent back. So a red test there is a fault, not a missing answer. A test must not name an answer by its key: the key is a hash of the evidence, and the copy has other keys.
 
 ## 4. Set-up
 

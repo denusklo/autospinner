@@ -2433,11 +2433,11 @@ class TurnTests(unittest.TestCase):
         if not (review/'labels.csv').is_file():
             self.skipTest('no review sheet (set TOS_REVIEW to the main folder phone/datasets/review)')
         now = datetime(2026, 12, 9, 7, 31, tzinfo=timezone.utc)
-        key = 'c873dbad6eaba5435439265a5ab04c0a0e3376cf08faded1a74f630b1b8191f8'    # fire:enhanced at 3,1 of run7 b4
         mine = lambda: [(a['col'], a['row']) for a in board_answers.recent(review, now)]
         if (3, 1) not in mine():
             self.skipTest('the 2026-12-09 arena answers are not in this review')
-        row = __import__('review_queue').sheet(review)[key]
+        # fire:enhanced at 3,1 of run7 b4, found by the time of its answer: in a repaired copy of the answers (the second machine, issue #176) the item has another key
+        (key, row), = [(k, r) for k, r in __import__('review_queue').sheet(review).items() if r['time'] == '2026-12-09T07:30:36.305615+00:00']
         hold = {key: {'answer_time': row['time'], 'reason': 'test'}}
         with patch.object(learn, 'load_hold', return_value=hold):
             self.assertNotIn((3, 1), mine())                                            # a held answer opens no rule

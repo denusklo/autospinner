@@ -99,6 +99,7 @@ function runJob(name, command, options = {}) {
     let child;
     let pending = '';
     const finish = (code, signal, extra = '') => {
+      if (state.status === 'ended') return;   // the first end counts: after `error` (127, it could not start) `close` can come with -2, before the log is closed (issue #176)
       clearInterval(timer);
       if (pending.trim()) state.last_line = pending.replace(ANSI, '').trim();
       if (extra) state.last_line = extra;

@@ -369,5 +369,21 @@ class HoldWithoutLearn(unittest.TestCase):
                 self.assertTrue(ks.is_held(line), 'an unreadable hold file fails closed')
 
 
+
+class Folder(unittest.TestCase):
+    def test_the_checks_read_the_copy_that_the_caller_names(self):
+        """Issue #176: TOS_REVIEW, as board_answers.py; without it the folder of this checkout, as before. The tools that write have their own default (review_queue.REVIEW), and it does not move."""
+        import os
+        import subprocess
+        import sys
+        here = Path(ks.__file__).resolve().parents[2] / 'phone/datasets/review'
+        with tempfile.TemporaryDirectory() as folder:
+            copy = Path(folder) / 'review'
+            for given, read in (('', here), (str(copy), copy)):
+                out = subprocess.run([sys.executable, '-B', '-c', 'import known_states, review_queue; print(known_states.REVIEW); print(review_queue.REVIEW); print(known_states.KnownStates().review)'],
+                                     capture_output=True, text=True, cwd=str(Path(ks.__file__).parent), env={**os.environ, 'TOS_REVIEW': given})
+                self.assertEqual([Path(line) for line in out.stdout.splitlines()], [read, here, read], out.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

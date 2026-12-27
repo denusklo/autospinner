@@ -1763,7 +1763,7 @@ class DoraSolver {
                           // (only while below the minFirstCombos target)
       priorityClearBonus: 25, // per priorityCell cleared in the first wave —
                           // dominates ordinary combo trade-offs ("highest priority")
-      turnRoomSteer: 5,   // work order 173: per combo that the type counts of the board allow (roomOf): the turned runes decide them, and only they do
+      turnRoomSteer: 15,   // work order 173: per combo that the type counts of the board allow (roomOf): the turned runes decide them, and only they do
     }, options.tunable || {});
     // Precomputed once for the per-child steering helpers (pairPotential /
     // trappedRequiredCount run on every beam expansion): flat grid marking

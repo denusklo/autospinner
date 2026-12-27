@@ -233,7 +233,7 @@ test('cannot, each with its own reason and no plan: what the recordings do not c
   const refuses = (done, pattern) => { assert.match(done.stdout, pattern, done.stdout + done.stderr); assert.doesNotMatch(done.stdout, /DRY_RUN|\[TOS\] PATH=|SOLVE /, 'no plan'); assert.match(done.stdout, /\(no touch sent\)/); };
   const base = file => ['--board', file, '--dry', '--raw-board-log'];
   const file = boardFile(rows);
-  refuses(autospin(...base(file), '--convert', 'start:10'), /ABORT=convert-link say how the drag is sent: --convert-link usb\. The model is replay-proven for USB drags only/);
+  assert.match(autospin(...base(file), '--convert', 'start:10', '--search-ms=0', '--search-states=60000').stdout, /CONVERT_RESULT=start:10 .* ok\r?\n/);   // work order 173: without the link it is an option of the ordinary solver
   refuses(autospin(...base(file), '--convert', 'start:10', '--convert-link', 'wifi'), /ABORT=convert-link cannot plan for --convert-link wifi: one of the three recorded Wi-Fi moves \(sun-play c1, drag exit 3\) does not give the board of the model/);
   refuses(autospin(...base(file), '--convert=start:5', '--convert-link=usb'), /ABORT=convert-start-count cannot plan a conversion of the first 5 touched runes: only 10 \(team P2\) was recorded/);
   refuses(autospin(...base(file), '--convert', 'start:max', '--convert-link', 'usb'), /ABORT=convert-start-count use --convert start:10/);
@@ -343,9 +343,11 @@ test('the replay gate: a solver answer that is not the replay of its own route i
 });
 
 test('the ordinary --convert TYPE:N is not this mode', () => {
-  assert.equal(C.requested(['--board', 'b', '--convert', 'start:10']), true);
-  assert.equal(C.requested(['--convert=start:10']), true);
-  assert.equal(C.requested(['--convert=START:10']), true);
+  assert.equal(C.requested(['--board', 'b', '--convert', 'start:10', '--convert-link', 'usb']), true);
+  assert.equal(C.requested(['--convert=start:10', '--convert-link=wifi']), true);
+  assert.equal(C.requested(['--convert=START:10', '--convert-link=usb']), true);
+  assert.equal(C.requested(['--convert=start:10']), false);   // work order 173: this planner is the one of team P2, and only with the link. Else the ordinary solver takes the option (phone/turn-runes.js)
+  assert.equal(C.requested(['--convert', 'wood:5', '--convert-link', 'usb']), false);
   assert.equal(C.requested(['--convert', 'wood:5']), false);
   assert.equal(C.requested(['--convert=dark:max', '--start', '1,1']), false);
   assert.equal(C.requested(['--start', '1,1', '--first-combos=5+']), false);

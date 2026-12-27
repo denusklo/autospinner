@@ -2430,6 +2430,10 @@ const COMBO_POLICY = {
   // work order 170 (--keep): the rules of the wave FIRST (a plan at once), then the floor 5+ or the highest one that the counts allow (the line KEEP_ROOM of the first step), and a floor that is not met is
   // followed by the lower ones that are still above the plan: beside kept runes 5 combos in the first batch are often too many. (With `plain` the floors used up the budget and one of 14 boards had no plan.)
   'keep': {start: 'base', baseShare: 0.4, climbFrom: 5, lower: [4, 3, 2], climbShare: 0.5, climb: true, total: true},   // 30 boards, 400,000 states: a plan on each one, with 91 to 96 percent of the combos that the counts allow
+  // work order 173 (--convert=start:N): the turned runes lift what the type counts allow from 8 combos to 9 or 10, and the climb of a plain wave comes not near it (24 boards, 1,000,000 states, N 5: 7.4 combos in the
+  // first batch and 8.0 in all). So each step looks for the most combos of the whole move (FLAGS), first with the rules of the wave alone, then with a floor of 7+ for the first batch, which finds more of both (7.1 and
+  // 9.4), and after a floor that was not met with the lower ones.
+  'turned': {start: 'base', flags: ['--total-combos=max'], baseShare: 0.35, climbFrom: 7, lower: [6, 5, 4], climbShare: 0.5, climb: true, total: false},
   // work order 86 (--dissolve-later): ONE step with the whole budget; the search of phone/dissolve-later.js keeps the best plan by total combos itself
   'dissolve-later': {start: 'base', baseShare: 1, climb: false, total: false},
 };
@@ -2445,6 +2449,7 @@ function replayPlan(board, path, simOptions, convertType = null, convertCount = 
 function policyKind(args) {
   const has = name => args.some(a => a === name || a.startsWith(name + '='));
   if (has('--dissolve-later')) return 'dissolve-later';   // work order 86: its own search ranks the plans (combos, then moves); no floor climb
+  if (turnRunes.asked(args)) return 'turned';
   if (has('--keep')) return 'keep';
   if (has('--clear-all')) return 'clear-all';
   if (has('--start') || has('--end')) return 'start-end';
@@ -2533,10 +2538,10 @@ async function runComboPolicy(args) {
     if (met) reachedFirst = Math.max(reachedFirst, cand.first);
     return cand;
   };
-  const floor = n => [`--first-combos=${n}+`];
+  const always = spec.flags ?? [], floor = n => [`--first-combos=${n}+`, ...always];
   const room = () => statesLeft > 0 && (totalMs <= 0 || Date.now() - started < totalMs);
   try {
-    let r = spec.start === 'base' ? await attempt([], spec.baseShare ?? 0.3) : await attempt(floor(spec.start), 0.3);
+    let r = spec.start === 'base' ? await attempt(always, spec.baseShare ?? 0.3) : await attempt(floor(spec.start), 0.3);
     const keepRoom = /\[TOS\] (?:KEEP|CONVERT)_ROOM=first:(\d+) all:(\d+)/.exec(r.text);   // work order 170: the most combos that the counts allow beside the kept types (work order 173: with the turned runes). No step asks for more
     if (keepRoom) { ceiling = Math.min(ceiling, Number(keepRoom[1])); worthMost = Number(keepRoom[2]); }
     if (!r.met && r.stepDown && spec.start !== 'base') missed = spec.start;   // (a start floor that was not met)
@@ -2548,7 +2553,7 @@ async function runComboPolicy(args) {
     if (best && ranked && (keepRoom || best.wished < Number(wishRoom?.[1] ?? 0)) && worthMost - best.worth >= WORTH_LEFT && room()) {
       // A wish keeps the first floor of this policy (5+), or what the plan so far has of it: without a floor it took its runes from the later batches, and the first batch fell from 5.9 to 4.0 combos (30 boards).
       const least = wishRoom ? Math.min(reachedFirst, spec.climbFrom ?? spec.start) : 0;
-      await attempt(['--worth-rungs=only', ...(least > 0 ? [`--first-combos=${least}+`] : [])], 0.7);
+      await attempt(['--worth-rungs=only', ...(least > 0 ? [`--first-combos=${least}+`] : [])], 0.7);   // (the worth ranks these plans, so they need no other flag)
     }
     // Climb: the next floor is one above the highest first batch of any plan so far (not of the best plan: the best has the most TOTAL combos); a
     // floor that is not met ends the climb (the plan so far stays). A met floor gives first >= floor, so every step rises and the loop ends.
@@ -3857,7 +3862,9 @@ async function mainSolve() {
     if (maxMovesRaw !== null) console.log(`[TOS] MAX_MOVES=${maxMoves} (route limit in cells from the caller; the solver never returns a longer route)`);
     // Work order 112: an EXACT total-combo demand steers and qualifies in every solver call (a floor `N+` does not: it keeps the first search and the ladder of work order 70 unchanged and
     // is helped only by the wide rungs after them).
-    const totalDemand = exactTotalMode ? { minTotalCombos: minTotalArg, exactTotalCombos: true } : {};
+    // Work order 173: with turned runes each search is steered toward as many combos of the first batch as the type counts allow, without a demand (30 boards, one beam: 7.9 combos become 8.2, and 3.7 in the first
+    // batch 5.5). Not when the wave asks for an exact number there, or for a number of runes.
+    const totalDemand = { ...(exactTotalMode ? { minTotalCombos: minTotalArg, exactTotalCombos: true } : {}), ...(turns !== null && !exactMode && minFirstRunes === 0 ? { steerFirstCombos: turnRoom } : {}) };
     const t0 = Date.now();
     let sol, engine, rearrangeDrags = null;
     let step0Work = 0;                                   // states the first (unescalated) search used
@@ -4457,7 +4464,7 @@ async function mainSolve() {
         const dsol = await solveDoraParallel(board, {
           beamWidth: beam, maxPath: eff,
           sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, priorityCells,
-          ...(minFirstRunes > 0 ? {minFirstRunes, exactFirstRunes: exactRunesMode} : {minFirstCombos: minFirstArg, exactFirstCombos: exactMode}),
+          ...(minFirstRunes > 0 ? {minFirstRunes, exactFirstRunes: exactRunesMode} : {minFirstCombos: minFirstArg, exactFirstCombos: exactMode}), ...totalDemand,
           minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
           convertType, convertCount, wantGroupType, wantGroupSize,
           startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, firstWaveHaveEnhancedTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,

@@ -23,6 +23,7 @@ sys.path.insert(0, str(HERE.parents[3] / 'phone' / 'tools'))
 
 import helptext
 import plan_replay
+import shield_counts
 
 LETTER = dict(Water='w', Fire='f', Wood='g', Light='l', Dark='d', Heart='h')
 SESSIONS = ['arena-1209', 'arena-task/run7', 'arena-task/run8', 'arena-task/run9', 'arena-task/run10', 'arena-task/run11',
@@ -236,6 +237,7 @@ def plan_facts(text):
         facts['rows'] = [r.split(',') for _, r in rows]
     facts['twos'], facts['twos_when'] = plan_replay.twos(text), plan_replay.kind(text)   # work order 168: the colours that clear in twos (2消), and in which batches
     facts['turns'] = plan_replay.turns(text)   # work order 173: so many moves turn the entered rune into the type of the start rune
+    facts['log'] = text   # work order 179: for the demands of a shield (shield_counts.judged)
     facts['kept'] = plan_replay.kept(text)   # work order 170: the colours that no batch clears (--keep), and what the second count says about them (None: they stay)
     facts['kept_problem'] = plan_replay.keeps(text, facts['kept'], facts['twos'], facts['twos_when']) if facts['kept'] and facts['solve'] else None
     return facts
@@ -363,6 +365,9 @@ def constraints(options, facts, live_facts=None):
         result = facts['results'].get('KEEP_RESULT')
         if not result_ok(result) or set(plan_replay.letters(flags['keep'])) != set(facts.get('kept') or '') or facts.get('kept_problem'):
             broken.append(f'--keep={flags["keep"]} but KEEP_RESULT is {result!r}' + (f', and the second count says: {facts["kept_problem"]}' if facts.get('kept_problem') else ''))
+    demands = shield_counts.first_batch(options) if flags.get('overlay') else options   # work order 179
+    problem, judged = shield_counts.judged(demands, facts.get('log') or '')
+    broken += ([f'the demand of a shield cannot be counted: {problem}'] if problem and shield_counts.asked(options) else []) + [f'{words}, by the second count' for met, words, same in judged if not (met and same)]
     if 'clear-all' in flags and not result_ok(facts.get('clear_all')):
         broken.append(f'--clear-all={flags["clear-all"]} but CLEAR_ALL is {facts.get("clear_all")!r}')
     for flag, index in (('start', 0), ('end', -1)):

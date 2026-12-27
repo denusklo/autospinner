@@ -9,6 +9,8 @@
 
   counted(options, text)     the second look at the finished plan, by code that is not the search (plan_replay): a plan that does not meet one of them, or that says another number, is a Stop before any touch
   first_batch(options)       the options of a wave in which only the first batch clears
+  bright(options, frame)     the enhanced runes of the planning picture for --first-wave-have-enhanced. The reader of the solver has no look for an enhanced Wood rune, and it stops at an enhanced Dark one. The reader
+                             of the tools knows both (the one that accepts such a rune in each plan: turn.enhanced_letters)
   after_move(text, frame)    after the move: which of the demands the plan met, with its numbers, and if the board that the game shows is the one of the plan. The line of actions.log that decides if a live move
                              proves such a rule (bridge/first_live.py)
 """
@@ -31,6 +33,17 @@ def asked(options):
 def first_batch(options):
     """OPTIONS for a wave in which only the first batch clears: the runes of --type-runes and the combos of --most-combos count there, and no new rune makes a combo."""
     return [o + FIRST if o.partition('=')[0] in ('--type-runes', '--most-combos') and not o.endswith(FIRST) else o for o in options]
+
+
+def bright(options, frame, special=()):
+    """OPTIONS with the enhanced runes of FRAME as `--enhanced-cell`, for a wave that asks for them; else OPTIONS as they are. SPECIAL: the cells with a mark of their own (frozen, shielded, set by the owner, ...), and
+    the enhanced ones that the caller passes himself."""
+    if '--first-wave-have-enhanced' not in asked(options):
+        return options
+    typed = [cell for o in options if o.startswith('--enhanced-cell=') for cell in o.partition('=')[2].split('+')]
+    seen = turn.enhanced_letters(frame, [(x, y) for y in range(5) for x in range(6) if (x, y) not in set(map(tuple, special)) and f'{x},{y}' not in typed])
+    cells = typed + [f'{x},{y}' for x, y in sorted(seen, key=lambda c: (c[1], c[0]))]
+    return [o for o in options if not o.startswith('--enhanced-cell=')] + (['--enhanced-cell=' + '+'.join(cells)] if cells else [])
 
 
 def _enhanced(text):

@@ -339,6 +339,16 @@ class AnotherBattle(Stay):
             look(self, coins(0))
             self.assertIs(self._open(), opened)
 
+    def test_such_a_set_hides_no_later_sign(self):
+        """He says a set after the step and then ends that battle by hand, without one more picture. The next step is the one to another battle, and its first picture brings the question (review 171, L8)."""
+        self.app.start(flags={TWO: 'w'})
+        look(self, coins(120))
+        self.step('next')
+        self.say({TWO: 'h'})
+        self.assertEqual(self.step('next')['flags'], {TWO: 'h'})
+        look(self, coins(0))
+        self.assertTrue(self._open())
+
     def test_a_step_that_names_the_rules_of_a_new_battle(self):
         """The service saw the end of the battle, and the step has the whole set: the 0 coins of the first picture are no sign."""
         plan = self.moved(flags={TWO: 'w'})

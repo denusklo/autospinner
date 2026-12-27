@@ -157,7 +157,7 @@ class NoGoTest {
     @Test
     fun `a path that needs his eye waits for Go - nothing is played, Plan is dead, the bar says why, and Go plays it`() {
         val icon = "the enemy icon reads `unknown` and the flags of this wave do not cover it: read the enemy text and set the flags"
-        val kept = recorded("twos_unseen").last { it.call == "plan" }.fields.texts("warnings").first { "(1 turn)" in it } // in the words of the service
+        val kept = recorded("twos_unseen").last { it.call == "plan" }.fields.texts("warnings").first { "(1 turn)" in it && "to check (" !in it } // in the words of the service
         class Case(val name: String, val why: WhyGo, val status: String, val change: (String) -> String)
         val path = "6 combos, first 5"
         val cases = listOf(

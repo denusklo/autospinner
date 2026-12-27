@@ -27,6 +27,7 @@ class Twos:
         self.check = ''       # why 2消 is to check: it was said in another battle than the one that the frames show now
         self.word = ''        # what the next plans say about 2消 for one turn (`says`)
         self.fresh = False    # the step `next` was made, and no picture came since then
+        self.here = False     # he said the set after that step and before a picture: it is for what stands there now
 
     @staticmethod
     def same(one, two):
@@ -44,7 +45,7 @@ class Twos:
         another battle (`check`): that one ended with its battle."""
         battle = None if self.check else self.older if self.one_turn(before) else before.get(self.name)
         self.check = self.word = ''
-        self.coins = self.coins and not self.fresh   # he says it for what stands there now, and nobody has seen that yet: 0 coins there are no sign (review 171, L2)
+        self.here = self.fresh   # nobody has seen yet what stands there now: 0 coins on the first picture of it are no sign (review 171, L2). The next step `next` ends that (L8)
         self.older = battle if self.on and self.one_turn(flags) and battle is not None and not self.same(battle, flags[self.name]) else None
 
     def stays(self, flags, over):
@@ -58,7 +59,7 @@ class Twos:
         stays, turn, other = self.stays(flags, over), self.one_turn(flags), over or bool(self.check)
         self.word = '' if other or turn and not stays else 'back' if turn else self.word   # (a turn that ends here without one below it: the client has the line of it, `ends`)
         self.coins = self.coins and not other   # else its first frame is one of another battle
-        self.older, self.check, self.fresh = None, '', True
+        self.older, self.check, self.fresh, self.here = None, '', True, False
         return stays
 
     def played(self, flags, changed):
@@ -81,12 +82,12 @@ class Twos:
         0 coins all the time (the owner's battles of 2026-12-26), so another enemy beside 0 coins says nothing. A battle in which no coin was seen gives no sign: 2消 stands on the bar."""
         if not self.on:
             return ''
-        self.fresh = False
+        here, self.here, self.fresh = self.here, False, False
         if counter.collected(frame):
             self.coins = True
         elif self.coins and counter.begins(frame):
             self.coins = False
-            if self.name in flags:
+            if self.name in flags and not here:
                 self.check = 'the coin count was above 0 in this battle and is 0 now: another battle has begun'
                 return self.check
         return ''

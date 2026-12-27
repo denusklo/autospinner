@@ -179,6 +179,9 @@ class NoGoTest {
             Case("rules that are to check, and nobody saw if the last move was played", WhyGo.STRATEGY, "strategy? total 5+ | Check the strategy before Go. $path. $kept Check it: tap Strategy") {
                 it.warn("rules to check (total 5+): the enemy may have changed", kept).replace("\"rules_now\": {\"line\": \"plain\", \"open\": false", "\"rules_now\": {\"line\": \"total 5+\", \"open\": true")
             },
+            Case("another battle, and the rule about the runes that turn was set for the one before: the PC says which rule it is", WhyGo.STRATEGY, "strategy? \u8F49\u5316 5 | Check the strategy before Go. $path. Another battle: check \u8F49\u5316") {
+                it.warn("rules to check (\u8F49\u5316 5): another battle has begun: check \u8F49\u5316").replace("\"rules_now\": {\"line\": \"plain\", \"open\": false", "\"rules_now\": {\"line\": \"\u8F49\u5316 5\", \"open\": true")
+            },
             Case("a first live use, and nobody saw if the last move was played", WhyGo.FIRST_LIVE, "plain | First live use (grid): look before Go. $path. $kept first live use (grid): look") {
                 "{\"first_live_kind\": \"grid\", " + it.warn("first live use (grid): look", kept).drop(1)
             },

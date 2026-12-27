@@ -860,7 +860,7 @@ class Bridge:
             try:
                 answer = self._run_plan(s, name, options, search, s.speed, merged, flags, shots, received, icon, until)
             except Refusal as refusal:
-                if refusal.code != 'no_plan' or second is None:
+                if refusal.code != 'no_plan' or second is None or self._looked_at_all(self._log_text(s, name)):
                     raise
                 name = f't{s.turn + 1:03d}'   # no plan inside the short search: the same frame once more with the search time of the tools
                 s.turn += 1
@@ -1393,6 +1393,11 @@ class Bridge:
     def _time_ended(text):
         """The solver log TEXT says that its time ended a search."""
         return bool(re.search('stopped_by=time|time cap used', text))
+
+    @staticmethod
+    def _looked_at_all(text):
+        """Issue #155, L2: the search for L shapes of the solver log TEXT ended by itself, before its budget and its time. The search with more of both is the same search, and the user waits for it again."""
+        return bool(re.search(r'^\[TOS\] L_GROUPS_WORK .* finished=all_rungs', text, re.M))
 
     @staticmethod
     def _cut(text, search, seconds, longest=None):

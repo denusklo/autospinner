@@ -565,6 +565,17 @@ class Gate(Http):
         self.assertTrue((self.session.folder / 't002.log').is_file())
         self.assertIn('--search-states=2', self.bridge.seam.pool.last_search)
 
+    def test_no_second_search_for_l_shapes_when_the_first_one_looked_at_all(self):
+        """Issue #155, L2: no route of two steps makes an L here. The first search ends by itself (`finished=all_rungs`), so the second one is the same search: the owner waited 4.5 to 7.1 s for the two. A search that its
+        budget ended is followed by the second one, as before."""
+        flags = {'--l-groups': '1', '--max-moves': '2'}
+        for first, ran, logs in ((('--search-ms=0',), 'fast', ['t001.log']), (('--search-ms=0', '--search-states=50'), 'full after fast', ['t001.log', 't002.log'])):
+            with self.subTest(first), patch.dict(self.bridge.speeds, fast=(first, ('--search-ms=0', '--search-states=60'))):
+                self.app.start(flags=flags, speed='fast')
+                answer = self.app.plan(frame())
+                self.assertEqual((answer['refused']['code'], answer['search']['ran'], sorted(p.name for p in self.session.folder.glob('t*.log'))), ('no_plan', ran, logs), answer)
+                self.assertIn('finished=all_rungs' if ran == 'fast' else 'stopped_by=states', (self.session.folder / 't001.log').read_text(encoding='utf-8'))
+
     def test_the_words_when_the_time_ended_the_search(self):
         """Issue #151 (review 168B, L2): `No path meets the rules of this wave.` also came when the time ended the search, and that says nothing about the rules."""
         for search, phone in ((('--search-ms=1',), 'No path found in the time. Tap Plan again.'), (('--search-ms=0', '--search-states=1'), core.PHONE['no_plan'])):

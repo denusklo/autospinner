@@ -153,6 +153,10 @@ function search(types, mask, { candidates, demand = 1, maxMoves, budget, limitMs
   let floor = demand;
   if (alone && alone.first >= demand) { best = alone; floor = Math.max(FIRST_FLOOR, alone.first + 1); }
   if (alone) for (const beams of passes) for (const rung of rungs) for (let plan; (plan = first(floor, rung, beams));) { best = plan; floor = plan.first + 1; }
+  if (best !== null && best.first === 1 && floor === FIRST_FLOOR) {   // issue #155, L5: no rung has a plan with three combos, so one with two is looked for, with the states that are left
+    floor = 2;
+    for (const beams of passes) for (const rung of rungs) if (best.first === 1) { const plan = first(floor, rung, beams); if (plan) { best = plan; floor = plan.first + 1; } }
+  }
   return { alone, best, states: meter.states, ms: meter.ms(), over: meter.over, all: best !== null && floor > ceiling };
 }
 

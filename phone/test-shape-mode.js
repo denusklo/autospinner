@@ -196,6 +196,18 @@ test('the time limit can only cut: the plan is one that the search without the l
   assert.equal(go(L, { budget: 20000, limitMs: 1e9 }).over, 'states');
 });
 
+test('the shape alone has one combo and no rung has three: then two are looked for, with the states that are left (issue #155, L5)', () => {
+  for (const [rows, cells, type, needed] of [['wgdlld/llhllh/ghgfdh/flhldg/lhhghf', '1,1;2,1;3,1;1,2;1,3;1,4', LIGHT, 63249], ['gwwffd/lflhhd/gghhhw/dllfhf/hlwdhg', '2,0;3,0;4,0;3,1;3,2;3,3', HEART, 63569]]) {
+    const types = typesOf(rows.replace(/\//g, '')), mask = maskOf(cells), look = budget => shape.search(types, mask, { candidates: [type], maxMoves: 18, passes: [[shape.MIXED]], budget, now: () => 0 });
+    const found = look(400000);
+    assert.deepEqual([found.alone.first, found.best.first, found.over, found.all], [1, 2, null, false], rows);
+    assert.deepEqual(shape.faults(types, mask, found.best, { type, demand: 2, maxMoves: 18 }), []);
+    assert(found.states > needed);
+    const before = look(needed + 1);   // the rungs for three combos use this budget: nothing is left, and the plan is the shape alone, as before
+    assert.deepEqual([before.best.first, before.best.path], [1, found.alone.path]);
+  }
+});
+
 test('the demand: a plan has at least so many combos in the first batch, or there is no plan; the shape alone is told', () => {
   const r = go(T, { demand: 4, budget: 60000 });
   assert(r.best.first >= 4);
@@ -215,7 +227,8 @@ test('the second pass: when the mixed beam has tried each rung, the targeted and
   const one = go(L, { maxMoves: 22, budget: 400000, passes: [[shape.MIXED]] }), both = go(L, { maxMoves: 22, budget: 400000 });
   assert.deepEqual([one.over, one.all], [null, false], 'the first pass ends before the budget');
   assert(both.states > one.states * 1.5, `${one.states} and ${both.states} states`);
-  assert.deepEqual(both.plans.slice(0, one.plans.length), one.plans);
+  const pass = one.plans.filter(p => p.floor !== 2);   // (issue #155, L5: the look for two combos comes after the last pass)
+  assert.deepEqual(both.plans.slice(0, pass.length), pass);
   assert.deepEqual(shape.PASSES, [[shape.MIXED], [shape.TARGETED, shape.SCORED]]);
 });
 

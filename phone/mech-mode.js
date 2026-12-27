@@ -6,7 +6,7 @@
 //   --colour-runes=c,N     first batch: as many runes of colour c as possible, up to N (the marked runes of an 氣 aura are all runes of that colour)
 // Allowed with them: --dry, --turn-frame, --raw-board-log, --mark-cells (plain colours under a known mark), --max-moves, --route-room, --search-states, --ladder, --work-log, and with --l-groups --search-ms.
 // The budget is a number of states, so the plan is the same on every machine. --l-groups: the first phase (the groups) has 600,000 states at most, as before. The second one (the combos) has its own budget of
-// quick states: 3,000 x --search-ms, 12 million at most (2000 = fast: 6 million, about 2 s on the PC; 8000, the default: 12 million, about 4 s). --search-states=N: N for each phase (600,000 at most for the first).
+// quick states: 3,000 x --search-ms, 12 million at most (2000 = fast: 6 million, 2 to 5 s on the PC of the owner; 8000, the default: 12 million, 4 to 10 s). --search-states=N: N for each phase (600,000 at most for the first).
 // One time limit stands beside both phases together (search-limit.js: 10 s for --search-ms=2000, 18 s for the default, from the start of the program; 0 = none). The first phase has half of it at most, because
 // the second one also finds a plan where the first one found none, and it is quicker: on a board of the battle the first phase had no route after 600,000 states (1.6 s), the second one a plan after 0.1 s.
 // The limit can only cut: the best plan so far is the answer.
@@ -123,7 +123,7 @@ function more(types, target, result, { maxMoves, states, used, limitMs, late, no
   const cut = over === 'time' ? 'the search for more combos' : result.late ? 'the search for the groups, which has half of it' : null;
   out(`L_GROUPS_WORK states=${more} of ${states} ms=${Math.round(now() - began)} ${cut ? `stopped_by=time (the time limit of ${limitMs} ms from the start of the program cut ${cut}: another run can find another plan)`
     : `${over === 'states' ? 'stopped_by=states' : 'finished=all_rungs'} (the same plan on every machine)`}`);
-  if (!best) return result;
+  if (!best) return { ...result, why: `${result.why}, and then ${more} states of the search that also counts the combos (${over === 'time' ? 'cut by the time limit' : over === 'states' ? 'its work budget is used' : 'all its rungs ended: more time changes nothing'})` };   // (issue #155, L3)
   const sim = played(types, best.path), batch = sim.groups.slice(0, sim.firstCombos).map(g => g.cells.map(([x, y]) => y * 6 + x).sort((a, b) => a - b).join());
   if (best.path.length - 1 > maxMoves || best.hits.length < target.count || !best.hits.every(h => batch.includes(h.cells.join())) || sim.firstCombos < (first ? first.groups.length : 0)) throw Error('--l-groups: the plan of the second phase failed its own replay (no touch sent)');
   return best;

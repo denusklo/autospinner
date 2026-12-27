@@ -298,7 +298,7 @@ class Recorded(Grid):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.service.bridge.speeds['states'] = (('--search-states=200000',), None)
+        cls.service.bridge.speeds['states'] = (('--search-ms=0', '--search-states=200000'), None)   # (issue #155, L9)
 
     def shot(self, name):
         frame = made.frame_of(name)
@@ -341,7 +341,7 @@ class FirstBatch(Grid):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.service.bridge.speeds['states'] = (('--search-states=200000',), None)   # a mechanic target takes no --search-ms=0
+        cls.service.bridge.speeds['states'] = (('--search-ms=0', '--search-states=200000'), None)   # (issue #155, L9: no time limit, so a pause of the machine ends no search)
 
     def test_the_most_first_batch_combos_without_a_combo_rule_and_with_most(self):
         whole = self.planned(None)   # the same board without the grid: the policy ranks the whole move
@@ -428,7 +428,7 @@ class FirstBatch(Grid):
             plan = self.app.plan(picture(phase))
             plan = self.app.plan(tb.again(picture(phase), 2), tb.again(picture(phase), 3)) if 'need' in plan else plan
             self.assertIn('plan', plan, plan)
-            self.assertEqual([(r['rule'], r['value']) for r in plan['rules'] if r['rule'] not in ('--max-moves', '--search-states')], [('--l-groups', '1')])
+            self.assertEqual([(r['rule'], r['value']) for r in plan['rules'] if r['rule'] not in ('--max-moves', '--search-ms', '--search-states')], [('--l-groups', '1')])
             self.assertIn(FIRST, plan['warnings'])
 
 

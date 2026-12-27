@@ -18,6 +18,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import drag
+import plan_replay
 import route_limit
 import touch_budget
 import touch_profile
@@ -64,7 +65,7 @@ class TouchPlanGate(unittest.TestCase):
                     ('a path without its last step', self.text.replace(path, path.rpartition(' ')[0]), 'the path leaves another board than the plan says: '),
                     ('another board after the move', self.text.replace(f'BOARD_AFTER_ROW4={last}', f'BOARD_AFTER_ROW4={other}'), f'the plan says: 0,4:{last.partition(",")[0]}/{other.partition(",")[0]}. No touch.'),
                     ('a board without a row', re.sub(r'\[TOS\] BOARD_ROW2=.*\n', '', self.text), 'the plan log is not complete'),
-                    ('marks behind the colours', marked, None), ('no board after the move', re.sub(r'\[TOS\] BOARD_AFTER_ROW.*\n', '', self.text), None)):
+                    ('marks behind the colours', marked, None), ('a cell without a rune that anybody knows', self.text.replace(f'BOARD_AFTER_ROW4={last}', 'BOARD_AFTER_ROW4=Hurricane' + last[last.index(','):]), None), ('no board after the move', re.sub(r'\[TOS\] BOARD_AFTER_ROW.*\n', '', self.text), None)):
                 plan = Path(tmp) / 'plan.txt'
                 plan.write_text(text, encoding='utf-8')
                 with self.subTest(name), contextlib.redirect_stdout(io.StringIO()) as out:
@@ -73,6 +74,13 @@ class TouchPlanGate(unittest.TestCase):
                         self.assertRaisesRegex(ValueError, re.escape(words), drag.main, ['--plan-test', str(plan)])
                     else:
                         self.assertEqual((drag.main(['--plan-test', str(plan)]), out.getvalue().strip()), (0, 'accept'))
+
+    def test_plan_test_knows_the_runes_that_turn_on_the_way(self):
+        for convert in ('wood:5', 'wood:max', 'start:3'):
+            text = autospin('--convert', convert)
+            self.assertRegex(text, r'CONVERT_TARGET=')
+            self.assertIsNone(plan_replay.leads(text, drag.route(text)), convert)
+            self.assertIsNotNone(plan_replay.leads(re.sub(r'CONVERT_TARGET=.*', '', text), drag.route(text)), convert)   # without the rule the path leaves another board
 
     def test_release_rows_of_the_gate_equal_the_after_drag_board(self):
         path = drag.route(self.text)

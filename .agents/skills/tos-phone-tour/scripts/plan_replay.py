@@ -131,10 +131,10 @@ def fallen(board, cells):
     return out
 
 
-def moved(board, path, turns=0):
+def moved(board, path, turns=0, into=None):
     """BOARD after the finger went along PATH: each step changes the places of two runes. TURNS (work order 173): each of the first so many steps first turns the rune that the finger enters into the type of the
-    start rune. The start rune keeps its type and does not count, and a rune that is entered again counts again."""
-    board, start = dict(board), board[path[0]]
+    start rune (INTO: into this type, `--convert=wood:N`). The start rune keeps its type and does not count, and a rune that is entered again counts again."""
+    board, start = dict(board), into or board[path[0]]
     for step, (one, two) in enumerate(zip(path, path[1:]), 1):
         if step <= turns:
             board[two] = start
@@ -165,8 +165,10 @@ def leads(text, path):
     if None in (start, after):
         return 'the plan log is not complete: the board before or after the move is missing'
     colour = lambda token: 'Frozen' if _letter(token) == FROZEN else re.match(r'\??[A-Za-z]*', token)[0]   # noqa: E731
-    here = moved({cell: colour(token) for cell, token in start.items()}, path, turns(text))
-    wrong = sorted((cell for cell, token in after.items() if here[cell] != colour(token)), key=lambda cell: (cell[1], cell[0]))
+    named = re.search(r'^\[TOS\] CONVERT_TARGET=([A-Z][a-z]+) count=(\d+|max)', text, re.M)   # `--convert=wood:5`: the first five entered runes turn into Wood, whatever the start rune is
+    here = moved({cell: colour(token) for cell, token in start.items()}, path, *((len(path) if named[2] == 'max' else int(named[2]), named[1]) if named else (turns(text),)))
+    known = lambda name: name in LETTER or name == 'Frozen'   # noqa: E731  (`Hurricane` names the cell, and no rune)
+    wrong = sorted((cell for cell, token in after.items() if here[cell] != colour(token) and known(here[cell]) and known(colour(token))), key=lambda cell: (cell[1], cell[0]))
     return None if not wrong else 'the path leaves another board than the plan says: ' + ' '.join(f'{x},{y}:{here[x, y]}/{after[x, y]}' for x, y in wrong)
 
 

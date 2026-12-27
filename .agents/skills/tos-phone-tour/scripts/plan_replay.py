@@ -7,6 +7,8 @@ above are not counted: nobody knows them before the move. A frozen rune moves an
 
 `check` holds a plan log against this count: spin_one.py asks it before a plan with 2消 goes on, because what the solver counts as a clear decides what is played.
 `keeps` does it for a wave that KEEPS colours (work order 170, `--keep`): no rune of them clears in any batch of the plan, and the move clears something.
+`turned` does it for a move in which the first N touched runes TURN into the type of the start rune (work order 173, `--convert=start:N`, 轉化): each count here plays the route with that rule, before the first
+batch, when the plan log says it (its line CONVERT_TARGET=start:N).
 """
 from collections import Counter, namedtuple
 import re
@@ -39,6 +41,12 @@ def kept(text):
     """The colours that the plan log TEXT keeps on the board (its line KEEP=, work order 170), as letters; '' without that line."""
     said = re.search(r'^\[TOS\] KEEP=([A-Za-z,]+)', text or '', re.M)
     return letters(said[1]) if said else ''
+
+
+def turns(text):
+    """N of the plan log TEXT: the first N moves turn the entered rune into the type of the start rune (its line CONVERT_TARGET=start:N, work order 173); 0 without that line."""
+    said = re.search(r'^\[TOS\] CONVERT_TARGET=start:(\d+)\b', text or '', re.M)
+    return int(said[1]) if said else 0
 
 
 def stays(text):
@@ -119,10 +127,13 @@ def fallen(board, cells):
     return out
 
 
-def moved(board, path):
-    """BOARD after the finger went along PATH: each step changes the places of two runes."""
-    board = dict(board)
-    for one, two in zip(path, path[1:]):
+def moved(board, path, turns=0):
+    """BOARD after the finger went along PATH: each step changes the places of two runes. TURNS (work order 173): each of the first so many steps first turns the rune that the finger enters into the type of the
+    start rune. The start rune keeps its type and does not count, and a rune that is entered again counts again."""
+    board, start = dict(board), board[path[0]]
+    for step, (one, two) in enumerate(zip(path, path[1:]), 1):
+        if step <= turns:
+            board[two] = start
         board[one], board[two] = board[two], board[one]
     return board
 
@@ -172,7 +183,7 @@ def _counted(text, want, when):
             return 'runes that the second count does not know: ' + ' '.join(unknown), None
         boards.append(board)
     cells = lambda found: [tuple(map(int, cell.split(','))) for cell in found.split()]   # noqa: E731
-    here = moved(boards[0], cells(path[1]))
+    here = moved(boards[0], cells(path[1]), turns(text))
     if here != boards[1]:
         return 'the path leaves another board than the plan says: ' + ' '.join(f'{x},{y}' for x, y in sorted(here) if here[x, y] != boards[1][x, y]), None
     found = batches({cell: FROZEN if letter in dead else letter for cell, letter in here.items()}, want, still, when)
@@ -183,6 +194,33 @@ def _counted(text, want, when):
         if count != int(said):
             return f'{name}: {count} combos by the second count, {said} in the plan', found
     return None, found
+
+
+def turned(text, asked, want='', when='all', keep='', every='', no_touch=()):
+    """Work order 173 (轉化): None when the plan of the log TEXT is right about the runes that turn, by this count, else one line. The solver must have counted with exactly ASKED turning moves. They enter plain
+    runes only, and the route starts on one: no recording shows what a turning touch does to a rune with a mark (NO_TOUCH: the cells that the caller knows, beside the marks in the board of the log). No rune of
+    KEEP or EVERY (the colours that stay, and those of which every rune clears in the first batch) turns into another one. Then the numbers of the plan, as `check`; WANT and WHEN: 2消 of the wave."""
+    if turns(text) != asked:
+        return f'the solver counted with {turns(text)} runes that turn, and the wave has {asked}'
+    start, path = _rows(text, 'BOARD_ROW'), re.search(r'^\[TOS\] PATH=(.*)$', text, re.M)
+    if start is None or path is None:
+        return 'the plan log is not complete'
+    route = [tuple(map(int, cell.split(','))) for cell in path[1].split()]
+    touched = route[:asked + 1] if asked else []
+    marked = [cell for cell in dict.fromkeys(touched) if start.get(cell) not in LETTER or cell in no_touch]
+    if marked:
+        return 'the route starts on a rune with a mark, or turns one: ' + ' '.join(f'{x},{y}' for x, y in marked)
+    if touched:
+        first = LETTER[start[touched[0]]]
+        lost = {LETTER[start[cell]] for cell in touched[1:]} & (set(keep) | set(every)) - {first}   # (no rune changes its place before a move enters it, and a cell that is entered again has the start type then)
+        if lost:
+            return f'a turned rune was one that must stay or clear: {_name("".join(lost), "all")}'
+    problem, found = _counted(text, want, when)
+    if problem:
+        return problem
+    after, gone = {cell: _letter(token) for cell, token in _rows(text, 'BOARD_AFTER_ROW').items()}, found[0].cells if found else set()
+    left = sorted(cell for cell, colour in after.items() if colour in every and cell not in gone) if asked else []
+    return None if not left else 'a rune that must clear in the first batch stays: ' + ' '.join(f'{x},{y}' for x, y in left)
 
 
 def keeps(text, keep, want='', when='all', first_only=False):

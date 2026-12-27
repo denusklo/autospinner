@@ -1823,13 +1823,12 @@ class DoraSolver {
   }
 
   /**
-   * Work order 173 (轉化): may a move that turns the entered rune go from the cell of the finger (x, y) to (nx, ny)? Not into a cell with NO_TURN (nobody knows what turns there), and not over a rune of a type that
-   * has to stay what it is (`_stay`), unless the start rune has this type.
+   * Work order 173 (轉化): may move number MOVE of a route enter a cell with the flags FLAG and the rune ENTERED, with the start rune HELD in the finger? Always when nothing turns any more. While the moves turn the
+   * entered rune: not a cell with NO_TURN (nobody knows what turns there), and not a rune of a type that has to stay what it is (`_stay`), unless the start rune has this type.
    */
-  mayTurn(board, x, y, nx, ny) {
-    if (this.flags !== null && (this.flags[ny][nx] & CELL_FLAGS.NO_TURN) !== 0) return false;
-    const t = baseType(board.get(nx, ny));
-    return !this._stay.includes(t) || t === baseType(board.get(x, y));
+  mayTurn(move, held, entered, flag) {
+    if (!this._turns || move > this.convertCount) return true;
+    return (flag & CELL_FLAGS.NO_TURN) === 0 && (!this._stay.includes(baseType(entered)) || baseType(entered) === baseType(held));
   }
 
   /** Work order 173: the combos that the type counts of BOARD allow in the whole move (3 runes of a type for one, 2 with 2消), without the types that clear in no batch. Turned runes change it, a swap does not. */
@@ -2188,7 +2187,7 @@ class DoraSolver {
           if (nx < 0 || nx >= this.board.width || ny < 0 || ny >= this.board.height) continue;
           if (f(nx, ny) & CELL_FLAGS.NO_SWAP) continue;
           if (fireBlocked(s.path, nx, ny, this.fireRoute)) continue;
-          if (this._turns && s.path.length <= this.convertCount && !this.mayTurn(s.board, s.x, s.y, nx, ny)) continue;   // work order 173
+          if (this._turns && !this.mayTurn(s.path.length, s.board.get(s.x, s.y), s.board.get(nx, ny), f(nx, ny))) continue;   // work order 173
 
           const childBoard = s.board.clone();
           applyDragSwap(childBoard, s.x, s.y, nx, ny, s.path.length, this.convertType, this.convertCount);
@@ -4285,7 +4284,7 @@ function solveMaxFirstCombos(board, options = {}) {
   const convertCount = options.convertCount ?? 0;
   const wantGroupType = options.wantGroupType ?? null;
   const wantGroupSize = options.wantGroupSize ?? 0;
-  const bound = computeMaxFirstCombosBound(board, options);
+  const bound = options.turnRoom ?? computeMaxFirstCombosBound(board, options);   // (work order 173: with turned runes the caller has counted them)
 
   const aimAt = combos => new DoraSolver(board, {
     beamWidth: options.beamWidth ?? 200, maxPath: options.maxPath ?? 30,
@@ -4296,12 +4295,12 @@ function solveMaxFirstCombos(board, options = {}) {
   let best = dora, achieved = dora.firstCombos;
   // Issue #151: with 2消 the limit counts by two, and a search that aims at a number out of its reach can end below the one that aims at the limit by threes. So that one runs too, and the better plan stays.
   const threes = computeMaxFirstCombosBound(board, {...options, twoMatch: null});
-  if (threes < bound && achieved < bound) {
+  if (options.turnRoom === undefined && threes < bound && achieved < bound) {
     const second = aimAt(threes);
     if (betterFirstBatch(board, options, second, best)) { best = second; achieved = second.firstCombos; }
   }
 
-  for (let n = bound; n > achieved; n--) {
+  for (let n = bound; options.turnRoom === undefined && n > achieved; n--) {   // (the planner lays its lines with the runes of now: not with turned ones)
     const res = new TargetPlanner(board, {
       sealedColumns, flags, minFirstCombos: n, minFirstAttrCombos, exactFirstAttrCombos,
       beamWidth: options.plannerBeamWidth ?? 300,
@@ -4435,7 +4434,7 @@ class HaveSearch {
     const startCC = need.map(t => colourScore(startF, t));
     for (let p = 0; p < N; p++) {
       const x = p % W, y = (p / W) | 0;
-      if (flags !== null && (flags[y][x] & (CELL_FLAGS.NO_PICKUP | CELL_FLAGS.TOUCH_ENDS)) !== 0) continue;
+      if (flags !== null && (flags[y][x] & (CELL_FLAGS.NO_PICKUP | CELL_FLAGS.TOUCH_ENDS | (E._turns ? CELL_FLAGS.NO_TURN : 0))) !== 0) continue;
       if (startSet && !startSet.has(x + ',' + y)) continue;
       beam.push({f: startF, pos: p, path: [p], dirs: [], prev: -1, sc: 0, cc: startCC});
     }
@@ -4466,9 +4465,12 @@ class HaveSearch {
           }
           const f = s.f.slice();
           const touched = new Set([tyOf(s.f[s.pos]), tyOf(s.f[n])]);
-          if (E.convertType !== null && s.path.length <= E.convertCount) { f[n] = E.convertType; touched.add(E.convertType); }
+          const turning = E._turns && s.path.length <= E.convertCount;   // work order 173: the entered rune takes the type of the start rune, which is the one in the finger
+          if (turning && !E.mayTurn(s.path.length, s.f[s.pos], s.f[n], flags === null ? 0 : flags[(n / W) | 0][n % W])) continue;
+          if (turning) f[n] = baseType(s.f[s.pos]);
+          else if (E.convertType !== null && !E._turns && s.path.length <= E.convertCount) { f[n] = E.convertType; touched.add(E.convertType); }
           const tmp = f[s.pos]; f[s.pos] = f[n]; f[n] = tmp;
-          const key = f.join(',') + '|' + n;
+          const key = f.join(',') + '|' + n + (turning ? '|' + s.path.length : '');   // (the same board a few moves later has fewer runes to turn: another state)
           if (seen.has(key)) continue;
           seen.add(key);
           states++;
@@ -4559,7 +4561,7 @@ class ExactRunesSearch {
     const pick = this.startList ? new Set(this.startList.map(c => c.x + ',' + c.y)) : null;
     const starts = [];
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      if (f(x, y) & (CELL_FLAGS.NO_PICKUP | CELL_FLAGS.TOUCH_ENDS)) continue;
+      if (f(x, y) & (CELL_FLAGS.NO_PICKUP | CELL_FLAGS.TOUCH_ENDS | (E._turns ? CELL_FLAGS.NO_TURN : 0))) continue;
       if (startSet && !startSet.has(x + ',' + y)) continue;
       if (pick && !pick.has(x + ',' + y)) continue;
       starts.push({x, y});
@@ -4618,10 +4620,11 @@ class ExactRunesSearch {
               if (pathCache === null) pathCache = pathOf(s);
               if (fireBlocked(pathCache, nx, ny, E.fireRoute)) continue;
             }
+            if (E._turns && !E.mayTurn(s.len + 1, s.board.get(s.x, s.y), s.board.get(nx, ny), f(nx, ny))) continue;   // work order 173
             const childBoard = s.board.clone();
             applyDragSwap(childBoard, s.x, s.y, nx, ny, s.len + 1, E.convertType, E.convertCount);
             const gridKey = gridKeyOf(childBoard);
-            const cellKey = gridKey + String.fromCharCode(33 + ny * W + nx);
+            const cellKey = gridKey + String.fromCharCode(33 + ny * W + nx) + (E._turns && s.len < E.convertCount ? String.fromCharCode(200 + s.len) : '');   // (work order 173: how many runes turned is a part of the state)
             if (seen.has(cellKey)) continue;
             seen.add(cellKey);
             this.stats.states++;

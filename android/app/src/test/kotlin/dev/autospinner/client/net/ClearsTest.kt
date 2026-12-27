@@ -33,7 +33,8 @@ class ClearsTest {
             "[]", "7", "{}", """{"first": []}""", good.replace("\"g\"", "\"x\""), good.replace("\"g\"", "\"gf\""), good.replace("\"g\"", "\"\""), good.replace("[4]", "[]"), good.replace("[4]", "[1]"), good.replace("[4]", "[31]"),
             good.replace("[4]", "[\"4\"]"), good.replace("[4]", "4"), good.replace("\"f\"", "\"g\""), good.replace("[2, 5]", "[2, 25]"),
         )) assertNull(bad, of(bad))
-        assertNull("one group less in the first batch than the plan has combos", of(good, first = 3))
+        assertNull("one group less in the first batch than the plan has combos", of(good, first = 3, combos = 6))
+        assertNull("one group more there", of(good, first = 1, combos = 4))
         assertNull("one group less in all than the plan has combos", of(good, combos = 6))
     }
 

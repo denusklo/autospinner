@@ -90,12 +90,13 @@ def looked_at(options, path, accepted):
 
 
 # ---- after the move ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-def _settled(board, two, when, still, arrive, last=None):
-    """BOARD ({cell: letter}) played to its last batch, with the runes that ARRIVE(column, n) gives for the empty cells (n = 0: the first one that falls into the column). LAST: no batch clears after so many (the
-    green grid: 1). None when it does not come to rest."""
+def _settled(board, two, when, still, dead, arrive, last=None):
+    """BOARD ({cell: letter}) played to its last batch, with the runes that ARRIVE(column, n) gives for the empty cells (n = 0: the first one that falls into the column). DEAD: the colours that never clear. LAST: no
+    batch clears after so many (the green grid: 1). None when it does not come to rest."""
     board, fell = dict(board), [0] * 6
     for batch in range(1, 40):
-        cells = plan_replay.in_line(board, plan_replay.twos_in(batch, two, when), still) if last is None or batch <= last else set()
+        lines = {cell: plan_replay.FROZEN if rune in dead else rune for cell, rune in board.items()} if dead else board
+        cells = plan_replay.in_line(lines, plan_replay.twos_in(batch, two, when), still) if last is None or batch <= last else set()
         if not cells:
             return board
         board = plan_replay.fallen(board, cells)
@@ -132,10 +133,11 @@ def _explained(after, seen, play):
     return here, len(stay), fell, board
 
 
-def compare(before, path, number, seen, two='', when='all', still=(), last=None):
+def compare(before, path, number, seen, two='', when='all', still=(), dead='', last=None):
     """Which number of turned runes gives the board SEEN that the game shows after the move ({(x, y): letter, or None for a rune that was not read})? BEFORE: the board of the plan, PATH: the route, NUMBER: N of the
-    rule. {count: `_explained`} for N - 1, N and N + 1, and one sentence: the rule held, another number fits, or this move does not say it. TWO, WHEN, STILL, LAST: 2消, the columns that never clear, the grid."""
-    play = lambda board, arrive: _settled(board, two, when, still, arrive, last)   # noqa: E731
+    rule. {count: `_explained`} for N - 1, N and N + 1, and one sentence: the rule held, another number fits, or this move does not say it. TWO, WHEN, STILL, DEAD, LAST: 2消, the columns and the colours that never
+    clear, the grid."""
+    play = lambda board, arrive: _settled(board, two, when, still, dead, arrive, last)   # noqa: E731
     found = {count: _explained(plan_replay.moved(before, path, count), seen, play) for count in (number - 1, number, number + 1)}
     fits = [count for count, (_, _, fell, _) in found.items() if fell is not None]
     if len(path) - 1 < number:
@@ -155,3 +157,26 @@ def line(found, said, seen):
     """One line for the log: what `compare` says, the board that was read, and the board of each number (`.`: a new rune, `?`: not read)."""
     read = '/'.join(''.join(seen[x, y] or '?' for x in range(6)) for y in range(5))
     return f'{said} | read {read} | ' + ' | '.join(f'{count} turned: {here} of {stay} runes that stay are in place, {board}' for count, (here, stay, _, board) in found.items())
+
+
+def read(frame):
+    """{(x, y): letter, or None} of the board on FRAME: the runes that the reader of the tools names without a mark, and those with the eye badge. A cell with any other mark is None: nobody reads it here."""
+    marked = {(x, y) for x, y, _ in special_cells.inspect(frame)}
+    names = {cell: turn.LETTER.get(label) for cell, label in special_cells.plain_labels(frame).items() if cell not in marked}
+    return {(x, y): special_cells.badges_of(frame).accepted.get((x, y)) or names.get((x, y)) for y in range(5) for x in range(6)}
+
+
+def after_move(text, frame):
+    """After a move with turned runes: the line for the log (`compare`), from the plan log TEXT and FRAME, the picture of the board at rest. None without turned runes, or when one of the two cannot be read. The
+    settled board also holds what the enemy did to it, so a cell that differs can have that reason too: the numbers of the line say how many."""
+    number, plan = plan_replay.turns(text), plan_replay.played(text)
+    if not number or plan is None:
+        return None
+    import spin_one   # (it imports this module)
+    try:
+        clean, grid = spin_one.take_grid(frame)
+        seen = read(clean)
+    except (turn.Stop, special_cells.Refused):
+        return None
+    before, path, still_columns, dead = plan
+    return line(*compare(before, path, number, seen, plan_replay.twos(text), plan_replay.kind(text), still_columns, dead, last=1 if grid else None), seen)

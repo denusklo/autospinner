@@ -196,6 +196,17 @@ def _counted(text, want, when):
     return None, found
 
 
+def played(text):
+    """(the board of the plan log TEXT as {(x, y): letter}, its route, the columns in which nothing clears, the colours that never clear as letters), for a look at the board after the move (turned_runes.py). None when
+    the log does not say it, or has a rune that no count here knows."""
+    start, path = _rows(text, 'BOARD_ROW'), re.search(r'^\[TOS\] PATH=(.*)$', text or '', re.M)
+    board = {cell: _letter(token) for cell, token in (start or {}).items()}
+    if path is None or len(board) != 30 or None in board.values():
+        return None
+    sealed, dead = re.search(r'^\[TOS\] SEALED_COLS=\[([0-5,]*)\]', text, re.M), re.search(r'^\[TOS\] NO_SOLVABLE=([A-Za-z,]+)', text, re.M)
+    return board, [tuple(map(int, cell.split(','))) for cell in path[1].split()], {int(c) for c in re.findall(r'\d', sealed[1])} if sealed else set(), letters(dead[1]) if dead else ''
+
+
 def turned(text, asked, want='', when='all', keep='', every='', no_touch=()):
     """Work order 173 (轉化): None when the plan of the log TEXT is right about the runes that turn, by this count, else one line. The solver must have counted with exactly ASKED turning moves. They enter plain
     runes only, and the route starts on one: no recording shows what a turning touch does to a rune with a mark (NO_TOUCH: the cells that the caller knows, beside the marks in the board of the log). No rune of

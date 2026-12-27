@@ -29,6 +29,7 @@ HAVE = E.have_archive()
 SRC = Path(SE.__file__).read_text(encoding='utf-8')
 ZERO = dict(row=0, slot=0, helper_row=0, select=0, swipe=0, tab=0, confirm=0, battle=0, team=0)
 STAGE = '遙古獸鳴‧木'
+FEE_TEXT = '所需金：200,000'   # the third field of the row in the fixture
 HELPER = '公主 ‧ 夜刀神十香'
 
 
@@ -218,6 +219,39 @@ class RowStops(unittest.TestCase):
     def test_no_fee_line_when_a_fee_is_wanted_and_a_fee_line_when_none_is_wanted(self):
         r = self.stops(fee=0)
         self.assertIn('expected --fee 0', r.stop_lines[0])
+
+    def battles_row(self, text='門：5'):
+        phone = E.stone_run()
+        phone.screens['stage_list'] = [E.load_frame('stage_list', E.edit('stage_list', {FEE_TEXT: text}))]
+        return phone
+
+    def test_a_list_that_hides_the_fee(self):
+        """Issue #178: after the back arrow of 戰鬥準備 a fee stage shows 戰鬥：N in the place of the fee. The game takes the fee all the same, so the line alone is never `no fee`."""
+        for fee, args in ((200000, ()), (200000, ('--list-from-portrait',)), (0, ())):
+            with self.subTest(fee=fee, args=args):
+                r = run(self, self.battles_row(), fee=fee, plan=None, args=['--no-sheet', *args])
+                self.assertEqual((r.code, r.inputs), (SE.EXIT_STOP, []))
+                self.assertIn('the row shows 戰鬥：5 in the place of a coin fee', r.stop_lines[0])
+                self.assertIn('open the list with its portrait', r.stop_lines[0])
+
+    def test_a_stage_without_a_fee_needs_the_word_of_the_operator(self):
+        r = run(self, self.battles_row(), fee=0, plan=None, args=['--no-sheet', '--list-from-portrait', '--dry'])
+        self.assertEqual((r.code, r.inputs), (SE.EXIT_OK, []), r.text)
+        self.assertIn('list_from_portrait=True', r.text)
+        r = run(self, E.stone_run(), fee=0, plan=None, args=['--no-sheet', '--list-from-portrait'])   # a row that shows its fee
+        self.assertEqual((r.code, r.inputs), (SE.EXIT_STOP, []))
+        self.assertIn('coin fee of 200000, expected --fee 0', r.stop_lines[0])
+
+    def test_a_row_with_neither_of_the_two_is_not_read(self):
+        for text in ('：5', '5', '限時：3'):
+            with self.subTest(text=text):
+                r = run(self, self.battles_row(text), fee=0, plan=None, args=['--no-sheet', '--list-from-portrait'])
+                self.assertEqual((r.code, r.inputs), (SE.EXIT_STOP, []))
+        phone = E.stone_run()
+        phone.screens['stage_list'] = [E.load_frame('stage_list', [b for b in E.edit('stage_list', {}) if b[0] != FEE_TEXT])]
+        r = run(self, phone, fee=0, plan=None, args=['--no-sheet', '--list-from-portrait'])
+        self.assertEqual((r.code, r.inputs), (SE.EXIT_STOP, []))
+        self.assertIn('neither a coin fee nor 戰鬥：N', r.stop_lines[0])
 
     def test_the_stage_name_must_read_as_the_stage(self):
         r = self.stops(stage='完全不同的關卡')

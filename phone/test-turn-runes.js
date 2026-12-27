@@ -236,7 +236,11 @@ test('the plan is the same with one thread and with three, and the workers count
 // ---- autospin.js ----
 const folder = fs.mkdtempSync(path.join(process.env.TEMP || os.tmpdir(), 'turn-runes-'));
 const file = rows => { const f = path.join(folder, `${rows.replace(/[^a-z]/g, '').slice(0, 40)}-${fs.readdirSync(folder).length}.txt`); fs.writeFileSync(f, rows.split('/').map(r => (r.includes(' ') ? r : [...r].join(' '))).join('\n') + '\n'); return f; };
-const autospin = (rows, ...args) => { const r = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file(rows), '--dry', '--raw-board-log', '--search-ms=0', '--search-states=60000', '--max-moves=40', '--workers=2', ...args], { encoding: 'utf8' }); return r.stdout + r.stderr; };
+const autospin = (rows, ...args) => {
+  const states = args.some(a => a.startsWith('--search-states=')) ? [] : ['--search-states=60000'];   // (autospin.js takes the first one of an option)
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file(rows), '--dry', '--raw-board-log', '--search-ms=0', ...states, '--max-moves=40', '--workers=2', ...args], { encoding: 'utf8' });
+  return r.stdout + r.stderr;
+};
 const route = text => /^\[TOS\] PATH=(.*)$/m.exec(text)[1].split(' ').map(c => ({ x: +c[0], y: +c[2] }));
 const afterRows = text => [...text.matchAll(/^\[TOS\] BOARD_AFTER_ROW\d=(.*)$/gm)].map(m => m[1].split(',').map(n => LETTERS[NAMES.indexOf(n)] ?? '#').join('')).join('/');
 
@@ -258,6 +262,35 @@ test('autospin.js: the combo policy climbs with turned runes, and asks for no mo
   assert.match(text, /POLICY chosen step/);
   assert.strictEqual(afterRows(text), dragged(ONE, route(text), 5));
   assert.match(autospin(ONE, '--convert=wood:5', '--combo-policy=auto'), /POLICY off: --convert=wood:5 pins the search/);   // a card skill with ONE type, as ever
+});
+
+test('autospin.js: the wish for many runes of a type (--prefer) is looked for with turned runes too, and its room counts the runes that can turn', () => {
+  // Review 173 (beside H1): the policy took the combos that the counts allow for the most that a plan can be worth, and a plan with some wished runes was above that at once. So no step looked for them
+  for (const [rows, letter, n, room] of [[ONE, 'f', 5, 6], [TWO, 'f', 10, 13]]) {
+    const text = autospin(rows, `--convert=start:${n}`, `--prefer=${letter}`, '--combo-policy=auto', '--search-states=420000');
+    assert.strictEqual(cellsOf(rows, letter).length + n, room);
+    assert.match(text, new RegExp(`^\\[TOS\\] PREFER_ROOM=${room} of the wished runes and \\d+ combos `, 'm'));
+    assert.match(text, /POLICY step 2 target=worth-rungs=only/);
+    const [, cleared, there] = /^\[TOS\] PREFER_RESULT=\w (\d+) of (\d+) \(/m.exec(text).map(Number), after = dragged(rows, route(text), n);
+    assert.deepStrictEqual([cleared, there], [count(played(after).map(b => b.letters).join(''), letter), count(after, letter)], text);
+    const plain = Number(/POLICY step 1 .* wished=(\d+) /.exec(text)[1]);
+    assert(cleared > plain, `${rows} ${letter} ${n}: ${cleared} runes clear, and the plan without the wish clears ${plain}`);
+  }
+  assert.match(autospin(ONE, '--convert=start:5', '--prefer=d', '--keep=d'), /ABORT=keep-conflict/);
+  assert.match(autospin(ONE, '--convert=start:5', '--prefer=f', '--no-turn-cell=' + cellsOf(ONE, 'f').map(c => `${c.x},${c.y}`).join('+')), /PREFER_ROOM=1 of the wished runes/);   // no route can start on the one Fire: it cannot grow
+});
+
+test('autospin.js: "as many as possible" in the first batch (--first-combos=max) climbs the rungs of the ladder with turned runes', () => {
+  for (const [rows, more] of [[ONE, []], [TWO, ['--first-wave-have=w,l']]]) {
+    const text = autospin(rows, '--convert=start:5', '--first-combos=max', '--search-states=250000', ...more), first = played(dragged(rows, route(text), 5))[0].groups;
+    const [, end, start] = /^\[TOS\] MOST_WORK states=\d+ of 250000 ms=\d+(?: stopped_by=states)? first=(\d+) start_first=(\d+)$/m.exec(text).map(Number);
+    assert.strictEqual(end, first);
+    assert(first >= 6 && first > start, `${rows}: ${first} combos, and the short search alone has ${start}`);   // (3 to 5 before)
+    for (const [, aim, got, result] of text.matchAll(/MOST_RUNG beam=\d+ maxPath=40 aim=(\d+)\+ first=(\d+) .* result=(\w+) /g)) assert.strictEqual(result === 'better', Number(got) >= Number(aim));
+    if (more.length) assert.match(text, /FIRST_WAVE_HAVE_RESULT=Water:\d+,Light:\d+ ok/);
+  }
+  assert.doesNotMatch(autospin(ONE, '--convert=start:5', '--first-combos=max', '--beam=100'), /MOST_RUNG/);   // a pinned search stays the one search
+  assert.doesNotMatch(autospin(ONE, '--first-combos=max'), /MOST_/);   // and without turned runes the mode is the one of before
 });
 
 test('autospin.js: a rune with a mark, an enhanced rune and a cell that the caller names are not turned; a rune with the eye badge is', () => {

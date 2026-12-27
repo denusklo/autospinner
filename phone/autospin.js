@@ -2443,7 +2443,9 @@ const COMBO_POLICY = {
   // work order 173 (--convert=start:N): the turned runes lift what the type counts allow from 8 combos to 9 or 10, and the climb of a plain wave comes not near it (24 boards, 1,000,000 states, N 5: 7.4 combos in the
   // first batch and 8.0 in all). So the first step gets most of the work and looks for the most combos of the whole move with the rules of the wave alone (BASE; TURN_LADDER). What is left looks for as many combos with
   // one more of them in the first batch.
-  'turned': {start: 'base', base: ['--total-combos=max'], baseShare: 0.75, climbShare: 0.9, climb: true, total: false},
+  // With a wish (--prefer) the first step gets 0.4, because the step that looks for the wished runes comes after it (12 boards, 1,500,000 states, N 5 and 10: 9.5 and 17.6 wished runes clear, with 0.75 9.5 and 16.6, and without
+  // that step 6.8 and 10.1; a rune more of them costs combos: 8.5 and 7.8 in all in the place of 9.3 and 9.1).
+  'turned': {start: 'base', base: ['--total-combos=max'], baseShare: 0.75, wishShare: 0.4, climbShare: 0.9, climb: true, total: false},
   // work order 86 (--dissolve-later): ONE step with the whole budget; the search of phone/dissolve-later.js keeps the best plan by total combos itself
   'dissolve-later': {start: 'base', baseShare: 1, climb: false, total: false},
 };
@@ -2551,7 +2553,8 @@ async function runComboPolicy(args) {
   const floor = n => [`--first-combos=${n}+`, ...(kind === 'turned' ? [`--total-combos=${best.combos}+`] : [])];   // (work order 173: a plan with fewer combos than the best one is none there)
   const room = () => statesLeft > 0 && (totalMs <= 0 || Date.now() - started < totalMs);
   try {
-    let r = spec.start === 'base' ? await attempt(spec.base ?? [], spec.baseShare ?? 0.3) : await attempt(floor(spec.start), 0.3);
+    const share = (rest.some(a => a.startsWith('--prefer=')) ? spec.wishShare : undefined) ?? spec.baseShare ?? 0.3;
+    let r = spec.start === 'base' ? await attempt(spec.base ?? [], share) : await attempt(floor(spec.start), 0.3);
     const keepRoom = /\[TOS\] (?:KEEP|CONVERT)_ROOM=first:(\d+) all:(\d+)/.exec(r.text);   // work order 170: the most combos that the counts allow beside the kept types (work order 173: with the turned runes). No step asks for more
     if (keepRoom) { ceiling = Math.min(ceiling, Number(keepRoom[1])); worthMost = Number(keepRoom[2]); }
     if (!r.met && r.stepDown && spec.start !== 'base') missed = spec.start;   // (a start floor that was not met)
@@ -2562,13 +2565,13 @@ async function runComboPolicy(args) {
     if (wishRoom) worthMost = planWorth(Number(wishRoom[2]), 0, Number(wishRoom[1]));
     if (best && ranked && (keepRoom || best.wished < Number(wishRoom?.[1] ?? 0)) && worthMost - best.worth >= WORTH_LEFT && room()) {
       // A wish keeps the first floor of this policy (5+), or what the plan so far has of it: without a floor it took its runes from the later batches, and the first batch fell from 5.9 to 4.0 combos (30 boards).
-      const least = wishRoom ? Math.min(reachedFirst, spec.climbFrom ?? spec.start) : 0;
+      const least = wishRoom ? Math.min(reachedFirst, spec.climbFrom ?? (spec.start === 'base' ? 5 : spec.start)) : 0;
       await attempt(['--worth-rungs=only', ...(least > 0 ? [`--first-combos=${least}+`] : [])], 0.7);   // (the worth ranks these plans, so they need no other flag)
     }
     // Climb: the next floor is one above the highest first batch of any plan so far (not of the best plan: the best has the most TOTAL combos); a
     // floor that is not met ends the climb (the plan so far stays). A met floor gives first >= floor, so every step rises and the loop ends.
     while (best && spec.climb && room()) {
-      if (worthMost - best.worth < WORTH_LEFT && kind !== 'turned') break;   // (work order 170: no plan is worth more. Without --keep and --prefer nothing is known, and the climb goes on as before. With turned runes the same number with more in the first batch is better)
+      if (worthMost - best.worth < WORTH_LEFT && (kind !== 'turned' || wishRoom)) break;   // (work order 170: no plan is worth more. Without --keep and --prefer nothing is known, and the climb goes on as before. With turned runes the same number with more in the first batch is better)
       let n = climbed || !spec.climbFrom ? reachedFirst + 1 : spec.climbFrom;   // the first climb step of a constrained wave is the typed floor 5+, even when its own constraints gave a first batch of 5 (the 5+ plan can have more total combos)
       if (spec.lower) {   // work order 170: 5+ or what the counts allow; after a floor that was not met the next lower one that is above the plan
         n = climbed && missed < Infinity ? spec.lower.find(f => f < missed && f > reachedFirst) ?? Infinity : climbed ? reachedFirst + 1 : Math.max(reachedFirst + 1, Math.min(n, ceiling));
@@ -3760,9 +3763,9 @@ async function mainSolve() {
     }
     // Work order 173 (--convert=start:N): what counting says when N touched runes turn: one type grows by N at most, and only when the route can start on it (turn-runes.js). A rune that is counted although it
     // cannot clear only makes the limit larger, so what is above it is a proof, for any search. The combo policy reads the line CONVERT_ROOM: no step asks for more.
-    let turnRoom, turnWhole;
+    let turnRoom, turnWhole, turnCounts;
     if (turns !== null) {
-      const counts = turnRunes.counting(board, flagGrid, turns, { start: startCell, stay: [...keepTypes, ...clearTypes], baseType });
+      const counts = turnCounts = turnRunes.counting(board, flagGrid, turns, { start: startCell, stay: [...keepTypes, ...clearTypes], baseType });
       const need = (twos, more) => t => ([...noSolvableTypes, ...keepTypes, ...more].includes(t) ? Infinity : (twos ?? []).includes(t) ? 2 : 3);
       if (counts.starts.every(n => n === 0)) {
         console.log('[TOS] ABORT=convert-no-start no plain rune is there to start on: the runes that turn take the type of the start rune, and no recording shows a start on another rune (no touch sent)');
@@ -3801,9 +3804,16 @@ async function mainSolve() {
     if (wish !== null) {
       const counts = computeMaxTotalCombosBound(board, { twoMatch: wish.first ? firstTwos : twoMatch, noSolvableTypes: [...noSolvableTypes, ...keepTypes, ...(wish.first ? firstWaveNoTypes : [])] });
       wishRoom = preferTypes.reduce((n, t) => n + (counts.perColour[t] > 0 ? counts.counts[t] : 0), 0);
-      if (convertType === null) worthMost = planWorth(counts.bound, 0, wishRoom);
-      if (convertType === null) console.log(`[TOS] PREFER_ROOM=${wishRoom} of the wished runes and ${counts.bound} combos (so many can clear at all, by the colour counts)`);
-      else wishRoom = 30;   // (a conversion changes the colours: no count)
+      let most = counts.bound;
+      if (turns !== null) {   // work order 173: the type of the start rune grows by the turned runes, so a wished one counts with them when the route can start on it. (Without this line the policy never looked for the wish)
+        const wished = preferTypes.filter(t => ![...noSolvableTypes, ...keepTypes, ...(wish.first ? firstWaveNoTypes : [])].includes(t));
+        wishRoom = Math.min(30, wished.reduce((n, t) => n + turnCounts.all[t], 0) + (wished.some(t => turnCounts.starts[t] > 0) ? turns : 0));
+        most = wish.first ? turnRoom : turnWhole;
+      }
+      if (convertType === null || turns !== null) {
+        worthMost = planWorth(most, 0, wishRoom);
+        console.log(`[TOS] PREFER_ROOM=${wishRoom} of the wished runes and ${most} combos (so many can clear at all, by the colour counts)`);
+      } else wishRoom = 30;   // (the conversion of a card with ONE type changes the colours: no count)
     }
     // Work order 112: a total-combo demand that the colour counts rule out is reported at once (no search can change it): every combo takes 3 runes of one colour
     // (2 with --2-match), a drag adds no rune, so the colour counts give a hard upper bound (algorithm.js computeMaxTotalCombosBound). Not with --convert (it changes colours).
@@ -4494,6 +4504,36 @@ async function mainSolve() {
       if (!stopped && used >= searchStates) stopped = 'states';
       workUsed = used;
       console.log(`[TOS] TOTAL_WORK states=${used} of ${searchStates} ms=${Date.now() - t0}${stopped ? ' stopped_by=' + stopped : ''} combos=${sol.comboCount} start_combos=${startCombos}`);
+    }
+
+    // Work order 173 (review 173): "as many as possible" in the first batch (--first-combos max) with turned runes. The one short search of that mode found 3 to 5 combos where 8 and 9 are possible, and its planner
+    // lays the lines with the runes of now, so it does not run there. Now the rungs of the ladder look for one combo more than the plan has, as long as one of them finds it, up to what the type counts allow.
+    if (maxMode && turns !== null && !pinned && !rearrangeMode) {
+      const deadline = searchMs > 0 ? t0 + searchMs : Infinity, began = sol.firstCombos;
+      let used = workUsed, stopped = null;
+      for (const [rung, [beam, mp]] of ladder.entries()) {
+        for (let found = true; found && !stopped;) {
+          const aim = planMissed(sol) === null && sol.moves.length > 0 ? sol.firstCombos + 1 : 1;
+          if (aim > turnRoom) break;
+          if (used >= searchStates) { stopped = 'states'; break; }
+          if (Date.now() > deadline) { stopped = 'time'; break; }
+          const dsol = await solveDoraParallel(board, {
+            beamWidth: beam, maxPath: capPath(mp),
+            sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, priorityCells, minFirstCombos: aim, ...totalDemand,
+            minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
+            convertType, convertCount, wantGroupType, wantGroupSize,
+            startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, firstWaveHaveEnhancedTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
+            maxStates: searchStates - used, deadline, rankCombosFirst: true,
+          }, workers);
+          used += dsol.workStates || 0;
+          found = dsol.moves.length > 0 && dsol.firstCombos >= aim && planMissed(dsol) === null;
+          console.log(`[TOS] MOST_RUNG beam=${beam} maxPath=${capPath(mp)} aim=${aim}+ first=${dsol.firstCombos} combos=${dsol.comboCount} moves=${dsol.moves.length} result=${found ? 'better' : 'short'} states=${dsol.workStates || 0}`);
+          if (found) { sol = dsol; engine = `DoraSolver(beam=${beam},maxPath=${capPath(mp)},first-batch climb)`; }
+          if (rung > 0 && rung < ladder.length - 1) break;   // (the first rung is cheap, and nothing comes after the last one. Between them the next rung finds the next combo sooner than the same one again)
+        }
+      }
+      workUsed = used;
+      console.log(`[TOS] MOST_WORK states=${used} of ${searchStates} ms=${Date.now() - t0}${stopped ? ' stopped_by=' + stopped : ''} first=${sol.firstCombos} start_first=${began}`);
     }
 
     // Work order 170: the worth rungs, beside --keep and --prefer. The plan of the search of before stands (and without one there is nothing to improve). Now wider and wider beams, with the same demands and steered by

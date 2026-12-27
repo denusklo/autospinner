@@ -188,7 +188,8 @@ class After(unittest.TestCase):
                 said[move['name'], number] = turned_runes.compare(rows(move['before']), route(move['path']), number, rows(move['after']))[1]
         self.assertEqual({name for name, number in said if number == 10 and said[name, 10].startswith('the rule held')}, {'preset-run/s2/c1', 'preset-run/s2/c3'})
         for (name, number), words in said.items():
-            self.assertNotIn('did NOT hold', words, (name, number))
+            self.assertTrue('did NOT hold' not in words or number != 10 and words.endswith('this is the board of 10 turned runes'), (name, number, words))
+        self.assertIn('did NOT hold', said['sun-play/a1', 11])
         for name in ('preset-run/s2/c1', 'preset-run/s2/c3'):
             for number in (9, 11):
                 self.assertEqual(said[name, number], 'not decided: 10 turned runes give this board, with one new rune that cleared on its way', name)

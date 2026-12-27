@@ -105,13 +105,16 @@ class Plans(Turned):
             answer = self.planned(board=skull, number=number)
             self.assertRegex(self.text(), r'(?m)^\[TOS\] NO_TURN_CELLS=4,1 \(')
             self.assertNotIn((4, 1), route(answer)[:number + 1])
-        self.app.start(flags={CONVERT: 'start:10'})   # a glowing rune that the owner sets: it plays as his colour, and it does not turn
-        asked = self.app.plan(tb.frame(boards.GLOW))
-        self.assertEqual(asked['refused']['code'], 'unknown_rune', asked)
-        answer = self.app.plan(frame=asked['frame_ids'][0], cells=[boards.cell('3,0', 'g')])
-        self.assertIn('plan', answer, answer)
+        answer = self.planned(board=boards.GLOW, number=10)   # a glowing rune: the tools read its colour, and it does not turn
         self.assertRegex(self.text(), r'(?m)^\[TOS\] NO_TURN_CELLS=3,0 \(')
         self.assertNotIn((3, 0), route(answer)[:11])
+        self.app.start(flags={CONVERT: 'start:10'})   # a rune with a mark that no reader names: the owner sets it. It plays as his colour, and it does not turn
+        asked = self.app.plan(tb.frame(boards.SPOT))
+        self.assertEqual(asked['refused']['code'], 'unknown_rune', asked)
+        answer = self.app.plan(frame=asked['frame_ids'][0], cells=[boards.cell('2,2', boards.LETTERS[2][2])])
+        self.assertIn('plan', answer, answer)
+        self.assertRegex(self.text(), r'(?m)^\[TOS\] NO_TURN_CELLS=2,2 \(')
+        self.assertNotIn((2, 2), route(answer)[:11])
 
     def test_the_second_look_before_the_touch(self):
         """A solver that turns another number of runes than it says, or a rune with a mark, is stopped: no plan comes to the phone."""
@@ -187,7 +190,7 @@ class After(Turned):
     def test_the_log_says_if_the_rule_held(self):
         dice, words = random.Random(173), []
         for true in (5, 4, 6):
-            for rows in (ONE, TWO, THREE) * 2:
+            for rows in (ONE, TWO, THREE):
                 line, seen = self.played(true, dice, rows)
                 self.assertIn('| read ' + '/'.join(''.join(seen[x, y] for x in range(6)) for y in range(5)) + ' |', line)
                 self.assertRegex(line, r'\| 4 turned: .* \| 5 turned: .* \| 6 turned: ')

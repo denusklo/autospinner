@@ -23,7 +23,8 @@ The first line is one JSON object (UTF-8, at most 16 KB). It ends with a line fe
 - `Content-Length` is necessary. A chunked body is refused.
 - A field that is not in this document is refused. No field is a path, and the service opens no path from a request.
 - Hide the overlay above the board, the enemy and the team before each capture.
-- **Each frame is a new capture.** The service refuses a frame that this session has seen before, in any call: `old_frame`, `again: fresh_frame`. The bytes and the pixels count, and a frame of a refused request counts too. To plan again on the same picture, name its ID (`frame`). One exception (work order 157): in `result`, a frame of the recorder WITHOUT A BOARD (one flat colour, or dark) with a newer time stamp. Two captures of a black screen have the same bytes, and such a frame never says `the same wave`.
+- **Each frame is a new capture.** The service refuses a capture that comes a second time, in any call: `old_frame`, `again: fresh_frame`. Its time stamp tells it ("Time stamps"), and a frame of a refused request counts too. To plan again on the same picture, name its ID (`frame`).
+- **Equal pixels with a newer time stamp are a new capture (work order 176).** On a screen on which nothing moves two captures are equal pixel for pixel. `plan`, `confirm`, `session/wave` and `result` go on with the second one, and every other rule judges it. Until this order the service refused equal pixels with each time stamp, so a still battle screen could not be played: on 2026-12-27 six calls in a row were `old_frame`, until the owner began a new session. Without a time stamp on both captures nobody can tell the two apart: `old_frame`, as before.
 
 ### Formats
 
@@ -53,13 +54,13 @@ The ID of an earlier frame (`frame`) does not help: a result frame that is not `
 
 - Each stamp must be larger than every stamp before it in this session, also of refused frames. If not: `old_frame`.
 - After the first stamp, a frame without one is refused (`no_stamp`).
-- A repeated picture is refused also with a new stamp.
+- Equal pixels with a newer stamp are a new capture of a screen on which nothing moves (work order 176; before it: `old_frame`).
 - `confirm`: between the captures of the planning frame and of the live frame, the clock of the phone must count at least the time that the service counted from the arrival of the `plan` request to the ticket. If not, the picture is older than its ticket: `capture_too_old`, whatever `captured_ms_ago` says. The two clocks are never compared, only two durations.
 - `result`: two frames settle the screen only when their captures are 1 s apart, not only their arrivals.
 - **Send the planning frame immediately after its capture.** The rule for `confirm` is weaker by the time between that capture and the arrival of the `plan` request. If this time is 2.5 s, a picture from 2.5 s before the ticket passes, and `age_ms` is too small by that time.
 - **After a restart of the phone, start a new session.** The steady clock then begins again at zero, and each frame of the old session is refused (`old_frame`).
 
-The service cannot find a helper that gives an old picture a new stamp.
+The service cannot find a helper that gives an old picture a new stamp. (Before work order 176 it found such a picture when the session had seen its pixels before.) So the helper must make each picture new: it takes the stamp, starts a new recorder, takes its first frame and ends it (`root/Recorder.kt`). It keeps no picture, and the app refuses a stamp or a counter of the helper that is not new. What still stands behind it: the board of a live frame must be the one of the plan, a move after which the board is the same is `board_same`, and the same route on the same board is `same_move`.
 
 ### Differences
 
@@ -290,7 +291,7 @@ With `go: true` the answer has `path`, `touch` (the finished event list) and `to
 - The capture starts after the ticket. Thus the frame is never older than the time since the ticket, on the clock of the service. This time includes the capture, the upload, the wait and every check. `drag.send_once` measures it and refuses above 3.0 s.
 - `captured_ms_ago` can only refuse: a value larger than the time since the ticket means a capture before the ticket. The time stamps can refuse too (see "Time stamps").
 - The service cannot see the way back. Thus the app starts a stopwatch when it sends the ticket request, and it does not touch when this stopwatch is above 3,000 ms at the touch-down. It also does not touch later than `touch_within_ms` after the answer came. Both are durations on one clock, so a wrong time of day on the phone changes nothing.
-- An old picture with a wrong `captured_ms_ago` is found by its time stamp, or when the session has seen it before (`old_frame`). The board comparison refuses another board. What stays open: an old picture of the same board that the service never saw, with a new time stamp.
+- An old picture with a wrong `captured_ms_ago` is found by its time stamp (`old_frame`, `capture_too_old`). The board comparison refuses another board. What stays open: an old picture of the same board with a new time stamp.
 
 **The limit is the same on every line (work order 147).** The 3.0 s guard the time in which nobody looks at the screen: from the start of the last capture to the touch-down. A slow line makes this time longer, so a slow line gets a refusal, not a longer limit. The service counts from the ticket because it is the last moment on its own clock that is surely before the capture. No field of a request and no measurement of the line (`line`) moves the limit; `limits.capture_age_ms` of `session/start` is 3000 for every session. The report of work order 147 has what else guards the same time, and what a phone session must record before the limit can be another number.
 

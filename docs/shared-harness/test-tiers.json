@@ -57,6 +57,7 @@
     "bridge/test_editor_table.py",
     "bridge/test_battle_over.py",
     "bridge/test_battle_over_recorded.py",
+    "bridge/test_still_screen.py",
     "bridge/test_board_service.py",
     "bridge/test_plan_result.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo160_owner.py",

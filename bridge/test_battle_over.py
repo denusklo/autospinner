@@ -417,15 +417,13 @@ class TheOtherCalls(Moves):
         plan = self.moved()
         self.assertEqual(self.app.result(plan, base.cv2.imencode('.png', np.zeros((1170, 540, 3), np.uint8))[1].tobytes())['refused']['code'], 'bad_frame')   # not a picture of the recorder
 
-    def test_the_same_picture_again_is_an_old_one_but_for_a_dark_screen_after_a_move(self):
-        plan = self.moved()
-        bright = frame(other(), bars=None)
-        self.after(plan, bright)
-        self.assertEqual(self.after(plan, bright)['refused']['code'], 'old_frame')   # a picture with a board: as before
-        plan, one = self.moved(), dark()
-        self.after(plan, one)
-        self.assertNotIn('refused', self.after(plan, one))
-        self.assertEqual(self.app.plan(one)['refused']['code'], 'old_frame')   # in each other call
+    def test_a_capture_that_comes_again_is_an_old_one_and_a_screen_that_stands_still_is_not(self):
+        """Until work order 176 a new capture with equal pixels was a new picture only in `result`, and only for a screen without a board."""
+        for picture in (frame(other(), bars=None), dark(), blank()):
+            plan, one = self.moved(), self.capture(picture)
+            self.assertNotIn('refused', self.after(plan, one))
+            self.assertEqual(self.after(plan, one)['refused']['code'], 'old_frame')
+            self.assertNotIn('refused', self.after(plan, picture))
         plan = self.moved()
         self.app.stamps = False   # without a time stamp nobody knows that it is a new capture
         self.assertNotIn('refused', self.after(plan, blank()))

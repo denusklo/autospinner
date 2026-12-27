@@ -74,7 +74,7 @@ class Heads(Stamped):
         png = cv2.imencode('.png', drag.raw_frame(data))[1].tobytes()
         self.assertEqual(self.code(self.plan_with(dict(format='screencap'), data)), 'bad_frame')
         self.assertEqual(self.code(self.plan_with(dict(format='png'), frame())), 'bad_frame')
-        self.assertEqual(self.code(self.plan_with(dict(format='recorder'), png)), 'old_frame')   # the pixels came before, in a refused request
+        self.assertEqual(self.code(self.plan_with(dict(format='recorder'), png)), 'bad_frame')   # (the pixels came before, in a refused request: a new capture of them all the same, by its time stamp)
         self.assertEqual(self.code(self.plan_with(dict(format='png'), cv2.imencode('.png', drag.raw_frame(frame()))[1].tobytes())), 'format_refused')   # readable, but not `recorder`
         self.assertEqual(self.code(self.plan_with(dict(format='recorder'), frame())), 'plan')
 
@@ -184,10 +184,13 @@ class Stamps(Stamped):
         self.assertEqual(self.code(self.app.confirm(plan, lambda: taken(frame(), one.stamp))), 'old_frame')
         self.assertEqual(self.code(self.app.confirm(plan, frame)), 'go')
 
-    def test_the_same_picture_with_a_new_stamp_is_still_an_old_frame(self):
-        one = frame()
+    def test_the_same_picture_with_a_newer_stamp_is_a_new_capture(self):
+        """Work order 176: on a screen on which nothing moves. Until then it was `old_frame` (the stricter option of order 122), and a still board could not be played."""
+        one = taken(frame(), self.clock.stamp())
         self.app.plan(one)
-        self.assertEqual(self.code(self.app.plan(taken(one, self.clock.stamp()))), 'old_frame')
+        for stamp, code in ((one.stamp, 'old_frame'), (one.stamp - 1, 'old_frame'), (self.clock.stamp(), 'plan')):
+            self.assertEqual(self.code(self.app.plan(taken(one, stamp))), code)
+        self.assertEqual(self.code(self.app.plan(one)), 'old_frame')   # and the first capture stays an old one
 
     def test_a_stamp_of_a_refused_frame_counts(self):
         stamp = self.clock.stamp()
@@ -262,10 +265,14 @@ class Differences(Stamped):
                 self.assertEqual(self.code(self.plan_with(entry, data)), 'bad_frame')
         self.assertEqual(self.code(self.plan_with(entry, good)), 'plan')
 
-    def test_an_empty_difference_is_no_new_capture(self):
-        one = frame()
+    def test_an_empty_difference(self):
+        """The app sends a screen on which nothing moved so (8 KB, 2026-12-27). It is a new capture when its time stamp is newer (work order 176), and no new one with the stamp of the frame before."""
+        one = taken(frame(), self.clock.stamp())
         self.app.plan(one)
-        self.assertEqual(self.code(self.plan_with(*self.packed(one, one, base='f1'))), 'old_frame')
+        entry, data = self.packed(one, one, base='f1')
+        self.assertLess(len(data), 10_000)
+        self.assertEqual(self.code(self.plan_with(dict(entry, stamp=one.stamp), data)), 'old_frame')
+        self.assertEqual(self.code(self.plan_with(entry, data)), 'plan')
 
     def test_only_the_last_frames_are_bases(self):
         first = frame()

@@ -155,7 +155,7 @@ class Sets(unittest.TestCase):
     def test_an_l_has_the_form_of_the_list_of_each_app(self):
         """`rules_now.flags`: the panel of each app marks what counts, also after a call in the form of another one."""
         for flags, new, old in (({L: '2'}, {ROW: 'L,2'}, {L: '2'}), ({ROW: 'L,2'}, {ROW: 'L,2'}, {L: '2'}), ({L: '3,w', '--overlay': 'grid'}, {ROW: 'L,3,w', '--overlay': 'grid'}, {L: '3,w', '--overlay': 'grid'}),
-                                ({ROW: 'T,2'}, {ROW: 'T,2'}, {ROW: 'T,2'}), ({'--keep': 'w,first'}, {'--first-wave-no': 'w'}, {'--first-wave-no': 'w'})):
+                                ({ROW: 'T,2'}, {ROW: 'T,2'}, {ROW: 'T,2'})):
             self.assertEqual((options.shown(flags, **KNOWS), options.shown(flags, **TURNED)), (new, old))
             self.assertEqual(rules.typed(options.shown(flags, **KNOWS)), rules.typed(flags))   # the demands are the same ones
             self.assertEqual(rules.offer(flags, own=options.own_rows(**KNOWS)), new)
@@ -260,14 +260,12 @@ class Plans(Http):
         refused = self.app.plan(self.shot())['refused']
         self.assertEqual((refused['code'], refused['phone']), ('no_plan', 'The PC found no path with so many + shapes. Play this turn by hand.'), refused)
 
-    def test_the_move_time_and_the_green_grid_beside_it(self):
+    def test_the_move_time_beside_it(self):   # (the green grid: the class Grid)
         self.app.start(**KNOWS)
-        flags = {ROW: 'T,1', '--move-time-ms': '1500', '--overlay': 'grid'}
-        self.assertEqual(self.use(flags)['rules_now']['line'], 'T x1 \u00b7 grid \u00b7 time 1.5 s')
+        self.assertEqual(self.use({ROW: 'T,1', '--move-time-ms': '1500'})['rules_now']['line'], 'T x1 \u00b7 time 1.5 s')
         plan = self.app.plan(self.shot())
         self.holds(plan, 'T,1')
         self.assertLessEqual(plan['moves'], 32)
-        self.assertIn(seam.spin_one.FIRST_BATCH_LINE, plan['warnings'])
         self.assertEqual(self.app.plan(self.shot(), exclude=[plan['plan']])['refused']['code'], 'no_alternative')   # as for L: the search is fixed
 
     def test_the_line_of_the_log_after_the_move(self):

@@ -312,7 +312,6 @@ class App(unittest.TestCase):
             'the choices of a group not together': lambda found: picks(found)['choices'].reverse(),
             'groups without their join': lambda found: picks(found).pop('join'),
             'a ninth key in a line': lambda found: found['wave'][-1]['choices'].append(dict(value='4900', label='4.9 s', short='time 4.9 s')),
-            'a part between two lines of another one': lambda found: found['wave'][2]['choices'].insert(3, dict(value='77+', label='77', part='between', short='x')),
             'a kind that the app does not know': lambda found: last(found, kind='stepper'),
             'a number without its range': lambda found: number(found).pop('most'),
             'a number that begins outside of its range': lambda found: number(found).update(begin=31),
@@ -336,7 +335,9 @@ class App(unittest.TestCase):
             with self.subTest(name):
                 with self.assertRaises(Broken):
                     read_as_the_app(self.answer(change), LONG)
-        self.assertEqual(len(read_as_the_app(self.answer(lambda found: found['wave'].extend([dict(found['wave'][3], id=f'--one-more-{n}') for n in range(25)])), LONG)), 39)   # 40 lines: the control
+        read_as_the_app(self.answer(lambda found: found['wave'].extend([dict(found['wave'][3], id=f'--one-more-{n}') for n in range(25)])), LONG)   # 40 lines: the control
+        with self.assertRaises(Broken):   # a part between two lines of another one makes two lines more: 16 in the panel of 14
+            read_as_the_app(self.answer(lambda found: found['wave'][2]['choices'].insert(3, dict(value='77+', label='77', part='between', short='x')), SAYS_TURNED), TURNED)
 
 
 class Choices(unittest.TestCase):

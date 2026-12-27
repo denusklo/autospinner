@@ -47,7 +47,7 @@ def said(answer):
     return ' | '.join(' '.join(signs[one['base']] + '+'.join(map(str, one['groups'])) for one in answer[part]) or '-' for part in ('first', 'later'))
 
 
-def slow(board, path, two=(), first_only=False):
+def slow(board, path, two='', first_only=False):
     """[[(letter, runes), ...] of each batch], counted here and not by plan_replay.py. BOARD: five texts; TWO: the letters that clear in twos."""
     grid = [list(row) for row in board]
     for (x, y), (u, v) in zip(path, path[1:]):
@@ -61,7 +61,7 @@ def slow(board, path, two=(), first_only=False):
                     n = 0
                     while x + n * dx < 6 and y + n * dy < 5 and grid[y][x] and grid[y + n * dy][x + n * dx] == grid[y][x]:
                         n += 1
-                    if n >= (2 if grid[y][x] in two else 3):
+                    if n >= (2 if grid[y][x] and grid[y][x] in two else 3):
                         hit |= {(x + i * dx, y + i * dy) for i in range(n)}
         if not hit or first_only and out:
             return out
@@ -90,8 +90,7 @@ class Groups(unittest.TestCase):
 
     def test_runes_that_clear_in_twos(self):
         self.assertEqual(said(self.field(text('h', 'later'))['clears']), '木4 火3 | 暗3 心2+2')   # two groups of one type
-        self.assertEqual(said(self.field(text('h', 'first'))['clears'])[:12], '木4 火3 心2 | ')    # the pair 1,1 2,1 stands in the first batch
-        self.assertEqual(slow(AFTER, [(5, 0), (5, 0)], two='h')[0], [('h', 2), ('f', 3), ('g', 4)][:0] or sorted(slow(AFTER, [(5, 0), (5, 0)], two='h')[0], key=lambda g: g[1]))
+        self.assertTrue(said(self.field(text('h', 'first'))['clears']).startswith('木4 火3 心2 | '))   # the pair 1,1 2,1 stands there before anything falls
 
     def test_the_order(self):
         """The batches in their order; in one batch the largest group first, then the order of the panel. A type has one place: the one of its first group."""

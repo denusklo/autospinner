@@ -595,7 +595,7 @@ class Line(unittest.TestCase):
         self.assertFalse(options.enemy({'--max-moves': '32'}))
         self.assertFalse(options.enemy({'--max-moves': '32', '--move-time-ms': '1500'}))
         for name in rules.FLAGS:
-            if name not in ('--2-match', '--2-match-when', '--max-moves', '--move-time-ms', '--prefer'):
+            if name not in ('--2-match', '--2-match-when', '--convert', '--max-moves', '--move-time-ms', '--prefer'):   # (--convert, work order 173: runes that turn are the work of a card of the team)
                 self.assertTrue(options.enemy({name: 'x', '--max-moves': '32'}), name)   # every flag that the list does not offer counts as a rule about the enemy
         self.assertFalse(options.enemy({'--combo-policy': 'auto', '--max-moves': '32'}))   # but not the default of spin.sh
         for value in values(WAVE['--2-match']):   # work order 168: a word about the TEAM: a new enemy does not make it wrong
@@ -622,7 +622,7 @@ class Line(unittest.TestCase):
                     if options.enemy(flags) != before(flags):
                         self.assertFalse(options.enemy(flags), flags)
                         changed.add(frozenset(some))
-        path = [(name, value) for name, r in WAVE.items() if r['group'] != 'enemy' for value in values(r)] + [('--max-moves', 'x'), ('--2-match-when', 'x'), ('--combo-policy', 'auto')]
+        path = [(name, value) for name, r in WAVE.items() if r['group'] != 'enemy' for value in values(r)] + [('--max-moves', 'x'), ('--2-match-when', 'x'), ('--convert', 'x'), ('--combo-policy', 'auto')]
         self.assertEqual(changed, {frozenset(some) for m in most for some in ((m,), *((m, p) for p in (*path, *most) if p[0] != m[0]))})   # `max` or `most` alone, beside a rule about the path, and beside each other
         for m in (('--first-combos', 'max'), ('--total-combos', 'max')):   # three rules, of the owner's battle: his `Clear ALL Dark` beside it is a word about ONE enemy
             self.assertTrue(options.enemy(dict([m, ('--clear-all', 'd'), ('--max-moves', '32')])))

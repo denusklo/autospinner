@@ -27,7 +27,7 @@ import dev.autospinner.client.session.View
 class Client(private val bridge: Bridge, private val form: Form, private val windows: Windows, private val helpers: Helpers, clock: Clock, fingers: Fingers = Fingers(clock), noGo: Boolean = false, keep: (Boolean) -> Unit = {}, private val log: (String) -> Unit = {}) {
     private val presenter = Presenter(clock)
     private val moves = Moves(windows, fingers, helpers, clock, { form.noTouch }, log)
-    private val turns = Turns(bridge, HiddenFrames(windows, helpers, clock, log), moves, clock, ::show, NoGo(noGo, keep, fingers::game))
+    private val turns = Turns(bridge, HiddenFrames(windows, helpers, clock, log), moves, clock, NoGo(noGo, keep, fingers::game), ::show)
     private var started = false
 
     /** Returns after [close]. The helper ends after the UP of a touch that is under way. */

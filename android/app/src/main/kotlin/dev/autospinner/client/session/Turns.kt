@@ -72,10 +72,10 @@ import kotlin.concurrent.withLock
  * - The line at the top of the screen (work order 172; [Outcome]): each view has what the path clears ([View.clears]), from the path on, while the finger moves and after it. Nothing here decides from it.
  * - The switch "no Go" (work order 172; [NoGo]). NOTHING PLAYS WITHOUT A TAP ON PLAN, AND ONE TAP IS ONE MOVE AT MOST. With the switch on, [turns] plays the first path after a tap on Plan at once, through the same
  *   [move] as a Go: ticket, live picture, GO, limits, Stop. The next path comes by itself, as after a Go, and waits. Yes, Use, Re-plan and Next wave are no tap on Plan: their path waits too. So does a path that
- *   needs the eye of the user ([why]): the bar says why, and only Go plays it. A touch of the game, a Stop or a Fold between the tap and the move: nothing is played.
+ *   needs the eye of the user ([needsGo]): the bar says why, and only Go plays it. A touch of the game, a Stop or a Fold between the tap and the move: nothing is played.
  * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
  */
-class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val screen: Screen, private val noGo: NoGo = NoGo(false, {}, { 0L })) {
+class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val noGo: NoGo = NoGo(false, {}, { 0L }), private val screen: Screen) {
     // shared with tap()
     private val lock = ReentrantLock()
     private val tapped = lock.newCondition()
@@ -641,7 +641,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             plan = p
             refused = emptyList()
             if (!auto) {
-                val why = why(p)
+                val why = needsGo(p)
                 val hand = if (why == null && noGo.touched()) handCame() else null
                 if (!noGo.plays(why)) return ready(hand, used = next.cells != null || next.yes)
             }
@@ -653,7 +653,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      * With the switch "no Go" on: why the path [p] needs Go all the same (work order 172), the first reason of these. Null: none, a tap on Plan is enough. What nobody knows is a reason: a warning that the PC does not
      * name as one that only informs, and an answer that names none ([Plan.infos]).
      */
-    private fun why(p: Plan): WhyGo? = when {
+    private fun needsGo(p: Plan): WhyGo? = when {
         p.runes.isNotEmpty() -> WhyGo.RUNES
         p.firstLiveKind != null -> WhyGo.FIRST_LIVE
         p.rules?.open == true || rules?.open == true -> WhyGo.STRATEGY
@@ -725,7 +725,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private fun ready(note: Fault? = null, used: Boolean = false) {
         noGo.end() // a path that waits on the screen: only a tap plays it
         val p = plan!!
-        val why = why(p).takeIf { noGo.on && options != null }
+        val why = needsGo(p).takeIf { noGo.on && options != null }
         // The service says "read the enemy text and set the flags". The bar has a key for that, and little room.
         val hint = reading()?.let { "The enemy icon reads `${enemy!!.label}`. Auto needs Enemy read first" }
         // The rules of the wave are to check, and this is a preview plan. The service says it in a warning (PROTOCOL-NOTES-154, point 6): a sentence of 121 to 150 characters,
@@ -1062,7 +1062,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             open = if (next == Phase.READY) plan?.id else null
             asks = read != null
             keeps = next == Phase.IDLE && icon != null
-            now = (noGo.on && options != null).let { on -> GoNow(on, on && noGo.turn && next in TURN, if (on && next == Phase.READY) why(plan!!) else null) }
+            now = (noGo.on && options != null).let { on -> GoNow(on, on && noGo.turn && next in TURN, if (on && next == Phase.READY) needsGo(plan!!) else null) }
             pending = null
             if (still) stop = false
             // [folded] is true here only after a fault in the app while the bar is folded: the handle stays, and the view of the unfold says what happened.

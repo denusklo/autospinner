@@ -138,6 +138,9 @@ STOPS = {
 # Review 138 round 2 (R2-M1): the last line of `warnings` of the first preview plan after a move that read `the same wave` with an HP bar that was full before and after it (core.make_plan). No
 # code: it is a warning, not a refusal and not a stop. test_phone_texts.py holds it to the rules of the short texts.
 STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave.'
+# Work order 172: a line of `unread` in a preview plan, for the switch "no Go" of the app: another enemy than before stands there, and nobody made the wave step (core.Bridge._other_enemy). Auto-wave asks
+# `another_enemy` there. test_phone_texts.py holds it to the rules of the short texts.
+OTHER_ENEMY = 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Go.'
 # Work order 171: a line of `warnings` of each plan after the move that used 2消 for one turn up (`over`; `back`: the one of the battle counts again), or after a move that nobody saw played (`kept`):
 # twos.Twos.says. OTHER_BATTLE: the words of `rules_check` when 2消 was set for another battle.
 TURN = dict(kept='The PC did not see if the last move was played: 2\u6d88 (1 turn) still counts.', over='2\u6d88 (1 turn) is over.',

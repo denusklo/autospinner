@@ -188,6 +188,7 @@ class Session:
         self.read_as = None        # work order 161: (frame ID, board_pane.Look) of the last planning frame that the tools read: the field `reading`
         self.twos = twos.Twos(False)   # work order 171: how long 2消 counts, for an app that knows it (`start`)
         self.told = None           # work order 172: (ID, lines) of the last preview plan: what it said about the last move, until the app has named that plan (`_unread`)
+        self.other, self.news = None, []   # work order 172: the planning frame of preview on which another enemy stood, and the line about it for the next preview plan (`_other_enemy`)
 
 
 class Bridge:
@@ -593,6 +594,7 @@ class Bridge:
         s.met = s.last if read else None if step == 'next' else s.asked if 'flags' in body else s.met   # work order 157: with new rules the enemy that stands there now is the one that they are for
         if step == 'next' or read or 'flags' in body:   # work order 162: the answer to `another enemy?` (`_other_enemy`): these rules are for the enemy of THAT frame. A step `same` that names no flags is none
             s.asked = s.unclear = None
+            s.other, s.news = None, []
         self._log(s, f'bridge | wave step {step} | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} defender={s.defender or "-"} icon_read={s.icon if s.icon is not None else "-"}')
         # work order 138, points 2 and 3: the answer of a read says how the service reads the icon of that frame against the rules that count now, and which entries of the defender list fit it
         more = dict(read=read, icon=self._icon_field(s, seen, s.flags), choices=rules.defender_choices(seen)) if read else {}
@@ -722,6 +724,7 @@ class Bridge:
             raise Refusal('rules_refused', f'{error.text}. Nothing changed', cells=[], why=why, more=dict(option=error.option)) from error
         s.twos.said(s.flags, flags)
         void, s.flags, s.plan, s.rules_sign, s.met, s.asked, s.unclear = s.plan, flags, None, None, None, None, None
+        s.other, s.news = None, []
         self._doubt(s, 'the rules of this wave were said again (session/rules)', sign=False)
         if s.mode == 'auto-wave':
             s.stop = s.stop or Why('rules_changed', 'the user said the rules of this wave again: a wave step starts auto-wave again')
@@ -907,6 +910,7 @@ class Bridge:
         bars = [enemy.active(lower, upper) for _, _, lower, upper in rules.stack(rules.bars(frame, self._arena(s, frame)))]
         lower = bool(bars) and all(bar != '?' and bar < enemy.FRESH_PCT for bar in bars)
         old = [line for line in old if name not in (exclude or ()) and line not in lines and not (lower and line == phone_texts.STILL_FULL)]
+        old, s.news = [line for line in old if line not in s.news] + s.news, []   # and what this picture says to such an app alone
         s.told = plan, old + lines
         return old
 
@@ -1172,7 +1176,10 @@ class Bridge:
         `s.met` is the newest frame that surely shows the enemy of this wave. FRAME, the planning frame, is compared with it (wave_look.another_enemy). Another enemy: auto-wave refuses this plan. The answer is a wave
         step: `next`, or `same` that NAMES the flags of the wave (the user says that they are for the enemy on that frame), or `session/rules`. A step `same` that names no flags is no answer, and the question
         comes again: the answer of the service that carried it can be lost, and then nobody has read it. Nothing is asked in preview: the user sees the path and taps Go. But a frame of another enemy never takes
-        the place of `s.met` there, also not after his Go (`_judge`): so the first plan of auto-wave after it still asks. In the arena the read of the defender holds, more strictly."""
+        the place of `s.met` there, also not after his Go (`_judge`): so the first plan of auto-wave after it still asks. In the arena the read of the defender holds, more strictly.
+
+        Work order 172: with the switch "no Go" of the app nobody sees the path of a preview plan before its move. So that plan has a line about the other enemy in `unread`, one time for each other enemy (`s.other`).
+        `warnings` stays as it is, and nothing is refused."""
         if not self._unruled(s) or frame is s.met or self._arena(s, frame):
             return
         if s.mode == 'auto-wave' and s.last is not None:   # auto-wave is running, and `_still` has just said that this is the enemy of the last judged frame
@@ -1187,6 +1194,8 @@ class Bridge:
                           'step `same` with the flags of this wave', cells=[])
         if another is False:
             s.met = frame
+        elif another and (s.other is None or wave_look.another_enemy(s.other, frame)[0] is not False):
+            s.other, s.news = frame, [phone_texts.OTHER_ENEMY]
 
     @staticmethod
     def _ended(s):

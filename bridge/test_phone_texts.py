@@ -167,6 +167,12 @@ class Texts(unittest.TestCase):
         self.assertNotIn('no_damage', core.PHONE)
         self.assertFalse([code for code, text in core.PHONE.items() if 'still full' in text])
 
+    def test_the_line_about_another_enemy(self):
+        """Work order 172: the words of the question of auto-wave, with the key of preview for the same enemy. It is a line for an app with the switch "no Go", so it has no code and is in no table."""
+        self.assertEqual(phone_texts.OTHER_ENEMY, core.phone_text('another_enemy').replace('tap Auto again.', 'tap Go.'))
+        self.assertLessEqual(len(phone_texts.OTHER_ENEMY), 90)
+        self.assertNotIn(phone_texts.OTHER_ENEMY, [text for table in TABLES.values() for text in table.values()])
+
     def test_the_text_of_a_bar_that_still_falls(self):
         """Work order 167: a wish with the code `board_moves` and its own words, because the board stands still there. It is in no table (it has no code of its own)."""
         self.assertRegex(phone_texts.BAR_MOVES, r'^An enemy HP bar [a-z ]+\. Looking again\.$')

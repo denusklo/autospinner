@@ -565,6 +565,16 @@ class Gate(Http):
         self.assertTrue((self.session.folder / 't002.log').is_file())
         self.assertIn('--search-states=2', self.bridge.seam.pool.last_search)
 
+    def test_the_words_when_the_time_ended_the_search(self):
+        """Issue #151 (review 168B, L2): `No path meets the rules of this wave.` also came when the time ended the search, and that says nothing about the rules."""
+        for search, phone in ((('--search-ms=1',), 'No path found in the time. Tap Plan again.'), (('--search-ms=0', '--search-states=1'), core.PHONE['no_plan'])):
+            with self.subTest(search), patch.dict(self.bridge.speeds, full=(search, None)):
+                self.app.start(flags={'--first-combos': '8+'})   # as many as the runes of the gallery board allow: 9 is refused by count
+                refused = self.app.plan(frame())['refused']
+                self.assertEqual((refused['code'], refused['phone'], refused['again']), ('no_plan', phone, 'look'), refused)
+        proven = 'solver_refused:[TOS] ABORT=total-combos-infeasible at most 8 combo(s) on this board, required >=9 (no touch sent)'   # a reason that the solver has proven keeps its own words
+        self.assertIn('8 at most', core.Refusal('no_plan', proven, why=core.Why('no_plan_time', proven)).answer()['phone'])
+
     def test_a_search_that_its_time_ended(self):
         cut = lambda text, ms, seconds: core.Bridge._cut(text, [f'--search-ms={ms}'] if ms is not None else [], seconds)['cut_by_time']   # noqa: E731
         self.assertTrue(cut('[TOS] LADDER_WORK states=1 of 9 ms=8001 stopped_by=time result=found', 9000, 1))

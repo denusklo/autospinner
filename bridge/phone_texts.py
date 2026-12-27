@@ -79,6 +79,8 @@ LATER = {
     'last_hit': 'The HP bar is empty and the enemy still stands: give the last hit with Go.',
     # review 137: `capture_too_old` of core.PHONE says `Capturing again.` That is true only while the service asks for another capture and the app takes it by itself (auto-wave, `again` beside
     # the refusal). In every other case the refusal keeps its code and carries one of these texts (core.Bridge.confirm): what the user must tap
+    # issue #151 (review 168B, L2): `no_plan` when its time ended the search: that says nothing about the rules. The sentence of core.PHONE stays for a search that looked at all that it can look at
+    'no_plan_time': 'No path found in the time. Tap Plan again.',
     'too_old_go': 'The picture was too old. Tap Go again.',
     'too_old_plan': 'The picture was too old again. This plan is closed: tap Plan.',
     'too_old_auto': 'The picture was too old. Auto has stopped: tap Auto to go on.',
@@ -165,6 +167,13 @@ def _both(two, turned):
 # Work order 173: the same words for 轉化 (`+over`), and one line in the place of two when a move ended both (`over+back`): the room of the bar is small.
 TURN |= {f'+{word}': text.replace('2\u6d88', '\u8f49\u5316') for word, text in TURN.items()}
 TURN |= {f'{two}+{turned}': _both(two, turned) for two in ('kept', 'over', 'back') for turned in ('kept', 'over', 'back')}
+
+
+def pairs_left(signs):
+    """Issue #151 (review 168A, M1): the line of `warnings` when runes of the colours SIGNS lie side by side on the board at rest after a move, and 2消 says that they clear in twos in the later batches too
+    (core.Bridge._pairs_left). test_phone_texts.py holds it to the rules of the short texts."""
+    return f'Pairs of {signs} did not clear. Does 2\u6d88 count in the 1st batch only? Tap Strategy.'
+
 
 # Work order 157: `again.phone` of a `result` while the screen after a move shows no board (dark, or one flat colour). The code of the wish stays `board_moves`; its own text says that the board
 # still moves, which is not true there. test_phone_texts.py holds it to the rules of the short texts.

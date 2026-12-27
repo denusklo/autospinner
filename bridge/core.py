@@ -188,6 +188,7 @@ class Session:
         self.asked = None          # work order 162: the planning frame for which auto-wave asked `another enemy?` with OFF (`_other_enemy`), until the user has said which enemy it is
         self.read_as = None        # work order 161: (frame ID, board_pane.Look) of the last planning frame that the tools read: the field `reading`
         self.twos = twos.Team()    # work orders 171 and 173: how long 2消 and 轉化 count, for an app that knows it (`start`)
+        self.rested = None         # issue #151: (the 2消 that counted in the last move, the frame of the board at rest after it), or None: `_pairs_left`
         self.told = None           # work order 172: (ID, lines) of the last preview plan: what it said about the last move, until the app has named that plan (`_unread`)
         self.other, self.news = None, []   # work order 172: the planning frame of preview on which another enemy stood, and the line about it for the next preview plan (`_other_enemy`)
 
@@ -588,6 +589,7 @@ class Bridge:
             self._exit_line(s, 3, 'no judged frame after the move: the user made a wave step')
         s.stop = s.need_step = s.plan = s.move = s.last = s.played = s.text = None
         s.looks, s.said, s.cut = 0, [], None
+        s.rested = s.rested if step == 'same' else None
         if step == 'next' or read:   # the user said that a new enemy stands there, or read it: the line about a bar that is still full is answered
             s.still_full, s.told = False, None
         if read:   # as with spin.sh, the next move has its own capture after the read; auto-wave compares it with the frame that was read
@@ -869,6 +871,8 @@ class Bridge:
                 refusal.why = Why('owner_cell_closed', refusal.text)
             elif refusal.code == 'grid_with_mark' and cells:   # with set cells this stop is always about them (spin_one.take_grid, before any reader): the text of the tool speaks of a mark
                 refusal.why, refusal.cells = Why('owner_cell_grid', refusal.text), list(cells)
+            elif refusal.code == 'no_plan' and self._time_ended(self._log_text(s, name)):
+                refusal.why = Why('no_plan_time', refusal.text)   # (a reason that the solver has proven keeps its own words: phone_texts.own comes first)
             if ends and refusal.code == 'no_plan':
                 s.plan = earlier   # the plan that the user saw is still open
                 raise Refusal('no_alternative', 'no other plan with another end cell meets the rules of this wave: ' + refusal.text, cells=ends) from refusal
@@ -894,7 +898,7 @@ class Bridge:
                 # it drops `warnings[0]` exactly when `rules_now.open` is true. So nothing stands in front of it, and the line of order 138 round 3 above stays the last one.
                 # Work order 171: then what became of 2消 for one turn: in front of the long sentence of the first live kind, which is cut at the end of the bar.
                 turn_word = s.twos.says(merged)
-                answer['warnings'] = self._rules_warning(s) + ([phone_texts.TURN[turn_word]] if turn_word else []) + answer['warnings']
+                answer['warnings'] = self._rules_warning(s) + ([phone_texts.TURN[turn_word]] if turn_word else []) + self._pairs_left(s, merged, frame) + answer['warnings']
                 if s.mode == 'preview':   # work order 172, the switch "no Go" of the app: which of these lines only inform, and what an earlier plan said that nobody has read
                     answer['infos'] = plan_result.infos(answer['warnings'], runes)
                     unread = self._unread(s, answer['plan'], body.get('exclude'), frame, warnings + text + [phone_texts.STILL_FULL] * full)
@@ -904,6 +908,23 @@ class Bridge:
                 raise
             answer['enemy_icon'] = s.icon_now
         return answer
+
+    @staticmethod
+    def _rests(s, move, frame, changed):
+        """Issue #151: FRAME shows the board at rest after MOVE (CHANGED: it is surely another board than before). Keeps it with the 2消 that counted in that move. Not under the green grid: only the first batch clears there."""
+        value = s.flags.get('--2-match')
+        s.rested = (value, frame) if changed and value and move['plan']['call'].get('overlay') != 'grid' and '--overlay' not in s.flags else None
+
+    def _pairs_left(self, s, merged, frame):
+        """Issue #151 (review 168A, M1): the line of `warnings` when the board at rest after the last move contradicts the 2消 of this plan, or []. When a type clears in twos in the later batches, two of its runes that
+        touch cannot stay there. If they do, the team clears twos in the first batch only, and the plan counts combos that do not come. A QUESTION and no judgement: an enemy or a card can turn runes after the move.
+        Only a board that nothing has changed since that move, only the types that counted then and count now, and only runes without a mark (a locked, a frozen or a sealed one does not clear)."""
+        value, rest = s.rested or (None, None)
+        if value is None or '--2-match' not in merged or self._board_moved(rest, frame) is not False:
+            return []
+        was, now = (set() if kind == 'first' else set(rules.members(colours)) for colours, kind in map(rules.twos, (value, merged['--2-match'])))
+        left = twos.pairs(s.plan['plain'], was & now)
+        return [phone_texts.pairs_left(options.signs(left))] if left else []
 
     def _unread(self, s, plan, exclude, frame, lines):
         """Work order 172, for the switch "no Go" of the app. LINES, what the preview plan PLAN says about the last move, come one time, with the first plan after it. The app can lose that answer, and the user can cut
@@ -1057,7 +1078,9 @@ class Bridge:
             sub = verdict.sub_wave, verdict.sub_reason   # work order 126: the HP-bar answer is part of the one wave signal of the tools
             before = s.move['bars']
             hidden = not (rules.readable(before) and rules.readable(rules.bars(frame)))   # a bar that the service cannot read, before or after the move
-            self._turn_used(s, self._board_moved(s.move['frame'], frame))
+            changed = self._board_moved(s.move['frame'], frame)
+            self._rests(s, s.move, frame, changed)
+            self._turn_used(s, changed)
             self._exit_line(s, 3, 'no settled frame after the move; the next planning frame was judged')
             s.move, said, s.text = None, s.text, None   # issue #152, L5: a picture of the watch is being read (`_watch_text`). Only its word for the end counts here: `_join_text` took it for a reading of a judged frame (status 400)
             self._doubt(s, 'a move without a result: only the next planning frame was judged')
@@ -1367,21 +1390,27 @@ class Bridge:
         return log.read_text(encoding='utf-8-sig', errors='replace') if log.is_file() else ''
 
     @staticmethod
+    def _time_ended(text):
+        """The solver log TEXT says that its time ended a search."""
+        return bool(re.search('stopped_by=time|time cap used', text))
+
+    @staticmethod
     def _cut(text, search, seconds, longest=None):
         """Was the search ended by its time? By the words of the solver log, or because the whole call took as long as its budget (the combo policy does not say when a step that met its target was
         cut: a `false` is what the log can show, not a proof). SECONDS: all searches of the plan together. LONGEST: the longest one of a climb, because the budget is the one of a single search (review 166, L4)."""
         limit = next((int(o.partition('=')[2]) for o in search if o.startswith('--search-ms=')), 8000)   # DEFAULT_SEARCH_MS of autospin.js
-        return dict(limit_ms=limit, ms=round(seconds * 1000), cut_by_time=bool(re.search('stopped_by=time|time cap used', text)) or 0 < limit <= (seconds if longest is None else longest) * 1000)
+        return dict(limit_ms=limit, ms=round(seconds * 1000), cut_by_time=Bridge._time_ended(text) or 0 < limit <= (seconds if longest is None else longest) * 1000)
 
     @staticmethod
-    def _rows(text):
+    def _rows(text, marked=True):
+        """The board of a solver log as five texts of six letters. MARKED False: a rune with a mark is `?` too."""
         letters = {v: k for k, v in NAME.items()}
-        return tuple(''.join(letters.get(re.sub(r'\W+$', '', c), '?') for c in row.split(',')) for _, row in re.findall(r'^\[TOS\] BOARD_ROW(\d)=(.*)$', text, re.M))
+        return tuple(''.join(letters.get(re.sub(r'\W+$', '', c) if marked else c, '?') for c in row.split(',')) for _, row in re.findall(r'^\[TOS\] BOARD_ROW(\d)=(.*)$', text, re.M))
 
     def _planned(self, s, name, text, call, search, merged, own, shots, received):
         facts, frame = replay_session.plan_facts(text), shots[0].frame
         solve = facts['solve']
-        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=max(shot.stamp for shot in shots), received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, held=None, moves=len(call['path']) - 1, cells=self.cells,
+        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=max(shot.stamp for shot in shots), received=received, rows=self._rows(text), plain=self._rows(text, marked=False), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, held=None, moves=len(call['path']) - 1, cells=self.cells,
                       grid_left=1, grid_said='--overlay' in merged)   # work order 166: under the green grid the plan stays open for one more live picture (`_grid_go`)
         # Work order 127 round 2 (review 127, Medium 2): a plan that rests on a kind of board that no live wave has proven (first_live.HELD) says so, and auto-wave stops for this turn: the
         # confirm of an auto-wave session with a stop is refused (`auto_stopped`), so no GO goes out for it. In preview the user sees the path and taps Go himself.
@@ -1654,6 +1683,7 @@ class Bridge:
         self._stage('judge', began)
         self._exit_line(s, 0 if settled and changed and touch == 'sent' else 3, f'The app reports: {touch}. settled={settled} board_changed={changed} down_to_up_ms={took}')
         s.move, s.last = None, frame
+        self._rests(s, m, frame, settled and changed and touch == 'sent' and facts.get('screen', 'battle') == 'battle' and not self._bare(frame))
         self._turn_used(s, changed if facts.get('screen', 'battle') == 'battle' else None)   # (a dialog covers runes: they are other pixels, and no proof that the move was played. No `screen`: another board that is still)
         self._another_battle(s, frame)
         if settled and changed and touch == 'sent' and facts.get('screen', 'battle') == 'battle' and not self._bare(frame):

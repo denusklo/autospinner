@@ -94,7 +94,7 @@ def _seconds(ms):
 # `room` (work order 173): only an app that says this word at `options?...` and at the session start has this row (it has the lines for it and knows its kind). `kind` `number`: ONE number from `least` to `most`; its value is
 # `before` and the number, and then the marked `choices`, joined with `join` in the order of the list. `begin`: the number that the row shows before the user has set one. The app has the keys for less and more.
 # `batch` (work orders 168 and 170): the choices of a set that are no colour: they say in which batches (or how strictly) the colours count, each with its own words in front of the colours. At most one of them, never alone
-# (`alone`: the words of the refusal). `place` (work order 170): a rule without a row that a call of before can still set has the `kind` and the `short` of a row, and its text stands at the place of that row.
+# (`alone`: the words of the refusal). `place` (work order 170): a rule without a row that a call of before can still set has the `kind` and the `short` (or the `word`) of a row, and its text stands at the place of that row.
 TABLE = (
     # ---- the rules of a wave: rules.FLAGS ------------------------------------------------------------------------------------------
     dict(id='--first-combos', cls=A, where='wave', title='Combos, first batch', group='enemy', no_word=('max',), kind='one', word='first',
@@ -163,7 +163,7 @@ TABLE = (
          why='It has no row of its own: the key `most` of the row `Clear a colour` says it', comes='row'),
     dict(id='--2-match-when', cls=B, where='wave', group='team', does='In which batches two runes are enough: in every batch (`all`), in the first one only (`first`), or in every one but the first (`later`).',
          why='It has no row of its own: the last two keys of the row `Clears in twos` say it', comes='row'),
-    dict(id='--max-moves', cls=B, where='wave', group='path', does='The path has N steps at most.',   # (`group`: a call of before can still set it, and it stays a rule about the path only)
+    dict(id='--max-moves', cls=B, where='wave', group='path', kind='one', word='path', place='--move-time-ms', does='The path has N steps at most.',   # (`group`: a call of before can still set it, and it stays a rule about the path only)
          why='It had a line until 2026-12-26: `Clears in twos` has it now, and `Move time` makes the path shorter too', comes='line'),
     dict(id='--first-wave-have-enhanced', cls=B, where='wave', does='The first batch clears an ENHANCED rune (a white sparkle) of each named colour.',
          why='The panel has no free line for it', comes='line'),
@@ -398,7 +398,7 @@ def parts(flags):
             colours, when = rules.twos(value) if 'batch' in r else (value, 'all')
             out.append(f'{r["batch"][when] if when != "all" else r["short"]}: {_set_text(colours)}' + ' (1 turn)' * rules.one_turn(value)[1])
         else:
-            out.append(next((c['short'] for c in r['choices'] if c['value'] == value), f'{r["word"]} {value[:12]}'))
+            out.append(next((c['short'] for c in r.get('choices', ()) if c['value'] == value), f'{r["word"]} {value[:12]}'))
     others = sum(name not in named for name in _said(flags))
     return out + ([f'other: {others}'] if others else [])
 

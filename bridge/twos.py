@@ -16,6 +16,12 @@ import counter
 import rules
 
 
+def pairs(rows, letters):
+    """The colours of LETTERS of which two runes touch in a row or a column of the board ROWS (five texts of six letters), in the order of LETTERS sorted (issue #151: core.Bridge._pairs_left)."""
+    lines = [*rows, *map(''.join, zip(*rows))]
+    return [c for c in sorted(letters) if any(c * 2 in line for line in lines)]
+
+
 class Twos:
     """The memory for 2消."""
     name, sign = '--2-match', '2\u6d88'

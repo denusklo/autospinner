@@ -116,6 +116,69 @@ class Battle(Stay):
         self.assertEqual(self.step('next', flags=TOTAL)['flags'], TOTAL)   # a client that says the whole set of the next wave gets that set
 
 
+class Pairs(Stay):
+    """Issue #151 (review 168A, M1): two runes of a type that clears in twos in every batch cannot lie side by side on the board at rest after a move. When they do, the next plan asks."""
+    ALL = 'w,f,g,l,d,h'
+
+    def lines(self, answer):
+        """(the lines of the plan ANSWER about such runes, the types of which two touch on its board)"""
+        self.assertIn('plan', answer, answer)
+        rows = answer['board']
+        found = {rows[y][x] for y in range(5) for x in range(6) if (x < 5 and rows[y][x] == rows[y][x + 1]) or (y < 4 and rows[y][x] == rows[y + 1][x])}
+        said = [w for w in answer['warnings'] if 'did not clear' in w]
+        self.assertFalse(set(said) & set(answer['infos']), 'with the switch no Go the app waits for his eye')
+        return said, found
+
+    def test_the_board_at_rest_after_a_move(self):
+        self.judged(self.moved(flags={TWO: self.ALL}))
+        said, found = self.lines(self.app.plan(shot(60, other())))
+        self.assertGreater(len(found), 1)
+        self.assertEqual(said, [phone_texts.pairs_left(options.signs(found))])
+        # the same plan with other rules of the wave, and with another board on the planning picture
+        s, one = self.session, sorted(found)[0]
+        asks = lambda flags, frame: self.service.bridge._pairs_left(s, flags, frame)   # noqa: E731
+        here, there = s.plan['frame'], base.seam.decode(shot(60, base.other_board(2)))[1]
+        self.assertEqual([asks({TWO: value}, here) for value in (self.ALL, f'{self.ALL},later', one, f'{one},turn')], [said, said, *[[phone_texts.pairs_left(options.signs(one))]] * 2])
+        self.assertEqual([asks(flags, here) for flags in ({TWO: f'{self.ALL},first'}, {}, {TWO: ','.join(c for c in 'wfgldh' if c not in found) or 'h,first'})], [[], [], []])
+        self.assertEqual(asks({TWO: self.ALL}, there), [])                              # a card, or a move by hand: nobody knows how that board came
+        for value, line in ((f'{self.ALL},first', []), (one, [phone_texts.pairs_left(options.signs(one))])):   # what counted in the move
+            s.rested = (value, s.rested[1])
+            self.assertEqual(asks({TWO: self.ALL}, here), line, value)
+
+    def test_a_move_that_nobody_judged(self):
+        self.moved(flags={TWO: self.ALL})
+        said, found = self.lines(self.app.plan(shot(60, other())))   # preview: the planning picture is the board after the move
+        self.assertEqual(said, [phone_texts.pairs_left(options.signs(found))])
+
+    def test_a_board_that_says_nothing(self):
+        flags = {TWO: self.ALL}
+        self.app.start(flags=flags)
+        self.assertIsNone(self.session.rested)                                           # the first board of a session: nothing has cleared on it
+        self.judged(self.moved(flags=flags))
+        self.assertEqual(self.session.rested[0], self.ALL)
+        self.assertEqual(self.step('same')['flags'], flags)
+        self.assertEqual(self.session.rested[0], self.ALL)
+        self.step('next')
+        self.assertIsNone(self.session.rested)                                           # it can be the first board of another battle
+        for touch, picture in (('uncertain', None), ('sent', lambda: shot(60))):       # nobody knows if the move was played; the board did not change
+            self.judged(self.moved(flags=flags), picture, touch)
+            self.assertIsNone(self.session.rested, touch)
+        self.judged(self.moved(flags=TOTAL))
+        self.assertIsNone(self.session.rested)
+        plan = self.moved(flags=flags)
+        self.session.move['plan'] = dict(self.session.move['plan'], call=dict(self.session.move['plan']['call'], overlay='grid'))
+        self.judged(plan)
+        self.assertIsNone(self.session.rested)                                           # under the green grid only the first batch clears
+
+    def test_a_rune_with_a_mark_says_nothing(self):
+        lines = 'Heart,Heart#,Fire,Fire+,Wood,Dark', 'Water*,Dark,Light,Wood,Wood%,Dark', 'Water*,Fire,Light,Fire,Dark,Wood', 'Heart,Water,Dark,Water,Heart,Light', 'Fire,Heart,Water,Dark,Light,Heart'
+        text = chr(10).join(f'[TOS] BOARD_ROW{y}={line}' for y, line in enumerate(lines))
+        plain = core.Bridge._rows(text, marked=False)
+        self.assertEqual((plain[0], core.Bridge._rows(text)[0]), ('h?f?gd', 'hhffgd'))
+        self.assertEqual(twos.pairs(plain, 'wfgldh'), ['d', 'l'])                        # one below the other counts too; frozen, shielded, sealed and no-entry runes do not
+        self.assertEqual(twos.pairs(plain, 'wfgh'), [])
+
+
 class Turn(Stay):
     def test_one_played_move(self):
         for mode in MODES:

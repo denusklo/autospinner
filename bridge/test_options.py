@@ -614,7 +614,8 @@ class Line(unittest.TestCase):
         self.assertEqual(options.line({'--first-runes': '9+'}), 'other: 1')
         self.assertEqual(options.line({'--first-wave-no': 'fire', '--beam': '800', '--start': '0,0'}), 'never 1st: \u706b \u00b7 other: 2')
         self.assertEqual(options.line({'--first-combos': '3+', '--shield-rule': 'keep:1'}), 'first 3+ \u00b7 shield: keep:1')   # a value of another call that is no choice
-        self.assertEqual(options.line({'--max-moves': '32'}), 'other: 1')   # (it had a row until work order 168)
+        self.assertEqual(options.line({'--max-moves': '32'}), 'path 32')   # (it had a row until work order 168; issue #151: an older call can still set it, and the line says what it is)
+        self.assertEqual(options.line({'--max-moves': '32', '--move-time-ms': '1500', '--beam': '800'}), 'time 1.5 s \u00b7 path 32 \u00b7 other: 1')
         self.assertEqual(options.line({'--move-time-ms': '5000', '--first-attr-combos': '8+'}), 'non-Heart 8+ \u00b7 time 5000')
         self.assertEqual((options.line({'--combo-policy': 'auto'}), options.line({'--combo-policy': 'off'})), ('plain', 'other: 1'))   # the default that the service adds by itself is no rule
 

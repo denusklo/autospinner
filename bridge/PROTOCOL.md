@@ -666,6 +666,9 @@ A list for an app whose panel scrolls. It has room for more rows, and for a row 
 - **Without a type each group can have another one, and Heart comes last** (issue #155): when the plan needs a Heart group, the solver looks a second time, inside the same time limit, for as many groups with fewer Heart ones. With the type Heart it has Heart groups.
 - **Auto-wave plays L and holds at T and +** (`first_live_kind`: `t_shape`, `plus_shape`): "Auto does not play with T shapes yet. Tap Plan, look at the path, then tap Go." Each of the two needs its own live proof (`first_live.py`).
 - The shapes of each finished plan are counted again by code that is not the solver. A difference is the refusal `shape_count`.
+- After a played move with such a rule the service writes ONE line into `actions.log`: the shapes of the first batch with their types and the direction of each T, if the board of the game is the one of the plan, and the HP bars before and after. It changes no answer.
+- It goes alone (`both`): only `--overlay` and `--move-time-ms` can stand beside it. "A shape goes alone: clear the other rules first."
+- No path: "The PC found no path with so many T shapes. ..." is no proof. "This board has Water runes for 1 T shape at most." is one: the PC counted the runes.
 
 **The shields that count (work order 179, issue #183).** Five rows below those of before, only in this list. Each one is a word about ONE enemy (`group` `enemy`), and they go together with each other and with nearly every other row.
 
@@ -682,9 +685,6 @@ A list for an app whose panel scrolls. It has room for more rows, and for a row 
 - Each finished plan is counted again by code that is not the solver. A difference is the refusal `shield_count`. After a move ONE line `shield` in `actions.log` has the numbers of the plan, the board and the HP bars.
 - Under the green grid the runes and the combos of the first batch count, and `at_most` is not there: nothing falls in.
 - A `no_plan` that counting proves says why: `Water >= 6 is not possible: the board has 3 Water runes. Tap Rules.`
-- After a played move with such a rule the service writes ONE line into `actions.log`: the shapes of the first batch with their types and the direction of each T, if the board of the game is the one of the plan, and the HP bars before and after. It changes no answer.
-- It goes alone (`both`): only `--overlay` and `--move-time-ms` can stand beside it. "A shape goes alone: clear the other rules first."
-- No path: "The PC found no path with so many T shapes. ..." is no proof. "This board has Water runes for 1 T shape at most." is one: the PC counted the runes.
 
 ### The board pane (work order 161)
 

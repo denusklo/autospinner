@@ -82,6 +82,7 @@ LATER = {
     # the refusal). In every other case the refusal keeps its code and carries one of these texts (core.Bridge.confirm): what the user must tap
     # issue #151 (review 168B, L2): `no_plan` when its time ended the search: that says nothing about the rules. The sentence of core.PHONE stays for a search that looked at all that it can look at
     'no_plan_time': 'No path found in the time. Tap Plan again.',
+    'not_first_count': 'The second count of this path does not hold "Not in 1st batch". Plan again.',   # issue #191
     'too_old_go': 'The picture was too old. Tap Go again.',
     'too_old_plan': 'The picture was too old again. This plan is closed: tap Plan.',
     'too_old_auto': 'The picture was too old. Auto has stopped: tap Auto to go on.',

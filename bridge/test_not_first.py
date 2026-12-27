@@ -253,6 +253,39 @@ class Plans(Http):
             refused = self.app.plan(self.shot())['refused']
         self.assertEqual((refused['code'], refused['phone']), ('keep_count', phone_texts.TOOLS['keep_count']), refused)
 
+    def test_a_second_count_of_the_first_batch(self):
+        """Issue #191, L7: the rule was held by the solver alone. Now a count that is not the solver looks at the first batch of each such path too."""
+        self.start({NO: 'w'})
+        plan = self.app.plan(self.shot())
+        self.assertIn('plan', plan, plan)
+        text, check = max(self.session.folder.glob('t*.log')).read_text(encoding='utf-8-sig'), core.Bridge._not_first
+        first = {letter for letter, _ in plan_replay.first_batch(text)[1]}
+        self.assertTrue(first and 'w' not in first, first)
+        cleared = re.search(r'^\[TOS\] FIRST_WAVE_CLEARED=(.*)$', text, re.M)[1]
+        for name, log, types, says in (('the plan', text, 'w', None), *((f'{c} clears in it', text, c, f'the first batch clears {c}, ') for c in first), ('one of two', text, 'w,' + min(first), 'the first batch clears '),
+                                       ('the solver says other cells', text.replace(cleared, cleared.partition(' ')[2]), 'w', 'the first batch clears other cells'),
+                                       ('a rune that this count does not know', re.sub(r'(?m)^(\[TOS\] BOARD_ROW0=\w+)', r'\1*', text), min(first), None)):
+            with self.subTest(name):
+                if says is None:
+                    self.assertIsNone(check(log, {NO: types}))
+                    continue
+                with self.assertRaises(core.Refusal) as refused:
+                    check(log, {NO: types})
+                self.assertEqual((refused.exception.code, refused.exception.answer()['phone']), ('not_first_count', phone_texts.LATER['not_first_count']))
+                self.assertIn(says, refused.exception.text)
+                self.assertIsNone(check(log, {}))   # a wave without the rule
+        self.assertIsNone(check(text, {KEEP: min(first)}))   # (the types that never clear: spin_one.py)
+        with patch.object(core.plan_replay, 'first_batch', return_value=(None, [('w', [(0, 0), (1, 0), (2, 0)])])):   # it stands before each plan
+            self.assertEqual(self.app.plan(self.shot())['refused']['code'], 'not_first_count')
+
+    def test_one_search_when_counting_proves_it(self):
+        """Issue #191, L4 (b): no plan inside the short search is the reason for the long one. A count of the runes is none: the long search finds the same."""
+        self.service.bridge.speeds['two'] = (base.FEW, base.FEW)
+        self.addCleanup(self.service.bridge.speeds.pop, 'two')
+        self.app.start(flags={NO: 'w,f,l,d,h'}, speed='two', **KNOWS)
+        self.assertEqual(self.app.plan(self.shot())['refused']['phone'], TOO_FEW)
+        self.assertEqual((self.session.folder / 'actions.log').read_text(encoding='utf-8').count('| guarded spin '), 1)
+
     def test_no_path_is_said_at_once_and_with_its_reason(self):
         for flags, phone in (({KEEP: 'w,f', NO: 'g,l,d,h'}, ALL_MARKED), ({NO: 'w,f,g,l,d,h'}, ALL_MARKED), ({KEEP: 'w,f,g,l,d,h'}, ALL_MARKED),
                              ({KEEP: 'w', NO: 'f,l,d,h'}, TOO_FEW),   # 2 Wood are left on this board
@@ -379,6 +412,23 @@ class Calls(Http):
                 plan = self.app.plan(self.shot('crest_d'))
                 self.assertEqual((plan['auto']['may_continue'], plan['icon']['code']), (True, None), plan)
                 Http.holds(self, plan, had.get(KEEP, ''), 'd')
+
+    def test_a_second_crest(self):
+        """Issue #191, L4 (a): the wave has the rule of a first crest under the other name. The panel marks both types in one row, so the rule of a second crest has a free name, and the app has its key."""
+        self.app.start(mode='auto-wave', flags={NO: 'f', KEEP: 'd,first'}, **KNOWS)
+        s, crest = self.session, defender.Reading('first_no', 'w', ('--first-wave-no=w',), marks=[])
+        self.assertEqual(self.service.bridge._icon_rule(s, crest, s.flags), {KEEP: 'w,first'})
+        self.assertEqual(self.service.bridge._icon_field(s, crest, s.flags)['flags'], {KEEP: 'w,first'})
+        self.app.start(mode='auto-wave', flags={NO: 'f', KEEP: 'd,first'}, **STAYS)   # an app whose panel has no such row: both names are taken there
+        self.assertEqual(self.service.bridge._icon_rule(self.session, crest, self.session.flags), {NO: 'w'})
+
+    def test_the_choices_of_a_read(self):
+        """Issue #191, L4 (c): the rules of the entries that fit the icon have the form of the list of this app, as each `flags`."""
+        for says, rule in ((KNOWS, {NO: 'd'}), (STAYS, {KEEP: 'd,first'}), (OLD, {KEEP: 'd,first'})):
+            self.app.start(mode='auto-wave', **says)
+            answer = self.app.read(base.raw(base.with_icon(base.filled(80, arena=True), 'crest_d')), 'unlisted')
+            self.assertEqual([c['flags'] for c in answer['choices']], [rule] * len(answer['choices']), answer)
+            self.assertGreater(len(answer['choices']), 0)
 
     def test_a_wave_step_with_a_pair_that_cannot_be(self):
         self.app.start(**KNOWS)

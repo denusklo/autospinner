@@ -1506,6 +1506,7 @@ class Bridge:
         text = self._log_text(s, name)
         if kept or refused:   # (a path came: what it clears is judged first)
             self._clears(text, merged)
+            self._not_first(text, merged)
         if refused:
             raise refused
         if not kept:
@@ -1526,6 +1527,18 @@ class Bridge:
         blocked, two = (''.join(rules.members(asked[name])) if name in asked else '' for name in ('--first-wave-no', '--2-match'))
         proven = not plan_replay.turns(text) and plan_replay.left_to_clear(text, blocked, two, asked.get('--2-match-when', 'all')) == {}   # (a turned rune makes more of a type, so the runes of now prove nothing then)
         raise Refusal('no_plan', 'ABORT=first-wave-no' + ('-too-few no type has runes enough for a combo of the first batch, so the path clears nothing' if proven else ' the path clears nothing') + ' (no touch sent)', cells=[])
+
+    @staticmethod
+    def _not_first(text, merged):
+        """Issue #191 (review 177, L7): a second count, by code that is not the solver (plan_replay), for a wave with types that are not in the first batch: no rune of them clears there in the path of the solver log
+        TEXT. The tools count the types that never clear in this way (spin_one.py), and until now the solver alone held this rule. A board with a rune that this count does not know: the solver alone, as before."""
+        types = set(rules.members(rules.typed(merged).get('--first-wave-no', '')))
+        if types == {''} or plan_replay.played(text) is None:
+            return
+        problem, groups = plan_replay.first_batch(text)
+        lost = types & {letter for letter, _ in groups or ()}
+        if problem or lost:
+            raise Refusal('not_first_count', 'not_first_count: ' + (problem or f'the first batch clears {",".join(sorted(lost))}, and the wave has --first-wave-no'), cells=[])
 
     def _look(self, s, frame):
         """Work order 161: what the tools read of the planning FRAME in this plan (also when it was refused), for `_with_reading`."""

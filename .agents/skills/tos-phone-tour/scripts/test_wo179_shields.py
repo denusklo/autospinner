@@ -154,9 +154,8 @@ class After(unittest.TestCase):
         options, text = ['--most-combos=3'], solved(BOARD, '--most-combos=3')
         n = re.search(r'MOST_COMBOS_RESULT=(\d) of 3', text)[1]
         before, path, still, dead = plan_replay.played(text)
-        rest = turned_runes._settled(plan_replay.moved(before, path), '', 'all', still, dead, lambda x, k: '?')   # the runes that stay
-        letters = iter('wfgldhfwlgdhwfgldhwfg')
-        quiet = {cell: rune if rune != '?' else None for cell, rune in rest.items()}   # (a new rune that was not read says nothing)
+        rest = turned_runes._settled(plan_replay.moved(before, path), '', 'all', still, dead, lambda x, k: f'?{x}{k}')
+        quiet = {cell: rune if rune in 'wfgldh' else None for cell, rune in rest.items()}   # the runes that stay (a new rune that was not read says nothing)
         self.assertRegex(self.line(options, text, quiet), rf'^{n} combos \(at most 3 asked for\): met by the plan; no new rune cleared, so these are all the combos \| the move went as planned: (\d+) of \1 runes')
         self.assertRegex(self.line(options, text, dict(before)), rf'^{n} combos \(at most 3 asked for\): met by the plan; how many combos the new runes made is not on the picture \| NOT proven that the move went as planned')
         self.assertIsNone(self.line([], text, quiet))
@@ -164,7 +163,6 @@ class After(unittest.TestCase):
         both = solved(BOARD, '--type-runes=h,6', '--equal-groups=g,h')
         self.assertRegex(self.line(['--type-runes=h,6', '--equal-groups=g,h'], both, dict(plan_replay.played(both)[0])), r'^\d+ Heart runes, \d+ of them in the first batch \(at least 6 asked for\): met by the plan; groups in the first batch: '
                          r'Wood (\d), Heart \1: met by the plan \| ')
-        del letters
 
 
 class Places(unittest.TestCase):

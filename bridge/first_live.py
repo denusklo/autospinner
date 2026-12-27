@@ -41,6 +41,15 @@ HELD = {
     # The only T on its side was of Wood runes, and the team was one Light card: it says nothing about the direction
     't_shape': ('the solver got --shape-groups=T,N: the first batch must make T shapes (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for T shapes'),
     'plus_shape': ('the solver got --shape-groups=+,N: the first batch must make + shapes (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for + shapes'),
+    # work order 179 (issue #183): the shields that count runes, groups or combos. Five entries: a live move of one of them proves nothing about the others. What proves one: ONE move of the app at an enemy with that
+    # shield, whose line `shield` in actions.log says `met by the plan` and `the move went as planned`, and the HP bar of the enemy fell, or he died by it (a shield that holds makes the damage 1). For `most_combos` the
+    # line must also say `no new rune cleared`, or the number that came was read on the screen: the runes that fall in count too
+    'rune_count': ('the solver got --first-runes: exactly N runes in the first batch, or N at least (replay-proven only; the owner sets it with the rule of the panel. An operator of the PC played such a count by hand)',
+                   'a rule for the number of runes'),
+    'enhanced_runes': ('the solver got --first-wave-have-enhanced: the first batch clears an enhanced rune of each of these types (replay-proven only)', 'a rule for enhanced runes'),
+    'type_runes': ('the solver got --type-runes: N runes of one type at least (replay-proven only)', 'a rule for many runes of one colour'),
+    'equal_groups': ('the solver got --equal-groups: the first batch has the same number of groups of each of these types (replay-proven only)', 'a rule for the same number of groups'),
+    'most_combos': ('the solver got --most-combos: N combos at most in the whole move (replay-proven only)', 'a rule for few combos'),
     'owner_cells': ('the owner set the colour of a rune in the app for this plan (work order 161, issue #144; preview only: the service takes no set cell in auto-wave)', 'runes that you set'),
 }
 
@@ -104,6 +113,11 @@ def signs(call, options, log):
         'turned_start': '--convert' in names and not re.search(r'^\[TOS\] CONVERT_RESULT=start:\d+ (?:Wood|Light|Dark) from ', log or '', re.M),
         't_shape': (_value(options, '--shape-groups') or '').startswith('T'),
         'plus_shape': (_value(options, '--shape-groups') or '').startswith('+'),
+        'rune_count': '--first-runes' in names,
+        'enhanced_runes': '--first-wave-have-enhanced' in names,
+        'type_runes': '--type-runes' in names,
+        'equal_groups': '--equal-groups' in names,
+        'most_combos': '--most-combos' in names,
         'grid': call.get('overlay') == 'grid',
         'owner_cells': bool(call.get('owner_cells')),
     }
@@ -119,9 +133,12 @@ def _words(names):
     return ' and '.join(HELD[n][1] if n in HELD else 'a mark without a live proof' for n in names)
 
 
+MOST_NAMES = 8   # Answers.kt (KINDS): the app takes no more names in one answer. Since work order 179 a wave of rules can have nine
+
+
 def label(names):
-    """The value of `first_live_kind` in a plan answer."""
-    return '+'.join(names)
+    """The value of `first_live_kind` in a plan answer: the names, eight at most. (The turn holds and the user looks for one name as for all of them, and `kinds` in the log has each one.)"""
+    return '+'.join(names[:MOST_NAMES])
 
 
 def reason(names):

@@ -59,6 +59,7 @@ TOOLS = _by_code({
     'A rune that turns has a mark that the PC does not know. Play this turn by hand.': 'turned_mark',
     'A shape is on the board, and runes turn in this move. Play this turn by hand.': 'turned_with_outline',
     'The PC counted the shapes of this path two times, and the counts differ. Plan again.': 'shape_count',   # work order 177 (shape_groups.py): a plan for the shapes L, T or +
+    'The PC counted this path two times for the shield, and the counts differ. Plan again.': 'shield_count',   # work order 179 (shield_counts.py): a plan for a shield that counts runes, groups or combos
     'The answer of the search is not complete. Plan again.': 'missing_final_dry_marker missing_or_ambiguous_total_combos total_combos_below_minimum',
     # The loop of turn.py: the service does not run it. They have a text all the same, because they are names of the same tool.
     'The game is not on a still battle screen. Look at the game.':
@@ -165,13 +166,15 @@ SAME_GO = 'Is it still the same enemy? The same one: tap Go. A new one: tap Next
 SAME_PLAN = 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Plan.'
 # Review 173P, L5: the words of the stop `first_live_kind` when the kind comes from a rule that the owner set himself (core.Bridge._planned). The text of the code speaks of a board, and of a path that is not on the screen then.
 NOT_YET = 'Auto does not play with {} yet. Tap Plan, look at the path, then tap Go.'
-OWN_KINDS = (('two_match', '2\u6d88'), ('turned_', '\u8f49\u5316'), ('t_shape', 'T shapes'), ('plus_shape', '+ shapes'))   # how the names in first_live.HELD begin, and the rule
+OWN_KINDS = (('two_match', '2\u6d88'), ('turned_', '\u8f49\u5316'), ('t_shape', 'T shapes'), ('plus_shape', '+ shapes'),   # how the names in first_live.HELD begin, and the rule
+             ('rune_count', 'a rune number'), ('enhanced_runes', 'enhanced runes'), ('type_runes', 'many of a colour'), ('equal_groups', 'equal groups'), ('most_combos', 'few combos'))   # work order 179
 
 
 def not_yet(kinds):
-    """The words for the phone when auto-wave holds for KINDS (first_live.kinds), or None: none of them comes from a rule of the owner."""
+    """The words for the phone when auto-wave holds for KINDS (first_live.kinds), or None: none of them comes from a rule of the owner. More rules than the line has room for are `these rules` (work order 179)."""
     own = [rule for begin, rule in OWN_KINDS if any(kind.startswith(begin) for kind in kinds)]
-    return NOT_YET.format(' and '.join(own)) if own else None
+    said = NOT_YET.format(' and '.join(own))
+    return None if not own else said if len(said) <= 90 else NOT_YET.format('these rules')
 
 
 # Work order 171: a line of `warnings` of each plan after the move that used 2消 for one turn up (`over`; `back`: the one of the battle counts again), or after a move that nobody saw played (`kept`):
@@ -281,6 +284,18 @@ PROOFS = (
     # work order 170: the rune types that stay on the board (`Never clear`). Work order 177: the types of `Not in 1st batch` count in each of these lines too, so the words are true for one row and for both
     (r'ABORT=keep-all ', lambda m: f'No path: all six types are marked, so no rune can clear. {TAP_RULES}'),
     (r'ABORT=(?:keep-too-few|first-wave-no-too-few) ', lambda m: f'No path: the runes that can clear in the 1st batch are too few for a combo. {TAP_RULES}'),   # (the second one is the service itself: core.Bridge._clears)
+    # work order 179: the shields that count runes, groups or combos (phone/shield-demands.js). A number of runes in the first batch is a line of autospin.js from before
+    (rf'ABORT=type-runes-count (?P<want>\d+) {_COLOUR} runes must clear, and (?P<can>\d+) can at most(?P<by> with \d+ turned runes?)?', lambda m: f'{m[2]} >= {m["want"]} is not possible: '
+     + (f'{m["can"]} can clear at most{m["by"]}' if m['by'] else f'the board has {_runes(m["can"], m[2])}') + f'. {TAP_RULES}'),
+    (rf'ABORT=equal-groups-too-few .*?need \d {_COLOUR}, board has \d+', lambda m: _colours('Same number of groups:', [(colour, number) for colour, number in re.findall(rf'need \d {_COLOUR}, board has (\d+)', m.string)],
+                                                                                          lambda colour, number: f'the board has {number}', lambda some: f'the board has only {some}')),
+    (r'ABORT=most-combos-count --\S+ asks for (\d+) combos, and at most (\d+) may come', lambda m: f'{m[2]} combo{"" if m[2] == "1" else "s"} at most, and another rule asks for {m[1]}. {TAP_RULES}'),
+    (r'ABORT=most-combos-count (\d) types must clear in the first batch .*? at most (\d+) combo', lambda m: f'{m[1]} colours must clear: that is {m[1]} combos at least, and {m[2]} may come. {TAP_RULES}'),
+    (r'ABORT=most-combos-count ', lambda m: f'As many combos as possible, and few combos: both are not possible. {TAP_RULES}'),   # (a call of before: the panel does not let the user mark the two)
+    (rf'ABORT=demand-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --\S+ and --no-solvable', lambda m: f'No-entry sign: {m[1].replace(",", ", ")} cannot clear now, and a rule wants it. {TAP_RULES}'),
+    (rf'ABORT=demand-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both', lambda m: f'{m[1].replace(",", ", ")} cannot stay and clear in one move. {TAP_RULES}'),
+    (r'ABORT=first-runes .*?cannot be met: at most (\d+) runes can clear', lambda m: f'So many runes are not possible: {m[1]} can clear in the 1st batch at most. {TAP_RULES}'),
+    (r'ABORT=first-runes .*?cannot be met: a group needs (\d)', lambda m: f'So few runes are not possible: a combo needs {m[1]}. {TAP_RULES}'),
     (r'ABORT=keep-count at most (\d+) combo\(s\) (in the first batch|in all batches)', lambda m: f'With these rules only {m[1]} combo{"" if m[1] == "1" else "s"}{" in the 1st batch" if "first" in m[2] else ""} are possible at most. {TAP_RULES}' if m[1] != '1'
      else f'With these rules only 1 combo{" in the 1st batch" if "first" in m[2] else ""} is possible. {TAP_RULES}'),
     (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --keep and --shield-rule', lambda m: f'Shielded {m[1].replace(",", ", ")} runes must clear, and you keep them. {TAP_RULES}'),

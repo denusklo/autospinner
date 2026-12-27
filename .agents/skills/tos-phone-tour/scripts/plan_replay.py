@@ -55,6 +55,12 @@ def stays(text):
     return (letters(said[1]), int(said[2]), int(said[3])) if said else None
 
 
+def holds(text):
+    """(combos, percent, falls) of the line MOST_COMBOS_RISK= of the plan log TEXT (work order 179, `--most-combos`): in how many of the falls that the solver played there are not more combos. None without that line."""
+    said = re.search(r'^\[TOS\] MOST_COMBOS_RISK=(\d+) holds in (\d+)% of (\d+) falls', text or '', re.M)
+    return tuple(map(int, said.groups())) if said else None
+
+
 def wished(text):
     """(colours, cleared, of, first batch) of the line PREFER_RESULT= of the plan log TEXT (work order 170, `--prefer`): how many runes of the wished colours the plan clears. None without that line."""
     said = re.search(r'^\[TOS\] PREFER_RESULT=([a-z,]+) (\d+) of (\d+) \(first batch (\d+)\)', text or '', re.M)

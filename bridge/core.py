@@ -35,6 +35,7 @@ import replay_session
 import route_limit
 import rules
 import shape_groups
+import shield_counts
 import spin_one
 import status
 import team_profile
@@ -1077,8 +1078,9 @@ class Bridge:
         """Work order 170: the lines of `warnings` about the rune types of the wave: how many runes of the wished types the path clears (`水火 14/16`), and in how many of the falls that the PC played the kept types
         all stay (天降: `火 stays 93%`, a chance and no promise). Behind every other line but the one about a full HP bar: the status line of the app is cut at its end, and the caution and the combos stand in
         front of `warnings`."""
-        wished, kept = answer.get('preferred'), answer.get('kept')
-        return ([f'{options.signs(wished["types"])} {wished["cleared"]}/{wished["of"]}'] if wished else []) + ([f'{options.signs(kept["types"])} stay{"s" if len(kept["types"]) == 1 else ""} {kept["stays"]}%'] if kept else [])
+        wished, kept, most = answer.get('preferred'), answer.get('kept'), answer.get('at_most')   # (work order 179: and in how many of these falls the number of combos holds: `<= 4 holds 97%`)
+        return ([f'{options.signs(wished["types"])} {wished["cleared"]}/{wished["of"]}'] if wished else []) + ([f'{options.signs(kept["types"])} stay{"s" if len(kept["types"]) == 1 else ""} {kept["stays"]}%'] if kept else []) + (
+            [f'<= {most["combos"]} holds {most["holds"]}%'] if most else [])
 
     @staticmethod
     def _grid_lines(call, merged):
@@ -1536,6 +1538,7 @@ class Bridge:
         facts, frame = replay_session.plan_facts(text), shots[0].frame
         solve = facts['solve']
         s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=max(shot.stamp for shot in shots), received=received, rows=self._rows(text), plain=self._rows(text, marked=False), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, held=None, moves=len(call['path']) - 1, cells=self.cells,
+                      asked=tuple(self.solved or ()),   # the options that the solver got (work order 179: `_demands_after`)
                       grid_left=1, grid_said='--overlay' in merged, unlooked=self.unlooked, looks=False, live=False, unclear=False)   # work order 166: under the green grid the plan stays open for one more live picture (`_grid_go`)
         # Work order 127 round 2 (review 127, Medium 2): a plan that rests on a kind of board that no live wave has proven (first_live.HELD) says so, and auto-wave stops for this turn: the
         # confirm of an auto-wave session with a stop is refused (`auto_stopped`), so no GO goes out for it. In preview the user sees the path and taps Go himself.
@@ -1554,6 +1557,7 @@ class Bridge:
             results={**facts['results'], **({'CLEAR_ALL': facts['clear_all']} if facts['clear_all'] else {})},
             **({'kept': dict(zip(('types', 'stays', 'falls'), stays, strict=True))} if (stays := plan_replay.stays(text)) else {}),   # work order 170: the kept rune types against what falls in
             **({'preferred': dict(zip(('types', 'cleared', 'of', 'first_batch'), wished, strict=True))} if (wished := plan_replay.wished(text)) else {}),   # and how many of the wished ones clear
+            **({'at_most': dict(zip(('combos', 'holds', 'falls'), most, strict=True))} if (most := plan_replay.holds(text)) else {}),   # work order 179: the number of combos against what falls in
             **plan_result.field(text, call.get('overlay') == 'grid' or '--overlay' in merged, lambda why: self._log(s, f'{name} | {why}')),   # work order 172: the groups by batch and rune type, for the line of the app
             enemy_hp=rules.hp_text(rules.bars(frame, s.plan['arena'])), **({'first_live_kind': first_live.label(held)} if held else {}), auto=self._auto(s))
 
@@ -1831,7 +1835,7 @@ class Bridge:
         self._another_battle(s, frame)
         if settled and changed and touch == 'sent' and facts.get('screen', 'battle') == 'battle' and not self._bare(frame):
             self._turned_after(s, m['name'], frame)
-        self._shapes_after(s, m, frame if settled and changed and touch == 'sent' and facts.get('screen', 'battle') == 'battle' and not self._bare(frame) else None, seen, 'the battle is over' if facts.get('battle_over') else f'wave {wave}')
+        self._demands_after(s, m, frame if settled and changed and touch == 'sent' and facts.get('screen', 'battle') == 'battle' and not self._bare(frame) else None, seen, 'the battle is over' if facts.get('battle_over') else f'wave {wave}')
         s.kept = {self.ids[-1]: ([shot], received)} if settled and stop is None else {}
         s.still_full = full and wave == 'same'   # (a frame that is no battle screen is `unknown` and has its own question)
         if wave == 'same' and (not self._unruled(s) or s.met is plan.get('frame')):   # (work order 162: a move on an enemy that is not surely the one of this wave does not make it that one: `_other_enemy`)
@@ -1872,19 +1876,18 @@ class Bridge:
             self._log(s, f'{name} | turned runes | {said or "not decided: the board after the move could not be read"}')
         self.later.append((s, look))
 
-    def _shapes_after(self, s, m, frame, seen, end):
-        """Work order 177: after a played move for the shapes L, T or +: ONE line in actions.log with what a live proof needs (first_live.HELD): the shapes of the first batch with their types and directions, if the board
-        FRAME is the one of the plan (None: no still board of a battle is on the picture), and the HP bars of the enemies before the move and now (SEEN). A bar that fell, or an enemy that died, says that his shield took
-        the shapes. END: what became of the wave. It waits until the answer has left, and it changes no answer."""
-        text = self._log_text(s, m['name'])
-        if not re.search(r'^\[TOS\] (?:L|SHAPE)_GROUPS_RESULT=', text, re.M):
-            return
-        before, after = rules.hp_text(m['bars']) or '?', rules.hp_text(seen) or '?'
-
-        def look():
-            said = shape_groups.after_move(text, frame)
-            self._log(s, f'{m["name"]} | shapes | {said or "the plan cannot be read again"} | enemy HP {before} -> {after} ({end})')
-        self.later.append((s, look))
+    def _demands_after(self, s, m, frame, seen, end):
+        """Work orders 177 and 179: after a played move for the shapes L, T or +, or for a shield that counts runes, groups or combos: ONE line in actions.log with what a live proof needs (first_live.HELD): the shapes of
+        the first batch with their types and directions, or the numbers of the plan, if the board FRAME is the one of the plan (None: no still board of a battle is on the picture), and the HP bars of the enemies before
+        the move and now (SEEN). A bar that fell, or an enemy that died, says that his shield took them. END: what became of the wave. It waits until the answer has left, and it changes no answer."""
+        text, before, after = self._log_text(s, m['name']), rules.hp_text(m['bars']) or '?', rules.hp_text(seen) or '?'
+        asked = m['plan']['asked']
+        for word, there, after_move in (('shapes', re.search(r'^\[TOS\] (?:L|SHAPE)_GROUPS_RESULT=', text, re.M), shape_groups.after_move),
+                                        ('shield', shield_counts.asked(asked), lambda text, frame: shield_counts.after_move(asked, text, frame))):
+            if there:
+                def look(word=word, after_move=after_move):
+                    self._log(s, f'{m["name"]} | {word} | {after_move(text, frame) or "the plan cannot be read again"} | enemy HP {before} -> {after} ({end})')
+                self.later.append((s, look))
 
     # ---- work order 157: the end of a battle ------------------------------------------------------------------------------------------
     @staticmethod

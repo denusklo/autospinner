@@ -101,7 +101,8 @@ def _seconds(ms):
 # `kind` `picks` (work order 177, only with the room `long_list`): groups of keys, `picks`, one marked choice of each. Its value is these choices in the order of the groups, joined with `join`: `T,2,w`. The FIRST group is the
 # head of the row: without a mark there the row counts nothing. Each other group has `begin` (this value gets the mark together with the first mark of the head, and one value is always marked then) or `free` (it can stay
 # without a mark), and never both. Each choice names its group (`pick`), all choices of one group stand together in the order of the groups, and all values of a row are distinct: else the app takes the list for none (Options.kt).
-# `say`: the words of the row for `rules.line`, with the label of the marked choice in the place of each group.
+# `say`: the words of the row for `rules.line`, with the label of the marked choice in the place of each group. In a row of the kind `number` (work order 179): the words with the number, and those with the mark behind it.
+# `equal` (work order 179): the sign between the colours of a set in `rules.line`. `two`: a set that needs two colours or more, with the words of the refusal.
 # `kind` `number`: ONE number from `least` to `most`; its value is
 # `before` and the number, and then the marked `choices`, joined with `join` in the order of the list. `begin`: the number that the row shows before the user has set one. The app has the keys for less and more.
 # `batch` (work orders 168 and 170): the choices of a set that are no colour: they say in which batches (or how strictly) the colours count, each with its own words in front of the colours. At most one of them, never alone
@@ -181,15 +182,35 @@ TABLE = (
     dict(id='--move-time-ms', cls=A, where='wave', title='Move time, at most', group='path', kind='one', word='time', choices=[dict(value=str(ms), label=_seconds(ms), short=f'time {_seconds(ms)}') for ms in MOVE_TIMES],
          does='The path fits into this time. For an enemy that cuts the move time.', why='The PC keeps 0.15 s spare, and after the move it also looks if the finger was faster than this time. 1.5 s gives '
          'a path of 32 steps at most, 5 s one of 120. More than 5 s is never a choice: the game would cut such a path in the middle'),
+    # ---- the shields of the game that count runes, groups or combos (work order 179, issue #183): only for an app whose panel scrolls, below the rows of before
+    dict(id='--first-runes', cls=A, where='wave', room='long_list', title='Runes, 1st batch', group='enemy', kind='number', before='', least=3, most=30, begin=13, join=',', short='first',
+         say=('first ={} runes', 'first {}+ runes'), choices=[dict(value='more', label='or more')],
+         does='The first batch clears exactly N runes, or at least N with `or more` (enemy text: \u9996\u6d88 N \u7c92\u6578\u76fe).',
+         why='The shield wants the exact number: 30 runes for 23 gave 7 counters. A tap on the number marks it, and `\u2212` and `+` change it (3 to 30). It goes without a number of combos in the first batch: the runes decide '
+             'how many can be there. 13 to 23 runes were found on each of 60 recorded boards, 25 on 55. Auto holds until one live move has proven it: look at the path and tap Go'),
+    dict(id='--first-wave-have-enhanced', cls=A, where='wave', room='long_list', title='Enhanced runes, 1st batch', group='enemy', kind='set', join=',', short='enhanced', choices=_colours(),
+         does='The first batch clears an ENHANCED rune (its sign shines) of EACH marked colour (enemy text: \u5149\u6697, \u4e09\u539f\u5c6c, \u4e94\u5c6c\u5f37\u5316\u76fe).',
+         why='The PC reads the enhanced runes on the picture. With no enhanced rune of a marked colour it says so. It does not go beside `First runes turn`: nobody has seen what a turned rune does there. Auto holds until '
+             'one live move has proven it: look at the path and tap Go'),
+    dict(id='--type-runes', cls=A, where='wave', room='long_list', title='Many runes of one colour', group='enemy', kind='picks', join=',', word='runes', say='{type} >= {number}',
+         picks=[dict(id='type'), dict(id='number', begin='6')],
+         choices=[*_pick('type', *COLOURS), *_pick('number', *((n, n) for n in ('5', '6', '9', '10', '12')), part='at least'), *_pick('number', *((n, n) for n in ('15', '20', '25', '30')), part='or')],
+         does='At least N runes of the marked colour clear in the whole move, in all groups together (enemy text: \u2265N \u7c92 X \u7b26\u77f3\u76fe).',
+         why='A path with all of them in the first batch comes first, because that batch is certain. When the board has too few of these runes the PC says so at once. Auto holds until one live move has proven it: look at the '
+             'path and tap Go'),
+    dict(id='--equal-groups', cls=A, where='wave', room='long_list', title='Same number of groups, 1st batch', group='enemy', kind='set', join=',', short='equal', equal='=', two="Mark two colours or more for 'Same number of groups'.",
+         choices=_colours(), does='The first batch has the same number of groups of each marked colour, one at least (enemy text: \u9023\u64ca\u76f8\u7b49\u76fe, for example \u6c34\u706b).',
+         why='Mark two colours or more. Other colours can clear too, as many as they like. Auto holds until one live move has proven it: look at the path and tap Go'),
+    dict(id='--most-combos', cls=A, where='wave', room='long_list', title='Combos, at most', group='enemy', kind='number', before='', least=1, most=20, begin=4, join=',', short='combos', say=('combos <= {}',), choices=[],
+         does='The whole move makes N combos at most (enemy text: \u2264N \u9023\u64ca\u76fe).',
+         why='New runes fall in and can make combos too. So the path has fewer combos than the shield allows, and the status line says how sure the number is: `<= 4 holds 97%`. For more combos set a number in `Combos, '
+             'whole move` too: then the risk is larger. Combos that a skill of the team adds are not known to the PC. Auto holds until one live move has proven it: look at the path and tap Go'),
     dict(id='--prefer', cls=B, where='wave', group='enemy', no_word=True, kind='set', join=',', short='most', place='--clear-all', does='The path clears as many runes of a named colour as it can, and still makes good combos.',
          why='It has no row of its own: the key `most` of the row `Clear a colour` says it', comes='row'),
     dict(id='--2-match-when', cls=B, where='wave', group='team', does='In which batches two runes are enough: in every batch (`all`), in the first one only (`first`), or in every one but the first (`later`).',
          why='It has no row of its own: the last two keys of the row `Clears in twos` say it', comes='row'),
     dict(id='--max-moves', cls=B, where='wave', group='path', kind='one', word='path', place='--move-time-ms', does='The path has N steps at most.',   # (`group`: a call of before can still set it, and it stays a rule about the path only)
          why='It had a line until 2026-12-26: `Clears in twos` has it now, and `Move time` makes the path shorter too', comes='line'),
-    dict(id='--first-wave-have-enhanced', cls=B, where='wave', does='The first batch clears an ENHANCED rune (a white sparkle) of each named colour.',
-         why='The panel has no free line for it', comes='line'),
-    dict(id='--first-runes', cls=B, where='wave', does='The first batch clears exactly N runes, or at least N.', why='N can be each number from 3 to 30, and a line has 8 keys', comes='number'),
     dict(id='--stop-rows', cls=B, where='wave', does='A touch on a rune of these rows ends the move (rows that the enemy shot): the path can end there and never goes through.',
          why='The PC does not know the look of a shot rune, and the panel has no free line', comes='#24'),
     dict(id='--combo-policy', cls=B, where='wave', does='`auto`: the PC tries for more combos by itself until its search time ends. `off`: one plain search.',
@@ -246,12 +267,21 @@ NOT_TOGETHER = (
     dict(ids=['--keep', '--first-wave-no'], rule='same_value', phone="One colour cannot be in 'Never clear' and in 'Not in 1st batch': the first is enough."),
     *(dict(ids=[shape, name], rule='both', phone=words) for shape, words in (('--l-groups', _L_ALONE), ('--shape-groups', _SHAPE_ALONE))
       for name in ('--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--first-wave-no', '--clear-all', '--2-match', '--convert', '--shield-rule')),
+    # Work order 179: the shields that count. (Each other pair goes together. Two pairs hang on the numbers: `apart`.)
+    *(dict(ids=['--first-runes', name], rule='both', phone="'Runes, 1st batch' goes without a number of combos in that batch.") for name in ('--first-combos', '--first-attr-combos')),   # spin.sh and rules.check_flags refuse it too
+    dict(ids=['--first-wave-have-enhanced', '--convert'], rule='both', phone="'Enhanced runes' goes without 'First runes turn'."),   # ABORT=convert-combined
+    *(dict(ids=[one, two], rule='same_value', phone=f"One colour cannot be in '{name}' and in '{row}'.") for one, name in (('--first-wave-have-enhanced', 'Enhanced runes'), ('--equal-groups', 'Same number of groups'))
+      for two, row in (('--keep', 'Never clear'), ('--first-wave-no', 'Not in 1st batch'))),
+    dict(ids=['--type-runes', '--keep'], rule='same_value', phone="One colour cannot be in 'Many runes' and in 'Never clear'."),
+    *(dict(ids=['--shape-groups', name], rule='both', phone=_SHAPE_ALONE) for name in ('--first-runes', '--first-wave-have-enhanced', '--type-runes', '--equal-groups', '--most-combos')),
 )
 ONE_PLACE = ['--keep', '--first-wave-no']   # work order 177: the one pair whose two demands hold together for one colour (what never clears does not clear in the first batch). Only the panel has one place for a colour, so only `session/rules` refuses it
 # Work order 158: a value that does not go with another option at all (the solver refuses each board: ABORT=total-combos-unsupported). The list cannot say it: the app knows `same_value` and
 # `both` only, and any other rule of a pair ends each of its starts. `same_value` on the two combo rows would forbid `first 5+` beside `total 5+`, and `both` would forbid `first 5+` beside
 # `total 8+`, which the solver plays. So the panel lets the user mark such a set, and `session/rules` refuses it, with the words of `phone`.
-ALONE = (dict(ids=['--first-combos', '--total-combos'], value='max', phone="'Try most' goes without a rule for 'Combos, whole move'."),)
+ALONE = (dict(ids=['--first-combos', '--total-combos'], value='max', phone="'Try most' goes without a rule for 'Combos, whole move'."),
+         dict(ids=['--first-combos', '--most-combos'], value='max', phone="'Try most' goes without 'Combos, at most'."),   # work order 179
+         dict(ids=['--total-combos', '--most-combos'], value='max', phone="'Combos, whole move: most' goes without 'Combos, at most'."))
 _ROWS = {name: row for row in TABLE for name in (row['id'], row.get('flag')) if name}
 _NAMES = rules._LETTER   # rules.TYPES takes the words too
 
@@ -283,9 +313,9 @@ def wave_rows(twos_stay=False, turned_runes=False, long_list=False):
 
 
 def own_rows(**knows):
-    """The options of rules.KEYS that have a row of their own in the panel of an app that says KNOWS (`wave_rows`), and the row of the shapes, when it has that one: work order 177. The FORM of a rule depends on them
-    (rules.form)."""
-    return tuple(r['id'] for r in wave_rows(**knows) if r['id'] in (*rules.KEYS, rules.SHAPES))
+    """The options of rules.KEYS that have a row of their own in the panel of an app that says KNOWS (`wave_rows`), and the row of the shapes and the one of the number of runes, when it has them: work orders 177 and 179.
+    The FORM of a rule depends on them (rules.form)."""
+    return tuple(r['id'] for r in wave_rows(**knows) if r['id'] in (*rules.KEYS, rules.SHAPES, rules.RUNES))
 
 
 def shown(flags, **knows):
@@ -384,6 +414,8 @@ def check(flags, **knows):
             raise NotTaken(name, f'the value of {name} is no choice of the list')
         if r['kind'] == 'set' and value.split(r['join']) != [v for v in allowed if v in value.split(r['join'])]:
             raise NotTaken(name, f'the value of {name} is not one or more choices of the list, each one time, in the order of the list')
+        if 'two' in r and r['join'] not in value:   # work order 179: the list cannot say it, so the panel lets the user mark one
+            raise NotTaken(name, f'{name}={value}: one colour cannot go together (two): {r["two"]}')
         when = [v for v in value.split(r['join']) if v in r['batch']] if 'batch' in r else []
         if len(when) > 1:
             raise NotTaken(name, f'{name}={value}: two kinds of batch cannot go together (batch): {_ONE_BATCH}')
@@ -413,6 +445,12 @@ def apart(flags, panel=False, **knows):
     for pair in ALONE:
         if flags.get(pair['ids'][0]) == pair['value'] and pair['ids'][1] in flags:
             return NotTaken(pair['ids'][0], f'{pair["ids"][0]}={pair["value"]} and {pair["ids"][1]} cannot go together (alone): {pair["phone"]}')
+    # Work order 179: `Combos, at most` below a number that another row asks for. The solver proves it by counting on each board (ABORT=most-combos-count); here it is refused at once, as a pair of the list
+    if '--most-combos' in flags:
+        most = int(flags['--most-combos'])
+        for name in ('--first-combos', '--first-attr-combos', '--total-combos'):
+            if int(re.match(r'\d*', flags.get(name, ''))[0] or 0) > most:
+                return NotTaken('--most-combos', f'{name}={flags[name]} and --most-combos={most} cannot go together (number): At most {most} combo{"" if most == 1 else "s"}, and \'{row(name)["title"]}\' asks for more.')
     return None
 
 
@@ -454,12 +492,17 @@ def parts(flags):
         if value is None:
             continue
         named.append(r['id'])
-        if r['kind'] == 'number':
+        if r['kind'] == 'number' and 'say' in r:   # work order 179: its words with the number, and those with the mark behind it
+            digits, *marked = rules.form({r['id']: value}, (r['id'],))[r['id']].split(r['join'])
+            out.append(r['say'][len(marked[:1])].format(digits[:2]))
+        elif r['kind'] == 'number':
             said, turn = rules.one_turn(value)
             out.append(f'{r["short"]} {said.removeprefix(r["before"])[:12]}' + ' (1 turn)' * turn)
         elif r['kind'] == 'picks' and picked(r, value):
             labels = {c['pick']: c['label'] for c in picked(r, value)}
             out.append(r['say'].format(**{p['id']: labels.get(p['id'], '') for p in r['picks']}).strip())
+        elif 'equal' in r:   # work order 179: `\u6c34=\u706b`
+            out.append(r['equal'].join(label for letter, label in COLOURS if letter in _members(value)) or value[:12])
         elif r['kind'] == 'set':
             colours, when = rules.twos(value) if 'batch' in r else (value, 'all')
             out.append(f'{r["batch"][when] if when != "all" else r["short"]}: {_set_text(colours)}' + ' (1 turn)' * rules.one_turn(value)[1])
@@ -583,6 +626,7 @@ def offered(name, value):
         return value in teams()
     if r['where'] != 'wave':
         return False
+    value = rules.form({name: value}, (name,))[name]   # (work order 179: `--first-runes=20+` is `20,more` there)
     if r['kind'] in ('number', 'picks'):
         return (number if r['kind'] == 'number' else picked)(r, value) is not None
     allowed = [c['value'] for c in r['choices']]

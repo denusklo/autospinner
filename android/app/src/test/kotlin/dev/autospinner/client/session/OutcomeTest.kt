@@ -77,6 +77,9 @@ class OutcomeTest {
             ),
             turns,
         )
+        // a Stop on that question ends it, although the move was played
+        val stopped = play("auto", start(emptyMap()), plan, *auto, next, stop, at = recorded("auto").indexOfLast { it.call == "session/wave" })
+        assertEquals(listOf(Phase.CHANGED to "木", Phase.ASKING to "木", Phase.CHANGED to "-"), stopped.lines().dropLast(1).takeLast(3))
         assertEquals("the question of Enemy read is in front of the first path, and the step ends the line", listOf(Phase.READY to "水", Phase.ASKING to "水"), rig.lines().takeWhile { it.first != Phase.CHECKING }.shown())
     }
 

@@ -17,7 +17,7 @@
  "bridge/test_bridge_replay.py#2/2": 137.6,
  "bridge/test_editor_table.py": 31.8,
  "bridge/test_board_service.py": 113,
- "bridge/test_plan_result.py": 39,
+ "bridge/test_plan_result.py": 125,
  ".agents/skills/tos-phone-tour/scripts/test_wo160_owner.py": 66,
  ".agents/skills/tos-phone-tour/scripts/test_wo160_replay.py": 74,
  "bridge/test_first_live.py": 40,

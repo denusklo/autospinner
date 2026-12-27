@@ -191,6 +191,9 @@ class Texts(unittest.TestCase):
 
     def test_the_text_of_a_bar_that_still_falls(self):
         """Work order 167: a wish with the code `board_moves` and its own words, because the board stands still there. It is in no table (it has no code of its own)."""
+        pairs = phone_texts.pairs_left('\u6c34\u706b\u6728\u5149\u6697\u5fc3')   # issue #151: with all six types
+        self.assertLessEqual(len(pairs), 90)
+        self.assertRegex(pairs, r'^Pairs of \w{6} did not clear\. Does 2\u6d88 count in the 1st batch only\? Tap Strategy\.$')
         self.assertRegex(phone_texts.BAR_MOVES, r'^An enemy HP bar [a-z ]+\. Looking again\.$')
         self.assertLessEqual(len(phone_texts.BAR_MOVES), 90)
         self.assertNotIn(phone_texts.BAR_MOVES, [text for table in TABLES.values() for text in table.values()])

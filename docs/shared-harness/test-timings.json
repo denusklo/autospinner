@@ -210,6 +210,7 @@
  "phone/test-combo-112.js": 2,
  "phone/test-split-134.js": 102,
  "phone/test-two-match-workers.js": 26.2,
+ "phone/test-keep-161.js": 22,
  "phone/test-keep-170.js": 46.4,
  "phone/test-turn-runes.js": 59,
  "phone/test-prefer-170.js": 35.2,

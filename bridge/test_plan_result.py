@@ -264,7 +264,7 @@ class NoGo(tb.Http):
     def test_another_enemy(self):
         """Enemy read OFF and no rule: auto-wave asks `another enemy?`, and preview says nothing, because the user sees the path and taps Go. For an app without Go the line is in `unread`, one time for each other enemy."""
         line = [phone_texts.OTHER_ENEMY]
-        new = lambda percent=100, art=200: tb.raw(tb.filled(percent, art=art), tb.other_board())   # noqa: E731
+        new = lambda art=200, board=1: tb.raw(tb.filled(100, art=art), tb.other_board(board))   # noqa: E731
         self.moved(80, 60)
         self.assertEqual(self.said(self.next(60)), ([], [], None))   # the same enemy
         self.assertEqual(self.said(self.app.plan(new())), ([], [], line))   # the last move was played by hand, and nobody made the wave step
@@ -273,12 +273,12 @@ class NoGo(tb.Http):
         self.assertTrue(self.app.confirm(plan['plan'], new)['go'])   # he looked, and he tapped Go: nothing is refused, as before
         self.judged(plan['plan'], tb.raw(tb.filled(70, art=200), tb.other_board(2)))
         self.assertEqual(self.said(self.app.plan(tb.raw(tb.filled(70, art=200), tb.other_board(2)))), ([], [], None))   # that enemy is not told again
-        self.assertEqual(self.said(self.app.plan(new(art=120))), ([], [], line))   # and a third one is
+        self.assertEqual(self.said(self.app.plan(new(120, 3))), ([], [], line))   # and a third one is
         self.app.post('session/wave', dict(step='next'))
-        self.assertEqual(self.said(self.app.plan(new(art=120))), ([], [], None))   # the answer: it is the enemy of the new wave
-        self.assertEqual(self.said(self.app.plan(new())), ([], [], line))
+        self.assertEqual(self.said(self.app.plan(new(120, 3))), ([], [], None))   # the answer: it is the enemy of the new wave
+        self.assertEqual(self.said(self.app.plan(new(200, 3))), ([], [], line))
         self.app.rules({})   # Strategy, Use: for the enemy that stands there now
-        self.assertEqual(self.said(self.app.plan(new())), ([], [], None))
+        self.assertEqual(self.said(self.app.plan(new(200, 3))), ([], [], None))
 
     def test_in_auto_wave_nothing_changes(self):
         type(self).screen = dict(hp=(300, 1000))

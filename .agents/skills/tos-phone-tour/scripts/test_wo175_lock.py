@@ -110,8 +110,10 @@ class Refused(unittest.TestCase):
 
     def test_a_picture_inside_an_effect_of_the_game(self):
         """The same board a second earlier, while the enemy locks the runes: its stars fly over the board. The six runes glow already."""
-        self.assertEqual(marks.find_locked(frame('wood6-stars')), dict.fromkeys(WOOD6, 'Wood'))
-        self.refused(frame('wood6-stars'), 'not the same rune on both captures: 5,0 .* 4,3', planning=frame('wood6-phone'))
+        self.refused(frame('wood6-stars'), '3,1 without the lock glow', planning=frame('wood6-phone'))
+        stars = put(frame('wood6-stars'), (3, 1), tile(frame('wood6-phone-live'), (3, 1)))   # and without the star on 3,1
+        self.assertEqual(marks.find_locked(stars), dict.fromkeys(WOOD6, 'Wood'))
+        self.refused(stars, 'not the same rune on both captures: 5,0 .* 4,3', planning=frame('wood6-phone'))
         dim = self.live.copy()
         dim[620:1070] = dim[620:1070] // 2
         self.refused(dim, 'without the lock glow')
@@ -285,12 +287,17 @@ class Send(unittest.TestCase):
     def enhanced(self, f, *a):
         return {(0, 1): 'h', (1, 2): 'h', (4, 2): 'w'}, []   # the three enhanced runes of the board: the cell classifier is no part of the repository
 
-    def spin(self, live):
+    def spin(self, live, planning=None):
         run = Path(tempfile.mkdtemp())
         notes = {(0, 1): 'Heart', (1, 2): 'Heart', (4, 2): 'Water'}
         with patch.object(turn, 'enhanced_marks', self.enhanced), patch.object(turn, 'enhanced_letters', lambda framed, cells: {c: dict(name=notes[c]) for c in cells if c in notes}), \
                 patch.object(turn, 'enhanced_describe', lambda cell, note: 'a test'), patch.object(special_cells.PreTouch, '_enhanced', lambda self, f, flagged: set(notes) & flagged):
-            touches, said = self.send(lambda: spin_one.run(run, 'x', SEARCH), frame('wood6'), live)
+            def tool():
+                try:
+                    spin_one.run(run, 'x', SEARCH)
+                except Stop as stop:
+                    print(stop)
+            touches, said = self.send(tool, frame('wood6') if planning is None else planning, live)
         return touches, said, (run / 'x.log').read_text(encoding='utf-8-sig')
 
     def test_spin_sh_plays_the_recorded_pair_and_refuses_a_changed_rune(self):
@@ -307,6 +314,19 @@ class Send(unittest.TestCase):
             touches, said, _ = self.spin(live)
             self.assertEqual(touches, [], said)
             self.assertIn(words, re.sub(r'\s+', ' ', said))
+
+    def test_a_locked_rune_that_is_sticky_too(self):
+        """Review 175, M1: no route enters such a rune. On the planning capture it stops the plan; when the slime comes after the plan, the touch is refused."""
+        cells = {(2, 1): 0, (3, 1): 0, (5, 1): 0, (3, 3): 0, (3, 4): 0, (4, 4): 0}
+        sums = [(cell, light.both('Wood', tile(frame('wood6'), cell), 'Water', sticky)) for cell in cells for of, sticky, _, _ in recorded('splash') if of == 'Water']
+        with patch.object(light.rune_light, 'ROUGH', dict.fromkeys(light.COLOURS, (999, 999, 999))):
+            cell, picture = next((cell, picture) for cell, picture in sums if light.look(picture, cell[1]).kind == 'lock')   # one that read as a lock alone before
+        planning, live = put(frame('wood6'), cell, picture), put(frame('wood6-live'), cell, picture)
+        self.assertEqual(set(marks.find_locked(planning)), WOOD6 - {cell})
+        self.assertIn(f'{cell[0]},{cell[1]} without the lock glow', check(frame('wood6'), live))
+        touches, said, log = self.spin(live, planning)
+        self.assertEqual((touches, re.findall(r'(?m)^\[TOS\] PATH=', log)), ([], []), said)
+        self.assertRegex(said, f'{cell[0]},{cell[1]}')
 
     def test_the_fast_loop_does_the_same(self):
         board, route = names(WOOD6_BOARD), [(0, 0), (1, 0)]

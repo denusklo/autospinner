@@ -52,6 +52,12 @@ GRAIN = dict(Water=(0.080, 0.090), Fire=(0.060, 0.090), Wood=(0.140, 0.155), Lig
 TINT = dict(Water=(0.50, 1.25, 0.18, 1.20), Fire=(0.28, 2.00, 0.62, 2.40), Wood=(0.25, 1.00, 0.22, 0.90), Light=(0.42, 1.00, 0.45, 1.20), Dark=(0.80, 5.50, 0.65, 2.50), Heart=(0.55, 10.0, 0.15, 3.20))
 TINT_MIN = 60
 SPLASH_TINT = 1.0
+# A rune that is locked AND sticky (review 175, M1; never recorded). Both lights only add, so the picture of such a rune is the sum of the two. The sum is stronger, and `grain` is a share of the light: so it looked
+# smooth, the rune read as a lock alone, and a route could go through it (29 of 217 composed boards had a path, 21 of them through the rune). ROUGH asks the same texture in LEVELS, for the blue, the green and the
+# red part of the light, over the pixels where the saved rune has room for it (ROOM). A lock has at most these values: the largest of 1,202 recorded ones and 1 percent (Water) or 3 percent more. Of 17,280 sums of a
+# recorded lock and a recorded splash 1,624 read as a lock without this limit; the nearest one is 2.8 percent (Water), 6 (Wood), 10 (Light) and 22 percent (Heart) above the largest recorded lock.
+ROUGH = dict(Water=(5.71, 3.57, 5.32), Fire=(5.10, 2.90, 6.60), Wood=(5.15, 3.94, 5.25), Light=(5.52, 3.98, 6.15), Dark=(6.30, 3.33, 6.84), Heart=(6.09, 3.67, 8.37))
+ROOM = 130, 245                  # the highest value of the saved rune at a pixel, and the highest one of the picture
 ROOM_MIN, ROOM_LIGHT = 200, 6.0   # pixels with room for green light, and the mean light on them: with less the texture says nothing about a lock (recorded: a Wood rune beside a skull has 400 pixels, the
 #                                  least light is 8.1 levels; the light of a faint splash laid on a Wood rune has 1.9 there, because it does not reach the wood around the gem)
 GLASS = 0.50                     # the rim score of a glass shield (state_kinds.blessed_score) from which a smooth light is glass and no lock (recorded: a lock 0.47 at most, a shield 0.54 and more)
@@ -101,6 +107,13 @@ def _most(first, second):
     return cv2.max(cv2.max(b, g), r)
 
 
+def _rough(cell, rune, shown):
+    """(blue, green, red): how far each pixel of the light is from its neighbours, in levels: the mean over the pixels of the gem where RUNE has room for light in this channel (ROOM); 0 with too few of them."""
+    light = cell.astype(np.float32) - rune.middle
+    far, room = np.abs(light - cv2.GaussianBlur(light, (0, 0), 1.2)), (rune.high <= ROOM[0]) & (cell <= ROOM[1]) & (shown & (_FAR <= 44))[..., None]
+    return tuple(float(far[..., n][room[..., n]].mean()) if int(room[..., n].sum()) >= TINT_MIN else 0.0 for n in range(3))
+
+
 def look(cell, hidden=None):
     """The Look of the 90x90 picture CELL. HIDDEN: a mask of the pixels that say nothing (the frame below the bottom row, a Pandora skull)."""
     runes = saved()
@@ -129,7 +142,7 @@ def look(cell, hidden=None):
     (smooth, rough), (low_blue, high_blue, low_red, high_red) = GRAIN[colour], TINT[colour]
     kind = 'light'
     if (grain <= smooth and mean >= ROOM_LIGHT and bare <= LOCK_BARE and LOCK_MIDDLE[0] <= middle <= LOCK_MIDDLE[1] and (int(dark.sum()) < TINT_MIN or low_blue <= blue <= high_blue and low_red <= red <= high_red)
-            and _state_kinds().blessed_score(cell) < GLASS):
+            and _state_kinds().blessed_score(cell) < GLASS and all(seen <= most for seen, most in zip(_rough(cell, rune, shown), ROUGH[colour], strict=True))):
         kind = 'lock'
     elif grain >= rough and bare <= SPLASH_BARE and max(blue, red) <= SPLASH_TINT:
         kind = 'splash'

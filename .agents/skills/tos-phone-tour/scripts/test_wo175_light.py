@@ -73,6 +73,12 @@ def slime(colour, picture):
     return whole
 
 
+def both(colour, locked, of, sticky):
+    """The picture of a rune COLOUR that is locked (the recorded cell LOCKED) and sticky (the light of the recorded splash STICKY on a rune OF)."""
+    light = np.maximum(0, sticky.astype(int) - rune_light.saved()[of].middle) if of == colour else np.clip(slime(of, sticky), 0, 255).round().astype(int)
+    return np.minimum(255, locked.astype(int) + light).astype(np.uint8)
+
+
 class Cells(unittest.TestCase):
     def test_the_saved_runes_are_the_ones_of_the_cell_check(self):
         saved = cv2.imread(str(HERE / 'fixtures' / 'light' / 'saved-runes.png'))
@@ -152,14 +158,33 @@ class Unseen(unittest.TestCase):
                 named[colour] += look(laid).kind == 'splash'
         self.assertGreaterEqual(min(named.values()), 18, named)   # of 22
 
+    def test_a_rune_with_both_lights_is_no_lock(self):
+        """Review 175, M1. Both lights only add, so the sum of a recorded lock and a recorded splash is the picture of a rune that is locked and sticky. Called locked, it would be a rune that the route may cross."""
+        read = {}
+        for limited in (True, False):   # the second time without ROUGH, as before: then some of them read as a lock
+            with patch.object(rune_light, 'ROUGH', rune_light.ROUGH if limited else dict.fromkeys(COLOURS, (999, 999, 999))):
+                for colour, picture, y, name in recorded('lock'):
+                    for of, other, _, second in recorded('splash'):
+                        # Left out: the light of a yellow rune on a Water one (it says little about the blue part), and the picture on which a new splash begins on another colour than its own. That one shows
+                        # nearly no slime (1 of 48 pictures in 16 s), so on a Wood rune nobody sees it there; the capture before the touch shows the next phase, and the comparison refuses it
+                        if of != 'Heart' and (of, colour) != ('Light', 'Water') and (colour == 'Water' or 'phase/p03.png' not in second):
+                            kind = look(both(colour, picture, of, other), y).kind
+                            read.setdefault((colour, limited), []).append(kind)
+                            if limited:
+                                self.assertNotEqual(kind, 'lock', (name, second))
+        self.assertGreater(read['Water', False].count('lock'), 5)
+        self.assertGreater(read['Wood', False].count('lock'), 5)
+        for colour in COLOURS:   # with the limit such a rune is no plain and no enhanced one either: it has a light that the reader does not name, or it is a sticky one
+            self.assertLessEqual(set(read[colour, True]), {'light', 'splash', None}, colour)
+
     def test_a_mark_on_a_locked_rune_is_seen(self):
         """No pixel under the light may be darker than the saved rune: a patch of 7 x 7 pixels is enough."""
         for colour, picture, y, name in recorded('lock')[::5]:
-            for size, seen in ((6, 'lock'), (7, None)):
+            for size, seen in ((6, ('lock', 'light')), (7, (None,))):   # ('light': the edges of the patch can be too rough for a lock)
                 dirty = picture.copy()
                 dirty[30:30 + size, 40:40 + size] = 0
                 with self.subTest(f'{name}, {size} pixels'):
-                    self.assertEqual(look(dirty, y).kind, seen, look(dirty, y))
+                    self.assertIn(look(dirty, y).kind, seen, look(dirty, y))
 
     def test_a_skull_on_a_locked_rune(self):
         """The skull is harmless and the rune is locked all the same (the arena board of 2026-12-09, 0,0). Without the look beside the skull nothing is named."""
@@ -172,8 +197,9 @@ class Unseen(unittest.TestCase):
 
 class Boards(unittest.TestCase):
     def test_the_locked_runes_of_each_recorded_board(self):
-        for name in ('wood6', 'wood6-live', 'wood6-phone', 'wood6-phone-live', 'wood6-stars'):
+        for name in ('wood6', 'wood6-live', 'wood6-phone', 'wood6-phone-live'):
             self.assertEqual(marks.find_locked(frame(name)), dict.fromkeys(WOOD6, 'Wood'), name)
+        self.assertEqual(set(marks.find_locked(frame('wood6-stars'))), WOOD6 - {(3, 1)})   # while the enemy locks them: a star lies on 3,1
         for name in ('seven', 'seven-live'):
             self.assertEqual(marks.find_locked(frame(name)), SEVEN, name)
         for name, letters in (('thirty', THIRTY), ('twenty', TWENTY)):

@@ -45,7 +45,7 @@ class Twos:
         another battle (`check`): that one ended with its battle."""
         battle = None if self.check else self.older if self.one_turn(before) else before.get(self.name)
         self.check = self.word = ''
-        self.here = self.fresh   # nobody has seen yet what stands there now: 0 coins on the first picture of it are no sign (review 171, L2). The next step `next` ends that (L8)
+        self.here = self.fresh   # nobody has seen yet what stands there now: a first picture without coins is no sign (review 171, L2). The next step `next` ends that (L8)
         self.older = battle if self.on and self.one_turn(flags) and battle is not None and not self.same(battle, flags[self.name]) else None
 
     def stays(self, flags, over):

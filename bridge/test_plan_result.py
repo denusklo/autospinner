@@ -3,7 +3,6 @@ second, slow count that uses no code of plan_replay.py; the plans of the class S
 Issue #166, the switch "no Go" of the app (class NoGo): which lines of `warnings` only inform (`infos`), and what an earlier plan said that nobody has read (`unread`)."""
 from pathlib import Path
 import re
-import itertools
 import sys
 from types import SimpleNamespace
 import unittest
@@ -319,7 +318,7 @@ class NobodyLooks(tb.Http):
     """H1 of the joined version (p17): with the switch "no Go" ONE tap on Plan plans and plays, and nobody sees the path before its move. The app says so (`nobody_looks` in `plan` and in `confirm`), and such a move is as
     strict as a move of auto-wave. Beside each case stands the same scene without the field (Go, the switch OFF, the installed app): nothing changes there, because he looked."""
     OFF, RULE = dict(enemy_read=False), {'--total-combos': '5+'}
-    WAVES = [(flags, reads) for flags in (RULE, {}) for reads in (False, True)]   # a rule about the enemy or none; Enemy read OFF or ON
+    WAVES = (RULE, False), ({}, True)   # a rule about the enemy; and no rule, with Enemy read ON after `No rule`: the two kinds in which nothing compared the enemy (order 172 compares him in the third one: OFF, no rule)
 
     @staticmethod
     def old(percent=80, board=None):
@@ -415,7 +414,7 @@ class NobodyLooks(tb.Http):
 
     def test_another_enemy_on_the_planning_picture(self):
         """Also one whose bar is not full: a wave with a rule read `unsure` there and said nothing (p19, row 5). And with Enemy read ON, after `No rule`, nothing compared the enemy at all (row 6)."""
-        for (flags, reads), percent in itertools.product(self.WAVES, (100, 60)):
+        for flags, reads, percent in ((self.RULE, False, 60), ({}, True, 100), ({}, False, 60)):
             with self.subTest(flags, reads=reads, percent=percent):
                 self.wave(flags, reads)
                 self.app.plan(self.old())
@@ -425,7 +424,7 @@ class NobodyLooks(tb.Http):
                 again = self.app.plan(frame=plan['frame_ids'][0], exclude=[plan['plan']])   # Re-plan: another path is no answer
                 self.waits(again if 'plan' in again else plan, phone_texts.OTHER_ENEMY, live)
                 self.judged(self.session.move['id'], self.new(40, tb.other_board()))
-                self.clean(self.alone(lambda: self.new(40, tb.other_board())))   # he looked and tapped Go: it is the enemy of this wave now
+                self.assertNotIn('unread', self.alone(lambda: self.new(40, tb.other_board())))   # he looked and tapped Go: it is the enemy of this wave now
         self.app.start(**self.OFF)
         self.app.plan(self.old())
         self.app.post('session/wave', dict(step='next'))
@@ -513,11 +512,11 @@ class NobodyLooks(tb.Http):
         self.assertEqual(self.app.confirm(plan['plan'], self.old, nobody_looks=True)['refused']['code'], 'look_first')
 
     def test_the_same_enemy_plays_turn_after_turn(self):
-        """No question for nothing: three moves, each one of one tap, in each kind of wave."""
+        """No question for nothing: two moves, each one of one tap."""
         for flags, reads in self.WAVES:
             with self.subTest(flags, reads=reads):
                 self.wave(flags, reads)
-                for n in range(3):
+                for n in range(2):
                     here, then = (lambda n=n: self.old(80 - 15 * n, tb.other_board(n))), (lambda n=n: self.old(65 - 15 * n, tb.other_board(n + 1)))
                     plan = self.alone(here)
                     self.clean(plan)

@@ -201,7 +201,7 @@ There is no wish when another capture cannot help: nothing is known of the bar b
 
 ### `plan`
 
-`{session, device, frames | frame, flags?, wave_step?, exclude?, cells?}`
+`{session, device, frames | frame, flags?, wave_step?, exclude?, cells?, nobody_looks?}`
 
 - `frames`: 1 frame. For GO and END marks the answer can be `{"need": {"frames": 5, "gap_ms": 150}}`: send 5 captures of the same board in one request. `need` can have a `code`: see "Another capture".
 - `frame`: the ID of a frame that the service has, in place of a frame: the last settled result frame, or the last planning frame, for 180 s. No second upload is necessary.
@@ -245,6 +245,11 @@ With this switch a tap on Plan plays the path at once, and nobody looks at the p
 - `infos`: a list, always there in preview. Each entry is a line of `warnings`, to the letter, that ONLY INFORMS. **Each line of `warnings` that is not in `infos` needs the eye of the user before the move.** The list is closed (`plan_result.infos`): a new line of a later order is not in it by itself. An answer without the field is one of an older service: then the app knows nothing about its lines.
 - `unread`: only when it is not empty. What needs the eye of the user and is in no line of `warnings`. (1) The lines about the last move come in `warnings` one time, with the first plan after that move. The app can lose that answer, and the user can cut it with Stop. So each later preview plan has these lines in `unread`, until the app asks for a ticket of a plan that had them: that is the Go of the user. Another path for the same board (`exclude`) is no answer. The next GO, the step `next`, a read and a new session end them too. The line about a full HP bar also ends when each bar on the planning frame is surely below full. (2) `Another enemy? New battle or wave: tap Next wave. The same enemy: tap Go.`: Enemy read is OFF, the wave has no rule about the enemy, and the planning frame shows another enemy than this wave had. Auto-wave asks `another_enemy` there ("Enemy read OFF"); in preview nothing was said, because the user sees the path and taps Go. It comes one time for each other enemy, and as (1) until the Go for a plan that had it.
 
+**`nobody_looks: true` in `plan` and in `confirm`: a move that nobody looked at is as strict as a move of auto-wave.** The app says it for ONE kind of move: a tap on Plan at rest, which plans and plays. (A tap on Go, or on Plan in front of a path that is on the screen, does not say it: there he looked. So nothing changes for each other app.) `features` of `health` has the word; without it an app plays no path without Go. The field is for preview only, with new pictures, without `cells` and without `exclude`; else status 400.
+
+- **At the plan** the service asks what it asks auto-wave: each enemy HP bar can be read, the enemy is surely the one of this wave, no bar is empty while he still stands. It can ask for more pictures (`need`) as there. What auto-wave refuses is a line of `unread` here, so the path waits for Go: "No enemy HP bar can be read. ...", "Another enemy? ...", "The HP bar is empty ...". So is the reason for which auto-wave would have stopped after the last move ("after the last move: ..."), until his next Go or a wave step.
+- **At the confirm** the enemy on the live picture must surely be the one of the planning picture: else `wave_not_same` or `last_hit`, and no GO. Nothing is tried again by itself. When the picture is only unclear, the plan stays open for his Go (`again: fresh_frame`). `look_first`: the plan has something for his eye, or it was made without the field.
+
 An app with the switch plays without Go only when `infos` is there, each line of `warnings` is in it, `unread` is not there, the answer has no `first_live_kind`, and `rules_now.open` is false. In auto-wave the two fields are not there: each of these lines is a stop or a hold of its own.
 
 | The line of `warnings` | Verdict | Why |
@@ -269,7 +274,7 @@ An app with the switch plays without Go only when `infos` is there, each line of
 
 1. `ticket {session, plan}` gives `{ticket}`. The answer waits until 0.8 s have passed since the planning frame.
 2. Capture the live frame **after** this answer.
-3. `confirm {session, plan, ticket, device, captured_ms_ago, frames}`. `captured_ms_ago` is the age of the picture at the send. Calculate it from the **time stamp of the picture itself** (the start of its capture, on the steady clock of the phone), not from the time of the call that reads the picture: a capture queue can give an old picture to a new call.
+3. `confirm {session, plan, ticket, device, captured_ms_ago, nobody_looks?, frames}`. `captured_ms_ago` is the age of the picture at the send. Calculate it from the **time stamp of the picture itself** (the start of its capture, on the steady clock of the phone), not from the time of the call that reads the picture: a capture queue can give an old picture to a new call.
    The app of work order 147 calculates it BEFORE it packs the picture (`Turns.permit`, then `Bridge.post`), so its number is smaller than the age at the send by the time of the packing (30 to 60 ms on a PC; not measured on the phone). The number can only refuse, so this never makes a GO: the 3.0 s of the service run from the ticket on its own clock and hold the packing, and the stopwatch of the app holds it too.
 
 With `go: true` the answer has `path`, `touch` (the finished event list) and `touch_within_ms`. The app plays exactly this list, once. `golden/touch-events.json` has 24 recorded plans with their event lists and the packets that `drag.py` writes for them (the format is in `golden_events.py`).
@@ -446,7 +451,7 @@ OFF is for each of the three questions: `icon_unnamed`, `icon_uncovered` (an ico
 
 The service owns the list of what an app can offer as a choice. An app has no table of options: it draws what `GET /v1/options` gives, and it sends back values that the list gave. The one table is `options.py`: each option of `spin.sh` and each field of a session start has a class there (A: a choice of the app; B: later; C: never), and a test fails for an option without a class.
 
-`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes", "nobody_looks"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
 
 #### `GET /v1/options`
 
@@ -735,4 +740,4 @@ The read is a step of its own. The user reads the text of the enemy and closes t
 
 A name without a frame, a name at `session/start` and a wave step inside `plan` record nothing. Never send the read without the user: the name says that a person read the text.
 
-`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes"]}`. It needs the token too. `features`: see "The options", "The board pane", "2消 for the battle or for one turn" and "轉化 in the panel".
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes", "nobody_looks"]}`. It needs the token too. `features`: see "The options", "The board pane", "2消 for the battle or for one turn" and "轉化 in the panel".

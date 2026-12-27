@@ -1864,8 +1864,9 @@ class Bridge:
         full = verdict.changed == 'no' and sub == 'unknown' and not verdict.proof and self._enemy_code(verdict, bars) == 'no_damage'   # (work order 167: another bar that fell proves the same enemy)
         if full:   # review 138 round 2 (R2-M1): the words of the tools name no new enemy. `why` goes to the log and to the bar of a rest
             why_sub += ', or a NEW enemy with a full bar (a kill in one move looks the same)'
-        # Issue #173 (review 174, F8): a shield for shapes that holds makes the damage 1. Below a full bar nobody sees that: it is the same enemy with the same bar, and auto-wave played on against the shield
-        held = wave == sub == 'same' and bool({rules.L_SHAPES, rules.SHAPES} & set(s.flags)) and not self._fell(verdict, bars)
+        # Issue #173 (review 174, F8): a shield for shapes that holds makes the damage 1, and so does one that counts runes, groups or combos (work order 179). Below a full bar nobody sees that: it is the same enemy with
+        # the same bar, and auto-wave played on against the shield
+        held = wave == sub == 'same' and bool({rules.L_SHAPES, rules.SHAPES, *shield_counts.OPTIONS} & set(s.flags)) and not self._fell(verdict, bars)
         plan, took = m['plan'], m['took']
         stop = next((Why(code, text) for wrong, code, text in (
             (not settled, 'board_unsettled', 'the board did not settle'), (touch != 'sent', 'touch_unsure', 'the app is not sure of its touch'),
@@ -1874,7 +1875,7 @@ class Bridge:
             (took is None, 'time_unknown', 'the app did not say how long the move took (down_to_up_ms)'),
             (took is not None and not plan['touch']['ms'] - 1 <= took <= plan['limit_ms'], 'time_wrong',
              f'the move took {took} ms: the list has {plan["touch"]["ms"]} ms and the game can end a move after {plan["limit_ms"]} ms'),
-            (held, 'shield_held', 'no enemy HP bar is lower than before the move: the shield for shapes can still be there')) if wrong), None)
+            (held, 'shield_held', 'no enemy HP bar is lower than before the move: the shield can still be there')) if wrong), None)
         s.text, reading = None, dict(m, after=frame, changed=changed)
         if stop is None and not arena:
             s.text, s.text_of = self.background.submit(turn.scan, frame, self._reader()), reading

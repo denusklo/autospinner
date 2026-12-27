@@ -346,7 +346,9 @@ class Kinds(unittest.TestCase):
                 'shocked_series': ([], dict(animated=((4, 4),), shocked=((4, 4),), shocked_series=('frame',) * 6)), 'two_match': (['--2-match=h'], {}),
                 'two_match_first': (['--2-match=h', '--2-match-when=first'], {}), 'two_match_later': (['--2-match=h', '--2-match-when=later'], {}), 'owner_cells': ([], dict(owner_cells={(1, 1): ('w', False)})),
                 'turned_runes': (['--convert=start:10'], {}), 'turned_number': (['--convert=start:6'], {}), 'turned_start': (['--convert=start:10'], {}),   # work order 173: the last two come with the first one
-                't_shape': (['--shape-groups=T,2'], {}), 'plus_shape': (['--shape-groups=+,1'], {})}
+                't_shape': (['--shape-groups=T,2'], {}), 'plus_shape': (['--shape-groups=+,1'], {}),
+                'rune_count': (['--first-runes=13'], {}), 'enhanced_runes': (['--first-wave-have-enhanced=l,d'], {}), 'type_runes': (['--type-runes=w,6'], {}), 'equal_groups': (['--equal-groups=w,f'], {}),   # work order 179
+                'most_combos': (['--most-combos=4'], {})}
         self.assertEqual((tuple(proven), set(held)), (GONE, set(NAMES)))
         for name, (options, call) in proven.items():
             self.assertEqual((self.signs(options, shields, **call), self.kinds(options, shields, **call)), ([name], []))

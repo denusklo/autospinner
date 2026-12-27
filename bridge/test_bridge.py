@@ -1603,7 +1603,7 @@ class WaveRules(Http):
                 self.word()
                 plan = self.app.plan(self.shot(60, other_board()))
                 self.assertEqual((plan.get('auto'), plan.get('rules_now')), (dict(may_continue=True, reason=None), dict(line=line, open=False)), plan)
-        self.app.start(mode='auto-wave', flags={'--first-runes': '9+'})   # a flag of another call that the list does not offer counts as a rule about the enemy
+        self.app.start(mode='auto-wave', flags={'--stop-rows': '0'})   # a flag of another call that the list does not offer counts as a rule about the enemy
         self.word()
         self.assertEqual(self.app.plan(*(frame(bars=None) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable')
         self.assertEqual(self.word()['rules'], dict(line='other: 1', open=True))

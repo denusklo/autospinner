@@ -29,16 +29,17 @@ FIELDS = {
     'session/wave': {'session', 'step', 'mode', 'flags', 'icon_read', 'defender', 'device', 'frames'},
     'session/rules': {'session', 'options', 'flags'},
     'session/stop': {'session'},
-    'plan': {'session', 'device', 'flags', 'wave_step', 'frame', 'exclude', 'cells', 'frames'},
+    'plan': {'session', 'device', 'flags', 'wave_step', 'frame', 'exclude', 'cells', 'nobody_looks', 'frames'},
     'ticket': {'session', 'plan'},
-    'confirm': {'session', 'plan', 'ticket', 'device', 'captured_ms_ago', 'frames'},
+    'confirm': {'session', 'plan', 'ticket', 'device', 'captured_ms_ago', 'nobody_looks', 'frames'},
     'result': {'session', 'plan', 'touch', 'down_to_up_ms', 'frames'}}
 WAVE_STEP = FIELDS['session/wave'] - {'session', 'device', 'frames'}
 # Work order 154: what this service has beside the calls of protocol 1 (`health`). `options`: GET /v1/options and session/rules; an app that does not find the word shows no rules. `board` (work order
 # 161): the field `reading` of each answer of a plan, and the field `cells` of a plan request; an app that does not find the word has no key Board and sends no `cells`. `twos_stay` (work order 171): 2消 for
 # the battle or for one turn; an app that finds the word and knows the two asks GET /v1/options?twos_stay, and says `twos_stay: true` at the session start. `turned_runes` (work order 173): 轉化, a row more with a
-# number; an app that has the room for it asks GET /v1/options?twos_stay&turned_runes, and says both words at the session start
-FEATURES = ['options', 'board', 'twos_stay', 'turned_runes']
+# number; an app that has the room for it asks GET /v1/options?twos_stay&turned_runes, and says both words at the session start. `nobody_looks` (work order 172): the field of that name in `plan` and `confirm`;
+# an app that does not find the word plays no path without Go
+FEATURES = ['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks']
 LISTS = {'/v1/options': {}, '/v1/options?twos_stay': dict(twos_stay=True), '/v1/options?twos_stay&turned_runes': dict(twos_stay=True, turned_runes=True)}   # each list has a version of its own
 SHARED = ipaddress.IPv4Network((100 << 24 | 64 << 16, 10))   # the shared range that private overlay networks (VPN) use
 

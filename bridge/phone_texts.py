@@ -95,6 +95,8 @@ LATER = {
     'battle_over': 'The battle is over. On the board of the next battle: tap Next wave.',
     # work order 162 (review 159, M1): the ONE question of auto-wave with Enemy read OFF, when a planning frame shows another enemy and nobody made the wave step `next` (core.Bridge._other_enemy)
     'another_enemy': 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again.',
+    # work order 172, the switch "no Go" of the app: the confirm of a move that nobody looks at, for a plan that needs the eye of the user
+    'look_first': 'Look at the path first. Then tap Go.',
     # work order 161 (issue #144): a rune that the owner set carries a mark that the tools name (the tool gives the code), and a picture with the square of a window of the app on it
     'owner_cell_mark': "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.",
     'owner_cell_closed': 'The PC cannot play a rune with this mark. Play this turn by hand.',   # the same refusal for a cell that has `Don't touch` already, and for a mark that this box does not open (board_pane.box_helps)
@@ -145,6 +147,11 @@ STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new e
 # Work order 172: a line of `unread` in a preview plan, for the switch "no Go" of the app: another enemy than before stands there, and nobody made the wave step (core.Bridge._other_enemy). Auto-wave asks
 # `another_enemy` there. test_phone_texts.py holds it to the rules of the short texts.
 OTHER_ENEMY = 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Go.'
+# The same switch: lines of `unread` in the plan of a move that nobody looks at (core.Bridge._as_auto), and the words of `wave_not_same` when the live picture of such a move does not surely show the enemy of the plan:
+# the plan waits for Go (SAME_GO), or it is closed (SAME_PLAN).
+NO_BAR = 'No enemy HP bar can be read. The same enemy: tap Go. A new one: tap Next wave.'
+SAME_GO = 'Is it still the same enemy? The same one: tap Go. A new one: tap Next wave.'
+SAME_PLAN = 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Plan.'
 # Work order 171: a line of `warnings` of each plan after the move that used 2消 for one turn up (`over`; `back`: the one of the battle counts again), or after a move that nobody saw played (`kept`):
 # twos.Twos.says. OTHER_BATTLE: the words of `rules_check` when 2消 was set for another battle.
 TURN = dict(kept='Was the last move played? 2\u6d88 (1 turn) still counts.', over='2\u6d88 (1 turn) is over.',

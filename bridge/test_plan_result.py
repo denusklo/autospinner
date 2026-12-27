@@ -3,7 +3,9 @@ second, slow count that uses no code of plan_replay.py; the plans of the class S
 Issue #166, the switch "no Go" of the app (class NoGo): which lines of `warnings` only inform (`infos`), and what an earlier plan said that nobody has read (`unread`)."""
 from pathlib import Path
 import re
+import itertools
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -311,6 +313,222 @@ class NoGo(tb.Http):
         self.judged(plan['plan'], self.shot(50, tb.other_board(2)))
         self.app.post('session/wave', dict(step='same', mode='preview'))
         self.assertEqual(self.said(self.app.plan(self.shot(50, tb.other_board(2)))), ([], [], None))   # auto-wave has played since then: the line is about an older move
+
+
+class NobodyLooks(tb.Http):
+    """H1 of the joined version (p17): with the switch "no Go" ONE tap on Plan plans and plays, and nobody sees the path before its move. The app says so (`nobody_looks` in `plan` and in `confirm`), and such a move is as
+    strict as a move of auto-wave. Beside each case stands the same scene without the field (Go, the switch OFF, the installed app): nothing changes there, because he looked."""
+    OFF, RULE = dict(enemy_read=False), {'--total-combos': '5+'}
+    WAVES = [(flags, reads) for flags in (RULE, {}) for reads in (False, True)]   # a rule about the enemy or none; Enemy read OFF or ON
+
+    @staticmethod
+    def old(percent=80, board=None):
+        return tb.raw(tb.filled(percent), board)
+
+    @staticmethod
+    def new(percent=100, board=None):
+        """Another enemy (another picture, a full bar) above the same board."""
+        return tb.raw(tb.filled(percent, art=200), board)
+
+    @staticmethod
+    def none():
+        """No enemy HP bar: the pause between two waves, or an effect."""
+        return tb.frame(bars=None)
+
+    def wave(self, flags, reads):
+        """A session whose wave has FLAGS. READS: Enemy read is ON, and he has said that the icon has no rule."""
+        self.app.start(flags=flags, **({} if reads else self.OFF))
+        if reads:
+            self.app.post('session/wave', dict(step='same', icon_read='unknown'))
+
+    def alone(self, picture, later=None):
+        """The plan of one tap on Plan at rest with the switch on: PICTURE, and LATER when the service asks for more of them."""
+        plan = self.app.plan(picture(), nobody_looks=True)
+        self.needs = plan.get('need', {}).get('code')
+        return self.app.plan(*((later or picture)() for _ in range(plan['need']['frames'])), nobody_looks=True) if self.needs else plan
+
+    def waits(self, plan, line, live):
+        """PLAN has LINE for the eye of the user, no move without a look comes of it, and his Go plays it as before."""
+        self.assertIn(line, plan.get('unread', []), plan)
+        self.assertNotIn(line, plan['infos'])
+        refused = self.app.confirm(plan['plan'], live, nobody_looks=True)
+        self.assertEqual((refused['go'], refused['refused']['code'], refused['refused']['phone']), (False, 'look_first', phone_texts.LATER['look_first']), refused)
+        self.assertIsNone(self.session.move)
+        self.assertTrue(self.app.confirm(plan['plan'], live)['go'])
+
+    def clean(self, plan):
+        self.assertEqual((plan.get('unread'), plan.get('first_live_kind'), plan['rules_now']['open'], [line for line in plan['warnings'] if line not in plan['infos']]), (None, None, False, []), plan)
+
+    def test_no_enemy_bar_on_the_planning_picture(self):
+        """The first way of p17: the plan had no line at all, so the app played on the new enemy."""
+        for flags, reads in self.WAVES:
+            with self.subTest(flags, reads=reads):
+                self.wave(flags, reads)
+                self.clean(self.app.plan(self.old()))
+                plan = self.alone(self.none)
+                self.assertEqual(self.needs, 'bar_hidden')   # as auto-wave: first some more pictures
+                self.waits(plan, phone_texts.NO_BAR, self.none)
+                self.wave(flags, reads)
+                self.app.plan(self.old())
+                self.clean(self.app.plan(self.none()))   # without the field: the answer of before
+        self.wave(self.RULE, False)
+        self.app.plan(self.old())
+        plan = self.alone(self.none, self.old)   # the bar is there again on the next pictures
+        self.clean(plan)
+        self.assertTrue(self.app.confirm(plan['plan'], self.old, nobody_looks=True)['go'])
+        self.wave(self.RULE, False)
+        self.app.plan(self.old())
+        self.waits(self.alone(self.none, self.new), phone_texts.OTHER_ENEMY, self.new)   # and here the new enemy is
+
+    def test_the_live_picture_shows_another_enemy(self):
+        """The second way of p17: the plan is one for the old enemy, and the picture before the touch shows the new one."""
+        for flags, reads in self.WAVES:
+            with self.subTest(flags, reads=reads):
+                self.wave(flags, reads)
+                plan = self.alone(self.old)
+                self.clean(plan)
+                refused = self.app.confirm(plan['plan'], self.new, nobody_looks=True)
+                self.assertEqual((refused['go'], refused['refused']['code'], refused['refused']['phone'], refused['refused']['again']), (False, 'wave_not_same', phone_texts.SAME_PLAN, 'look'), refused)
+                self.assertEqual((self.session.move, self.session.plan, refused['rules_now']['open']), (None, None, bool(flags)))
+                for _ in range(2):   # and the next tap does not play either, as often as he does not look
+                    plan = self.alone(self.new)
+                    self.assertIn(phone_texts.OTHER_ENEMY, plan['unread'], plan)
+                self.waits(plan, phone_texts.OTHER_ENEMY, self.new)
+                self.wave(flags, reads)
+                self.assertTrue(self.app.confirm(self.app.plan(self.old())['plan'], self.new)['go'])   # without the field: he saw the path and tapped Go
+
+    def test_a_live_picture_that_does_not_show_the_enemy_clearly(self):
+        """Nothing is tried again by itself. The plan stays open for his Go, and the rules about the enemy are to check."""
+        self.wave(self.RULE, False)
+        plan = self.alone(self.old)
+        refused = self.app.confirm(plan['plan'], self.none, nobody_looks=True)
+        self.assertEqual((refused['refused']['code'], refused['refused']['phone'], refused['refused']['again'], refused['rules_now']['open']), ('wave_not_same', phone_texts.SAME_GO, 'fresh_frame', True), refused)
+        self.assertEqual(self.app.confirm(plan['plan'], self.old, nobody_looks=True)['refused']['code'], 'look_first')   # the rules are open now
+        self.assertTrue(self.app.confirm(plan['plan'], self.old)['go'])
+
+    def test_another_enemy_on_the_planning_picture(self):
+        """Also one whose bar is not full: a wave with a rule read `unsure` there and said nothing (p19, row 5). And with Enemy read ON, after `No rule`, nothing compared the enemy at all (row 6)."""
+        for (flags, reads), percent in itertools.product(self.WAVES, (100, 60)):
+            with self.subTest(flags, reads=reads, percent=percent):
+                self.wave(flags, reads)
+                self.app.plan(self.old())
+                plan = self.alone(lambda: self.new(percent))
+                live = lambda: self.new(percent)   # noqa: E731
+                self.assertIn(phone_texts.OTHER_ENEMY, plan['unread'], plan)
+                again = self.app.plan(frame=plan['frame_ids'][0], exclude=[plan['plan']])   # Re-plan: another path is no answer
+                self.waits(again if 'plan' in again else plan, phone_texts.OTHER_ENEMY, live)
+                self.judged(self.session.move['id'], self.new(40, tb.other_board()))
+                self.clean(self.alone(lambda: self.new(40, tb.other_board())))   # he looked and tapped Go: it is the enemy of this wave now
+        self.app.start(**self.OFF)
+        self.app.plan(self.old())
+        self.app.post('session/wave', dict(step='next'))
+        self.clean(self.alone(self.new))   # Next wave: the first picture of that wave shows its enemy
+
+    def test_a_bar_that_rose(self):
+        """The same picture and a fuller bar: the next bar of the enemy, or a new one with the same picture (p19, row 4)."""
+        after, rose = lambda: self.old(60, tb.other_board()), lambda: self.old(90, tb.other_board())   # noqa: E731
+        for flags, reads in self.WAVES:
+            with self.subTest(flags, reads=reads):
+                self.wave(flags, reads)
+                self.judged(self.go(self.old(), self.old()), after())
+                self.clean(self.alone(after))
+                self.waits(self.alone(rose), phone_texts.OTHER_ENEMY, rose)
+
+    def test_the_last_hit(self):
+        self.app.start(**self.OFF)
+        self.app.plan(self.old())
+        empty = lambda: self.old(0)   # noqa: E731
+        self.waits(self.alone(empty), phone_texts.LATER['last_hit'], empty)
+        self.app.start(**self.OFF)
+        self.clean(self.app.plan(empty()))
+
+    def test_what_stops_auto_wave_after_a_move(self):
+        """The board is the same, the app is not sure of its touch, the time is wrong. Auto-wave stops there and says it; the next plan of preview did not say it."""
+        after = lambda: self.old(60, tb.other_board())   # noqa: E731
+        for name, line, touch, picture, late in (('the same board', 'the board did not change', 'sent', lambda: self.old(60), 0), ('the touch', 'the app is not sure of its touch', 'uncertain', after, 0), ('the time', 'the move took', 'sent', after, 9000)):
+            with self.subTest(name):
+                self.app.start(**self.OFF)
+                plan = self.go(self.old(), self.old())
+                self.app.touch_ms += late
+                while 'again_ms' in (answer := self.app.result(plan, picture(), touch=touch)):
+                    self.clock.forward(1.5)
+                self.assertEqual((answer['wave'], answer['settled']), ('same', True), answer)
+                self.clean(self.app.plan(picture()))   # without the field: as before
+                plan = self.alone(picture)
+                said = next(text for text in plan['unread'] if text.startswith(f'after the last move: {line}'))
+                self.waits(plan, said, picture)
+                self.app.result(plan['plan'], None, touch='not_sent')
+                self.clean(self.alone(picture))   # he has read it, and he tapped Go
+
+    def test_a_move_without_a_result(self):
+        self.app.start(**self.OFF)
+        self.go(self.old(), self.old())
+        after = lambda: self.old(60, tb.other_board())   # noqa: E731
+        self.waits(self.alone(after), 'after the last move: no result came, and only this picture was judged', after)
+
+    def test_a_bar_with_one_hidden_end(self):
+        """Issue #130, for a wave without a rule too: another picture is planned, else the live picture would show another place of the bar."""
+        self.app.start(**self.OFF)
+        self.clean(self.app.plan(tb.heart()))
+        self.app.start(**self.OFF)
+        plan = self.alone(tb.heart, lambda: tb.heart(False))
+        self.assertEqual(self.needs, 'bar_hidden')
+        self.clean(plan)
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.heart(False), nobody_looks=True)['go'])
+        veiled = lambda: tb.raw(tb.veil(tb.filled(80)))   # noqa: E731  (an effect over a part of the bar: p19, row 2)
+        self.app.start(**self.OFF)
+        self.waits(self.alone(veiled), phone_texts.NO_BAR, veiled)
+
+    def test_the_picture_that_was_checked_is_the_one_that_is_planned(self):
+        self.app.start(**self.OFF)
+        bridge, shots = self.service.bridge, [SimpleNamespace(frame=n) for n in range(3)]
+        for unlooked, first in ((False, 1), (True, 0)):
+            with patch.object(type(bridge), '_grid_fault', side_effect=lambda frame, merged: ('grid_hidden', 'x') if frame == 0 else None):
+                bridge.unlooked = unlooked
+                self.assertEqual(bridge._grid_first(self.session, shots, {})[0][0].frame, first)
+        bridge.unlooked = False
+
+    def test_what_needs_his_eye_gets_no_go_without_it(self):
+        """The app keeps such a path on the screen. If it ever does not: no GO, as `auto_stopped` in auto-wave."""
+        for name, flags, before in (('a first live use', {'--2-match': 'h'}, None), ('rules that are to check', self.RULE, self.new)):
+            with self.subTest(name):
+                self.app.start(flags=flags, **self.OFF)
+                for picture in (self.old, before) if before else ():
+                    self.app.plan(picture())
+                live = before or self.old
+                plan = self.alone(live)
+                self.assertTrue(plan.get('first_live_kind') or plan['rules_now']['open'], plan)
+                self.assertEqual(self.app.confirm(plan['plan'], live, nobody_looks=True)['refused']['code'], 'look_first')
+                self.assertTrue(self.app.confirm(plan['plan'], live)['go'])
+        plan = self.app.plan(self.old(70))
+        self.app.start(**self.OFF)
+        plan = self.app.plan(self.old())   # a plan that was not asked for such a move: its questions were not asked
+        self.assertEqual(self.app.confirm(plan['plan'], self.old, nobody_looks=True)['refused']['code'], 'look_first')
+
+    def test_the_same_enemy_plays_turn_after_turn(self):
+        """No question for nothing: three moves, each one of one tap, in each kind of wave."""
+        for flags, reads in self.WAVES:
+            with self.subTest(flags, reads=reads):
+                self.wave(flags, reads)
+                for n in range(3):
+                    here, then = (lambda n=n: self.old(80 - 15 * n, tb.other_board(n))), (lambda n=n: self.old(65 - 15 * n, tb.other_board(n + 1)))
+                    plan = self.alone(here)
+                    self.clean(plan)
+                    self.assertTrue(self.app.confirm(plan['plan'], here, nobody_looks=True)['go'])
+                    self.assertEqual(self.judged(plan['plan'], then())['wave'], 'same')
+
+    def test_the_field(self):
+        self.app.start(**self.OFF)
+        seen = self.app.plan(self.old())
+        for more in (dict(nobody_looks=1), dict(nobody_looks='true'), dict(nobody_looks=True, exclude=[seen['plan']]), dict(nobody_looks=True, cells=[])):
+            with self.subTest(more), self.assertRaisesRegex(ValueError, '^400.*nobody_looks'):
+                self.app.plan(*(() if 'exclude' in more or 'cells' in more else (self.old(),)), **more, **(dict(frame=seen['frame_ids'][0]) if 'exclude' in more or 'cells' in more else {}))
+        self.app.post('session/wave', dict(step='same', mode='auto-wave'))
+        with self.assertRaisesRegex(ValueError, '^400.*only in preview'):
+            self.app.plan(self.old(), nobody_looks=True)
+        for text in (phone_texts.NO_BAR, phone_texts.SAME_GO, phone_texts.SAME_PLAN):
+            self.assertLessEqual(len(text), 90)
+            self.assertRegex(text, r'^[A-Z].*\.$')
 
 
 class Square(tb.Http):

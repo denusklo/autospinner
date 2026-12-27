@@ -190,7 +190,7 @@ class AnotherBattle(Row):
 class OtherApps(battle.Moves):
     """An app from before this order: its list, its version and its answers are those of before, and the row is not there for it."""
     def test_the_three_lists_and_the_words(self):
-        self.assertEqual(self.app.get('health')['features'], ['options', 'board', 'twos_stay', 'turned_runes'])
+        self.assertEqual(self.app.get('health')['features'], ['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks'])
         lists = [self.app.get(name)['options'] for name in ('options', 'options?twos_stay', LIST)]
         self.assertEqual([CONVERT in {r['id'] for r in one['wave']} for one in lists], [False, False, True])
         self.assertEqual(len({one['version'] for one in lists}), 3)

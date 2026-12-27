@@ -124,8 +124,11 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played {
             if (views.last().phase != Phase.MOVING) wrong += "a touch in ${views.last().phase}"
             // Work order 172: in preview a move is the word of ONE tap: Go, or Plan with the switch "no Go" on. Nothing else plays, and one tap plays one time at most
-            if (!views.last().auto && !(tapped is Tap.Go || (tapped == Tap.Plan && noGo.on))) wrong += "a touch in preview after a tap on ${tapped?.button}"
-            if (!views.last().auto && moved) wrong += "a second touch for one tap on ${tapped?.button}"
+            val word = tapped is Tap.Go || (tapped == Tap.Plan && noGo.on)
+            if (!views.last().auto && (!word || moved)) {
+                wrong += (if (word) "a second touch for one tap on" else "a touch in preview after a tap on") + " ${tapped?.button}"
+                turns.tap(Tap.End) // a machine that plays by itself would play for ever
+            }
             moved = true
             return played(Play(events, downBeforeMs, clock.now()).also(plays::add))
         }

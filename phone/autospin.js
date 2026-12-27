@@ -149,6 +149,13 @@
  *   node phone/autospin.js --first-wave-no=f,g   # first wave must NOT dissolve
  *                                                # Fire or Wood; those types may
  *                                                # still dissolve after gravity
+ *   node phone/autospin.js --convert=start:5     # work order 173 (issue #167, 轉化, phone/turn-runes.js): each of the first 5 MOVES turns the rune that the finger enters into the type of the START rune (the
+ *                                                # start rune does not count, a rune that is entered again counts again), before the first batch clears. Also in the frame modes. N 1 to 99, each of the six types
+ *                                                # as the start rune: the search picks it, for the most combos or for the demands of the wave (every other rule goes beside it but --rearrange, --dissolve-later,
+ *                                                # --first-wave-have-enhanced and the modes with a list of their own). --no-turn-cell=x,y+x,y: cells that no turning move may enter (a mark that the caller sees);
+ *                                                # an enhanced rune, a frozen, locked or shielded one and each other mark is such a cell by itself. A kept type (--keep) and one that must clear (--clear-all) loses
+ *                                                # no rune by it. Lines: CONVERT_TARGET=start:5, NO_TURN_CELLS=, CONVERT_ROOM=first:N all:N, CONVERT_RESULT=start:5 Heart from 2,3: ... ok (or MISS: ABORT=convert-replay).
+ *                                                # ABORT=convert-count, convert-no-start: proofs by count. convert-start-marked: a pinned start on a rune with a mark. convert-combined.
  *   node phone/autospin.js --keep=f,w            # work order 170 (issue #157): no rune of these types clears in ANY batch of the move, so they stay on the board (letters or
  *                                                # names; also in the frame modes). Strict: each search obeys it and a miss starts the ladder. With --2-match a pair of a kept type
  *                                                # is a clear too, and a plan that clears nothing is no plan. New runes that fall in from above are not known. Lines: KEEP=,

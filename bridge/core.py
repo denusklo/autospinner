@@ -38,6 +38,7 @@ import status
 import team_profile
 import touch_profile
 import turn
+import turned_runes
 import twos
 import wave_change
 import wave_look
@@ -1616,6 +1617,8 @@ class Bridge:
         s.move, s.last = None, frame
         self._turn_used(s, changed if facts.get('screen', 'battle') == 'battle' else None)   # (a dialog covers runes: they are other pixels, and no proof that the move was played. No `screen`: another board that is still)
         self._another_battle(s, frame)
+        if settled and changed and touch == 'sent' and facts.get('screen', 'battle') == 'battle' and not self._bare(frame):
+            self._turned_after(s, m['name'], frame)
         s.kept = {self.ids[-1]: ([shot], received)} if settled and stop is None else {}
         s.still_full = full and wave == 'same'   # (a frame that is no battle screen is `unknown` and has its own question)
         if wave == 'same' and (not self._unruled(s) or s.met is plan.get('frame')):   # (work order 162: a move on an enemy that is not surely the one of this wave does not make it that one: `_other_enemy`)
@@ -1638,6 +1641,18 @@ class Bridge:
         if stop:   # work order 138, point 5: in preview too. The word about the icon was the word about this enemy in this phase, after a move that was judged whole
             self._doubt(s, f'after the move: {stop}')
         return dict(wave=wave, sub_wave=sub, settled=settled, board_changed=changed, why=[f'wave {wave}: {why_wave}', f'HP bar {sub}: {why_sub}'], enemy_hp=rules.hp_text(seen), **facts, auto=self._auto(s))
+
+    def _turned_after(self, s, name, frame):
+        """Work order 173 (轉化): after a played move in which the first N touched runes turn: a line in actions.log that says if the runes that stayed on the board lie as the rule says, and how the board would look
+        with one turned rune less and one more (turned_runes.after_move). A card can count otherwise than the owner thinks: this is the proof. It waits until the answer has left, and it stops nothing."""
+        text = self._log_text(s, name)
+        if not plan_replay.turns(text):
+            return
+
+        def look():
+            said = turned_runes.after_move(text, frame)
+            self._log(s, f'{name} | turned runes | {said or "the board after the move could not be read, so nobody knows if the rule held"}')
+        self.later.append((s, look))
 
     # ---- work order 157: the end of a battle ------------------------------------------------------------------------------------------
     @staticmethod

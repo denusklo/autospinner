@@ -14,9 +14,9 @@ import java.io.File
  * - NO TOUCH (the switch of the settings screen): [Played.NotSent], and the helper is never asked to play.
  * - [ready], in the phase MOVING and before the last look of the state machine at Stop: no move while a real finger is on the bar or was seen less than [Fingers.QUIET_MS] ago. It waits for that,
  *   [WAIT_MS] at most. The bar still has its key Stop then. A finger that stays: [Played.NotSent].
- * - [play]: BOTH windows leave the screen before the helper plays, and the bar comes back after the UP. So no window of the app covers a part of the game when the touch comes (the touch has no mark
- *   "a window covers this one", as the touch of the tools), and no tap can land on the bar while the finger moves. A touch that the bar saw while it went away: [Played.NotSent], because nobody would
- *   see that finger lift.
+ * - [play]: the bar and the path leave the screen before the helper plays, and the bar comes back after the UP. So nothing of the app is above the board when the touch comes, and no tap can land on the bar while
+ *   the finger moves. ONE window stays, by the word of the owner: the line at the top of the screen (work order 172, [Pane.RESULT]). It takes no touch; Android then marks the touch as "partly covered" (0x2), as
+ *   a finger of the owner while the bar is there. A touch that the bar saw while it went away: [Played.NotSent], because nobody would see that finger lift.
  * - A move is [Played.Uncertain] when the helper says so (a fault; `late: ...`, the whole list but not on time), and also when the helper said `sent` but the windows of the app saw a real finger
  *   between [ready] and the UP, or a second touch of the helper's device ([TOUCHED]). The state machine then tells the service `uncertain`, auto stops, and the bar is brown.
  *

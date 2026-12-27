@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
  * (`Choreographer`), so the queue has been read. No callback in [LIMIT_MS] is an exception, and then there is no picture and no touch.
  * To hide for a picture, the bar draws nothing (alpha 0). The window itself stays, and Stop takes taps also while the bar cannot be seen.
  *
- * For a move ([away]) both windows are removed. A window that is there, also one that draws nothing, makes Android mark each touch of the game as "a window covers a part of this one"; the touch of
+ * For a move ([away]) the bar and the path are removed (and each other window but the watcher and the line at the top, below). A window that is there, also one that draws nothing, makes Android mark each touch of the game as "a window covers a part of this one"; the touch of
  * the tools has no such mark. Android removes the window during the call, without an animation, but it tells the input system on the way of the next frames of the display, and it has no call that
  * says when this is done. So [away] waits [AWAY_FRAMES] frames of the display after the removal. Emulator, Android 10: with 0 or 1 frame 9 of 24 touches still had the mark, with 2 frames 0 of 12,
  * with 3 frames 0 of 72. The phone can need more: when the number is too small, the touch has the mark of a covered window, as each touch had while the bar stayed.

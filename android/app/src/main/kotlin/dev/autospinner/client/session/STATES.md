@@ -1,6 +1,6 @@
 # The states of the phone client
 
-`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service), for the rules of a wave `RulesTurnsTest` (R) and `OptionsTest` (O), and for the end of a battle and the key Strategy `BattleOverTest` (E) and `StrategyBarTest` (S). For the pane "Board": `BoardTurnsTest` (W) and `ReadingTest` (D). `Board.kt` has the taps, the draft and the memory of that pane. For the switch Enemy read OFF: `EnemyReadOffTest` (F).
+`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service), for the rules of a wave `RulesTurnsTest` (R) and `OptionsTest` (O), and for the end of a battle and the key Strategy `BattleOverTest` (E) and `StrategyBarTest` (S). For the pane "Board": `BoardTurnsTest` (W) and `ReadingTest` (D). `Board.kt` has the taps, the draft and the memory of that pane. For the switch Enemy read OFF: `EnemyReadOffTest` (F). For the line at the top of the screen: `OutcomeTest` (P).
 
 **The word of the user.** `session/wave` has one call, in `Turns.step`. Only a tap of the user reaches it:
 
@@ -120,7 +120,7 @@ The bar covers keys of the game on almost each screen outside a battle (`PanesTe
 - Unfold starts nothing. Each key of the bar begins its half second again (`KeyRest.forget`, called by `Panes`), also a key with the same name as before the fold; the handle takes no tap in its first half second on the screen. The Start that "Start overlay" owes belongs to the first view of the overlay and to no later one (`Client.show`; review 150, L4): when the display followed neither that first view nor the view of a fold, the view of the unfold in OFF starts no session, and the key Start does it.
 - A view of `Turns.show` gets the fold of the moment. The handlers of Fold and Unfold show their views with `again`, which lets nothing out, so the one way to such a view while the bar is folded is a fault outside of a handler: an interrupt of the worker while it waits for a tap. The view of that fault is folded too: the handle stays, and only Unfold and End count (review 150, L2).
 
-The second lock is in the windows (`ui/Panes.kt`, the rules; `ui/Overlay.kt`, the views): folded, the handle and the watcher are on the screen (and for half a second the shield of the bar, below), a picture is refused (`Windows.hide` throws, the handle stays), and a move is refused after every window but the watcher has left (`Windows.away` throws). The third lock is in the picture: the handle has its own square of the lamp colour, and a picture that shows it is thrown away (`Lamp.HANDLE`, `HiddenFrames`).
+The second lock is in the windows (`ui/Panes.kt`, the rules; `ui/Overlay.kt`, the views): folded, the handle and the watcher are on the screen (and for half a second the shield of the bar, below), a picture is refused (`Windows.hide` throws, the handle stays), and a move is refused after every window but the watcher has left (`Windows.away` throws; the line at the top, which stays for a move, is never there while the bar is folded). The third lock is in the picture: the handle has its own square of the lamp colour, and a picture that shows it is thrown away (`Lamp.HANDLE`, `HiddenFrames`).
 
 **The place of a key that left (review 150, M1).** The half second of `KeyRest` protects a key that CAME. The tap on Fold sends the window of the bar away, and under the place of Fold the game has 召喚, the row of a slot, a corner of 確定 and a card of 選擇戰友 (`PanesTest`, `the place of the key Fold has keys of the game under it ...`). A second tap on that place must not go to the game. So `Panes` does not remove the window at the fold:
 
@@ -128,7 +128,7 @@ The second lock is in the windows (`ui/Panes.kt`, the rules; `ui/Overlay.kt`, th
 - The handle does the same after the tap on it: its window stays for half a second beside the bar that is back, takes no tap, and leaves. It keeps its picture, because its square is what the check of a picture looks for.
 - Never two windows that take a tap for the app: of the bar and the handle one is a shield, or is not there.
 - **A shield is never on an accepted picture.** The shield of the bar exists only while the bar is folded, and then no picture is taken (`Panes.picture` says no, and the state machine asks for none). The shield of the handle exists only while the bar is not folded: `Panes.picture` removes it before it says yes, whatever its time says, and until then it shows its square.
-- **A shield never stays during a move.** `Panes.away` removes every window but the watcher in each state, shields too, and a shield that was removed does not come back.
+- **A shield never stays during a move.** `Panes.away` removes every window but the watcher and the line at the top of the screen in each state, shields too, and a shield that was removed does not come back.
 - An unfold in the half second of the shield of the bar makes that window the bar again (it never left the screen), with keys that begin their half second; a fold in the half second of the shield of the handle makes that window the handle again, with its half second. The timer of an older shield removes nothing.
 - The other keys whose tap sends the window of the bar away are those that start a move (Go, Auto, Yes): there the rule of `Moves.ready` (master) keeps the bar on the screen until half a second after the last touch that the app saw, and a second tap on the same place lands on the bar and begins that half second again. No other key removes the window: for a picture the bar only draws nothing. Close overlay is a key of the settings screen.
 
@@ -149,7 +149,7 @@ The second lock is in the windows (`ui/Panes.kt`, the rules; `ui/Overlay.kt`, th
 | the unfold shows the view that the bar had, in each phase of rest, and starts nothing | T `the fold - from the Fold to the view of the Unfold ...`, `the fold in each phase of rest - ...` |
 | a fold takes "no rule" away, and the next Auto does not say it again | T `the fold is a Stop too - ...` |
 | a tap that waits, a Stop and an End win against a Fold; nothing but End wins against a Fold that waits | T `the fold and another tap - ...` |
-| the windows of a folded bar; no picture and no move from it; only the watcher during a move | `PanesTest`, `folded - the handle and the watcher are on the screen, the bar only as a shield ...`, `a picture and a move are refused while the bar is folded - ...`, `whatever the order of the calls is - ...` |
+| the windows of a folded bar; no picture and no move from it; during a move only the watcher, and the line at the top when there is one | `PanesTest`, `folded - the handle and the watcher are on the screen, the bar only as a shield ...`, `a picture and a move are refused while the bar is folded - ...`, `whatever the order of the calls is - ...` |
 | the shield of the bar after Fold: half a second, no key, nothing drawn; a second tap is for nobody | `PanesTest`, `after the tap on Fold the window of the bar stays for half a second as the shield of its place - ...`, `the time of a shield is its own - ...`; `ShieldTest`, `a second tap on the place of Fold is for nobody - ...` |
 | the shield of the handle after the tap on it | `PanesTest`, `after the tap on the handle the window of the handle stays for half a second ...`; `ShieldTest`, the same test |
 | a shield is never on a picture and never there during a move | `PanesTest`, `a shield is never on a picture and never there during a move`, `whatever the order of the calls is - ...` |
@@ -362,6 +362,39 @@ The interface is `PROTOCOL-NOTES-BOARD.md` (frozen; order 161 builds the service
 | CHECKING | the refusal `board_changed` | IDLE without a reading | `a live picture that shows another board - ...` |
 
 **The window** (`ui/Panes.kt`, `Pane.BOARD`; `ui/BoardView.kt`; what it draws and where its parts are: `ui/PadDrawing.kt`) has the frame of the panel of the rules and each of its rules, but NO veil over the board: a picture that showed it would look like a board. So the guards count here more than for the panel: no picture in the phase; the window (also as a shield) is REMOVED before each picture and each move, and one that cannot be removed ends the turn; and a picture with the square is thrown away. The service looks for the same square too.
+
+## The line at the top of the screen: what the path clears (work order 172, issue #165)
+
+`首消: 木4 火3 | 之後: 暗3 心2+5`: the groups of the first batch, and those of all later batches. "2+5" are two groups of one rune type. The numbers come with the plan (`clears`, bridge/PROTOCOL.md): they are those of the independent count that checks a plan. Runes that fall from above are not counted. Nothing in the app decides from this text (`Outcome.kt`: when it is there; `ui/ResultLine.kt`: what it says and where).
+
+**The ONE window that stays on the screen while the finger moves.** The owner, 2026-12-27: "hide the line, but show the result (of drag ...) until drag finish", and he took "option B" after he knew its effect: Android marks each touch of the move as "partly covered" (0x2), as each touch of his own finger while the bar is on the screen (issue #118 has the measured flags; the game takes such a touch). So the rule "no window of the app during a move" has exactly one exception: `Panes.DURING` names the watcher and `Pane.RESULT`, and with any other window that is there after `Panes.away` no move follows. The path, the bar, the panels, the handle and each shield leave as before.
+
+- The window takes no touch and no focus (`FLAG_NOT_TOUCHABLE`, `FLAG_NOT_FOCUSABLE`): each finger goes through it to the game. So it has no shield and no half second, and `Fingers` hears nothing of it.
+- It is on no picture. From `Panes.picture` on it draws nothing, and `Overlay.hide` waits until the display has that empty frame, in the same wait as for the bar. It is back with `unhide`. Nobody waits for that, so it takes no time from the 3.0 s. It has its own magenta square (`Lamp.RESULT`): a picture that shows it is thrown away, and the PC refuses it too (`overlay_on_frame`).
+- Its place, rows 16 to 163, is the ornament that the game draws at the top of each battle screen (rows 0 to 199). The first things of the game below it are the chest and the coins, from row 202.
+
+| Phase | The line |
+|---|---|
+| READY | the one of the path on the screen, also after a refused Re-plan |
+| CHECKING, MOVING, WATCHING | the one of the path that is on its way or was played. In auto it comes with CHECKING, because no path is shown there |
+| ASKING, RULES, BOARD | as before the question or the panel |
+| IDLE, UNSURE, CHANGED, OVER | the one of the last move, when the finger moved or can have moved. Else none: a path that leaves without a move takes its line with it |
+| PLANNING, STEPPING, SENDING, STARTING, OFF, CLOSED | none |
+| each phase, after a Stop or a Fold | none; the view of the unfold does not bring it back |
+
+| Rule | Test |
+|---|---|
+| preview: from the path until the next plan is asked for; each path has its own line | P `preview - the line comes with the path, ...` |
+| auto: from the check of each plan on; after the last move it stays until the step of the wave | P `auto - no path is on the screen, ...` |
+| a refusal, a move that was not sent, a Stop: gone. No on a question: the path and its line are back | P `a plan that leaves without a move takes its line with it - ...` |
+| a touch that is not sure, a lost result: it stays. A Stop while the finger moves ends it at the rest | P `after a move the line stays also when nobody is sure of it - ...` |
+| a fold ends it | P `a fold ends the line, ...`; `ResultPaneTest`, `a fold takes the line away at once, ...` |
+| a plan without the field, or with a wrong one: a plan without a line. The views and the calls are the same | P `an answer without the field - ...`; `ClearsTest` |
+| the windows: only the watcher and the line while the finger moves; on no picture | `ResultPaneTest`, `preview with the real answers - ...`, `auto - ...`; `PanesTest`, `whatever the order of the calls is - ...` |
+| the exception has one place and one name | `ResultPaneTest`, `the one exception has its name at one place - ...` |
+| it takes no time between the picture and the touch | `ResultPaneTest`, `the line takes no time - ...` |
+| one or two lines, inside the window with each board; readable; above each key of the battle | `ResultLineTest`; `PanesTest`, `the line at the top of the screen covers no key of the battle - ...` |
+| the square: a picture that shows it is thrown away, and no recorded frame comes near it | `HiddenFramesTest`, `a picture with the line at the top on it is thrown away - ...`; `ResultLineTest`, `the square ...`; the PC: `bridge/test_plan_result.py` |
 
 ## Enemy read OFF (work order 159)
 

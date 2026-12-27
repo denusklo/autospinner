@@ -56,9 +56,9 @@ interface Glass {
  *   the bar draws nothing. The shield of the handle keeps its picture, because the square of the handle is what the check of a picture looks for.
  * - So for half a second after a fold or an unfold the bar and the handle are both on the screen, and one of them is a shield. Never two of them that take a tap for the app.
  * - A shield is never on a picture and never there during a move. The shield of the bar exists only while the bar is folded, and then [picture] is refused. The shield of the handle exists
- *   only while the bar is not folded, and [picture] removes it before it says yes. [away] removes every window but the watcher, shields too.
+ *   only while the bar is not folded, and [picture] removes it before it says yes. [away] removes every window but those of [DURING], shields too.
  * - A picture ([picture]) and a move ([away]) are refused while the bar is folded. This is the second lock: the state machine takes no tap but Unfold then, so nothing asks for them.
- * - For a move every window but the watcher leaves the screen, whatever the state is, also when the move is then refused.
+ * - For a move every window but those of [DURING] leaves the screen, whatever the state is, also when the move is then refused.
  * - The half second ([KeyRest]): the handle takes no tap in the first half second after it came on the screen, and no key of the bar does in the first half second after an unfold.
  * - A real finger (review 150, H1): [Fingers.gone] is called at ONE place, [take], and only when a window that was on the screen has been removed. A call that removes nothing (each view of
  *   the bar asks for [bar]) changes nothing for a finger that is down on the bar. A shield that becomes its window again did not leave the screen: a finger on it stays known.

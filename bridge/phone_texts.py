@@ -202,6 +202,12 @@ def pairs_left(signs):
     return f'Pairs of {signs} did not clear. Does 2\u6d88 count in the 1st batch only? Tap Strategy.'
 
 
+def pairs_fit(clear, three):
+    """Issue #179: the line of `warnings` when the boards after the last moves do not fit the 2消 of the rules (core.Bridge._pairs_fit). CLEAR: the signs of the types that surely clear in twos. THREE: those of the
+    rules that surely do not. test_phone_texts.py holds it to the rules of the short texts."""
+    return f'The board fits pairs of {clear}{", not of " + three if three else ""}. Tap Strategy.' if clear else f'The board does not fit pairs of {three}. Tap Strategy.'
+
+
 # Work order 157: `again.phone` of a `result` while the screen after a move shows no board (dark, or one flat colour). The code of the wish stays `board_moves`; its own text says that the board
 # still moves, which is not true there. test_phone_texts.py holds it to the rules of the short texts.
 NO_BOARD = 'No board is on the screen. Is the battle over? Looking again.'

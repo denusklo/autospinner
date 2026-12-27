@@ -194,6 +194,10 @@ class Texts(unittest.TestCase):
         pairs = phone_texts.pairs_left('\u6c34\u706b\u6728\u5149\u6697\u5fc3')   # issue #151: with all six types
         self.assertLessEqual(len(pairs), 90)
         self.assertRegex(pairs, r'^Pairs of \w{6} did not clear\. Does 2\u6d88 count in the 1st batch only\? Tap Strategy\.$')
+        six = '\u6c34\u706b\u6728\u5149\u6697\u5fc3'   # issue #179: with all six types too
+        for said, text in (((six, ''), f'The board fits pairs of {six}. Tap Strategy.'), ((six[:3], six[3:]), f'The board fits pairs of {six[:3]}, not of {six[3:]}. Tap Strategy.'), (('', six), f'The board does not fit pairs of {six}. Tap Strategy.')):
+            self.assertEqual(phone_texts.pairs_fit(*said), text)
+            self.assertLessEqual(len(text), 90)
         self.assertRegex(phone_texts.BAR_MOVES, r'^An enemy HP bar [a-z ]+\. Looking again\.$')
         self.assertLessEqual(len(phone_texts.BAR_MOVES), 90)
         self.assertNotIn(phone_texts.BAR_MOVES, [text for table in TABLES.values() for text in table.values()])

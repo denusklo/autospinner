@@ -42,6 +42,7 @@ import touch_profile
 import turn
 import turned_runes
 import twos
+import twos_fit
 import wave_change
 import wave_look
 from phone_texts import Why
@@ -199,6 +200,8 @@ class Session:
         self.read_as = None        # work order 161: (frame ID, board_pane.Look) of the last planning frame that the tools read: the field `reading`
         self.twos = twos.Team()    # work orders 171 and 173: how long 2消 and 轉化 count, for an app that knows it (`start`)
         self.rested = None         # issue #151: (the 2消 that counted in the last move, the frame of the board at rest after it), or None: `_pairs_left`
+        self.fell = None           # issue #179: (the name of the last move, its 2消 or None, the green grid, the frame of the board at rest after it) until the next plan has read that board, or None: `_pairs_fit`
+        self.fit = twos_fit.Fit()  # and what the last moves of this battle say about the types that clear in twos
         self.told = None           # work order 172: (ID, lines) of the last preview plan: what it said about the last move, until his Go for that plan (`_unread`)
         self.other, self.news = None, []   # work order 172: the planning frame of preview on which another enemy stood, and the line about it for the next preview plan (`_other_enemy`)
         self.stood = None          # for a move that nobody looks at (`_as_auto`): the newest frame that surely showed the enemy of this wave
@@ -623,6 +626,7 @@ class Bridge:
         if ended and step == 'same' and flags and 'flags' not in body and not self._rules_open(s):   # issue #152, L9: the read of the next defender. (Open rules have their own line, with their names)
             s.said = [phone_texts.OLD_RULES.format(self._line(s))]
         s.rested = s.rested if step == 'same' else None
+        s.fell, s.fit = (s.fell, s.fit) if not ended else (None, twos_fit.Fit())   # another battle can have another team
         if step == 'next' or read:   # the user said that a new enemy stands there, or read it: the line about a bar that is still full is answered
             s.still_full, s.told = False, None
         if read:   # as with spin.sh, the next move has its own capture after the read; auto-wave compares it with the frame that was read
@@ -952,7 +956,7 @@ class Bridge:
                 # it drops `warnings[0]` exactly when `rules_now.open` is true. So nothing stands in front of it, and the line of order 138 round 3 above stays the last one.
                 # Work order 171: then what became of 2消 for one turn: in front of the long sentence of the first live kind, which is cut at the end of the bar.
                 turn_word = s.twos.says(merged)
-                answer['warnings'] = self._rules_warning(s) + ([phone_texts.TURN[turn_word]] if turn_word else []) + self._pairs_left(s, merged, frame) + answer['warnings']
+                answer['warnings'] = self._rules_warning(s) + ([phone_texts.TURN[turn_word]] if turn_word else []) + (self._pairs_fit(s, merged, frame) or self._pairs_left(s, merged, frame)) + answer['warnings']
                 if s.mode == 'preview':   # work order 172, the switch "no Go" of the app: which of these lines only inform, and what an earlier plan said that nobody has read
                     answer['infos'] = plan_result.infos(answer['warnings'], runes)
                     unread = self._unread(s, answer['plan'], frame, warnings + text + full)
@@ -971,9 +975,11 @@ class Bridge:
 
     @staticmethod
     def _rests(s, move, frame, changed):
-        """Issue #151: FRAME shows the board at rest after MOVE (CHANGED: it is surely another board than before). Keeps it with the 2消 that counted in that move. Not under the green grid: only the first batch clears there."""
-        value = s.flags.get('--2-match')
-        s.rested = (value, frame) if changed and value and move['plan']['call'].get('overlay') != 'grid' and '--overlay' not in s.flags else None
+        """Issue #151: FRAME shows the board at rest after MOVE (CHANGED: it is surely another board than before). Keeps it with the 2消 that counted in that move. Not under the green grid: only the first batch clears there.
+        (Issue #179: that board says which types clear in twos all the same.)"""
+        value, grid = s.flags.get('--2-match'), move['plan']['call'].get('overlay') == 'grid' or '--overlay' in s.flags
+        s.rested = (value, frame) if changed and value and not grid else None
+        s.fell = (move['name'], value, grid, frame) if changed else None
 
     def _pairs_left(self, s, merged, frame):
         """Issue #151 (review 168A, M1): the line of `warnings` when the board at rest after the last move contradicts the 2消 of this plan, or []. When a type clears in twos in the later batches, two of its runes that
@@ -985,6 +991,17 @@ class Bridge:
         was, now = (set() if kind == 'first' else set(rules.members(colours)) for colours, kind in map(rules.twos, (value, merged['--2-match'])))
         left = twos.pairs(s.plan['plain'], was & now)
         return [phone_texts.pairs_left(options.signs(left))] if left else []
+
+    def _pairs_fit(self, s, merged, frame):
+        """Issue #179 (twos_fit.py): the line of `warnings` when the boards after the last moves do not fit the 2消 of this plan (or a plan without one), and another set of types explains them; else []. It is a line for the
+        user and changes nothing. The board of this plan is the one at rest after the last move, when nothing has changed it since (`_board_moved`): the solver log has read it, so no picture is read here."""
+        fell = s.fell
+        moved = self._board_moved(fell[3], frame) if fell else None
+        s.fell = fell if moved is None else None   # one time: another path for the same board says nothing new
+        if moved is False and len(s.plan['plain']) == 5:
+            s.fit.add(fell[1], twos_fit.fits(self._log_text(s, fell[0]), s.plan['plain'], fell[2]))
+        said = s.fit.says(merged.get('--2-match'))
+        return [phone_texts.pairs_fit(*map(options.signs, said))] if said else []
 
     def _unread(self, s, plan, frame, lines):
         """Work order 172, for the switch "no Go" of the app. LINES, what the preview plan PLAN says about the last move, come one time, with the first plan after it. The app can lose that answer, and the user can cut
@@ -1282,6 +1299,7 @@ class Bridge:
         rules are to check, as after each other sign: auto-wave refuses with `rules_check`, preview says it first, and `session/rules` (the same set, or another) closes it. In the arena there are no coins."""
         why = '' if not s.twos.on or self._arena(s, frame) or not rules.bars(frame) else s.twos.look(frame, s.flags)
         if why:
+            s.fell, s.fit = None, twos_fit.Fit()   # (issue #179)
             self._doubt(s, why)
 
     @staticmethod

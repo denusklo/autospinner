@@ -59,6 +59,19 @@ class FormTest {
         assertEquals(listOf("192.168.1.5", "2", "t", "s", false, false), listOf(typed.host, typed.port, typed.team, typed.stage, typed.fast, typed.noTouch))
     }
 
+    @Test
+    fun `Enemy read is on until the user switches it off, it goes into the settings of the session, and the switches of a running overlay are kept`() {
+        assertTrue("a fresh install", Form().enemyRead)
+        assertTrue(Form("10.0.0.1", "1", TOKEN, noTouch = false).settings().enemyRead)
+        val off = Form("10.0.0.1", "1", TOKEN, enemyRead = false)
+        assertFalse(off.settings().enemyRead)
+        assertEquals("the two switches do not touch each other", listOf(true, false), listOf(off.noTouch, off.enemyRead))
+        assertFalse(off.withSpeed(false).enemyRead)
+        assertTrue(Form().withSpeed(false).enemyRead)
+        assertFalse("the box of the screen is old: the overlay that runs has OFF", Form("192.168.1.5", "2", TOKEN).withSwitchesOf(off).enemyRead)
+        assertTrue(off.withSwitchesOf(Form()).enemyRead)
+    }
+
     /** One answer of a small HTTP server, and the request that it got. */
     private fun health(answer: String): Pair<String, String> {
         ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->

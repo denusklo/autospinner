@@ -394,6 +394,13 @@ def needs_check(options, facts, cells):
             hit = sorted(set(letters(flags['first-wave-no'])) & set(colours))
             if hit:
                 broken.append(f'--first-wave-no={flags["first-wave-no"]} but the first batch clears {",".join(hit)}')
+        if 'keep' in flags:   # work order 170: no batch of the sent route clears a kept type (under the green grid only the first batch clears)
+            evaluated += 1
+            two, when = plan_replay.letters(flags.get('2-match')), flags.get('2-match-when', 'all')
+            batches = plan_replay.batches({(x, y): grid[y][x] for y in range(5) for x in range(6)}, two, when=when)[:1 if 'overlay' in flags else None]
+            hit = sorted(set(letters(flags['keep'])) & set(''.join(batch.colours for batch in batches)))
+            if hit:
+                broken.append(f'--keep={flags["keep"]} but the move clears {",".join(hit)}')
         if 'first-wave-have' in flags:
             miss = sorted(set(letters(flags['first-wave-have'])) - set(colours))
             if miss:

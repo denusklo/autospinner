@@ -157,6 +157,131 @@ function firstWaveNoOk(sim, types) {
   return true;
 }
 
+// --keep (work order 170): no rune of the listed types clears in ANY batch of the move, and the move clears something (a move that clears nothing keeps every rune, and it is no
+// plan). SIM: BoardSimulator.resolve of the board that the drag leaves. New runes that fall from above are not in it: nobody knows them before the move.
+function keepOk(sim, types) {
+  if (types.length === 0) return true;
+  for (const t of types) if (sim.totalClearedByType[t] > 0) return false;
+  return sim.totalCombos > 0;
+}
+
+// ---- Work order 170, part 2 (天降): the runes that fall in from above, beside --keep ----
+// The game picks them at random, so this is a chance and never a promise. After EACH batch the runes above fall, new runes fill the empty cells, and what stands in a line now is the next batch (so the
+// recorded boards of phone/convert-start.js settled too). A pair of kept Fires beside a cell that gets a new rune clears with ONE new Fire, a single one needs two.
+const FALL_SEED = 170;                    // one seed: the same board gives the same answer on every machine, and two plans are compared with the same runes
+const FALL_STEER = 0.25;                  // the share of the risk that steers the beam. The whole of it decides between plans only: in the beam it would cost the numbers of combos that the wave asks for
+const WISH_PAIRS = 1;                     // --prefer: what two wished runes side by side are worth to the beam (a group that clears needs them first). They rank no plan
+const SEARCH_FALLS = 200, POOL = 32;      // the last choice of a search: its best plans, each with so many played falls (2.5 microseconds for one)
+function fallRandom(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+/**
+ * Plays FALLS falls (default 400) of the board that the drag leaves, each one to its last batch.
+ * OPTIONS: sealedColumns, flags, twoMatch, noSolvableTypes as BoardSimulator.resolve; falls; seed; chances: six weights, how often each type falls (default BoardSimulator.fallChances: all equal).
+ * @returns {{falls:number, stay:number, lost:number, own:number}} stay: the falls in which every rune of KEEPTYPES that is on BOARD now stays; lost: how many of these runes clear, in all falls
+ *   together; own: the falls in which they all stay and new runes of these types clear by themselves (three new ones in a line: no path can stop that)
+ */
+function playFalls(board, keepTypes, options = {}) {
+  const W = board.width, H = board.height, N = W * H, falls = options.falls ?? 400, random = fallRandom(options.seed ?? FALL_SEED);
+  const chances = options.chances ?? BoardSimulator.fallChances, sum = chances.reduce((n, c) => n + c, 0), upTo = chances.map((_, t) => chances.slice(0, t + 1).reduce((n, c) => n + c, 0) / sum);
+  const newRune = () => { const r = random(); let t = 0; while (t < 5 && r >= upTo[t]) t++; return t; };
+  const dead = new Uint8Array(N), start = new Int8Array(N), kept = new Uint8Array(FROZEN + 1);
+  for (const t of keepTypes) kept[t] = 1;
+  for (let i = 0; i < N; i++) {
+    const x = i % W, y = (i - x) / W;
+    start[i] = baseType(board.grid[y][x]);
+    if ((options.sealedColumns ?? []).includes(x) || (options.flags && (options.flags[y][x] & CELL_FLAGS.NO_DISSOLVE) !== 0)) dead[i] = 1;
+  }
+  const needs = [1, 2].map(batch => { const twos = BoardSimulator.twosIn(batch, options.twoMatch) ?? []; return [0, 1, 2, 3, 4, 5].map(t => (options.noSolvableTypes ?? []).includes(t) ? 99 : [...twos].includes(t) ? 2 : 3); });
+  const cell = new Int8Array(N), now = new Uint8Array(N), gone = new Uint8Array(N);   // the type of a cell (-1: empty, FROZEN: it never clears), if its rune is one of now, if it clears in this batch
+  const lines = need => {
+    let any = false;
+    gone.fill(0);
+    for (let pass = 0; pass < 2; pass++) {
+      const step = pass === 0 ? 1 : W, length = pass === 0 ? W : H, count = pass === 0 ? H : W;
+      for (let k = 0; k < count; k++) {
+        const base = pass === 0 ? k * W : k;
+        let a = 0;
+        while (a < length) {
+          const i = base + a * step, t = cell[i];
+          if (t < 0 || t === FROZEN || dead[i] === 1) { a++; continue; }
+          let b = a + 1;
+          while (b < length && cell[base + b * step] === t && dead[base + b * step] === 0) b++;
+          if (b - a >= need[t]) { any = true; for (let j = a; j < b; j++) gone[base + j * step] = 1; }
+          a = b;
+        }
+      }
+    }
+    return any;
+  };
+  const out = {falls, stay: 0, lost: 0, own: 0};
+  for (let n = 0; n < falls; n++) {
+    cell.set(start); now.fill(1);
+    let lost = 0, own = false;
+    for (let batch = 1; batch <= 100 && lines(needs[batch === 1 ? 0 : 1]); batch++) {   // (100: a guard; a fall has 3 batches on the average)
+      for (let i = 0; i < N; i++) if (gone[i] === 1) { if (kept[cell[i]] === 1) { if (now[i] === 1) lost++; else own = true; } cell[i] = -1; }
+      for (let x = 0; x < W; x++) {
+        let to = H - 1;
+        for (let y = H - 1; y >= 0; y--) { const i = y * W + x; if (cell[i] === -1) continue; const j = to * W + x; if (j !== i) { cell[j] = cell[i]; now[j] = now[i]; cell[i] = -1; } to--; }
+        for (; to >= 0; to--) { cell[to * W + x] = newRune(); now[to * W + x] = 0; }
+      }
+    }
+    if (lost === 0) { out.stay++; if (own) out.own++; }
+    out.lost += lost;
+  }
+  return out;
+}
+
+/** The lines in which a kept type clears after the first batch, for fallSign: [{type, chance: the chance of m new runes of the type for m = 0 to 3, lines: [[cell index]]}]. */
+function keptLines(board, keepTypes, {sealedColumns = [], flags = null, twoMatch = null, noSolvableTypes = []}) {
+  const W = board.width, H = board.height, chances = BoardSimulator.fallChances, sum = chances.reduce((n, c) => n + c, 0), twos = [...(BoardSimulator.twosIn(2, twoMatch) ?? [])];
+  const open = i => !sealedColumns.includes(i % W) && (flags === null || (flags[Math.floor(i / W)][i % W] & CELL_FLAGS.NO_DISSOLVE) === 0);
+  return keepTypes.filter(t => !noSolvableTypes.includes(t)).map(type => {
+    const need = twos.includes(type) ? 2 : 3, p = chances[type] / sum, lines = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (const [dx, dy] of [[1, 0], [0, 1]]) {
+      if (x + dx * (need - 1) >= W || y + dy * (need - 1) >= H) continue;
+      const line = Array.from({length: need}, (_, k) => (y + k * dy) * W + x + k * dx);
+      if (line.every(open)) lines.push(line);
+    }
+    return {type, chance: [1, p, p * p, p * p * p], lines};
+  });
+}
+
+/**
+ * A cheap sign of the same risk, for each state of a search: AFTER is the board after the known batches (empty cells on top). The chance that new runes alone complete a line that holds a kept rune, as if
+ * the lines had nothing to do with each other and nothing cleared after them. Against 400 played falls on the final boards of 12 searches the correlation is 0.81 to 0.98.
+ */
+function fallSign(after, lines) {
+  const g = after.grid, W = after.width;
+  let safe = 1;
+  for (const {type, chance, lines: all} of lines) {
+    next: for (const line of all) {
+      let empty = 0, own = false;
+      for (const i of line) {
+        const x = i % W, v = g[(i - x) / W][x];
+        if (v === -1) empty++;
+        else if (baseType(v) === type) own = true;
+        else continue next;
+      }
+      if (own) safe *= 1 - chance[empty];
+    }
+  }
+  return 1 - safe;
+}
+
+/**
+ * What a plan is worth beside its demands, in combos: its combos, less keepPrice for the risk that a kept rune clears by what falls in (RISK: a share from 0 to 1), plus preferPrice for each rune of the
+ * preferred types that clears (WISHED: how many; --prefer). In steps of 0.02, so that a difference that says nothing does not decide against a shorter route. Without --keep and --prefer: the combos.
+ */
+const planWorth = (combos, risk, wished = 0) => Math.round((combos - BoardSimulator.keepPrice * risk + BoardSimulator.preferPrice * wished) * 50) / 50;
+
+/** Work order 170 (--prefer): how many runes of the wished types a plan clears, by the simulation SIM of its board: in the whole move, or in the first batch only (WISH.first: the green grid). */
+const wishedOf = (sim, wish) => wish === null ? 0 : wish.types.reduce((n, t) => n + (wish.first ? sim.firstClearedByType : sim.totalClearedByType)[t], 0);
+/** The combos that count beside them: of the whole move, or of the first batch when nothing clears after it. */
+const combosFor = (sim, wish) => wish !== null && wish.first ? sim.firstCombos : sim.totalCombos;
+
 // --first-wave-have: the mirror image of firstWaveNoOk — every listed
 // type must clear AT LEAST ONE rune in wave 1 (not necessarily all of it,
 // unlike clearTypes/). Callers are expected to pass an already-feasible
@@ -1350,6 +1475,27 @@ BoardSimulator.shieldRule = null;
  */
 BoardSimulator.twoMatchWhen = 'all';
 
+/**
+ * Work order 170 (--keep): the colours that may clear in NO batch of the move. A process-wide setting as the two above: autospin.js sets it at each solve, before any solver is built, and
+ * parallel.js hands it to its workers. The simulator plays such a rune as every other one (in the game it clears when it stands in a line); each search asks keepOk or steerFor's `keepOk`,
+ * and the counts of what is possible leave these colours out. `options.keepTypes` of a search overrides it (tests).
+ */
+BoardSimulator.keepTypes = [];
+
+/**
+ * Work order 170, part 2 (天降), two more settings of the process beside keepTypes. keepPrice: how many combos a plan may lose for a kept rune that surely stays (see planWorth; measured, the table is in the
+ * report of the order). fallChances: how often each type falls in (Water, Fire, Wood, Light, Dark, Heart): all equal, because nobody knows it; a team can have a 天降 of its own (--fall-chances).
+ */
+BoardSimulator.keepPrice = 5;
+
+/**
+ * Work order 170 (--prefer, issue #158): the wish to clear many runes of some types: null, or {types, first} (first: only the first batch counts). A wish and no rule: no plan is refused for it. It steers a
+ * search and ranks its plans while it is set: autospin.js plans without it first, so no wave loses its path to the wish. preferPrice: what one such rune is worth, in combos (measured: the report).
+ */
+BoardSimulator.prefer = null;
+BoardSimulator.preferPrice = 1;
+BoardSimulator.fallChances = [1, 1, 1, 1, 1, 1];
+
 /** `clear_all`, `keep_one`, `keep:N`, `clear_none` -> the rule object, or null for an invalid text. */
 function parseShieldRule(text) {
   if (text === 'clear_all') return {mode: 'clear_all'};
@@ -1507,6 +1653,13 @@ class DoraSolver {
     // Rune types forbidden from dissolving in the FIRST wave. They may still
     // dissolve after gravity/cascades; only the opening dissolve is blocked.
     this.firstWaveNoTypes = [...new Set(options.firstWaveNoTypes ?? [])];
+    // Work order 170 (--keep): rune types that may clear in NO batch: a mandatory demand of the whole move (steered, and a state that breaks it is never an answer).
+    this.keepTypes = options.keepTypes ?? BoardSimulator.keepTypes;
+    this._noProgress = [...this.noSolvableTypes, ...this.keepTypes];   // two of them side by side are no progress toward a combo (pairPotential)
+    // Part 2 of it (天降): the plans are ranked by their worth (planWorth) with fallSign as the risk, and the last choice is made with played falls (leastRisk). null: no kept type, nothing of this.
+    this._keptLines = this.keepTypes.length > 0 ? keptLines(board, this.keepTypes, this) : null;
+    // Work order 170 (--prefer): the wish of this search, or null.
+    this.prefer = options.prefer !== undefined ? options.prefer : BoardSimulator.prefer;
     // Rune types that must EACH clear at least one rune in the FIRST wave
     // (`--first-wave-have`) — mirror image of firstWaveNoTypes. Callers
     // (autospin.js) are expected to have already dropped any type that's
@@ -1643,7 +1796,7 @@ class DoraSolver {
         if (nd[base + x] === 1) continue;
         const t = baseType(row[x]);
         if (t === -1 || t === FROZEN) continue; // frozen pairs can never become a group
-        if (this.noSolvableTypes.includes(t)) continue;
+        if (this._noProgress.includes(t)) continue;
         if (types !== null && !types.includes(t)) continue;
         if (x + 1 < w && nd[base + x + 1] === 0 && baseType(row[x + 1]) === t) pairs++;
         if (y + 1 < h && nd[base + w + x] === 0 && baseType(g[y + 1][x]) === t) pairs++;
@@ -1724,7 +1877,25 @@ class DoraSolver {
         if (firstWave.has(pc.x * 10 + pc.y)) weight += t.priorityClearBonus;
       }
     }
-    return {weight, sim};
+    if (this._keptLines === null && this.prefer === null) return {weight, sim};
+    // Work order 170: beside --keep and --prefer a plan has a worth (planWorth). A wished rune counts in the weight as well: there a combo is worth 5 points.
+    const wished = wishedOf(sim, this.prefer);
+    weight += wished * BoardSimulator.preferPrice * (t.comboBonus + 1);
+    return {weight, sim, worth: planWorth(combosFor(sim, this.prefer), this._keptLines === null ? 0 : fallSign(sim.boardAfter, this._keptLines), wished)};
+  }
+
+  /**
+   * Work order 170, part 2 (天降): the last choice among the best plans CHILDREN of a search beside --keep: the falls are played for each of them, and the plan that is worth the most is taken (then the
+   * shorter route, then the first one).
+   */
+  leastRisk(children) {
+    let best = null;
+    for (const child of children.sort((a, b) => b.worth - a.worth || a.moves.length - b.moves.length).slice(0, POOL)) {
+      const played = playFalls(child.board, this.keepTypes, {falls: SEARCH_FALLS, sealedColumns: this.sealedColumns, flags: this.flags, twoMatch: this.twoMatch, noSolvableTypes: this.noSolvableTypes});
+      const worth = planWorth(this.prefer !== null && this.prefer.first ? child.firstCombos : child.comboCount, 1 - played.stay / played.falls, child.wished);
+      if (best === null || worth > best.worth || (worth === best.worth && child.moves.length < best.moves.length)) best = {...child, worth};
+    }
+    return best;
   }
 
   /**
@@ -1741,7 +1912,7 @@ class DoraSolver {
    * @param {Board} board candidate board (post-move/post-swap)
    * @param {object} sim BoardSimulator.resolve(board) result — caller
    *   already has this from calculateWeight(board)
-   * @returns {{steer, clearAllOk, firstWaveNoOk, wantGroupOk, firstWaveHaveOk,
+   * @returns {{steer, clearAllOk, firstWaveNoOk, wantGroupOk, keepOk, firstWaveHaveOk,
    *   hazardOk, shieldOk, reserveOk, curseOk, comboCount, firstCombos,
    *   firstAttrCombos, firstRunes, firstClearedByType, chains}}
    */
@@ -1842,6 +2013,11 @@ class DoraSolver {
     if (this.firstWaveNoTypes.length > 0) {
       steer -= firstWaveNoClear * this.tunable.firstComboSteer * 2;
     }
+    // Work order 170 (--keep): the same for the whole move. Each kept rune that clears, in whichever batch, costs more than the combo that it is part of brings.
+    const keepOkLocal = keepOk(sim, this.keepTypes);
+    if (!keepOkLocal) steer -= this.keepTypes.reduce((n, t) => n + sim.totalClearedByType[t], 0) * this.tunable.firstComboSteer * 2;
+    // Work order 170 (--prefer): the runes that clear are in the weight; here the way to them.
+    if (this.prefer !== null) steer += this.pairPotential(board, this.prefer.types) * WISH_PAIRS;
     // Steer toward the --first-wave-have demand: reward each listed
     // type's FIRST rune cleared in wave 1 (only the first — once a
     // type is satisfied, more of it is no better for THIS demand),
@@ -1871,7 +2047,7 @@ class DoraSolver {
       }
     }
     return {
-      steer, clearAllOk, firstWaveNoOk, wantGroupOk,
+      steer, clearAllOk, firstWaveNoOk, wantGroupOk, keepOk: keepOkLocal,
       firstWaveHaveOk: firstWaveHaveOkLocal,
       firstWaveHaveEnhancedOk: firstWaveHaveEnhancedOkLocal,
       hazardOk: !sim.hazardViolated,
@@ -1925,8 +2101,11 @@ class DoraSolver {
     let best = null, bestQualified = null, bestHardOnly = null;
     const better = (a, b) => {
       if (b === null) return true;
+      // Work order 170: beside --keep the worth decides in both orders. A wish alone (--prefer) is in the weight already; in the order of the combos the worth stands in their place.
+      const byWorth = this._keptLines !== null || (this.rankCombosFirst && a.worth !== undefined);
+      if (byWorth && a.worth !== b.worth) return a.worth > b.worth;
       if (this.rankCombosFirst) {
-        if (a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
+        if (!byWorth && a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
         if (a.moves.length !== b.moves.length) return a.moves.length < b.moves.length;
         return a.weight > b.weight;
       }
@@ -1941,6 +2120,16 @@ class DoraSolver {
     // whole score bundle by grid key across steps. Bounded: wiped when huge
     // (only near-limitless sequential runs ever hit the cap).
     const scoreCache = new Map();
+
+    // Work order 170, part 2: the best plans so far beside --keep, one for each board that a drag leaves, for the last choice (leastRisk).
+    let pool = new Map(), poolFloor = -Infinity;
+    const keepPlan = (key, child) => {
+      if (child.worth <= poolFloor || pool.get(key)?.moves.length <= child.moves.length) return;
+      pool.set(key, child);
+      if (pool.size < POOL * 8) return;
+      pool = new Map([...pool].sort(([, a], [, b]) => b.worth - a.worth || a.moves.length - b.moves.length).slice(0, POOL * 2));
+      poolFloor = [...pool.values()].at(-1).worth;
+    };
 
     for (let step = 0; step < this.maxPath; step++) {
       // Work order 59: budget guards, checked between steps only (a step is never cut in the middle).
@@ -1970,9 +2159,13 @@ class DoraSolver {
           seen.add(cellKey);
           let sc = scoreCache.get(gridKey);
           if (sc === undefined) {
-            const {weight, sim} = this.calculateWeight(childBoard);
+            const {weight, sim, worth} = this.calculateWeight(childBoard);
             const steered = this.steerFor(childBoard, sim);
             sc = {weight, ...steered};
+            if (worth !== undefined) {
+              sc.worth = worth; sc.wished = wishedOf(sim, this.prefer);
+              if (this._keptLines !== null) sc.steer += (worth - planWorth(combosFor(sim, this.prefer), 0, sc.wished)) * (this.tunable.comboBonus + 1) * FALL_STEER;   // the risk
+            }
             if (scoreCache.size >= 1000000) scoreCache.clear();
             scoreCache.set(gridKey, sc);
           }
@@ -1988,6 +2181,7 @@ class DoraSolver {
             firstEnhancedByType: sc.firstEnhancedByType,
             chains: sc.chains,
           };
+          if (sc.worth !== undefined) { child.worth = sc.worth; child.wished = sc.wished; }
           // Work order 61: entering a TOUCH_ENDS cell ends the move there. The child is still an answer (the swap counts), but it
           // is never expanded: the route may end on such a cell and may not pass through it.
           if ((f(nx, ny) & CELL_FLAGS.TOUCH_ENDS) === 0) children.push(child);
@@ -2023,12 +2217,16 @@ class DoraSolver {
               : sc.firstRunes >= this.minFirstRunes))
             && sc.clearAllOk
             && sc.firstWaveNoOk
+            && sc.keepOk
             && sc.firstWaveHaveOk
             && sc.firstWaveHaveEnhancedOk
             && sc.wantGroupOk;
           if ((this.minFirstCombos > 0 || this.minTotalCombos > 0 || this.minFirstAttrCombos > 0 || this.minFirstRunes > 0
-                || this.clearTypes.length > 0 || this.shieldClearAll || this.firstWaveNoTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.firstWaveHaveEnhancedTypes.length > 0 || this.wantGroupType !== null)
-              && qualifies && constraintsOk && endOk && better(child, bestQualified)) bestQualified = child;
+                || this.clearTypes.length > 0 || this.shieldClearAll || this.firstWaveNoTypes.length > 0 || this.keepTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.firstWaveHaveEnhancedTypes.length > 0 || this.wantGroupType !== null)
+              && qualifies && constraintsOk && endOk) {
+            if (better(child, bestQualified)) bestQualified = child;
+            if (this._keptLines !== null) keepPlan(gridKey, child);
+          }
           // clearTypes, firstWaveNoTypes, and firstWaveHaveTypes are all
           // MANDATORY demands, unlike minFirstCombos/minFirstRunes which are
           // optional targets. Track the best hard-demand-satisfying state on
@@ -2037,8 +2235,8 @@ class DoraSolver {
           // required rune) can't make the final pick silently drop a
           // mandatory demand and fall all the way to the fully-unconstrained
           // `best`.
-          if ((this.clearTypes.length > 0 || this.shieldClearAll || this.firstWaveNoTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.firstWaveHaveEnhancedTypes.length > 0)
-              && sc.clearAllOk && sc.firstWaveNoOk && sc.firstWaveHaveOk && sc.firstWaveHaveEnhancedOk && constraintsOk && endOk && better(child, bestHardOnly)) {
+          if ((this.clearTypes.length > 0 || this.shieldClearAll || this.firstWaveNoTypes.length > 0 || this.keepTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.firstWaveHaveEnhancedTypes.length > 0)
+              && sc.clearAllOk && sc.firstWaveNoOk && sc.keepOk && sc.firstWaveHaveOk && sc.firstWaveHaveEnhancedOk && constraintsOk && endOk && better(child, bestHardOnly)) {
             bestHardOnly = child;
           }
         }
@@ -2053,6 +2251,8 @@ class DoraSolver {
         console.log(`[DoraSolver] step ${step + 1}/${this.maxPath} best weight=${best.weight} combos=${best.comboCount}`);
       }
     }
+
+    if (pool.size > 0) bestQualified = this.leastRisk([...pool.values()]);   // work order 170, part 2
 
     if (this.emitFrontier) {
       // Parallel-prefix mode: hand the live beam (as plain states a worker's
@@ -2092,7 +2292,7 @@ class DoraSolver {
       firstCombos: pick.firstCombos, firstAttrCombos: pick.firstAttrCombos,
       firstRunes: pick.firstRunes,
       firstClearedByType: pick.firstClearedByType, firstEnhancedByType: pick.firstEnhancedByType, chains: pick.chains,
-      board: pick.board,
+      board: pick.board, ...(pick.worth === undefined ? {} : {worth: pick.worth}),
     };
   }
 }
@@ -2113,6 +2313,7 @@ class DoraSolver {
  *  materialize at the end. Each routed result is verified with
  *  BoardSimulator before being accepted (accidental merges are rejected).
  */
+const KEPT_LINE = 300;   // work order 170: what a kept rune that stands in a line costs a route (a matched cell is worth 1000). 60 boards, three kept sets: 0 finds 345 of 540 plans, 100 to 300 find 356
 class TargetPlanner {
   constructor(board, options = {}) {
     this.board = board;
@@ -2160,6 +2361,9 @@ class TargetPlanner {
     this.twoMatch = options.twoMatch ?? null; // types dissolving at run of 2
     this.noSolvableTypes = [...new Set(options.noSolvableTypes ?? [])];
     this.firstWaveNoTypes = [...new Set(options.firstWaveNoTypes ?? [])];
+    // Work order 170 (--keep): no line of these types is laid, a route ends only on a board that keeps them, and each plan is verified with the simulator.
+    this.keepTypes = options.keepTypes ?? BoardSimulator.keepTypes;
+    this.prefer = options.prefer !== undefined ? options.prefer : BoardSimulator.prefer;   // (--prefer: it lays no line; it only ranks the routed plans)
     // --first-wave-have and its reserve-floor fallback — VERIFICATION-
     // ONLY here (same reasoning as firstWaveNoTypes/hazardPositions): a
     // routed target that doesn't satisfy the demand, or that drains a
@@ -2209,12 +2413,18 @@ class TargetPlanner {
    * Work order 168 (2消): the reason when no target was laid. planTargets and coverageSets lay lines of THREE or more. For a colour that clears in twos in the first batch there are more
    * targets than those, so an empty list proves nothing: 'no-target-of-threes', and the caller goes on to its wider searches. It is a proof ('no-feasible-target') without such a colour
    * (COLOURS: the ones that the demand is about; null: every colour), or when the colour counts, by twos, rule the number of combos out.
+   * Work order 170 (--keep): never a proof ('no-target-beside-kept'). planTargets looks at 8000 sets of places at most and the two cartesian products at 30, and with fewer colours to lay such a cut list
+   * is empty more often (issue #149). What the counts rule out is said before any search (autospin.js).
    */
   noTarget(colours = null) {
+    if (this.keepTypes.length > 0) return 'no-target-beside-kept';
     const twos = (BoardSimulator.twosIn(1, this.twoMatch) ?? []).filter(t => (colours === null || colours.includes(t)) && !this.firstWaveNoTypes.includes(t));
     if (twos.length === 0) return 'no-feasible-target';
     return colours === null && this.target > computeMaxTotalCombosBound(this.board, {twoMatch: twos, noSolvableTypes: this.noSolvableTypes}).bound ? 'no-feasible-target' : 'no-target-of-threes';
   }
+
+  /** The reason when planHaveTargets laid no line: a proof as before (lines of two are laid there), but never with --keep (work order 170, see noTarget). */
+  noLine() { return this.keepTypes.length > 0 ? 'no-target-beside-kept' : 'no-feasible-target'; }
 
   /** Phase 1. Returns up to maxTargets targets (arrays of {x,y,type}), sorted
    * easiest-to-route first (most cells already correct). */
@@ -2249,7 +2459,7 @@ class TargetPlanner {
         if (i === set.length) return true;
         const options = [];
         for (let c = 0; c < 6; c++) {
-          if (this.firstWaveNoTypes.includes(c) || this.noSolvableTypes.includes(c)) continue;
+          if (this.firstWaveNoTypes.includes(c) || this.noSolvableTypes.includes(c) || this.keepTypes.includes(c)) continue;
           if (this.attrTarget > 0 && c === 5) continue; // 首消N屬: construct non-Heart combos only
           if (remaining[c] < 3) continue;
           let clash = false;
@@ -2300,6 +2510,18 @@ class TargetPlanner {
     const overlapOf = t => t.flat().filter(c => this.board.get(c.x, c.y) === c.type).length;
     results.sort((a, b) => overlapOf(b) - overlapOf(a));
     return results.slice(0, this.maxTargets);
+  }
+
+  /** Work order 170, part 2: what a routed plan is worth beside --keep, with played falls (planWorth). Without the option its combos, as before. */
+  worthOf(board, sim) {
+    if (this.keepTypes.length === 0) return this.prefer === null ? sim.totalCombos : planWorth(combosFor(sim, this.prefer), 0, wishedOf(sim, this.prefer));
+    const played = playFalls(board, this.keepTypes, {falls: SEARCH_FALLS, sealedColumns: this.sealedColumns, flags: this.flags, twoMatch: this.twoMatch, noSolvableTypes: this.noSolvableTypes});
+    return planWorth(combosFor(sim, this.prefer), 1 - played.stay / played.falls, wishedOf(sim, this.prefer));
+  }
+
+  /** Work order 170: does the board that the drag leaves keep the runes of --keep? Without the option always true, and nothing is simulated. */
+  keeps(board) {
+    return this.keepTypes.length === 0 || keepOk(BoardSimulator.resolve(board, {sealedColumns: this.sealedColumns, flags: this.flags, twoMatch: this.twoMatch, noSolvableTypes: this.noSolvableTypes}), this.keepTypes);
   }
 
   /** Phase 2: find a drag path after which every target cell holds its color.
@@ -2357,7 +2579,11 @@ class TargetPlanner {
       p += (unmatched.length - assigned) * 50;
       return p;
     };
-    const scoreOf = s => s.completed * 20000 + s.matched * 1000 - s.potential - s.path.length * 0.5;
+    // Work order 170 (--keep): kept runes that stand in a line now. A route that completes the target with such a line is no answer (`keeps`), and at that moment the held rune is a part of the target, so
+    // the beam must come there without one: each of them costs a part of a matched cell. Without --keep nothing is counted.
+    const keptInLine = board => this.keepTypes.length === 0 ? 0 : BoardSimulator.findComboGroups(board, this.sealedColumns, this.flags, BoardSimulator.twosIn(1, this.twoMatch), this.noSolvableTypes)
+      .reduce((n, g) => n + (this.keepTypes.includes(g.type) ? g.cells.length : 0), 0);
+    const scoreOf = s => s.completed * 20000 + s.matched * 1000 - s.potential - s.path.length * 0.5 - s.lost * KEPT_LINE;
 
     const startSet = this.startCells ? new Set(this.startCells.map(c => c.x + ',' + c.y)) : null;
     const atEnd = (x, y) => (this.endCells === null || this.endCells.some(e => x === e.x && y === e.y))
@@ -2371,7 +2597,7 @@ class TargetPlanner {
         beam.push({
           board: this.board, x, y, startX: x, startY: y,
           path: [{x, y}], moves: [], prevDir: null,
-          matched: st.matched, completed: st.completed, potential: potentialOf(this.board),
+          matched: st.matched, completed: st.completed, potential: potentialOf(this.board), lost: keptInLine(this.board),
         });
       }
     }
@@ -2397,9 +2623,9 @@ class TargetPlanner {
             path: [...s.path, {x: nx, y: ny}],
             moves: [...s.moves, dir.name],
             prevDir: dir,
-            matched: st.matched, completed: st.completed, potential: potentialOf(childBoard),
+            matched: st.matched, completed: st.completed, potential: potentialOf(childBoard), lost: keptInLine(childBoard),
           };
-          if (child.matched === total && atEnd(child.x, child.y)) {
+          if (child.matched === total && atEnd(child.x, child.y) && this.keeps(child.board)) {
             return {
               startX: child.startX, startY: child.startY,
               path: child.path, moves: child.moves, board: child.board,
@@ -2490,7 +2716,7 @@ class TargetPlanner {
   /** Coverage-only candidate targets for the clear-all demand (cartesian across
    * types, hard-capped). Each target = array of dissolving line-groups. */
   planClearAllTargets() {
-    if (this.clearTypes.some(t => this.firstWaveNoTypes.includes(t) || this.noSolvableTypes.includes(t))) return [];
+    if (this.clearTypes.some(t => this.firstWaveNoTypes.includes(t) || this.noSolvableTypes.includes(t) || this.keepTypes.includes(t))) return [];
     const perType = this.clearTypes.map(t => this.coverageSets(t, 30));
     if (perType.some(list => list.length === 0)) return [];
     let combos = [[]];
@@ -2519,7 +2745,7 @@ class TargetPlanner {
   solveClearAll(targetsOverride = null) {
     const targets = targetsOverride ?? this.planClearAllTargets();
     if (targets.length === 0) return {solution: null, reason: this.noTarget(this.clearTypes), targetsTried: 0};
-    let best = null, bestCombos = -1, tried = 0;
+    let best = null, bestCombos = -Infinity, tried = 0;
     const budget = Math.max(this.maxTargets, 30);
     for (const target of targets) {
       if (tried >= budget) break;
@@ -2529,19 +2755,20 @@ class TargetPlanner {
       const sim = BoardSimulator.resolve(route.board, {sealedColumns: this.sealedColumns, flags: this.flags, twoMatch: this.twoMatch, noSolvableTypes: this.noSolvableTypes, hazardPositions: this.hazardPositions, reserveTypes: this.reserveTypes.length > 0 ? this.reserveTypes : null});
       if (sim.hazardViolated || sim.shieldViolated || sim.reserveViolated || sim.curseViolated) continue;
       if (!firstWaveHaveOk(sim, this.firstWaveHaveTypes)) continue;
-      if (!firstWaveNoOk(sim, this.firstWaveNoTypes)) continue;
+      if (!firstWaveNoOk(sim, this.firstWaveNoTypes) || !keepOk(sim, this.keepTypes)) continue;
       if (this.clearTypes.some(t => sim.firstClearedByType[t] < this.clearTypeTotals[t])) continue;
       if (this.clearAllComboFloor > 0 && (this.exact ? sim.firstCombos !== this.clearAllComboFloor : sim.firstCombos < this.clearAllComboFloor)) continue;
       if (this.attrTarget > 0 && (this.exactAttr ? sim.firstAttrCombos !== this.attrTarget : sim.firstAttrCombos < this.attrTarget)) continue;
-      if (sim.totalCombos > bestCombos) {
-        bestCombos = sim.totalCombos;
+      const worth = this.worthOf(route.board, sim);
+      if (worth > bestCombos) {
+        bestCombos = worth;
         best = {
           startX: route.startX, startY: route.startY,
           path: route.path, moves: route.moves, board: route.board,
           score: sim.totalCombos * 4, comboCount: sim.totalCombos,
           firstCombos: sim.firstCombos, firstAttrCombos: sim.firstAttrCombos,
           firstRunes: sim.firstRunes,
-          firstClearedByType: sim.firstClearedByType, chains: sim.chains,
+          firstClearedByType: sim.firstClearedByType, chains: sim.chains, ...(this.keepTypes.length > 0 || this.prefer !== null ? {worth} : {}),
         };
         if (this.verbose) console.log(`[TargetPlanner] clear-all target #${tried}: combos=${sim.totalCombos}`);
       }
@@ -2575,7 +2802,7 @@ class TargetPlanner {
    * with haveSets (single line) instead of coverageSets (partitioned full
    * coverage) per type. */
   planHaveTargets() {
-    if (this.firstWaveHaveTypes.some(t => this.firstWaveNoTypes.includes(t) || this.noSolvableTypes.includes(t))) return [];
+    if (this.firstWaveHaveTypes.some(t => this.firstWaveNoTypes.includes(t) || this.noSolvableTypes.includes(t) || this.keepTypes.includes(t))) return [];
     const perType = this.firstWaveHaveTypes.map(t => this.haveSets(t));
     if (perType.some(list => list.length === 0)) return [];
     let combos = [[]];
@@ -2604,8 +2831,8 @@ class TargetPlanner {
    *   across worker threads. */
   solveHave(targetsOverride = null) {
     const targets = targetsOverride ?? this.planHaveTargets();
-    if (targets.length === 0) return {solution: null, reason: 'no-feasible-target', targetsTried: 0};
-    let best = null, bestCombos = -1, tried = 0;
+    if (targets.length === 0) return {solution: null, reason: this.noLine(), targetsTried: 0};
+    let best = null, bestCombos = -Infinity, tried = 0;
     const budget = Math.max(this.maxTargets, 30);
     for (const target of targets) {
       if (tried >= budget) break;
@@ -2615,18 +2842,19 @@ class TargetPlanner {
       const sim = BoardSimulator.resolve(route.board, {sealedColumns: this.sealedColumns, flags: this.flags, twoMatch: this.twoMatch, noSolvableTypes: this.noSolvableTypes, hazardPositions: this.hazardPositions, reserveTypes: this.reserveTypes.length > 0 ? this.reserveTypes : null});
       if (sim.hazardViolated || sim.shieldViolated || sim.reserveViolated || sim.curseViolated) continue;
       if (!firstWaveHaveOk(sim, this.firstWaveHaveTypes)) continue;
-      if (!firstWaveNoOk(sim, this.firstWaveNoTypes)) continue;
+      if (!firstWaveNoOk(sim, this.firstWaveNoTypes) || !keepOk(sim, this.keepTypes)) continue;
       if (this.clearAllComboFloor > 0 && (this.exact ? sim.firstCombos !== this.clearAllComboFloor : sim.firstCombos < this.clearAllComboFloor)) continue;
       if (this.attrTarget > 0 && (this.exactAttr ? sim.firstAttrCombos !== this.attrTarget : sim.firstAttrCombos < this.attrTarget)) continue;
-      if (sim.totalCombos > bestCombos) {
-        bestCombos = sim.totalCombos;
+      const worth = this.worthOf(route.board, sim);
+      if (worth > bestCombos) {
+        bestCombos = worth;
         best = {
           startX: route.startX, startY: route.startY,
           path: route.path, moves: route.moves, board: route.board,
           score: sim.totalCombos * 4, comboCount: sim.totalCombos,
           firstCombos: sim.firstCombos, firstAttrCombos: sim.firstAttrCombos,
           firstRunes: sim.firstRunes,
-          firstClearedByType: sim.firstClearedByType, chains: sim.chains,
+          firstClearedByType: sim.firstClearedByType, chains: sim.chains, ...(this.keepTypes.length > 0 || this.prefer !== null ? {worth} : {}),
         };
         if (this.verbose) console.log(`[TargetPlanner] have target #${tried}: combos=${sim.totalCombos}`);
       }
@@ -2656,7 +2884,7 @@ class TargetPlanner {
       // reject accidental merges/extras (exact) or shortfalls (both modes)
       if (this.exact ? sim.firstCombos !== this.target : sim.firstCombos < this.target) continue;
       if (this.attrTarget > 0 && (this.exactAttr ? sim.firstAttrCombos !== this.attrTarget : sim.firstAttrCombos < this.attrTarget)) continue;
-      if (!firstWaveNoOk(sim, this.firstWaveNoTypes)) continue;
+      if (!firstWaveNoOk(sim, this.firstWaveNoTypes) || !keepOk(sim, this.keepTypes)) continue;
       // reject routes that violate a clear-all-of-type demand
       if (this.clearTypes.some(t => sim.firstClearedByType[t] < this.clearTypeTotals[t])) continue;
       if (this.verbose) console.log(`[TargetPlanner] target #${tried} routed in ${route.moves.length} moves, first=${sim.firstCombos}`);
@@ -3915,7 +4143,8 @@ function computeMaxFirstCombosBound(board, options = {}) {
   }
   // Work order 168: a colour that clears in twos in the first batch gives a combo for two runes (before, the bound was too low with --2-match: it counted threes).
   const twos = BoardSimulator.twosIn(1, options.twoMatch) ?? [];
-  const colorBound = counts.reduce((s, c, t) => s + (firstWaveNoTypes.includes(t) ? 0 : Math.floor(c / (twos.includes(t) ? 2 : 3))), 0);
+  const keepTypes = options.keepTypes ?? BoardSimulator.keepTypes;   // work order 170: a kept colour gives no combo
+  const colorBound = counts.reduce((s, c, t) => s + (firstWaveNoTypes.includes(t) || keepTypes.includes(t) ? 0 : Math.floor(c / (twos.includes(t) ? 2 : 3))), 0);
   return Math.min(colorBound, Math.floor(resolvableCells / (twos.length > 0 ? 2 : 3)));
 }
 
@@ -4110,7 +4339,7 @@ class HaveSearch {
       if (startSet && !startSet.has(x + ',' + y)) continue;
       beam.push({f: startF, pos: p, path: [p], dirs: [], prev: -1, sc: 0, cc: startCC});
     }
-    const rank = c => [c.avoided, -c.combos, c.path.length];
+    const rank = c => [c.avoided, -(c.worth ?? c.combos), c.path.length];
     const betterC = (a, b) => {
       if (b === null) return true;
       const ra = rank(a), rb = rank(b);
@@ -4150,18 +4379,18 @@ class HaveSearch {
           if (sc0 === 0) {
             evaluated++;
             const b = toBoard(f);
-            const {weight, sim} = E.calculateWeight(b);
+            const {weight, sim, worth} = E.calculateWeight(b);
             const st = E.steerFor(b, sim);
             const endOk = (E.endCells === null || E.endCells.some(e => e.x === n % W && e.y === ((n / W) | 0)))
               && (E.avoidEndCells === null || !E.avoidEndCells.has((n % W) * 10 + ((n / W) | 0)));
             const ok = weight !== -Infinity && st.hazardOk && st.shieldOk && st.reserveOk && st.curseOk
-              && st.firstWaveHaveOk && st.firstWaveHaveEnhancedOk && st.firstWaveNoOk && st.clearAllOk;
+              && st.firstWaveHaveOk && st.firstWaveHaveEnhancedOk && st.firstWaveNoOk && st.keepOk && st.clearAllOk;
             if (ok) {
               sc -= 0.5 * sim.totalCombos;
               if (endOk) {
                 let avoided = 0;
                 for (const at of E.avoidClearTypes) avoided += sim.totalClearedByType[at];
-                const cand = {path, dirs: s.dirs.concat(d.name), combos: sim.totalCombos, avoided, weight, st, f};
+                const cand = {path, dirs: s.dirs.concat(d.name), combos: sim.totalCombos, worth, avoided, weight, st, f};
                 if (betterC(cand, best)) best = cand;
                 if (firstFoundStep < 0) firstFoundStep = step;
               }
@@ -4253,9 +4482,9 @@ class ExactRunesSearch {
     const score = (childBoard, gridKey) => {
       let sc = scoreCache.get(gridKey);
       if (sc === undefined) {
-        let n = 0;
-        for (const g of BoardSimulator.findComboGroups(childBoard, E.sealedColumns, E.flags, firstTwos, E.noSolvableTypes)) n += g.cells.length;
-        sc = {n, dist: this.distance(n), full: null, pairs: -1};
+        let n = 0, lost = 0;
+        for (const g of BoardSimulator.findComboGroups(childBoard, E.sealedColumns, E.flags, firstTwos, E.noSolvableTypes)) { if (E.keepTypes.includes(g.type)) lost += g.cells.length; else n += g.cells.length; }
+        sc = {n, dist: this.distance(n) + lost, full: null, pairs: -1};   // work order 170: a kept rune (--keep) in the first batch is no answer, and it does not count toward N
         if (scoreCache.size >= 500000) scoreCache.clear();
         scoreCache.set(gridKey, sc);
       }
@@ -4308,7 +4537,7 @@ class ExactRunesSearch {
               const sd = sc.full.sd;
               const endOk = (E.endCells === null || E.endCells.some(e => nx === e.x && ny === e.y))
                 && (E.avoidEndCells === null || !E.avoidEndCells.has(nx * 10 + ny));
-              if (endOk && sd.hazardOk && sd.shieldOk && sd.reserveOk && sd.curseOk && sd.clearAllOk && sd.firstWaveNoOk
+              if (endOk && sd.hazardOk && sd.shieldOk && sd.reserveOk && sd.curseOk && sd.clearAllOk && sd.firstWaveNoOk && sd.keepOk
                   && sd.firstWaveHaveOk && sd.firstWaveHaveEnhancedOk && sd.wantGroupOk
                   && (E.minFirstCombos === 0 || (E.exactFirstCombos ? sd.firstCombos === E.minFirstCombos : sd.firstCombos >= E.minFirstCombos))
                   && (E.minFirstAttrCombos === 0 || (E.exactFirstAttrCombos ? sd.firstAttrCombos === E.minFirstAttrCombos : sd.firstAttrCombos >= E.minFirstAttrCombos))) {
@@ -4352,7 +4581,7 @@ class ExactRunesSearch {
     const flags = options.flags ?? null;
     const twoMatch = new Set(BoardSimulator.twosIn(1, options.twoMatch) ?? []);   // work order 168: the first batch
     const noSolve = new Set(options.noSolvableTypes ?? []);
-    const noFirst = new Set(options.firstWaveNoTypes ?? []);
+    const noFirst = new Set([...(options.firstWaveNoTypes ?? []), ...(options.keepTypes ?? BoardSimulator.keepTypes)]);   // work order 170: a kept colour clears in no batch
     const hazard = options.hazardPositions ? new Set(options.hazardPositions.map(p => p.x * 10 + p.y)) : null;   // a plan that dissolves one is refused
     // Frozen and cursed runes travel with a swap: with a cell that cannot dissolve on the board, a move can put such a rune into the dead
     // cell and a normal rune into a live one, so the cell count below is not a bound. No proof then (a strict refusal, not a case to handle).
@@ -4393,5 +4622,5 @@ class ExactRunesSearch {
 
 // Export for use in content script
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, computeMaxTotalCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, applyDragSwap};
+  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, computeMaxTotalCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, keepOk, playFalls, fallSign, keptLines, planWorth, wishedOf, applyDragSwap};
 }

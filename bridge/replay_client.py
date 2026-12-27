@@ -11,6 +11,7 @@
     python bridge/replay_client.py --icons-table FILE [FILE ...]            the table of the runs that --icons --json kept
     python bridge/replay_client.py --conversations [NAME ...] [--tree DIR] [--json FILE] [--base FILE]   the tracked conversations of the phone app, played again: every answer that is not the one that the app recorded (or, with --base, not the one of another tree)
     python bridge/replay_client.py --rules [--part I/N] [--only TEXT] [--scans FILE] [--json FILE]   every recorded tool send whose typed flags are choices of the app: the plan when the flags come with the session start, and when they come with `session/rules`
+    python bridge/replay_client.py --board [--part I/N] [--only TEXT] [--states N] [--json FILE]     every recorded tool send with runes that the owner sets (`cells`): a set that repeats what the PC reads changes nothing, a set with another colour changes that cell and no other
 
 The recordings are the run folders under phone/screenshots of the main folder (read only). A recorded send is a guarded drag whose reference frame and gate capture were
 kept: `spin` = planned by the tool with recorded options, `typed` = a plan that a person made (its options are not in the log). A search gets a fixed number of
@@ -763,6 +764,52 @@ def by_rules(app, todo):
     return rows
 
 
+def by_cells(app, todo):
+    """Work order 161: each recorded tool send of TODO on its planning frame, in preview: (1) without a set cell; (2) by the ID of the frame, with three cells set to the colour that the PC reads
+    there; (3) with the first of them set to another colour. Each plan gets its Go on the recorded live capture. Returns [dict(name, plain, same, other, equal, only)]. EQUAL: (2) has the path, the
+    board, `rows` and the word of the last check of (1). ONLY: the board of (3) differs from (1) in that one cell, and `rows` did not change. Nothing is stored: this service has no `records`."""
+    rows = []
+    for name, folder, turn in todo:
+        fields, left = fields_of(turn)
+        raw, live = ((folder / file).read_bytes() for file in (turn.ref, turn.gate['id']))
+        raw = seam.decode(raw)[0] if raw.startswith(b'\x89PNG') else raw
+        marks = itertools.count(2)
+
+        def ask(**more):
+            answer = app.plan(*(() if more else [another(raw, next(marks))]), **more)   # noqa: B023
+            if 'plan' not in answer:
+                return dict(code=(answer.get('refused') or dict(code='need'))['code'], reading=answer.get('reading'))
+            gate = app.confirm(answer['plan'], lambda: another(live, next(marks)))   # noqa: B023
+            if gate.get('go'):
+                app.result(answer['plan'], None, touch='not_sent')
+            return dict(code='plan', path=answer['path'], board=answer['board'], reading=answer['reading'], kind=answer.get('first_live_kind'), gate='go' if gate.get('go') else gate['refused']['code'])
+        if left:
+            continue
+        app.start(**fields)
+        if arena(raw) and 'refused' in app.read(another(raw, next(marks)), fields.get('defender', 'unlisted')):
+            continue
+        row = dict(name=name, plain=ask())
+        rows.append(row)
+        read = row['plain']['reading']
+        plain = [(x, y) for y in range(5) for x in range(6) if read and read['rows'][y][x] != '?' and f'{x},{y}' not in read['marks']]
+        if row['plain']['code'] == 'plan' and len(plain) >= 3:
+            chosen = [plain[0], plain[len(plain) // 2], plain[-1]]
+            given = [dict(cell=f'{x},{y}', base=read['rows'][y][x], touch=True) for x, y in chosen]
+            row['same'] = ask(frame=read['frame'], cells=given)
+            (x, y), letter = chosen[0], next(c for c in 'wfgldh' if c != given[0]['base'])
+            row['other'] = ask(frame=read['frame'], cells=[dict(given[0], base=letter)])
+            of = lambda a: (a['code'], a.get('path'), a.get('board'), a['reading']['rows'], a.get('gate'))   # noqa: E731
+            row['equal'] = of(row['same']) == of(row['plain']) and row['same']['reading']['cells'] == given
+            if row['other']['code'] == 'plan':
+                changed = [(c, r) for r in range(5) for c in range(6) if row['other']['board'][r][c] != row['plain']['board'][r][c]]
+                row['only'] = changed == [(x, y)] and row['other']['board'][y][x] == letter and row['other']['reading']['rows'] == read['rows']
+        print(f'{name} | {row["plain"]["code"]} {row["plain"].get("gate", "")} | repeated: {row.get("equal")} | another colour: {row.get("other", {}).get("code")} {row.get("other", {}).get("gate", "")}, only that cell: {row.get("only")}', flush=True)
+    asked = [r for r in rows if 'equal' in r]
+    print(f'{len(rows)} recorded sends, {len(asked)} with a plan; the set that repeats the PC gives the same plan and the same last check: {sum(r["equal"] for r in asked)}; '
+          f'another colour changes that cell alone: {sum(r.get("only") is True for r in asked)} of {sum("only" in r for r in asked)}')
+    return rows
+
+
 VOLATILE = ('session', 'plan', 'ticket', 'ms', 'folder', 'age_ms', 'touch_within_ms', 'exclude')   # of a request or an answer: random names (the IDs of plans) and measured times, never compared
 
 
@@ -863,6 +910,7 @@ def main(argv=None):
     p.add_argument('--base', type=Path, metavar='FILE', help='with --conversations: compare with the answers that another run kept with --json (another tree), not with the tracked files')
     p.add_argument('--tree', metavar='DIR', help='the bridge/ folder of another whole tree: its service in the place of this one')
     p.add_argument('--rules', action='store_true', help='work order 154: the recorded tool sends whose typed flags are choices of the app, planned with the flags of the session start and with session/rules')
+    p.add_argument('--board', action='store_true', help='work order 161: the recorded tool sends, planned without and with runes that the owner sets (`cells`)')
     a = p.parse_args(argv)
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     if a.conversations is not None:
@@ -918,6 +966,11 @@ def main(argv=None):
             save = auto_stops.remember(a.scans) if a.scans else lambda: None
             rows = by_rules(app, part([c for c in cases() if c[2].kind == 'spin' and rules_of(c[2]) and (not a.only or a.only in c[0])]))
             save()
+            if a.json:
+                a.json.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding='utf-8')
+            return 0
+        if a.board:
+            rows = by_cells(app, part([c for c in cases() if c[2].kind == 'spin' and (not a.only or a.only in c[0])]))
             if a.json:
                 a.json.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding='utf-8')
             return 0

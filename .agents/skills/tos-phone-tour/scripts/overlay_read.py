@@ -185,7 +185,7 @@ RULE_LINE = re.compile(r'^\[TOS\] (?!TOUCH_)([A-Z_]*_(?:RESULT|TARGET))=', re.M)
 OTHER_RULE_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'PUZZLE_PLAN')   # plan lines that name a first-batch demand without a RESULT or TARGET suffix (review 104, Low); TOUCH_GROUPS is left out: m390 is a touch plan
 
 
-EVERY_BATCH_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'AVOID_CLEAR_RESULT', 'RESERVE_RESULT', 'TWO_MATCH')   # demands about EVERY batch (review 104 round 2, Low 1): the window test sees the first batch only
+EVERY_BATCH_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'AVOID_CLEAR_RESULT', 'RESERVE_RESULT', 'TWO_MATCH', 'KEEP_RESULT')   # demands about EVERY batch (review 104 round 2, Low 1): the window test sees the first batch only
 
 
 def every_batch_lines(plan_text):
@@ -194,8 +194,9 @@ def every_batch_lines(plan_text):
 
 
 def rule_lines(plan_text):
-    """The names of the plan's first-batch rule lines other than the shield decision (every `*_RESULT=` and `*_TARGET=` except TOUCH_*, and the lines of OTHER_RULE_LINES)."""
-    names = {m[1] for m in RULE_LINE.finditer(plan_text or '')} - {'SHIELD_RESULT'}
+    """The names of the plan's first-batch rule lines other than the shield decision (every `*_RESULT=` and `*_TARGET=` except TOUCH_*, and the lines of OTHER_RULE_LINES).
+    The line of a wish (`--prefer`, work order 170) is no rule: a plan with it alone is a plain plan here."""
+    names = {m[1] for m in RULE_LINE.finditer(plan_text or '')} - {'SHIELD_RESULT', 'PREFER_RESULT'}
     names |= {n for n in OTHER_RULE_LINES if re.search(rf'^\[TOS\] {n}=', plan_text or '', re.M)}
     return sorted(names)
 

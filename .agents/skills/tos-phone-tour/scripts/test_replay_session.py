@@ -68,8 +68,8 @@ class ArenaBattle(unittest.TestCase):
 
     def test_a_plan_beyond_the_work_budget_is_never_better_and_one_inside_it_is(self):
         """Review 65 round 2 H1 and round 3 M2. The replay solves with a fixed work budget (1 M states, no time cap): the same on every run of
-        ONE machine. The solver shards its beam over (cores - 1) workers, so the exact state counts, the plans and the number of
-        with-more-work rows change with the core count: this test asserts verdict classes only. x7 (dry run, live: no route) needs more
+        ONE machine. Before work order 134 the solver sharded its beam over (cores - 1) workers, so the exact state counts, the plans and the number of
+        with-more-work rows changed with the core count (now the split is 15 everywhere): this test asserts verdict classes only. x7 (dry run, live: no route) needs more
         than 1 M states on the 16-core development PC: it must be `with-more-work` or (on a machine where even the full run fails) `same`,
         never `better`. q7 needs about 0.43 M states there: `better`."""
         rows = rows_of('arena-1209', ['x7', 'q7'])

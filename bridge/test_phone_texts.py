@@ -1,6 +1,7 @@
 """Work order 130: every refusal, every stop of auto-wave and every wish for another capture has a short text for the phone. No service, no recording, no device: the codes come from the source of the
 service and of the tools that run inside it (each `raise` of them goes through core.named, as in the running service)."""
 import ast
+import inspect
 import itertools
 from pathlib import Path
 import re
@@ -59,6 +60,8 @@ def tools():
 
 
 class Service(unittest.TestCase):
+    OF_A_TOOL = {'owner_cell_mark'}   # work order 161: the tool gives this code (`owner_cells` of spin_one.run); its text is in LATER, because the frozen interface names it there
+
     def codes(self, name):
         """The first argument of every call of NAME(...) in core.py."""
         return {node.args[0].value for node in ast.walk(CORE) if isinstance(node, ast.Call) and called(node) == name and node.args and isinstance(node.args[0], ast.Constant)}
@@ -67,7 +70,7 @@ class Service(unittest.TestCase):
         codes = self.codes('Refusal') | {code for _, code, _ in core.TEXTS} | {'gate_refused'}
         self.assertGreaterEqual(len(codes), 30)
         self.assertEqual({c for c in codes if c not in core.PHONE and c not in phone_texts.LATER}, set())
-        self.assertEqual(set(phone_texts.LATER) - self.codes('Refusal') - self.codes('Why'), set(), 'a text that no refusal has')   # work order 138: core.PHONE is the copy of the app and does not grow; a later refusal has its text in LATER
+        self.assertEqual(set(phone_texts.LATER) - self.codes('Refusal') - self.codes('Why'), self.OF_A_TOOL, 'a text that no refusal has')   # work order 138: core.PHONE is the copy of the app and does not grow; a later refusal has its text in LATER
         self.assertEqual(len(core.PHONE), 40, 'core.PHONE changed: Words.TABLE of the app must change with it (bridge/README.md)')
         # every other way to make a Refusal names its code by a variable: only `named` does
         dynamic = [ast.unparse(node.args[0]) for node in ast.walk(CORE) if isinstance(node, ast.Call) and called(node) == 'Refusal' and node.args and not isinstance(node.args[0], ast.Constant)]
@@ -93,11 +96,12 @@ class Service(unittest.TestCase):
         self.assertEqual(phone_texts.Why('fault', 'x').code, 'fault')
 
     def test_every_wish_for_another_capture(self):
-        """The codes that wave_look.again can return, the one of a board that moves, and the one of a live frame that was too old when its checks ended."""
+        """The codes that wave_look.again can return, the one of a board that moves, the one of a live frame that was too old when its checks ended, and the one of a green grid that the picture does
+        not show, or under which a plain rune is flagged (work order 166: core.Bridge._look_for_grid and _grid_go)."""
         source = ast.parse(Path(wave_look.__file__).read_text(encoding='utf-8'))
         again, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == 'again']
         codes = {node.value.value for node in ast.walk(again) if isinstance(node, ast.Return) and isinstance(node.value, ast.Constant)} - {None}
-        self.assertEqual(codes | {'board_moves', 'too_old'}, set(wave_look.AGAIN))
+        self.assertEqual(codes | {'board_moves', 'too_old', 'grid_hidden', 'grid_doubt'}, set(wave_look.AGAIN))
 
 
 class Tools(unittest.TestCase):
@@ -129,10 +133,11 @@ class Tools(unittest.TestCase):
         """Reasons that come from another function as a text: the stop of the defender list, a refused prompt, an answer of the user that is not there, the reasons of the cell reader and the solver."""
         for text, code in (('plan_handoff:defender_list:sticky: the route of this defender is hand', 'defender_list'), ('selection_prompt: the game waits', 'selection_prompt'),
                            ('selection_prompt_maybe: the game may wait', 'selection_prompt_maybe'), ('iced_answer_missing:0,0: x', 'answer_missing'), ('ABORT=unknown-or-special 1,1', 'unknown_rune'),
+                           ('owner_cell_board:3,1 the route enters a rune that the owner set as not to be touched', 'owner_cell_board'), ('owner_cell_mark:3,1 frozen: the readers see a mark', 'owner_cell_mark'),
                            ('solver_refused:[TOS] ABORT=first-combos first=1', 'no_plan'), ('ABORT=puzzle_outline', 'shape_outline'), ('GuardRefusal: Capture age 3.2 s exceeds 3.0 s. No touch.', 'capture_too_old'),
                            ('Rune state frozen at 1,1', 'gate_refused')):
             self.assertEqual(core.named(text).code, code)
-            self.assertIn(code, core.PHONE)
+            self.assertTrue(code in core.PHONE or code in phone_texts.LATER or code in phone_texts.TOOLS, code)
 
 
 class Texts(unittest.TestCase):
@@ -187,7 +192,6 @@ class Texts(unittest.TestCase):
             'Must clear Dark is not possible: 1 Dark rune can clear, 3 are necessary. Tap Rules.': (['--first-wave-have=w,d'], one),
             'Must clear is not possible: only 2 Fire, 2 Dark can clear (3 are necessary). Tap Rules.': (['--first-wave-have=w,f,d'], two),   # three colours: another line of the solver
             'This board has runes for 2 L shapes at most.': (['--l-groups=3', '--max-moves=48'], 'w w w w w w/w w f f f f/f f g g g g/l l l l d d/d d h h h h'),
-            'No path makes so many L shapes on this board.': (['--l-groups=3', '--max-moves=4', '--search-states=20000'], one),
             'The PC cannot make L shapes on a board with these marks. Play this turn by hand.': (['--l-groups=1', '--start=0,0'], one),
             'Must clear enhanced Water is not possible: the PC sees no such rune. Tap Rules.': (['--first-wave-have-enhanced=w'], one),
             'Must clear enhanced Dark is not possible: the board has 1 Dark rune. Tap Rules.': (['--first-wave-have-enhanced=d'], one.replace('d', 'de')),
@@ -200,19 +204,49 @@ class Texts(unittest.TestCase):
             'Must clear is not possible: only 2 Fire, 1 Dark can clear (2 or 3 needed). Tap Rules.': (['--first-wave-have=l,f,d', '--2-match=d'], two.replace('d', 'g', 1)),
             'So many combos are not possible: this board can make 9 at most. Tap Rules.': (['--total-combos=10+', '--2-match=f,d'], two),
             'No-entry sign: Water cannot clear in twos now. Tap Rules.': (['--2-match=w,h', '--no-solvable=w'], one),
+            # work order 170: the runes that stay on the board
+            'No path: you keep all six types, so no rune can clear. Tap Rules.': (['--keep=w,f,g,l,d,h', '--first-combos=5+'], one),
+            'No path: you keep all six types, so no rune can clear. Tap Rules. ': (['--keep=w,f,g,l,d,h', '--combo-policy=auto'], one),
+            'No path: the runes that you do not keep are too few for a combo. Tap Rules.': (['--keep=w,f,g,l,h'], one),
+            'With the kept runes only 6 combos in the 1st batch are possible at most. Tap Rules.': (['--keep=l', '--first-combos=7+'], one.replace('l l/h', 'w w/h')),
+            'With the kept runes only 1 combo in the 1st batch is possible. Tap Rules.': (['--keep=l,g,h,w', '--first-combos=2'], one),
+            'With the kept runes only 5 combos are possible at most. Tap Rules.': (['--keep=l', '--total-combos=8+'], one),
+            'Shielded Light runes must clear, and you keep them. Tap Rules.': (['--keep=l', '--shield-rule=clear_all'], one.replace('l l/h g', 'l+ l+/h g')),
+            'Light cannot stay and clear in one move. Tap Rules.': (['--keep=l,f', '--clear-all=l'], one),
+            'So many non-Heart combos are not possible: with these rules 4 at most. Tap Rules.': (['--first-attr-combos=5+', '--keep=l'], one),
         }
         for phone, (flags, rows) in cases.items():
             with self.subTest(phone):
                 answer = refused(flags, rows)
                 self.assertEqual((answer['code'], answer['phone'], len(phone) <= 90), ('no_plan', phone.strip(), True), answer)
         self.assertEqual(refused(['--first-combos=9+', '--max-moves=4'], one)['phone'], core.PHONE['no_plan'])   # a search that found nothing is no proof: the text of before
+        self.assertEqual(refused(['--keep=w,g,l,d,h', '--max-moves=1'], one)['phone'], core.PHONE['no_plan'])   # work order 170: nor beside kept runes
+        # work order 166 (review 158, M1): nor is a search for L shapes that ran out of room. The text says what the PC did, and what to try
+        self.assertEqual(refused(['--l-groups=3', '--max-moves=4', '--search-states=20000'], one)['phone'], 'The PC found no path with so many L shapes. Play this turn by hand.')
         self.assertEqual(core.PHONE['no_plan'], 'No path meets the rules of this wave.')   # the copy of the app
+
+    def test_a_search_for_l_shapes_that_found_nothing_is_no_proof(self):
+        """Review 158, M1: `No path makes so many L shapes on this board.` was not true in 4 of 4 cases. The lines are those of phone/mech-search.js."""
+        source = (seam.ROOT / 'phone' / 'mech-search.js').read_text(encoding='utf-8')
+        self.assertIn("'no configuration of ' + o.count + ' separate group(s)", source)
+        self.assertIn('`no exact route within ${o.maxMoves} moves and ', source)
+        said = lambda why: phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=mech-not-found {why} (no touch sent)')   # noqa: E731
+        for moves, advice in ((120, 'Try Move time 2.5 s, or play by hand.'), (58, 'Try Move time 2.5 s, or play by hand.'), (57, 'Play this turn by hand.'), (45, 'Play this turn by hand.'),
+                              (32, 'Play this turn by hand.')):   # never a longer limit than the one that was set: an enemy can cut the move time. (2 s finds none of the boards that 2.5 s does not find)
+            self.assertEqual(said(f'no exact route within {moves} moves and 360000 states (60 configurations tried; NOT a proof)'), f'The PC found no path with so many L shapes. {advice}')
+        profile = core.touch_profile.named(seam.PROFILE)   # the steps that these choices of the panel give
+        self.assertEqual([core.route_limit.max_moves(ms, profile) for ms in (2500, 2000)], [57, 45])
+        self.assertIn('2500', {c['value'] for c in core.options.row('--move-time-ms')['choices']})
+        self.assertEqual(said('no configuration of 3 separate group(s) fits the colour counts'), 'The PC found no places for 3 L shapes on this board. Play this turn by hand.')
+        self.assertEqual(said('no configuration of 1 separate group(s) fits the colour counts'), 'The PC found no places for 1 L shape on this board. Play this turn by hand.')
+        for _, words in phone_texts.PROOFS:   # nothing here says `No path makes`
+            self.assertNotIn('No path makes', inspect.getsource(words))
 
     def test_every_proof_of_the_solver_has_its_words(self):
         """A new line `X_INFEASIBLE=` or `ABORT=x-infeasible`, `-impossible`, `-too-few` in autospin.js fails here until phone_texts.PROOFS has a text for it, or this list says why it needs none."""
         source = (seam.ROOT / 'phone' / 'autospin.js').read_text(encoding='utf-8')
         found = set(re.findall(r'\b([A-Z_]+_INFEASIBLE)=', source)) | set(re.findall(r'ABORT=([a-z-]+-(?:infeasible|impossible|too-few))\b', source))
-        said = {'CLEAR_ALL_INFEASIBLE', 'FIRST_WAVE_HAVE_INFEASIBLE', 'first-wave-have-too-few', 'first-wave-have-enhanced-impossible', 'first-attr-combos-infeasible', 'total-combos-infeasible', 'shield-rule-keep-impossible'}   # (the L shapes are in mech-search.js: `mech-not-found`)
+        said = {'CLEAR_ALL_INFEASIBLE', 'FIRST_WAVE_HAVE_INFEASIBLE', 'first-wave-have-too-few', 'first-wave-have-enhanced-impossible', 'first-attr-combos-infeasible', 'total-combos-infeasible', 'shield-rule-keep-impossible', 'keep-too-few'}   # (the L shapes are in mech-search.js: `mech-not-found`)
         self.assertEqual({name for name in said if not any(name in pattern for pattern, _ in phone_texts.PROOFS)}, set())
         self.assertEqual(found - said, {'clear-all-infeasible', 'first-wave-have-infeasible'})   # each stands behind its *_INFEASIBLE line, and the tools take the first line
 
@@ -226,6 +260,8 @@ class Texts(unittest.TestCase):
                     self.assertLessEqual(len(phone), 90, phone)
                     self.assertTrue(phone.endswith(' Tap Rules.') and (n > 3 or all(c in phone for c in some)), phone)
             self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=no-solvable-conflict {",".join(colours[:n])} cannot be both --2-match and --no-solvable (no touch sent)')), 90)
+            for option in ('--clear-all', '--shield-rule=clear_all (every shielded rune must clear)'):   # (work order 170: six kept types have an answer of their own)
+                self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=keep-conflict {",".join(colours[:min(n, 5)])} cannot be both --keep and {option} (no touch sent)')), 90)
         self.assertIsNone(phone_texts.no_path('unknown_rune', 'CLEAR_ALL_INFEASIBLE=Dark=1'))   # another code keeps its own text
         self.assertIsNone(phone_texts.no_path('no_plan', 'FIRST_WAVE_HAVE_INFEASIBLE=Dark=shield-conflict (2 shielded, 1 plain'))   # only without a shield rule, and then the tools stop before the search
 

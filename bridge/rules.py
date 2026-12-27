@@ -14,13 +14,14 @@ import wave_change
 CELL = r'[0-5],[0-4]'
 TARGET = r'(0?[1-9]|[1-9][0-9])[+]?'
 LETTERS = r'[wfgldh](,[wfgldh])*'
+_LETTER = {'water': 'w', 'fire': 'f', 'wood': 'g', 'light': 'l', 'dark': 'd', 'heart': 'h'}
 COLOUR = r'(water|fire|wood|light|dark|heart)'
 TYPES = rf'({LETTERS}|{COLOUR}(,{COLOUR})*)'
 # The options of spin.sh with its patterns (test_bridge.py compares the two). Not here: --dry and --no-final (the bridge is always dry), --team, --arena,
 # --defender and --use-team-ignores (fields of the session), --shocked-series (it names files; a series over HTTP is not built).
 FLAGS = {
     '--first-combos': rf'({TARGET}|max)', '--first-attr-combos': TARGET, '--first-runes': TARGET, '--total-combos': r'(0?[1-9]|[1-9][0-9])[+]|max',
-    '--combo-policy': r'(auto|off)', '--2-match': rf'{TYPES}(,(first|later))?', '--2-match-when': r'(all|first|later)', '--first-wave-no': TYPES, '--first-wave-have': TYPES, '--first-wave-have-enhanced': TYPES, '--clear-all': TYPES,
+    '--combo-policy': r'(auto|off)', '--2-match': rf'{TYPES}(,(first|later))?', '--2-match-when': r'(all|first|later)', '--keep': rf'{TYPES}(,first)?', '--first-wave-no': TYPES, '--first-wave-have': TYPES, '--first-wave-have-enhanced': TYPES, '--clear-all': rf'{TYPES}(,most)?', '--prefer': TYPES,
     '--shield-rule': r'(clear_all|keep_one|keep:[1-9]|clear_none)', '--stop-rows': r'[0-4](,[0-4]){0,4}', '--stop-cell': rf'{CELL}(\+{CELL}){{0,29}}',
     '--enhanced-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--no-end-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--dissolve-later': rf'{CELL}(\+{CELL}){{0,5}}',
     '--start': CELL, '--end': CELL, '--beam': r'[0-9]{2,4}', '--move-time-ms': r'[1-9][0-9]{3,4}', '--max-path': r'[0-9]{1,2}',
@@ -28,7 +29,11 @@ FLAGS = {
     '--colour-runes': r'[wfgldh],([1-9]|[12][0-9]|30)',
     '--overlay': r'grid'}   # work order 164: the enemy text names 結界地型, so only the first batch clears (spin_one.take_overlay; no option of the solver)
 # (Work order 168: `--2-match` can end with `first` or `later` here, and spin.sh does not take that: the panel has the two as keys of the row of the colours, and a row has ONE value. `check_flags`
-# keeps this one form, `typed` makes the two options of spin.sh of it.)
+# keeps this one form, `typed` makes the two options of spin.sh of it.
+# Work order 170: `--keep` can end with `first` in the same way. The row `Never clear` keeps its colours in the whole move, and with the key `1st only` in the first batch only: that is `--first-wave-no` of
+# spin.sh. A call of before can still send `--first-wave-no`: it comes back as it was sent, because the app compares the flags of an answer with the ones that it sent. What the service itself OFFERS as flags
+# has the form of the row: `offer`. And `--clear-all` can end with `most`: the row `Clear a colour` clears ALL runes of its colours in the first batch, and with the key `most` as many of them as possible in
+# the whole move: that is the wish `--prefer` of spin.sh.)
 ONE_BOARD = ('--stop-cell', '--enhanced-cell', '--no-end-cell', '--dissolve-later', '--start', '--end')   # they name cells: true for one board only
 MECHANIC = ('--l-groups', '--squares', '--colour-runes')
 PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--beam', '--max-path', *MECHANIC)
@@ -77,19 +82,49 @@ def app_text(text, code, phone):
 
 
 def twos(value):
-    """(the colours, in which batches) of a value of `--2-match`: `w,h,first` is ('w,h', 'first'), `w,h` is ('w,h', 'all')."""
+    """(the colours, the key behind them) of a value of `--2-match`, `--keep` or `--clear-all`: `w,h,first` is ('w,h', 'first'), `w,h,most` is ('w,h', 'most'), `w,h` is ('w,h', 'all')."""
     colours, _, last = value.rpartition(',')
-    return (colours, last) if last in ('first', 'later') else (value, 'all')
+    return (colours, last) if last in ('first', 'later', 'most') else (value, 'all')
+
+
+def members(value):
+    """The colours of a value of TYPES as letters, as they were written: `fire,wood` is ['f', 'g']."""
+    return [_LETTER.get(part, part) for part in value.split(',')]
 
 
 def typed(flags):
-    """FLAGS (as `check_flags` gives them) as options of spin.sh: `--2-match=w,h,first` is `--2-match=w,h` and `--2-match-when=first` there."""
+    """FLAGS (as `check_flags` gives them) as options of spin.sh: `--2-match=w,h,first` is `--2-match=w,h` and `--2-match-when=first` there, and `--keep=f,first` is `--first-wave-no=f` (work order 170; with
+    a `--first-wave-no` of a call of before beside it: the colours of both). ALL SIX colours that stay out of the first batch are `--keep` too: without a first batch no batch comes after it, so no rune
+    clears in the whole move, and the solver says that at once. `--clear-all=w,f,most` is `--prefer=w,f`."""
     out = {}
     for name, value in flags.items():
-        out[name], when = twos(value) if name == '--2-match' else (value, 'all')
-        if when != 'all':
+        colours, when = twos(value) if name in ('--2-match', '--keep', '--clear-all') else (value, 'all')
+        if name == '--keep' and when == 'first' and len(set(members(colours))) < 6:
+            name = '--first-wave-no'
+        if name == '--clear-all' and when == 'most':
+            name = '--prefer'
+        if name in ('--first-wave-no', '--prefer') and name in out:
+            colours = ','.join(dict.fromkeys(members(out[name]) + members(colours)))
+        out[name] = colours
+        if name == '--2-match' and when != 'all':
             out['--2-match-when'] = when
     return out
+
+
+def demands(flags):
+    """FLAGS as options of spin.sh, for a question about what they promise: a colour that clears in NO batch (`--keep`) does not clear in the first one either (`--first-wave-no`)."""
+    out = typed(flags)
+    if '--keep' in out:
+        out['--first-wave-no'] = ','.join(dict.fromkeys(members(out['--keep']) + (members(out['--first-wave-no']) if '--first-wave-no' in out else [])))
+    return out
+
+
+def offer(flags):
+    """FLAGS ({name: text}) as the service offers them to a client: the form of the rows of the panel (`--first-wave-no=d` is `--keep=d,first` there, `--prefer=w` is `--clear-all=w,most`), so that the panel
+    can show a rule that the client took over. A row has ONE value: when FLAGS have the option of the row too, the other one keeps its own name, and no demand is lost."""
+    rows = {'--first-wave-no': ('--keep', 'first'), '--prefer': ('--clear-all', 'most')}
+    moved = {name: rows[name] for name in flags if name in rows and rows[name][0] not in flags}
+    return {moved[name][0] if name in moved else name: f'{value},{moved[name][1]}' if name in moved else value for name, value in flags.items()}
 
 
 def check_flags(flags):
@@ -163,15 +198,20 @@ def empty(found):
     return any(enemy.active(b['lower'], b['upper']) == 0 for b in found)
 
 
-def icon_flags(reading):
-    """The solver flags of an icon reading of defender.py as an object, the form of every `flags` of the protocol."""
+def _solver_flags(reading):
+    """The solver flags of an icon reading of defender.py as an object."""
     return {name: value for name, _, value in (flag.partition('=') for flag in reading.flags)}
+
+
+def icon_flags(reading):
+    """The rule of an icon reading of defender.py as the service offers it (`offer`): the form of every `flags` of the protocol."""
+    return offer(_solver_flags(reading))
 
 
 def covers(merged, flags):
     """True when the flags MERGED of a wave ({name: text}) hold every demand of FLAGS (['--name=value']) by the merge rule of the tools (defender.merge_flags): the colours of the wave contain the
     colours of the demand, its combo floor is not lower. The order of colours says nothing."""
-    listed = [f'{k}={v}' for k, v in merged.items()]
+    listed = [f'{k}={v}' for k, v in demands(merged).items()]
     plain = lambda some: {(k, frozenset(v.split(','))) for k, _, v in (f.partition('=') for f in some)}   # noqa: E731
     try:
         return plain(defender.merge_flags(listed, SimpleNamespace(flags=tuple(flags)))) == plain(listed)
@@ -190,7 +230,7 @@ def _entry_flags(entry, reading):
     """(flags, needs) of an entry of the defender list, for a choice: FLAGS {name: text} are its demands that the app can send as they are, a placeholder of the entry (`--clear-all=X`,
     `--total-combos=N+`) filled with the value that the icon READING gives for the same option. NEEDS [name]: the options that are left: a placeholder without a value from the icon, an option that
     names cells of one board, an option that the app cannot set (`--sticky`)."""
-    flags, needs, icon = {}, [], icon_flags(reading)
+    flags, needs, icon = {}, [], _solver_flags(reading)
     for flag in entry['move']['flags']:
         name, _, value = flag.partition('=')
         if name in FLAGS and name not in ONE_BOARD and re.fullmatch(FLAGS[name], value, re.A):
@@ -198,8 +238,8 @@ def _entry_flags(entry, reading):
         elif name in FLAGS and name not in ONE_BOARD and name in icon and re.fullmatch(FLAGS[name], icon[name], re.A):
             flags[name] = icon[name]
         else:
-            needs.append(name)
-    return flags, needs
+            needs.append(next(iter(offer({name: ''}))))
+    return offer(flags), needs
 
 
 def entry_lacks(entry, reading, merged):
@@ -211,13 +251,13 @@ def entry_lacks(entry, reading, merged):
       * a flag of the icon that the entry contradicts (defender_list.contradicts: the entry of the NAME decides): not asked, but only when the entry is about the icon in the SLOT (_slot).
         Review 138, L2: an entry that is about another icon waives no demand of this one (`tsukuyomi` with `--first-wave-no=d` against the icon `five_colour`: the five colours are still
         asked), and an entry that fits only a mark beside the slot does not either (`combo-side-mark` against `clear_all:w+combo_floor:6@side`: Water is still asked)."""
-    lacking = []
+    lacking, have = [], demands(merged)
     for flag in entry['move']['flags']:
         name, _, value = flag.partition('=')
         if name not in FLAGS or name in ONE_BOARD:
             continue
         valued = bool(re.fullmatch(FLAGS[name], value, re.A))
-        if (valued and not covers(merged, [flag])) or (not valued and name not in merged):
+        if (valued and not covers(merged, [flag])) or (not valued and name not in have):
             lacking.append(flag)
     against = set(defender_list.contradicts(entry, reading.flags)) if _slot(entry, reading) else set()
     return lacking + [flag for flag in reading.flags if flag not in against and not covers(merged, [flag])]
@@ -256,7 +296,7 @@ def icon_question(reading, merged, word, name):
     `unlisted` names no entry (work order 138, point 1; review 132, new issue 1): after it the service keeps its own reading of an icon that it can name. Before, any name opened every icon.
     The texts of the three codes begin with the sentence that the app of work order 132 reads (`the enemy icon reads ... do not cover it`); the text about a named entry has other words."""
     entry = entry_of(name)
-    said = f'the enemy icon reads `{reading.label}`' + (f' (its rule: {" ".join(reading.flags)})' if reading.flags else '')
+    said = f'the enemy icon reads `{reading.label}`' + (f' (its rule: {" ".join(f"{name}={value}" for name, value in icon_flags(reading).items())})' if reading.flags else '')   # (the app takes the rule out of these words and sends it: in the form of the panel, work order 170)
     if reading.kind == 'unknown' and entry is None:
         if name is not None or (word is not None and word == reading.label):
             return None, ''

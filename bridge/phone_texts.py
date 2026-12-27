@@ -9,7 +9,8 @@ wave_look.AGAIN has the texts of the wishes. The answers carry the text (`refuse
 Work order 138 added two tables. core.PHONE did not change (the copy of the app must not differ), so a refusal that came later has its text here and goes with the answer:
   LATER        the refusals of the service that are not in core.PHONE, and the texts of a refusal of core.PHONE for the cases in which its own text is not true (`capture_too_old`).
   no_path      (a function; the owner's battle of 2026-12-26, work order 158) the text of a `no_plan` whose reason the solver has PROVEN by counting the runes of the board: it names the rule
-               and the reason. Every other `no_plan` keeps the text of core.PHONE: a search that found nothing is no proof.
+               and the reason. Every other `no_plan` keeps the text of core.PHONE: a search that found nothing is no proof. One exception (work order 166): a search for L shapes that found nothing
+               says so, and what to try.
   ICONS        what the service must still hear about the enemy icon (`icon.code`): the refusal keeps the code `enemy_rule` of the app of work order 132, and `refused.phone` is one of these texts.
 """
 import re
@@ -38,6 +39,8 @@ TOOLS = _by_code({
     'Sticky runes are on the board. Play this turn by hand.': 'sticky_declared_not_seen sticky_under_mark sticky_with_shocked sticky_refused plan_sticky_cell',
     'A shape and a special rune are on one board. Play this turn by hand.': 'outline_with_shocked_rune outline_with_sticky_rune',
     'The shape on the board is not clear. Play this turn by hand.': 'outline_ignored_refused',
+    # work order 160: the runes that the owner set in the app. The tools have two such stops (`owner_cell_mark` is in LATER: the frozen interface of the board pane names it there)
+    'The PC cannot use the runes that you set. Set them again.': 'owner_cell_board',
     'The start or the end mark is not clear. Look at the game, then plan again.':
         'go_mark_without_end_mark end_mark_without_go_mark start_end_marks_not_seen start_end_marks_moved typed_start_differs_from_the_mark typed_end_differs_from_the_mark plan_not_go_to_end',
     'Some runes have the no-entry sign, and no path is safe. Play this turn by hand.':
@@ -49,6 +52,8 @@ TOOLS = _by_code({
     'A list on the PC has a fault. Play this wave by hand.': 'defenders',
     'The path is too long for the move time. Plan again.': 'route_too_slow max_moves_exceeded max_path_exceeded',
     'The PC counted the combos of this path two times, and the counts differ. Plan again.': 'two_match_count',   # work order 168 (spin_one.py): a plan with 2消
+    'The second count of this path does not keep the runes that you keep. Plan again.': 'keep_count',   # work order 170 (spin_one.py): a plan with --keep
+    'The PC counted the runes of this path two times, and the counts differ. Plan again.': 'prefer_count',   # and one with --prefer
     'The answer of the search is not complete. Plan again.': 'missing_final_dry_marker missing_or_ambiguous_total_combos total_combos_below_minimum',
     # The loop of turn.py: the service does not run it. They have a text all the same, because they are names of the same tool.
     'The game is not on a still battle screen. Look at the game.':
@@ -73,11 +78,24 @@ LATER = {
     'too_old_go': 'The picture was too old. Tap Go again.',
     'too_old_plan': 'The picture was too old again. This plan is closed: tap Plan.',
     'too_old_auto': 'The picture was too old. Auto has stopped: tap Auto to go on.',
+    # work order 166: `board_changed` of a live picture that does not show the green grid of the plan. The plan stays open for ONE more live picture (core.Bridge._grid_go)
+    'grid_go': 'The picture did not show the green grid. Tap Go again.',
+    'grid_doubt_go': 'A rune was not clear under the green grid. Tap Go again.',   # the same for a plain rune that the reader flags on this picture (review 166, M1)
     # work order 154 (the options design, section 4.5): the refusals of `session/rules`, and of a plan in auto-wave while the rules of the wave are to check. `rules_refused` names the title of
     # the rule in the answer (`The PC does not take this rule: TITLE. The rules did not change.`: core.Bridge.set_rules); this is its text for a flag that has no title
     'rules_refused': 'The PC does not take this rule. The rules did not change.',
     'options_changed': 'The list of rules on the PC is new. Tap Rules again.',
     'rules_check': 'The enemy may have changed. Check the rules of this wave, then tap Auto.',
+    # work order 157: after a move the screen shows no battle any more (VICTORY, a black screen, the result and the reward screens). The code is also the reason of the stop of auto-wave. No plan comes
+    # before the wave step `next`, in both modes, and that wave starts with no rule. The app of that work order shows a text of its own, because it knows which of its keys are alive
+    'battle_over': 'The battle is over. On the board of the next battle: tap Next wave.',
+    # work order 162 (review 159, M1): the ONE question of auto-wave with Enemy read OFF, when a planning frame shows another enemy and nobody made the wave step `next` (core.Bridge._other_enemy)
+    'another_enemy': 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again.',
+    # work order 161 (issue #144): a rune that the owner set carries a mark that the tools name (the tool gives the code), and a picture with the square of a window of the app on it
+    'owner_cell_mark': "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.",
+    'owner_cell_closed': 'The PC cannot play a rune with this mark. Play this turn by hand.',   # the same refusal for a cell that has `Don't touch` already, and for a mark that this box does not open (board_pane.box_helps)
+    'owner_cell_grid': 'Under the green grid the PC takes no rune that you set. Clear them, then tap Plan.',   # `grid_with_mark` of the tools (work order 164) for a plan with set cells
+    'overlay_on_frame': 'The board pane is on the picture. Close it, then tap Plan.',
 }
 
 ICONS = {
@@ -106,7 +124,6 @@ STOPS = {
     'picture_moved': 'The enemy picture changed. Is it the same enemy? Look at the game.',
     'count_stepped': 'The coin count went up: an enemy died. Look at the game.',
     'count_scene': 'The picture behind the coin count moved. Is it the same enemy? Look at the game.',
-    'battle_over': 'The battle is over.',
     'no_battle_screen': 'The game does not show the battle. Look at the game.',
     'wave_banner': 'The next wave comes. Read the enemy, then tap Next wave.',
     'team_hp_unread': 'The HP of the team cannot be read. Look at the game.',
@@ -120,6 +137,10 @@ STOPS = {
 # Review 138 round 2 (R2-M1): the last line of `warnings` of the first preview plan after a move that read `the same wave` with an HP bar that was full before and after it (core.make_plan). No
 # code: it is a warning, not a refusal and not a stop. test_phone_texts.py holds it to the rules of the short texts.
 STILL_FULL = 'The enemy HP bar is still full: no damage, or a NEW enemy. A new enemy: tap Next wave.'
+
+# Work order 157: `again.phone` of a `result` while the screen after a move shows no board (dark, or one flat colour). The code of the wish stays `board_moves`; its own text says that the board
+# still moves, which is not true there. test_phone_texts.py holds it to the rules of the short texts.
+NO_BOARD = 'No board is on the screen. Is the battle over? Looking again.'
 
 
 # Work order 167: `again.phone` of a `result` while an enemy HP bar still falls on a board that stands still. The code of the wish stays `board_moves`: an app waits and sends the next picture.
@@ -153,6 +174,13 @@ def _too_few(found):
 
 
 # (the line of autospin.js that proves it, the text from its match). The colours and the numbers are those of the line. test_phone_texts.py reads autospin.js: a new proof there needs its text here.
+def _other_limit(steps):
+    """What to try when the search for L shapes found no path of at most STEPS steps (work order 166). It has the same budget for each limit, and a shorter one looks at other paths: of 120 random boards with runes for
+    three L shapes it found 117 with no limit (120 steps), 114 with `Move time` 2.5 s (57 steps), 97 with 2 s and 40 with 1.5 s. The 2.5 s found all three boards that no limit finds, and 2 s none of the six that
+    2.5 s does not find. So 2.5 s is the only advice, and never a LONGER time than the one that is set: an enemy can cut the move time, and a team can have a limit of its own."""
+    return 'Try Move time 2.5 s, or play by hand.' if steps > 57 else 'Play this turn by hand.'
+
+
 PROOFS = (
     (rf'CLEAR_ALL_INFEASIBLE=({_COLOUR}=\d+(?:,{_COLOUR}=\d+)*)', lambda m: _colours('Clear ALL', re.findall(rf'{_COLOUR}=(\d+)', m[1]), lambda colour, number: f'the board has {_runes(number, colour)}',
                                                                                  lambda some: f'the board has only {some}')),
@@ -161,10 +189,18 @@ PROOFS = (
     (rf'ABORT=first-wave-have-enhanced-impossible no enhanced {_COLOUR} rune', lambda m: f'Must clear enhanced {m[1]} is not possible: the PC sees no such rune. {TAP_RULES}'),
     (rf'ABORT=first-wave-have-enhanced-impossible only (\d+) {_COLOUR} runes', lambda m: f'Must clear enhanced {m[2]} is not possible: the board has {_runes(m[1], m[2])}. {TAP_RULES}'),
     (r'ABORT=first-attr-combos-infeasible only (\d+) attribute', lambda m: f'So many non-Heart combos are not possible: with these rules {m[1]} at most. {TAP_RULES}'),
+    # work order 170: the rune types that stay on the board (`Never clear`)
+    (r'ABORT=keep-all ', lambda m: f'No path: you keep all six types, so no rune can clear. {TAP_RULES}'),
+    (r'ABORT=keep-too-few ', lambda m: f'No path: the runes that you do not keep are too few for a combo. {TAP_RULES}'),
+    (r'ABORT=keep-count at most (\d+) combo\(s\) (in the first batch|in all batches)', lambda m: f'With the kept runes only {m[1]} combo{"" if m[1] == "1" else "s"}{" in the 1st batch" if "first" in m[2] else ""} are possible at most. {TAP_RULES}' if m[1] != '1'
+     else f'With the kept runes only 1 combo{" in the 1st batch" if "first" in m[2] else ""} is possible. {TAP_RULES}'),
+    (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --keep and --shield-rule', lambda m: f'Shielded {m[1].replace(",", ", ")} runes must clear, and you keep them. {TAP_RULES}'),
+    (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both', lambda m: f'{m[1].replace(",", ", ")} cannot stay and clear in one move. {TAP_RULES}'),   # a call of before (the panel does not let the user mark the two)
     (r'ABORT=total-combos-infeasible at most (\d+) combo', lambda m: f'So many combos are not possible: this board can make {m[1]} at most. {TAP_RULES}'),
     (r'ABORT=mech-not-found count: .*?: at most (\d+) group\(s\) of 5 runes', lambda m: f'This board has runes for {m[1]} L shape{"" if m[1] == "1" else "s"} at most.' if m[1] != '0' else 'This board has runes for no L shape: it needs five of one colour.'),
-    (r'ABORT=mech-not-found no configuration of (\d) separate', lambda m: f'No path makes {m[1]} L shape{"" if m[1] == "1" else "s"} on this board.'),
-    (r'ABORT=mech-not-found no exact route', lambda m: 'No path makes so many L shapes on this board.'),   # (the search found none: no proof; the words name the rule)
+    # (work order 166, review 158 M1: these two are no proof. The search looked at the cheapest places for the L shapes only, or ran out of room: `_other_limit`)
+    (r'ABORT=mech-not-found no configuration of (\d) separate', lambda m: f'The PC found no places for {m[1]} L shape{"" if m[1] == "1" else "s"} on this board. Play this turn by hand.'),
+    (r'ABORT=mech-not-found no exact route within (\d+) moves', lambda m: f'The PC found no path with so many L shapes. {_other_limit(int(m[1]))}'),
     (r'ABORT=mech-(?:unknown-cell|combined)', lambda m: 'The PC cannot make L shapes on a board with these marks. Play this turn by hand.'),   # a rune with a mark, or an option that a mark brings (--start of a GO tag)
     (rf'ABORT=no-solvable-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --2-match', lambda m: f'No-entry sign: {m[1].replace(",", ", ")} cannot clear in twos now. {TAP_RULES}'),   # work order 168: the sign stands on every rune of the colour
     (r'ABORT=shield-rule-keep-impossible keep (\d+) shielded runes, the board has (\d+)', lambda m: f'Keep {m[1]} shielded runes is not possible: the board has {m[2]}. {TAP_RULES}'),
@@ -181,8 +217,9 @@ def own(code, text):
 
 
 def no_path(code, text):
-    """The short text of a refusal `no_plan` whose TEXT is a line of the solver that proves by counting that a rule of the wave cannot be met on this board: it names the rule and the reason. None:
-    another code, or no proof (the search found nothing: another board, a longer search or a longer path can meet the rules)."""
+    """The short text of a refusal `no_plan` whose TEXT is a line of the solver that proves by counting that a rule of the wave cannot be met on this board: it names the rule and the reason. (Or the
+    line of a search for L shapes that found none: the text says that the PC found none, never that there is none.) None: another code, or no proof (the search found nothing: another board, a longer
+    search or a longer path can meet the rules)."""
     if code == 'no_plan':
         for pattern, words in PROOFS:
             found = re.search(pattern, text)

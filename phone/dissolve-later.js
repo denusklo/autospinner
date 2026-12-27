@@ -156,7 +156,7 @@ class DissolveLaterSearch {
       const { weight, sim } = E.calculateWeight(board);
       if (weight === -Infinity) return;
       const sd = E.steerFor(board, sim);
-      if (!(sd.hazardOk && sd.shieldOk && sd.reserveOk && sd.curseOk && sd.clearAllOk && sd.firstWaveNoOk && sd.firstWaveHaveOk && sd.firstWaveHaveEnhancedOk)) return;
+      if (!(sd.hazardOk && sd.shieldOk && sd.reserveOk && sd.curseOk && sd.clearAllOk && sd.firstWaveNoOk && sd.keepOk && sd.firstWaveHaveOk && sd.firstWaveHaveEnhancedOk)) return;
       const key = path.map(p => p.x + ',' + p.y).join(' ');
       if (cands.has(key)) return;
       cands.set(key, {

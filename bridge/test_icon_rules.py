@@ -56,6 +56,27 @@ class Question(unittest.TestCase):
         self.assertEqual(self.ask(FIRE, {'--clear-all': 'w'}), 'icon_uncovered')
         self.assertEqual(self.ask(FIRE, {'--first-wave-no': 'f'}), 'icon_uncovered')   # the two cannot both hold
 
+    def test_a_kept_colour_holds_the_demand_of_a_crest(self):
+        """Work order 170: the row `Never clear` in the place of `Never in 1st batch`. A colour that clears in no batch does not clear in the first one, so both forms of the row answer the crest of a colour, and so does
+        the flag of a call of before. The rule stands in the words of the question in the form of the row: the app takes it out of them (Answers.kt, ICON and OPTION), and its panel can then show it."""
+        crest = reading('first_no:d', '--first-wave-no=d')
+        for flags in ({'--keep': 'd'}, {'--keep': 'd,first'}, {'--keep': 'w,d'}, {'--keep': 'w,d,first'}, {'--first-wave-no': 'd'}, {'--keep': 'w', '--first-wave-no': 'd'}, {'--keep': 'w,f,g,l,d,h,first'}):
+            self.assertIsNone(self.ask(crest, flags), flags)
+            self.assertIsNone(self.ask(crest, flags, name='tsukuyomi'), flags)      # the entry of the list with `--first-wave-no=d`
+        for flags in ({}, {'--keep': 'l'}, {'--keep': 'l,first'}, {'--first-wave-no': 'l'}, {'--2-match': 'd'}):
+            self.assertEqual(self.ask(crest, flags), 'icon_uncovered', flags)
+            self.assertEqual(self.ask(crest, flags, name='tsukuyomi'), 'icon_uncovered', flags)
+        self.assertEqual(self.ask(FIRE, {'--keep': 'f'}), 'icon_uncovered')         # the two cannot both hold
+        self.assertIsNone(self.ask(FIRE, {'--keep': 'w', '--clear-all': 'f'}))
+        text = rules.icon_question(crest, {}, None, None)[1]
+        self.assertTrue(text.startswith('the enemy icon reads `first_no:d` (its rule: --keep=d,first) and the flags of this wave do not cover it'), text)
+        taken = dict(re.fullmatch('(--[a-z-]+)=([^=]+)', part).groups() for part in re.search(r'\(its rule: ([^()]*)\)', text)[1].split(' '))   # as the app does
+        self.assertEqual((taken, rules.icon_flags(crest)), ({'--keep': 'd,first'}, taken))
+        self.assertEqual(rules.check_flags(taken), taken)                           # the app compares the flags of the answer with the ones that it sent
+        self.assertIsNone(self.ask(crest, taken))
+        self.assertEqual([(c['defender'], c['flags']) for c in rules.defender_choices(crest)], [('first-no-colour', {'--keep': 'd,first'}), ('tsukuyomi', {'--keep': 'd,first'})])
+        self.assertEqual(rules.defender_choices(reading('first_no_colour'))[0]['needs'], ['--keep'])   # the crossed swords name no colour: the user sets it in this row
+
     def test_an_icon_for_which_the_tools_stop_stays_closed(self):
         for seen in (CROSS, GLASS):
             self.assertEqual(self.ask(seen), 'icon_stops')
@@ -185,7 +206,7 @@ class Choices(unittest.TestCase):
                     self.assertEqual(rules.check_flags(choice['flags']), choice['flags'])
                     self.assertFalse(set(choice['flags']) & set(rules.ONE_BOARD))
                     self.assertFalse([v for v in choice['flags'].values() if re.search(r'\b[XNCR]\b', v)], choice)
-                    self.assertEqual(set(choice['flags']) | set(choice['needs']), {f.partition('=')[0] for f in listed['move']['flags']})
+                    self.assertEqual(set(choice['flags']) | set(choice['needs']), {'--keep' if f.startswith('--first-wave-no=') else f.partition('=')[0] for f in listed['move']['flags']})   # (work order 170: in the form of the panel)
         self.assertGreater(seen, 15)
         fire = rules.defender_choices(FIRE)[0]
         self.assertEqual((fire['flags'], fire['needs']), ({'--clear-all': 'f'}, []))                      # the placeholder X has the colour that the icon gives

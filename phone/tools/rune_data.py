@@ -19,7 +19,10 @@ def frame(path, allow_half=False):
         if f.read(8) != b'\x89PNG\r\n\x1a\n': raise ValueError('Use a PNG capture.')
     im = cv2.imread(str(path))
     if im is not None and im.shape == (1170,540,3) and allow_half:
-        return cv2.resize(im, (1080,2340), interpolation=cv2.INTER_CUBIC)
+        # Work order 134: the reference pixels on every machine (cv2.resize differs between the x86-64 and the arm64 build). Imported here,
+        # not at the top: the portable set of the freeze probe (rune_data.py, layout.py, train_cell_classifier.py) reads full-size frames only.
+        import native_frame
+        return native_frame.up2(im)
     if im is None or im.shape != (2340,1080,3):
         raise ValueError('Expected a full portrait board capture.')
     return im

@@ -15,6 +15,13 @@
  *                                             # 起結有序 on a TYPED board (plain runes; all three options together; --puzzle auto --puzzle-image PNG reads the outline from a
  *                                             # capture, the colours stay typed). The route starts on --start, ends on --end and leaves the exact shape, or the tool says why
  *                                             # not: PUZZLE_CANNOT=by-count ... (a proof by counting) or PUZZLE_CANNOT=not-found ... (nothing inside the time budget: no proof).
+ *   node phone/autospin.js --spin-frame --dry --raw-board-log --shape-cells=3,1+4,1+5,1+5,2+5,3:h   # work order 163 (issue #129, phone/shape-mode.js): a shape shield as a target of
+ *                                             # the frame mode (the frame on stdin; also --turn-frame, or --board FILE). The marked cells (3 to 9, each in a line of three marked cells) hold ONE
+ *                                             # type when the finger lifts (w f g l d h; a = any type, Heart is tried last) and dissolve in the first batch as ONE group, exactly these cells.
+ *                                             # Then as many combos as the search finds in its budget. Beside it only: --max-moves=N, --first-combos=N+ (a demand), --search-ms=N (stands for
+ *                                             # N x 100 states; default 8000), --search-states=N, --mark-cells=... No plan: ABORT=shape-with-rule, shape-cells, shape-differs (the border on
+ *                                             # the frame is round other cells), shape-unread, shape-count (a proof by counting) or shape-not-found (no proof). SHAPE_RESULT=... ok: the
+ *                                             # plan was replayed by code that is not the search. Replay-proven only, NOT proven on the phone. docs/game/puzzle-shield.md
  *   node phone/autospin.js --dry              # everything except the touch
  *   node phone/autospin.js --turn-frame --dry # ordinary-turn solver: read one 1080x2340 RGBA frame from stdin, never ADB
  *   node phone/autospin.js --confirm          # print recognized board + path, then
@@ -142,6 +149,22 @@
  *   node phone/autospin.js --first-wave-no=f,g   # first wave must NOT dissolve
  *                                                # Fire or Wood; those types may
  *                                                # still dissolve after gravity
+ *   node phone/autospin.js --keep=f,w            # work order 170 (issue #157): no rune of these types clears in ANY batch of the move, so they stay on the board (letters or
+ *                                                # names; also in the frame modes). Strict: each search obeys it and a miss starts the ladder. With --2-match a pair of a kept type
+ *                                                # is a clear too, and a plan that clears nothing is no plan. New runes that fall in from above are not known. Lines: KEEP=,
+ *                                                # KEEP_ROOM=first:N all:N (the most combos that the colour counts allow beside the kept types), KEEP_RESULT=kept f,w ok or
+ *                                                # MISS (ABORT=keep). By count, before any search: ABORT=keep-all (all six types), keep-too-few (no other type has runes for a
+ *                                                # combo), keep-count (a number of combos out of reach). ABORT=keep-conflict: a type that another option wants to clear;
+ *                                                # keep-unsupported: --rearrange. The mechanic targets and --shape-cells refuse it by its name.
+ *                                                # Part 2 (天降): new runes are random, so among the plans that meet every demand the search takes one with a small risk that
+ *                                                # they clear a kept rune (a price in combos: BoardSimulator.keepPrice of algorithm.js), and the log says the rest:
+ *                                                # KEEP_RISK=f stays in 93% of 400 falls (combos 5). The falls are played here, with one seed. --fall-chances=1,3,1,1,1,1:
+ *                                                # how often each type falls in (Water, Fire, Wood, Light, Dark, Heart; default all equal: the tool does not know the team).
+ *   node phone/autospin.js --prefer=w,f          # work order 170 (issue #158): a WISH and no rule: among the plans that meet every demand, one that clears many runes of these types in the
+ *                                                # whole move and still makes good combos (the price of a rune in combos: BoardSimulator.preferPrice of algorithm.js). Never a reason
+ *                                                # for "no plan": the search of before runs first, and the worth rungs after it (WORTH_RUNG, WORTH_WORK) can only bring a better plan.
+ *                                                # PREFER_RESULT=w,f 14 of 16 (first batch 9) ok. --prefer-when=first: only the first batch counts (the green grid). Beside --first-combos
+ *                                                # max the wish has no say. Refused: a type of --keep, --rearrange, the mechanic targets, --shape-cells.
  *   node phone/autospin.js --dissolve-later 5,0  # work order 86: the rune of this cell (a SHOCKED rune of an arena defender) must
  *                                                # dissolve in batch 2 or later, never in the first batch (repeatable, or x,y+x,y). Use it with
  *                                                # --first-wave-no X (the colour of the defender): batch 1 then holds no group of X. The route never
@@ -222,7 +245,10 @@
  *                                                # --max-path ~60 (a long path does not help).
  *   node phone/autospin.js --beam 800            # wider beam search (default 200; slower, finds more)
  *   node phone/autospin.js --max-path 40         # longer drag budget (default 30 moves)
- *   node phone/autospin.js --workers 4           # beam search shards across N worker threads
+ *   node phone/autospin.js --workers 4           # the SPLIT of the search: N shards (default 15, a constant: the same on every machine, work order 134).
+ *                                                # It decides the plan (beam of a shard = beam / N). --workers 1 = exact sequential solve.
+ *   node phone/autospin.js --threads 4           # how many shards run at the same time (default: CPU cores - 1, at most the split).
+ *                                                # Speed only: the plan is the same with any value (proof: phone/test-split-134.js).
  *   node phone/autospin.js --max-moves 25        # route limit in cells (turn.py / spin.sh pass it from the move time and the touch
  *                                                # profile: conservative 23, fast-hold 120 at 5 s). The solver never returns a longer route.
  *                                                # Without --beam / --max-path a missed floor (first-combos, clear-all, first-wave-have/-no,
@@ -230,7 +256,7 @@
  *                                                # 1200/90, 2000/120) inside one work budget: --search-states N (default 4000000 states) and
  *                                                # --search-ms N (default 8000; 0 = no time cap). One ESCALATE line per step. --beam or
  *                                                # --max-path pins the search (no ladder) unless --ladder is given (turn.py with a stage plan: they are then the first search). NOT_FOUND after ladder ... = the ladder ran.
- * # (default: CPU cores - 1). --workers 1 =
+ * # (--workers: default 15, see above). --workers 1 =
  *                                                # exact sequential solve. Sharded results can
  *                                                # differ slightly from sequential either way;
  *                                                # for clear-all keep total --beam ~16000 so
@@ -393,6 +419,7 @@
  * x=90+180*gx, row centers y=1330+180*gy. MaaTouch coords are 1:1 screen px.
  * Real-game channel: demo account only; board geometry and signatures below.
  */
+const STARTED = performance.now();   // order 163, M1: the start of this program, for the time limits of search-limit.js (bridge/warm_node.js waits for its job first and loads this file anew for each one)
 const { execSync, execFileSync, spawn } = require('child_process');
 let manualSerial;
 function bindManualDevice() {
@@ -422,8 +449,8 @@ const fs = require('fs');
 const path = require('path');
 const badgeRunes = require('./badge-runes');   // work order 85: enhanced race runes (eye badge), the one reader of the kind race_badge
 const { DissolveLaterSearch, trackMarks, stallInfo } = require('./dissolve-later.js');
-const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, parseShieldRule, computeMaxTotalCombosBound, applyDragSwap } = require('../algorithm.js');
-const { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers } = require('./parallel.js');
+const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, parseShieldRule, computeMaxTotalCombosBound, keepOk, playFalls, planWorth, wishedOf, applyDragSwap } = require('../algorithm.js');
+const { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads } = require('./parallel.js');
 
 const COLS = [90, 270, 450, 630, 810, 990];
 const ROWS = [1330, 1510, 1690, 1870, 2050];
@@ -2365,6 +2392,7 @@ const DEFAULT_SEARCH_STATES = 4000000;
 const DEFAULT_SEARCH_MS = 8000;
 // Work order 112 (issue #7): the wide rungs after the ladder (see the comment at WIDE_RUNG). Measured on the development machine (15 workers): beam 6000 = 0.38 million states, about 2.3 s;
 // beam 20000 = 1.2 million states, about 4.2 s, so the ladder (3.5 s) and both rungs fit in 8 s + WIDE_EXTRA_MS (13 s in all; the solver timeout of turn.py is 20 s).
+const WORTH_LADDER = [[200, 30], [600, 60], [1200, 90], [2000, 120]];   // work order 170 (--keep, --prefer): the worth rungs, after the search of before
 const WIDE_BEAMS = [6000, 20000];
 const WIDE_MAX_PATH = 120;   // cut to --max-moves like every rung
 const WIDE_EXTRA_MS = 5000;
@@ -2394,6 +2422,9 @@ const COMBO_POLICY = {
   'colour-shield': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   'clear-all': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   'start-end': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
+  // work order 170 (--keep): the rules of the wave FIRST (a plan at once), then the floor 5+ or the highest one that the counts allow (the line KEEP_ROOM of the first step), and a floor that is not met is
+  // followed by the lower ones that are still above the plan: beside kept runes 5 combos in the first batch are often too many. (With `plain` the floors used up the budget and one of 14 boards had no plan.)
+  'keep': {start: 'base', baseShare: 0.4, climbFrom: 5, lower: [4, 3, 2], climbShare: 0.5, climb: true, total: true},   // 30 boards, 400,000 states: a plan on each one, with 91 to 96 percent of the combos that the counts allow
   // work order 86 (--dissolve-later): ONE step with the whole budget; the search of phone/dissolve-later.js keeps the best plan by total combos itself
   'dissolve-later': {start: 'base', baseShare: 1, climb: false, total: false},
 };
@@ -2409,13 +2440,16 @@ function replayPlan(board, path, simOptions) {
 function policyKind(args) {
   const has = name => args.some(a => a === name || a.startsWith(name + '='));
   if (has('--dissolve-later')) return 'dissolve-later';   // work order 86: its own search ranks the plans (combos, then moves); no floor climb
+  if (has('--keep')) return 'keep';
   if (has('--clear-all')) return 'clear-all';
   if (has('--start') || has('--end')) return 'start-end';
   if (has('--first-wave-have') || has('--first-wave-no') || has('--first-wave-have-enhanced') || has('--shield-rule')) return 'colour-shield';
   return 'plain';
 }
-const POLICY_STEP_DOWN = /ABORT=(first-combos|total-combos|first-attr-combos|first-runes|clear-all|shield-rule|first-wave|start-end|no-route)|NOT_FOUND/;
-const policyBetter = (a, b) => b === null || a.combos > b.combos || (a.combos === b.combos && (a.first > b.first || (a.first === b.first && a.moves < b.moves)));
+const WORTH_LEFT = 0.25;   // work order 170: no further step when the counts say that a plan can be worth at most this much more, in combos
+const POLICY_STEP_DOWN = /ABORT=(first-combos|total-combos|first-attr-combos|first-runes|clear-all|shield-rule|first-wave|start-end|no-route|keep )|NOT_FOUND/;   // (`keep ` is the search that broke the rule; keep-all and keep-too-few hold for every target)
+// Work order 170 (天降): beside --keep a plan is worth its combos less the risk that new runes clear a kept one (the line KEEP_RISK of its log; planWorth of algorithm.js). Without --keep: its combos, as before.
+const policyBetter = (a, b) => b === null || a.worth > b.worth || (a.worth === b.worth && (a.first > b.first || (a.first === b.first && a.moves < b.moves)));
 async function runComboPolicy(args) {
   const flagList = args.filter(a => a.startsWith('--combo-policy'));
   // --min-total-combos N: the floor of the plan (stage plan field min_total_combos). The policy never lowers it: a result below it is printed
@@ -2441,7 +2475,8 @@ async function runComboPolicy(args) {
   const numArg = (name, def) => { const a = rest.find(x => x.startsWith(name + '=')); return a ? Number(a.slice(name.length + 1)) : def; };
   const totalStates = numArg('--search-states', DEFAULT_SEARCH_STATES), totalMs = numArg('--search-ms', DEFAULT_SEARCH_MS);
   const base = rest.filter(a => !a.startsWith('--search-states=') && !a.startsWith('--search-ms='));
-  const limit = numArg('--max-moves', null), ceiling = policyCeiling(limit);   // the plan floor is a TOTAL floor: it does not raise the first-batch ceiling (review 70 round 1, M3)
+  const limit = numArg('--max-moves', null);
+  let ceiling = policyCeiling(limit);   // the plan floor is a TOTAL floor: it does not raise the first-batch ceiling (review 70 round 1, M3)
   console.log(`[TOS] POLICY auto kind=${kind} start=${spec.start} climb=${spec.climb ? 'yes' : 'no'} total=${spec.total ? 'yes' : 'no'} floor ceiling=${ceiling}+${planFloor ? ` plan floor=${planFloor}` : ''} work budget ${totalStates} states${totalMs > 0 ? ` and ${totalMs} ms` : ', no time cap'}${limit ? `, route limit ${limit} moves` : ''}`);
   // A frame is read from stdin once; every step solves the same frame.
   const fsMod = require('fs'), realRead = fsMod.readFileSync;
@@ -2449,10 +2484,14 @@ async function runComboPolicy(args) {
   fsMod.readFileSync = function (p, ...more) { return p === 0 && frame ? frame : realRead.call(fsMod, p, ...more); };
   const realLog = console.log, realArgv = process.argv, realExit = process.exitCode;
   const started = Date.now();
-  let statesLeft = totalStates, best = null, last = null, count = 0, reachedFirst = 0, missed = Infinity, climbed = false;
+  let statesLeft = totalStates, best = null, last = null, count = 0, reachedFirst = 0, missed = Infinity, climbed = false, worthMost = Infinity;
   // The total finisher keeps a quarter of the budget: a climb step that is not met costs its whole share, and must not use up what the last step needs.
   const keepStates = spec.total ? Math.floor(totalStates * 0.25) : 0, keepMs = spec.total && totalMs > 0 ? Math.floor(totalMs * 0.25) : 0;
-  const attempt = async (flags, share, final = false, keep = false) => {
+  // Work order 170 (--keep, --prefer): the steps up to the first plan know nothing of the worth rungs (and nothing of the wish: it is never a reason for "no plan"). Then comes one step of nothing but them, and then
+  // the climb goes on. The worth ranks the plans of all steps (policyBetter), and no step runs when the counts say that hardly anything is left to gain.
+  const ranked = rest.some(a => a.startsWith('--prefer=') || a.startsWith('--keep='));
+  const attempt = async (asked, share, final = false, keep = false) => {
+    const flags = !ranked || asked.some(f => f.startsWith('--worth-rungs=')) ? asked : [...asked, '--worth-rungs=off'];
     count++;
     const msLeft = totalMs > 0 ? Math.max(1, totalMs - (Date.now() - started) - (keep ? keepMs : 0)) : 0;
     const stLeft = Math.max(1, statesLeft - (keep ? keepStates : 0));
@@ -2470,12 +2509,15 @@ async function runComboPolicy(args) {
     const work = Number((text.match(/\[TOS\] SEARCH_WORK states=(\d+)/) || text.match(/\[TOS\] LADDER_WORK states=(\d+)/) || [])[1] || 0);
     const solve = text.match(/\[TOS\] SOLVE ms=\d+ .* moves=(\d+) first=(\d+) .* combos=(\d+)/);
     statesLeft = Math.max(0, statesLeft - work);
-    const shown = flags.length ? flags.join(' ').replace(/--/g, '') : 'constraints only';
+    const shown = flags.filter(f => f !== '--worth-rungs=off').join(' ').replace(/--/g, '') || 'constraints only';
     const reasonText = error ? error.message : ((text.match(/\[TOS\] (ABORT=[^\n]{0,90}|NOT_FOUND[^\n]{0,90})/) || [])[1] || 'no plan');
     const why = met ? '' : ` reason=${reasonText.replace(/ABORT=/g, 'stopped:').replace(/MISS|WARNING|INFEASIBLE|SETTLE_|UNKNOWN_CELLS|did not settle/gi, '...')}`;   // turn.py refuses a log with these words
     const cand = {met, text, shown, step: count, error, exitCode: process.exitCode, first: solve ? Number(solve[2]) : 0, combos: solve ? Number(solve[3]) : 0, moves: solve ? Number(solve[1]) : 0,
       stepDown: POLICY_STEP_DOWN.test(text) || !!(error && /NOT_FOUND/.test(error.message))};
-    realLog(`[TOS] POLICY step ${count} target=${shown} result=${met ? 'met' : 'short'}${solve ? ` first=${cand.first} combos=${cand.combos} moves=${cand.moves}` : ''} states=${work} left=${statesLeft}${why}`);
+    const stays = /\[TOS\] KEEP_RISK=\S+ stays in (\d+)% /.exec(text), wished = /\[TOS\] PREFER_RESULT=\S+ (\d+) of /.exec(text);
+    cand.worth = stays || wished ? planWorth(cand.combos, stays ? 1 - Number(stays[1]) / 100 : 0, wished ? Number(wished[1]) : 0) : cand.combos;
+    cand.wished = wished ? Number(wished[1]) : 0;
+    realLog(`[TOS] POLICY step ${count} target=${shown} result=${met ? 'met' : 'short'}${solve ? ` first=${cand.first} combos=${cand.combos} moves=${cand.moves}` : ''}${stays ? ` stays=${stays[1]}%` : ''}${wished ? ` wished=${wished[1]}` : ''} states=${work} left=${statesLeft}${why}`);
     last = cand;
     if (met && policyBetter(cand, best)) best = cand;
     if (met) reachedFirst = Math.max(reachedFirst, cand.first);
@@ -2485,22 +2527,35 @@ async function runComboPolicy(args) {
   const room = () => statesLeft > 0 && (totalMs <= 0 || Date.now() - started < totalMs);
   try {
     let r = spec.start === 'base' ? await attempt([], spec.baseShare ?? 0.3) : await attempt(floor(spec.start), 0.3);
+    const keepRoom = /\[TOS\] KEEP_ROOM=first:(\d+) all:(\d+)/.exec(r.text);   // work order 170: the most combos that the counts allow beside the kept types. No step asks for more
+    if (keepRoom) { ceiling = Math.min(ceiling, Number(keepRoom[1])); worthMost = Number(keepRoom[2]); }
     if (!r.met && r.stepDown && spec.start !== 'base') missed = spec.start;   // (a start floor that was not met)
     for (const n of spec.down ?? []) { if (r.met || !r.stepDown || !room()) break; r = await attempt(floor(n), 0.5); if (!r.met && r.stepDown) missed = Math.min(missed, n); }
     if (!r.met && spec.start !== 'base' && r.stepDown && room()) r = await attempt([], 1, true);
     if (!best && !r.stepDown) realLog(`[TOS] POLICY stops: step ${count} failed for a reason that no other target changes`);
+    const wishRoom = /\[TOS\] PREFER_ROOM=(\d+) of the wished runes and (\d+) combos /.exec(best ? best.text : '');   // what can clear at all, by count
+    if (wishRoom) worthMost = planWorth(Number(wishRoom[2]), 0, Number(wishRoom[1]));
+    if (best && ranked && (keepRoom || best.wished < Number(wishRoom?.[1] ?? 0)) && worthMost - best.worth >= WORTH_LEFT && room()) {
+      // A wish keeps the first floor of this policy (5+), or what the plan so far has of it: without a floor it took its runes from the later batches, and the first batch fell from 5.9 to 4.0 combos (30 boards).
+      const least = wishRoom ? Math.min(reachedFirst, spec.climbFrom ?? spec.start) : 0;
+      await attempt(['--worth-rungs=only', ...(least > 0 ? [`--first-combos=${least}+`] : [])], 0.7);
+    }
     // Climb: the next floor is one above the highest first batch of any plan so far (not of the best plan: the best has the most TOTAL combos); a
     // floor that is not met ends the climb (the plan so far stays). A met floor gives first >= floor, so every step rises and the loop ends.
     while (best && spec.climb && room()) {
-      const n = climbed || !spec.climbFrom ? reachedFirst + 1 : spec.climbFrom;   // the first climb step of a constrained wave is the typed floor 5+, even when its own constraints gave a first batch of 5 (the 5+ plan can have more total combos)
+      if (worthMost - best.worth < WORTH_LEFT) break;   // (work order 170: no plan is worth more. Without --keep and --prefer nothing is known, and the climb goes on as before)
+      let n = climbed || !spec.climbFrom ? reachedFirst + 1 : spec.climbFrom;   // the first climb step of a constrained wave is the typed floor 5+, even when its own constraints gave a first batch of 5 (the 5+ plan can have more total combos)
+      if (spec.lower) {   // work order 170: 5+ or what the counts allow; after a floor that was not met the next lower one that is above the plan
+        n = climbed && missed < Infinity ? spec.lower.find(f => f < missed && f > reachedFirst) ?? Infinity : climbed ? reachedFirst + 1 : Math.max(reachedFirst + 1, Math.min(n, ceiling));
+      }
       if (n > ceiling || n >= missed) break;   // a floor that was not met is not tried again, and no higher one is
       if (statesLeft - keepStates < 100000 || (totalMs > 0 && totalMs - (Date.now() - started) - keepMs < 300)) break;   // what is left belongs to the finisher
       const c = await attempt(floor(n), spec.climbShare ?? 0.5, false, true);
       climbed = true;
-      if (!c.met) break;
+      if (!c.met) { if (!spec.lower || !c.stepDown) break; missed = Math.min(missed, n); }
     }
     // Finish: the total count. A plan from this step only replaces the best one when it has more total combos (or as many and more first-batch combos).
-    if (best && spec.total && room() && statesLeft >= 250000) await attempt(['--total-combos=max', `--first-combos=${Math.max(1, reachedFirst)}+`], 0.6);   // review 70 round 2: the total step keeps the first batch that the climb reached (a first batch of 2 for 1 more total combo was the live finding on arena u1)
+    if (best && worthMost - best.worth >= WORTH_LEFT && spec.total && room() && statesLeft >= 250000) await attempt(['--total-combos=max', `--first-combos=${Math.max(1, reachedFirst)}+`], 0.6);   // review 70 round 2: the total step keeps the first batch that the climb reached (a first batch of 2 for 1 more total combo was the live finding on arena u1)
     // Review 70 round 2, M1: the step above keeps the first batch, so it can have fewer total combos than a plain total step. A plan with a total floor
     // (min_total_combos) that is still below its floor gets one more total step without the first-batch floor; the better plan stays.
     if (best && planFloor && best.combos < planFloor && spec.total && room() && statesLeft >= 100000) await attempt(['--total-combos=max'], 1, true);
@@ -2523,6 +2578,7 @@ async function runComboPolicy(args) {
 
 async function main() {
   const args = process.argv.slice(2);
+  if (args.some(a => /^--shape/i.test(a))) return require('./shape-mode').run(args, { solve: mainSolve, readBoard: readBoardFromFile, cellLabel, logBoard, started: STARTED });   // work order 163 (issue #129): --shape-cells, its own list of accepted options, dry only
   // Work order 88: a touch route or probe (phone/touch-mode.js) runs the ordinary solve (solveDispatch) with its own route limit and adds the padding walk inside it.
   // Work order 131 (issue #5): --convert start:N (the touch conversion of the forced team P2: the first N touched runes take the colour of the START rune) is planned by
   // phone/convert-start.js on a typed board, dry only, with its own list of accepted options. The ordinary --convert TYPE:N (a fixed colour) is not this mode and runs as before.
@@ -2566,6 +2622,8 @@ async function mainSolve() {
       /^--(?:l-groups|squares|colour-runes)=[a-z0-9,]+$/.test(s) ||   // work order 75 (phone/mech-mode.js)
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms|total-combos|combo-policy|min-total-combos)=[a-z0-9+,]+$/.test(s) ||
       /^--2-match=(?:[wfgldh]|water|fire|wood|light|dark|heart)(?:,(?:[wfgldh]|water|fire|wood|light|dark|heart)){0,5}$/.test(s) || /^--2-match-when=(?:all|first|later)$/.test(s) ||   // work order 168: 2消, the colours that the team clears in twos, and in which batch
+      /^--keep=(?:[wfgldh]|water|fire|wood|light|dark|heart)(?:,(?:[wfgldh]|water|fire|wood|light|dark|heart)){0,5}$/.test(s) || /^--fall-chances=\d{1,3}(?:,\d{1,3}){5}$/.test(s) ||   // work order 170: the types that clear in no batch of the move, and how often each type falls in
+      /^--prefer=(?:[wfgldh]|water|fire|wood|light|dark|heart)(?:,(?:[wfgldh]|water|fire|wood|light|dark|heart)){0,5}$/.test(s) || /^--prefer-when=(?:all|first)$/.test(s) || /^--worth-rungs=(?:off|only)$/.test(s) ||   // work order 170: the types of which many runes should clear (a wish), and what a step of the policy does with the worth rungs
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
       /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced|no-end)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || /^--dissolve-later=[0-5],[0-4](?:\+[0-5],[0-4]){0,5}$/.test(s) || s === '--ladder')) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
@@ -2881,7 +2939,7 @@ async function mainSolve() {
     logBoard('BOARD — DETECTED', cells.map(row => row.map(cellLabel)), 'BOARD_ROW');
     if (!turnCells) for (const line of badgeLines(cells)) console.log(line);   // work order 85: --check and the live modes name the eye-badge cells too (the frame modes printed them above)
     // Work order 75: first-batch shape and colour-count targets of the enemy mechanics (L shield, 靈罩 squares, 氣 aura colour); dry only, own module.
-    if (process.argv.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a))) return require('./mech-mode').run(process.argv.slice(2), cells, { cellLabel, logBoard });
+    if (process.argv.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a))) return require('./mech-mode').run(process.argv.slice(2), cells, { cellLabel, logBoard, started: STARTED });
     // Work order 88: the probe of the touch gain (one column, exactly N touches); the route planner itself works after the solve (see touchPlan below).
     if (touchSpec && touchSpec.mode === 'probe') return require('./touch-mode').probe(touchSpec, cells, { cellLabel, logBoard, CELL_FLAGS, noEndCells });
 
@@ -3411,6 +3469,55 @@ async function mainSolve() {
       console.log('[TOS] FIRST_WAVE_NO=' + firstWaveNoTypes.map(t => TYPE_NAMES[t]).join(',')
         + ' (forbidden only in wave 1; cascades after gravity are allowed)');
     }
+    // Work order 170 (issue #157): --keep TYPES: no rune of these types clears in ANY batch of the move. Strict, for every batch that the plan knows; the runes that fall in from above
+    // are not known before the move. Set at EACH solve (a process can solve several times) and read by every search, every bound and the worker threads (BoardSimulator.keepTypes).
+    const keepTypes = parseRuneTypeList('--keep');
+    BoardSimulator.keepTypes = keepTypes;
+    // Part 2 of it (天降): --fall-chances=w,f,g,l,d,h: six whole numbers, how often each type falls in from above (default: all equal). Only the risk of --keep reads it.
+    const chancesRaw = argValue('--fall-chances');
+    if (chancesRaw !== null && (!/^\d{1,3}(?:,\d{1,3}){5}$/.test(String(chancesRaw)) || !/[1-9]/.test(String(chancesRaw)))) throw new Error('--fall-chances must be six whole numbers for Water, Fire, Wood, Light, Dark, Heart, for example --fall-chances=1,3,1,1,1,1');
+    BoardSimulator.fallChances = chancesRaw === null ? [1, 1, 1, 1, 1, 1] : String(chancesRaw).split(',').map(Number);
+    const keepNames = keepTypes.map(t => TYPE_NAMES[t]).join(',');
+    if (process.argv.some(a => a === '--keep' || a.startsWith('--keep=')) && keepTypes.length === 0) throw new Error('--keep: name the types that stay, for example --keep=f,w');
+    /** True, with an ABORT line, when TYPES (what OPTION wants to clear) and the kept types share one. */
+    const keepClash = (option, types) => {
+      const both = types.filter(t => keepTypes.includes(t));
+      if (both.length > 0) console.log(`[TOS] ABORT=keep-conflict ${[...new Set(both)].map(t => TYPE_NAMES[t]).join(',')} cannot be both --keep and ${option} (no touch sent)`);
+      return both.length > 0;
+    };
+    // Work order 170 (issue #158): --prefer TYPES: a WISH: among the plans that meet every demand, one that clears many runes of these types and still makes good combos (algorithm.js: planWorth). It is never a
+    // reason for "no plan": the whole search of before runs first, without the wish, and the worth rungs after it can only bring a better plan. --prefer-when=first: only the first batch counts (the green grid).
+    const preferTypes = parseRuneTypeList('--prefer'), preferWhen = argValue('--prefer-when') ?? 'all';
+    if ((process.argv.some(a => a === '--prefer' || a.startsWith('--prefer=')) && preferTypes.length === 0) || !['all', 'first'].includes(preferWhen)
+      || (preferTypes.length === 0 && process.argv.some(a => a === '--prefer-when' || a.startsWith('--prefer-when=')))) throw new Error('--prefer: name the types, for example --prefer=w,f (and with it --prefer-when=all or =first)');
+    const wish = preferTypes.length === 0 ? null : { types: preferTypes, first: preferWhen === 'first' };
+    BoardSimulator.prefer = null;   // (the worth rungs set it: the search of before knows nothing of the wish)
+    // The worth rungs (below, after the ladder) run beside --keep and --prefer. --worth-rungs is for the steps of the combo policy: off = without them, only = nothing but them.
+    const rungsAsked = argValue('--worth-rungs') ?? 'after', ranked = wish !== null || keepTypes.length > 0, rungsOnly = ranked && rungsAsked === 'only';
+    if (!['off', 'only', 'after'].includes(rungsAsked)) throw new Error('--worth-rungs must be off or only');
+    if (wish !== null) {
+      console.log(`[TOS] PREFER=${preferTypes.map(t => TYPE_NAMES[t]).join(',')} (a wish: many runes of these types should clear ${wish.first ? 'in the first batch' : 'in the whole move'}; one of them is worth ${BoardSimulator.preferPrice} combo${BoardSimulator.preferPrice === 1 ? '' : 's'}, and no plan is refused for it)`);
+      if (rearrangeMode) {
+        console.log('[TOS] ABORT=prefer-unsupported --prefer works for ONE drag only (not --rearrange) (no touch sent)');
+        return;
+      }
+      if (keepClash('--prefer', preferTypes)) return;
+    }
+    if (keepTypes.length > 0) {
+      console.log(`[TOS] KEEP=${keepNames} (no rune of these types clears in any batch of this move; the runes that fall in from above are not known)`);
+      if (rearrangeMode) {
+        console.log('[TOS] ABORT=keep-unsupported --keep works for ONE drag only (not --rearrange) (no touch sent)');
+        return;
+      }
+      if (keepTypes.length === 6) {
+        console.log('[TOS] ABORT=keep-all all six types are kept (--keep), so no rune can clear in this move (no touch sent)');
+        return;
+      }
+      for (const t of keepTypes) for (let i = priorityCells.length - 1; i >= 0; i--) if (cells[priorityCells[i].y][priorityCells[i].x].type === t) priorityCells.splice(i, 1);   // an electric or iced rune that is kept is no first aim of the search
+      if (keepClash('--want-group', wantGroupType === null ? [] : [wantGroupType])) return;
+      if (keepClash('--dissolve-later (the marked rune must clear)', dissolveLaterCells.map(p => cells[p.y][p.x].type))) return;
+      if (keepClash('--shield-rule=clear_all (every shielded rune must clear)', shieldRule !== null && shieldRule.mode === 'clear_all' ? cells.flat().filter(c => c.shield && !c.frozen && !c.hurricane).map(c => c.type) : [])) return;
+    }
     // --clear-all TYPES: the first wave must dissolve EVERY rune of each
     // listed type. Accepts full names / letters / digits, comma-separated
     // (e.g. "heart", "h,w", "5,0"). STRICT semantics: the required count is
@@ -3424,6 +3531,7 @@ async function mainSolve() {
         + ' cannot be both --clear-all and --first-wave-no in wave 1 (no touch sent)');
       return;
     }
+    if (keepClash('--clear-all', clearTypes)) return;
     const noSolveClear = clearTypes.filter(t => noSolvableTypes.includes(t));
     if (noSolveClear.length > 0) {
       console.log('[TOS] ABORT=no-solvable-conflict ' + noSolveClear.map(t => TYPE_NAMES[t]).join(',')
@@ -3487,6 +3595,7 @@ async function mainSolve() {
         + ' cannot be both --first-wave-have and --first-wave-no in wave 1 (no touch sent)');
       return;
     }
+    if (keepClash('--first-wave-have', firstWaveHaveTypes) || keepClash('--first-wave-have-enhanced', firstWaveHaveEnhancedTypes)) return;
     const haveNoSolveConflict = firstWaveHaveTypes.filter(t => noSolvableTypes.includes(t));
     if (haveNoSolveConflict.length > 0) {
       console.log('[TOS] ABORT=no-solvable-conflict ' + haveNoSolveConflict.map(t => TYPE_NAMES[t]).join(',')
@@ -3591,7 +3700,7 @@ async function mainSolve() {
     if (minFirstAttr > 0) {
       let maxAttr = 0;
       for (const t of [0, 1, 2, 3, 4]) {
-        if (noSolvableTypes.includes(t) || firstWaveNoTypes.includes(t)) continue;
+        if (noSolvableTypes.includes(t) || firstWaveNoTypes.includes(t) || keepTypes.includes(t)) continue;
         const usableCells = cells.flat().filter(c => c.type === t && !c.frozen && !c.hurricane && !c.curse && !(shieldRule !== null && shieldRule.mode === 'clear_none' && c.shield));   // work order 74: see the first-wave-have gate
         const shieldN = shieldRule === null ? usableCells.filter(c => c.shield).length : 0;
         const dissolvable = usableCells.length - (shieldN > 0 ? 1 : 0);
@@ -3602,6 +3711,33 @@ async function mainSolve() {
         console.log(`[TOS] ABORT=first-attr-combos-infeasible only ${maxAttr} attribute combo(s) constructible this round (no touch sent)`);
         return;
       }
+    }
+    // Work order 170 (--keep): what counting says before any search. A drag adds no rune, and each combo takes 3 runes of ONE type that is not kept (2 with 2消), so these are proofs: a rune
+    // that is counted although it cannot clear (a sealed column, a shield) only makes the limit larger. Nothing else may call "no plan" a proof beside --keep (TargetPlanner.noTarget).
+    if (keepTypes.length > 0) {
+      const allowed = (batch, more) => computeMaxTotalCombosBound(board, { twoMatch: batch === 1 ? firstTwos : twoMatch, noSolvableTypes: [...noSolvableTypes, ...keepTypes, ...more] });
+      const free = (count, more) => TYPE_NAMES.map((name, t) => [name, t]).filter(([, t]) => ![...noSolvableTypes, ...keepTypes, ...more].includes(t)).map(([name, t]) => `${name}:${count.counts[t]}`).join(' ') || 'no type is left';
+      const first = allowed(1, firstWaveNoTypes), whole = allowed(0, []);
+      if (convertType === null) console.log(`[TOS] KEEP_ROOM=first:${first.bound} all:${whole.bound} (the most combos that the colour counts allow beside the kept types)`);
+      if (convertType === null && first.bound === 0) {
+        console.log(`[TOS] ABORT=keep-too-few beside the kept ${keepNames} no type has runes enough for a combo of the first batch: ${free(first, firstWaveNoTypes)} (a combo takes ${firstTwos ? '2 or 3' : '3'} runes of one type) (no touch sent)`);
+        return;
+      }
+      for (const [need, exact, limit, more, where] of [[minFirstArg, exactMode, first, firstWaveNoTypes, 'in the first batch'], [minTotalArg, exactTotalMode, whole, [], 'in all batches']]) {
+        if (convertType !== null || need <= limit.bound) continue;
+        console.log(`[TOS] NOT_FOUND by count: beside the kept ${keepNames} the colour counts allow at most ${limit.bound} combos ${where} (${free(limit, more)}): ${need} is out of reach on this board (a wider search cannot change this)`);
+        console.log(`[TOS] ABORT=keep-count at most ${limit.bound} combo(s) ${where} beside the kept ${keepNames}, required ${exact ? 'exactly ' : '>='}${need} (no touch sent)`);
+        return;
+      }
+    }
+    // Work order 170: how many of the wished runes can clear at all, and the most that a plan can be worth, by count: no worth rung runs when there is hardly anything left to gain.
+    let wishRoom = 0, worthMost = keepTypes.length > 0 && convertType === null ? computeMaxTotalCombosBound(board, { twoMatch, noSolvableTypes: [...noSolvableTypes, ...keepTypes] }).bound : Infinity;
+    if (wish !== null) {
+      const counts = computeMaxTotalCombosBound(board, { twoMatch: wish.first ? firstTwos : twoMatch, noSolvableTypes: [...noSolvableTypes, ...keepTypes, ...(wish.first ? firstWaveNoTypes : [])] });
+      wishRoom = preferTypes.reduce((n, t) => n + (counts.perColour[t] > 0 ? counts.counts[t] : 0), 0);
+      if (convertType === null) worthMost = planWorth(counts.bound, 0, wishRoom);
+      if (convertType === null) console.log(`[TOS] PREFER_ROOM=${wishRoom} of the wished runes and ${counts.bound} combos (so many can clear at all, by the colour counts)`);
+      else wishRoom = 30;   // (a conversion changes the colours: no count)
     }
     // Work order 112: a total-combo demand that the colour counts rule out is reported at once (no search can change it): every combo takes 3 runes of one colour
     // (2 with --2-match), a drag adds no rune, so the colour counts give a hard upper bound (algorithm.js computeMaxTotalCombosBound). Not with --convert (it changes colours).
@@ -3616,7 +3752,8 @@ async function mainSolve() {
       }
     }
     // --workers N: shard the beam search across worker_threads (phone/
-    // parallel.js). Default = cores-1; 1 = exact sequential solve. The beam
+    // parallel.js). Work order 134: N is the logical split (default 15 on every machine: the plan must not depend on the CPU count);
+    // --threads N says how many shards run at once (default cores - 1, speed only). 1 = exact sequential solve. The beam
     // is PARTITIONED per worker (beamWidth/N each), so results can differ
     // slightly from --workers 1 in either direction — wall time ~1/N.
     // RearrangeSolver itself (plain --rearrange, no --convert) is still
@@ -3625,6 +3762,11 @@ async function mainSolve() {
     // --rearrange + --convert DOES shard now: solveRearrangeConvertAware's
     // conversionCandidates loop distributes across a persistent worker pool.
     const workers = Math.max(1, Number(argValue('--workers') ?? 0) || defaultWorkers());
+    const threadsArg = argValue('--threads');
+    if (threadsArg !== null) {
+      if (!/^[1-9][0-9]{0,3}$/.test(String(threadsArg))) throw new Error('--threads must be a whole number from 1 to 9999 (how many shards run at once; speed only).');
+      setThreads(Number(threadsArg));
+    }
     if (!rearrangeMode || convertType !== null) {
       console.log(`[TOS] WORKERS=${workers}` + (workers > 1 ? ` (${rearrangeMode ? 'conversion candidates sharded across a persistent pool' : `beam sharded ~${Math.ceil(Number(argValue('--beam') ?? 200) / workers)}/worker`}; --workers 1 for exact sequential)` : ''));
     }
@@ -3736,6 +3878,9 @@ async function mainSolve() {
         // in-process first (cheap insurance for the common case where an
         // early candidate already satisfies the demand), only fanning out
         // to K workers once that prefix is exhausted without success.
+        // Work order 134: the pool commits the candidates in LIST order (phone/parallel.js commitInOrder; before: the first worker that
+        // answered with a satisfying candidate won, a race). The answer is the one of the sequential function on every machine; a
+        // satisfying candidate waits for the candidates before it, so the numbers below (measured with the old rule) are an upper mark.
         // Measured live: no regression on easy/early-success boards, real
         // ~2-2.8x speedup at workers=4/8 on genuinely hard boards where
         // every candidate must be tried (171.6s -> 85.2s -> 61.6s). See
@@ -3848,6 +3993,9 @@ async function mainSolve() {
       }
       sol = {startX: 0, startY: 0, path: [{x: 0, y: 0}], moves: [], score: 0, comboCount: 0, firstCombos: 0, firstAttrCombos: 0, firstRunes: 0, firstClearedByType: Array(6).fill(0), chains: 0, board: board.clone()};
       engine = 'DissolveLaterSearch';
+    } else if (rungsOnly) {
+      sol = {startX: 0, startY: 0, path: [{x: 0, y: 0}], moves: [], score: 0, comboCount: 0, firstCombos: 0, firstAttrCombos: 0, firstRunes: 0, firstClearedByType: Array(6).fill(0), chains: 0, board: board.clone()};
+      engine = 'none';   // (work order 170: the worth rungs below bring the plan of this step)
     } else if (minFirstRunes > 0) {
       sol = await solveDoraParallel(board, {
         beamWidth: Number(argValue('--beam') ?? 200),
@@ -3946,6 +4094,19 @@ async function mainSolve() {
     const dissolveLaterSimOptions = { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes };
     const dissolveLaterMissed = (s = sol) => dissolveLaterCells.length > 0 && !trackMarks(s.board, dissolveLaterCells, dissolveLaterSimOptions).batchOf.every(b => b >= 2);
 
+    // Work order 170 (--keep): judged on the board that the plan leaves, through every batch, by the simulator and not by the claim of the search. A plan that clears nothing is no plan either.
+    const keepMissed = (s = sol) => keepTypes.length > 0 && !keepOk(BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes }), keepTypes);
+
+    // Part 2 (天降): in how many of FALLS played falls every kept rune of now stays, and what a plan is worth (algorithm.js: planWorth). The ladder and the total rungs compare plans by it; without --keep by the
+    // combos, as before.
+    const keepFalls = (s, falls) => playFalls(s.board, keepTypes, { falls, sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes });
+    const wishedBy = s => wishedOf(BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes }), wish);
+    const worthOf = s => {
+      if ((keepTypes.length === 0 && wish === null) || s.moves.length === 0) return s.comboCount;
+      if (s.value === undefined) { const played = keepTypes.length === 0 ? null : keepFalls(s, 200); s.value = planWorth(wish !== null && wish.first ? s.firstCombos : s.comboCount, played === null ? 0 : 1 - played.stay / played.falls, wishedBy(s)); }
+      return s.value;
+    };
+
     const shieldRuleMissed = (s = sol) => {
       if (shieldRule === null) return false;
       return !shieldRuleOk(BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null }));
@@ -3965,7 +4126,10 @@ async function mainSolve() {
     // result stands as-is (same "no dedicated planner yet" scope decision
     // documented on wantGroupType).
     // Work order 61: the planner builds target boards from plain colours and knows no enhanced identity: it never runs with the enhanced demand.
-    if (!rearrangeMode && !maxMode && dissolveLaterCells.length === 0 && minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && ((minFirstArg > 0 && missesTarget()) || attrMissesTarget() || clearAllMissed() || firstWaveNoMissed() || firstWaveHaveMissed())) {
+    // Work order 170: beside --keep a number of combos goes to the ladder at once: its beams come first there and the planner after them. (30 boards, 400,000 states, one to three kept types: with the planner
+    // here 5.7, 4.7 and 3.5 combos, without it 6.0, 5.0 and 3.8, for 70 percent of the work.) A clear-all or a must-clear needs the lines of the planner, so there it stays.
+    const beamsFirst = keepTypes.length > 0 && clearTypes.length === 0 && firstWaveHaveTypes.length === 0;
+    if (!beamsFirst && !rungsOnly && !rearrangeMode && !maxMode && dissolveLaterCells.length === 0 && minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && ((minFirstArg > 0 && missesTarget()) || attrMissesTarget() || clearAllMissed() || firstWaveNoMissed() || firstWaveHaveMissed())) {
       // plannerBeam is a CEILING: solveClearAllParallel escalates internally
       // (300 -> 2000 -> 8000 -> ... up to this value), so it stays fast on
       // easy/no-pin cases (routes at 300) while still succeeding on a
@@ -3997,6 +4161,7 @@ async function mainSolve() {
         console.log('[TOS] PLANNER=failed reason=' + planned.reason + (planned.reason === 'routing-failed'
           ? ` (targets exist; escalated routing up to beam=${plannerBeam} maxPath=${plannerMaxPath} (${planned.targetsTried} target-attempts total); ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : planned.reason === 'no-target-of-threes' ? ` (the planner lays lines of three, and a colour clears in twos here: this proves nothing; ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
+          : planned.reason === 'no-target-beside-kept' ? ` (the planner laid no target beside the kept runes; it looks at a part of the places only: this proves nothing; ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : ' (demand provably impossible on this board)'));
       }
     }
@@ -4015,6 +4180,7 @@ async function mainSolve() {
       if (minFirstRunes > 0 && (exactRunesMode ? s.firstRunes !== minFirstRunes : s.firstRunes < minFirstRunes)) why.push('first-runes');
       if (clearAllMissed(s)) why.push('clear-all');
       if (firstWaveNoMissed(s)) why.push('first-wave-no');
+      if (keepMissed(s)) why.push('keep');
       if (dissolveLaterMissed(s)) why.push('dissolve-later');
       if (firstWaveHaveMissed(s)) why.push('first-wave-have');
       if (firstWaveHaveEnhancedMissed(s)) why.push('first-wave-have-enhanced');
@@ -4078,7 +4244,7 @@ async function mainSolve() {
       }
     }
     let workUsed = step0Work;   // states of the first search and of the ladder (the --total-combos max rungs start from here)
-    if (!rearrangeMode && !maxMode && dissolveLaterCells.length === 0) {
+    if (!rungsOnly && !rearrangeMode && !maxMode && dissolveLaterCells.length === 0) {
       const miss0 = planMissed(sol);
       if (miss0 !== null) {
         const planNote = s => `first=${s.firstCombos} combos=${s.comboCount} moves=${s.moves.length}`;
@@ -4108,7 +4274,7 @@ async function mainSolve() {
           console.log(`[TOS] LADDER first search did not reach the floor (${miss0}); escalating by itself (beam/maxPath ${SEARCH_LADDER.map(([b, m]) => `${b}/${capPath(m)}`).join(' -> ')}, beam searches first, then the coverage planner), work budget ${searchStates} states${searchMs > 0 ? ` and ${searchMs} ms` : ''}, route limit ${Number.isFinite(maxMoves) ? maxMoves + ' moves' : 'none'}`);
           let used = step0Work, stopped = null, found = false;
           // The best of several plans that meet the floor: more total combos, then a shorter route.
-          const byCombosThenMoves = (a, b) => (b.s.comboCount - a.s.comboCount) || (a.s.moves.length - b.s.moves.length);
+          const byCombosThenMoves = (a, b) => (worthOf(b.s) - worthOf(a.s)) || (a.s.moves.length - b.s.moves.length);   // (work order 170: the worth is the number of combos without --keep)
           // Two phases, cheapest first. The beam searches (DoraSolver, HaveSearch) cost a few hundred thousand states for the whole ladder; the
           // constructive coverage planner routes up to 30 targets per rung (about a million states at beam 600) and is the fallback when no
           // beam finds the target (it gathers a scattered scarce colour that no beam does). The planner of the first search ran at 300/60: not repeated.
@@ -4248,13 +4414,46 @@ async function mainSolve() {
         }, workers);
         used += dsol.workStates || 0;
         const ok = planMissed(dsol) === null;
-        const better = ok && (dsol.comboCount > sol.comboCount || (dsol.comboCount === sol.comboCount && dsol.moves.length < sol.moves.length));
+        const better = ok && (worthOf(dsol) > worthOf(sol) || (worthOf(dsol) === worthOf(sol) && dsol.moves.length < sol.moves.length));
         console.log(`[TOS] TOTAL_RUNG beam=${beam} maxPath=${eff} combos=${dsol.comboCount} moves=${dsol.moves.length} first=${dsol.firstCombos} result=${better ? 'better' : ok ? 'no-gain' : 'short'} states=${dsol.workStates || 0}`);
         if (better) { sol = dsol; engine = `DoraSolver(beam=${beam},maxPath=${eff},total-combos-first)`; }
       }
       if (!stopped && used >= searchStates) stopped = 'states';
       workUsed = used;
       console.log(`[TOS] TOTAL_WORK states=${used} of ${searchStates} ms=${Date.now() - t0}${stopped ? ' stopped_by=' + stopped : ''} combos=${sol.comboCount} start_combos=${startCombos}`);
+    }
+
+    // Work order 170: the worth rungs, beside --keep and --prefer. The plan of the search of before stands (and without one there is nothing to improve). Now wider and wider beams, with the same demands and steered by
+    // the wish, look inside what is left of the budget for a plan that is worth more: fewer kept runes at risk, more wished runes, more combos (planWorth). Two rungs without a gain end them.
+    if (((wish !== null && wishRoom > 0) || keepTypes.length > 0) && rungsAsked !== 'off' && !rearrangeMode && !maxMode && dissolveLaterCells.length === 0 && (rungsOnly || planMissed(sol) === null)) {
+      BoardSimulator.prefer = wish;
+      const deadline = searchMs > 0 ? t0 + searchMs : Infinity, before = rungsOnly ? 'none' : worthOf(sol), began = workUsed;
+      const worthNow = () => sol.moves.length === 0 ? -Infinity : worthOf(sol);
+      let used = workUsed, stopped = null, idle = 0;
+      for (const [beam, mp] of wish === null ? WORTH_LADDER.slice(1) : WORTH_LADDER) {   // (without a wish the first search was the first rung)
+        const eff = capPath(mp);
+        if (idle >= 2 || worthMost - worthNow() < WORTH_LEFT) break;
+        if (used >= searchStates) { stopped = 'states'; break; }
+        if (Date.now() > deadline) { stopped = 'time'; break; }
+        const dsol = await solveDoraParallel(board, {
+          beamWidth: beam, maxPath: eff,
+          sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, priorityCells,
+          ...(minFirstRunes > 0 ? {minFirstRunes, exactFirstRunes: exactRunesMode} : {minFirstCombos: minFirstArg, exactFirstCombos: exactMode}), ...totalDemand,
+          ...(minTotalArg > 0 && !exactTotalMode ? {minTotalCombos: minTotalArg} : {}),
+          minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
+          convertType, convertCount, wantGroupType, wantGroupSize,
+          startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, firstWaveHaveEnhancedTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
+          maxStates: searchStates - used, deadline, rankCombosFirst: true,
+        }, workers);
+        used += dsol.workStates || 0;
+        const ok = planMissed(dsol) === null && dsol.moves.length > 0, better = ok && (worthOf(dsol) > worthNow() || (worthOf(dsol) === worthNow() && dsol.moves.length < sol.moves.length));
+        idle = better && worthOf(dsol) > worthNow() ? 0 : idle + 1;
+        console.log(`[TOS] WORTH_RUNG beam=${beam} maxPath=${eff} first=${dsol.firstCombos} combos=${dsol.comboCount} worth=${worthOf(dsol)} moves=${dsol.moves.length} result=${better ? 'better' : ok ? 'no-gain' : 'short'} states=${dsol.workStates || 0}`);
+        if (better) { sol = dsol; engine = `DoraSolver(beam=${beam},maxPath=${eff},worth)`; }
+      }
+      BoardSimulator.prefer = null;
+      workUsed = used;
+      console.log(`[TOS] WORTH_WORK states=${used - began} of ${searchStates} ms=${Date.now() - t0}${stopped ? ' stopped_by=' + stopped : ''} worth=${worthNow()} before=${before}`);
     }
 
     // Work order 88: the padding walk of --touch-route. The solver's route is the NET route; the padded route returns every swap of the padding,
@@ -4492,6 +4691,23 @@ async function mainSolve() {
           + ` dissolved in wave 1 (no touch sent; ${retryHint})`);
         return;
       }
+    }
+
+    if (keepTypes.length > 0) {
+      const lost = keepTypes.map(t => ({ t, n: afterSim.totalClearedByType[t] })).filter(o => o.n > 0);
+      console.log(`[TOS] KEEP_RESULT=kept ${keepTypes.map(t => TYPE_LETTERS[t]).join(',')} ${keepMissed() ? 'MISS' : 'ok'}`);
+      if (keepMissed()) {
+        console.log(`[TOS] ABORT=keep ${lost.length ? lost.map(o => `${TYPE_NAMES[o.t]}=${o.n}`).join(',') + ' would clear in this move' : 'nothing clears in this move'} (no touch sent; ${retryHint})`);
+        return;
+      }
+      const fell = keepFalls(sol, 400), share = n => Math.floor(100 * n / fell.falls);   // rounded down: 100% only when no fall took a kept rune
+      console.log(`[TOS] KEEP_RISK=${keepTypes.map(t => TYPE_LETTERS[t]).join(',')} stays in ${share(fell.stay)}% of ${fell.falls} falls (combos ${sol.comboCount}); in ${share(fell.own)}% new runes of the type clear by themselves, and nothing can stop that. A chance and no promise${BoardSimulator.fallChances.every(c => c === BoardSimulator.fallChances[0]) ? ': each type falls equally often here, a team can change that' : `; the chances of the types: ${BoardSimulator.fallChances.join(',')}`}`);
+    }
+
+    if (wish !== null) {
+      const cleared = (...batches) => preferTypes.reduce((n, t) => n + batches[0][t], 0), all = preferTypes.reduce((n, t) => n + board.grid.flat().filter(v => v >= 0 && v !== FROZEN && baseType(v) === t).length, 0);
+      const firsts = cleared(afterSim.firstClearedByType);
+      console.log(`[TOS] PREFER_RESULT=${preferTypes.map(t => TYPE_LETTERS[t]).join(',')} ${cleared(wish.first ? afterSim.firstClearedByType : afterSim.totalClearedByType)} of ${all} (first batch ${firsts}) ok`);   // 'ok' = the count is reported (drag.py wants every *_RESULT line to end in ok); a wish has no other end
     }
 
     if (dissolveLaterCells.length > 0) {

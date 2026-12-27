@@ -207,7 +207,7 @@ class ExposureRules(unittest.TestCase):
     def test_a_rule_about_every_batch_refuses_any_unverified_cell_even_one_that_cannot_complete_a_line(self):
         """Review 104 round 2, Low 1: those lines are judged on the first batch only by the window test; the cascade follows the shield rule only. Stricter: no judgement, refusal."""
         lines = {'EDGE_NO_CLEAR_CELLS': '[TOS] EDGE_NO_CLEAR_CELLS=0,2\n', 'CURSE_CELLS': '[TOS] CURSE_CELLS=0,2\n', 'AVOID_CLEAR_RESULT': '[TOS] AVOID_CLEAR_RESULT=Fire locked_cleared=0 ok\n',
-                 'RESERVE_RESULT': '[TOS] RESERVE_RESULT=Fire:3 ok\n', 'TWO_MATCH': '[TOS] TWO_MATCH=Fire (dissolve at a run of 2)\n'}
+                 'RESERVE_RESULT': '[TOS] RESERVE_RESULT=Fire:3 ok\n', 'TWO_MATCH': '[TOS] TWO_MATCH=Fire (dissolve at a run of 2)\n', 'KEEP_RESULT': '[TOS] KEEP_RESULT=kept f ok\n'}
         self.assertEqual(set(lines), set(overlay_read.EVERY_BATCH_LINES))
         for name, line in lines.items():
             with self.subTest(name):
@@ -235,6 +235,14 @@ class ExposureRules(unittest.TestCase):
     def test_the_touch_lines_are_no_rule_lines(self):
         text = synthetic_plan(PATH, extra='[TOS] TOUCH_RESULT=2 column(s) ok\n[TOS] TOUCH_TARGET=5\n[TOS] TOUCH_GROUPS=5 group(s)\n')
         self.assertEqual(overlay_read.rule_lines(text), [])
+
+    def test_a_wish_is_no_rule_line(self):
+        """Work order 170 (`--prefer`): no demand can break when a cell of a window has another colour: the plan is judged as the one without the line, for the same cells of the test above."""
+        text = synthetic_plan(PATH, extra='[TOS] PREFER=Fire (a wish)\n[TOS] PREFER_RESULT=f 5 of 6 (first batch 3) ok\n')
+        self.assertEqual((overlay_read.rule_lines(text), overlay_read.every_batch_lines(text)), ([], []))
+        for cells in ({(3, 3), (4, 3)}, {(5, 4)}):
+            self.assertEqual(overlay_read.exposure(text, PATH, cells), overlay_read.exposure(synthetic_plan(PATH), PATH, cells))
+        self.assertEqual(overlay_read.rule_lines(text + '[TOS] FIRST_WAVE_NO_RESULT=no Dark ok\n'), ['FIRST_WAVE_NO_RESULT'])
 
     def test_a_shield_plan_that_the_route_does_not_reproduce_is_refused_even_without_another_rule_line(self):
         wrong = synthetic_plan(PATH, shields=[(0, 4)], first={(0, 0), (1, 0), (2, 0)})

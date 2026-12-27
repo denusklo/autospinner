@@ -96,17 +96,17 @@ test('the beams are those of puzzle-route.js: the same routes as planPuzzle of t
   const real = (board, type, minCombos) => bench.withStates(() => planPuzzle(board.types, board.mask, { type, minCombos, beam: 700, maxMoves: 30, timeLimitMs: 60000 })).path;   // both beams: the later one only takes over with a shorter route
   assert.deepEqual(bench.stepUp(darkT.types, darkT.mask, { candidates: [DARK], budget: 15000 }).alone.path, real(darkT, DARK, 1), 'targeted, the shape alone');
   const b2w3 = { types: bench.typesOf('hhfwwl glfgff hwgfdl fwlgwg hfldfh'), mask: bench.maskOf('4,1;2,2;3,2;4,2;4,3') };   // arena-1209 battle 2 wave 3
-  const scored = bench.stepUp(b2w3.types, b2w3.mask, { candidates: [WATER], beams: ['S'], budget: 40000 });
+  const scored = bench.stepUp(b2w3.types, b2w3.mask, { candidates: [WATER], passes: [['S']], budget: 40000 });
   assert.deepEqual(scored.events.map(e => [e.first, e.moves, e.beam]), [[2, 17, 'T'], [3, 22, 'S'], [4, 28, 'S']]);
   assert.deepEqual(scored.best.path, real(b2w3, WATER, 4), 'scored, 4+ (the targeted beam finds nothing at this rung)');
 });
 
-test('the experiment: its beam is another one, its plans hold too, and a changed puzzle-route.js is refused', () => {
-  const run = beams => bench.stepUp(b1w3.types, b1w3.mask, { candidates: [WATER], beams, budget: 95000 });
+test('the mixed beam of work order 163: it is another beam than the two of order 152, its plans hold too, and it is better here', () => {
+  const run = beams => bench.stepUp(b1w3.types, b1w3.mask, { candidates: [WATER], passes: [beams], budget: 95000 });
   const mixed = run(['M4']), plain = run(['T', 'S']);
   assert.deepEqual([mixed.best.first, plain.best.first], [4, 3], '95,000 states');
   mixed.events.slice(1).forEach(e => { assert.equal(e.beam, 'M4'); assert.deepEqual(facts(e), ownJudge(b1w3.types, b1w3.mask, e.path)); });
-  assert.throws(() => bench.innerOf(path.join(__dirname, 'mech-search.js')), /has changed/);
+  plain.events.slice(1).forEach(e => assert(['T', 'S'].includes(e.beam)));
 });
 
 test('why a recorded route is not taken: a rune of the type beside the shape, or no shape', () => {
@@ -127,15 +127,15 @@ test('counting before a search: enough runes, room for the others, a shape that 
   const { feasible, refused, counts } = bench.byCount(darkT.types, darkT.mask);
   assert.deepEqual(counts, [6, 7, 3, 5, 6, 3]);
   assert.deepEqual(feasible, [WATER, FIRE, LIGHT, DARK]);
-  assert.deepEqual(refused, [[WOOD, 'needs 5, the board has 3'], [HEART, 'needs 5, the board has 3']]);
+  assert.deepEqual(refused, [[WOOD, 'the shape needs 5 Wood, the board has 3'], [HEART, 'the shape needs 5 Heart, the board has 3']]);
   const square = bench.byCount(darkT.types, bench.maskOf('0,0;1,0;0,1;1,1;2,1'));   // a square of 4 and one more: 0,0 and 1,0 are in no line of three
   assert.deepEqual(square.feasible, []);
   assert(square.refused.every(([, why]) => why === 'the cells do not clear as one group'));
   const many = [...Array(20).fill(HEART), ...Array(10).fill(WATER)];   // column 3: 10 cells beside it, 15 others: Heart has 15 too many (just room), 21 would not fit
   assert.deepEqual(bench.byCount(many, bench.maskOf('3,0;3,1;3,2;3,3;3,4')).feasible, [WATER, HEART]);
-  assert.match(bench.byCount([...many.slice(1), HEART], bench.maskOf('3,0;3,1;3,2;3,3;3,4')).refused.map(([t, why]) => `${t} ${why}`).join('|'), /1 needs 5, the board has 0/);
+  assert.match(bench.byCount([...many.slice(1), HEART], bench.maskOf('3,0;3,1;3,2;3,3;3,4')).refused.map(([t, why]) => `${t} ${why}`).join('|'), /1 the shape needs 5 Fire, the board has 0/);
   const over = [...Array(21).fill(HEART), ...Array(9).fill(WATER)];
-  assert.deepEqual(bench.byCount(over, bench.maskOf('3,0;3,1;3,2;3,3;3,4')).refused.find(([t]) => t === HEART), [HEART, '16 runes are left over, only 15 cells are away from the shape']);
+  assert.deepEqual(bench.byCount(over, bench.maskOf('3,0;3,1;3,2;3,3;3,4')).refused.find(([t]) => t === HEART), [HEART, '16 Heart are left over, and only 15 cells are neither in the shape nor beside it']);
   const hearts = bench.maskOf('0,0;1,0;2,0');
   const board = bench.typesOf('hhh wwl wwl ggd ggd ffl ffl ddw lgf hhl'.replace(/ /g, ''));   // Heart stands in the shape already
   const order = bench.anyOrder(board, hearts, [WATER, FIRE, WOOD, LIGHT, HEART]);
@@ -302,9 +302,9 @@ test('the ordinary solver with a board that is no file: the rule of the shields 
 
 // ---- the command line ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 test('the options: what is not known is refused', () => {
-  const o = bench.options(['--board', 'b1w3,w9', '--seconds', '2,8', '--us', '25', '--beams', 'S', '--part', '1/4', '--type', 'any', '--json']);
-  assert.deepEqual([o.board, o.seconds, o.us, o.beams, o.part, o.type, o.json, o.limit], [['b1w3', 'w9'], [2, 8], 25, ['S'], [1, 4], 'any', true, 120]);
-  for (const bad of [['--us'], ['--us', '0'], ['--us', '1e3'], ['--type', 'x'], ['--type', 'wf'], ['--beams', 'X'], ['--beams', 'T,T'], ['--beams', 'M'], ['--beams', 'M4x'], ['--part', '4/4'], ['--seconds', '2,'], ['--file', 'x'], ['--board', '--json'], ['--limit', '201']]) {
+  const o = bench.options(['--board', 'b1w3,w9', '--seconds', '2,8', '--us', '25', '--beams', 'S/T,M4', '--part', '1/4', '--type', 'any', '--json']);
+  assert.deepEqual([o.board, o.seconds, o.us, o.passes, o.part, o.type, o.json, o.limit], [['b1w3', 'w9'], [2, 8], 25, [['S'], ['T', 'M4']], [1, 4], 'any', true, 120]);
+  for (const bad of [['--us'], ['--us', '0'], ['--us', '1e3'], ['--type', 'x'], ['--type', 'wf'], ['--beams', 'X'], ['--beams', 'T,T'], ['--beams', 'T/'], ['--beams', 'M'], ['--beams', 'M4x'], ['--part', '4/4'], ['--seconds', '2,'], ['--file', 'x'], ['--board', '--json'], ['--limit', '201']]) {
     assert.throws(() => bench.options(bad), Error, bad.join(' '));
   }
 });
@@ -324,8 +324,8 @@ test('the output: a table on one side, the same results as JSON lines on the oth
 test('the bench writes no file and reaches no device: its text has no such call', () => {
   const text = fs.readFileSync(path.join(__dirname, 'bench-shape.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   assert(!/writeFile|appendFile|createWriteStream|openSync|mkdir|rmSync|unlink|rename|copyFile|\badb\b|createServer|\.connect\(|https?:/.test(text));
-  assert.deepEqual([...text.matchAll(/spawnSync\(([^,]+),/g)].map(m => m[1]).sort(), ["'git'", 'process.execPath', 'process.execPath']);
-  assert.equal([...text.matchAll(/'--dry'/g)].length, 3, 'each start of the solver or of the reader is dry');
+  assert.deepEqual([...text.matchAll(/spawnSync\(([^,]+),/g)].map(m => m[1]).sort(), ["'git'", 'process.execPath', 'process.execPath', 'process.execPath']);
+  assert.equal([...text.matchAll(/'--dry'/g)].length, 4, 'each start of the solver or of the reader is dry');
   assert(!/8765/.test(text));
 });
 

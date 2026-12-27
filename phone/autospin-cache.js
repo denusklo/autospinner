@@ -6,11 +6,15 @@ not search the same boards again and again (the solver searches were about half 
 Used by phone/test-ladder.js, test-relic-61.js, test-combo-policy.js and test-have-search.js (their `run` function).
 How it stays honest (the same idea as subprocess_cache.py of the Python tests): the key is a hash of every argument, of the CONTENT of every file argument
 (a board file, also `--board=FILE`; line ends do not count), of the content of autospin.js and of every repository file it loads (the require graph,
-also the requires inside functions: algorithm.js, parallel.js, puzzle-*.js, mech-mode.js, ...) and of the CPU count (the solver shards its beam over
-cores - 1 workers, so the result depends on it). A changed solver, dependency, board or machine misses the cache.
+also the requires inside functions: algorithm.js, parallel.js, puzzle-*.js, mech-mode.js, ...) and of the major version of Node. A changed solver,
+dependency or board misses the cache.
+Work order 134 (issue #85): the CPU count is NOT part of the key any more. The solver splits its search into a fixed number of shards (15, or --workers N)
+and the CPU count decides only how many run at once (phone/parallel.js, phone/test-split-134.js), so the output is the same on every machine. The Node
+version counts by its MAJOR number only: the exact version made every call miss on a machine with another patch level, and the outputs of Node 22.19 on
+Windows x64 and of Node 22.23 on macOS arm64 were compared entry by entry and are equal (report of work order 134).
 A call with a positive wall-clock cap (--search-ms=N, N above 0) tests the cap itself and is never cached. A call WITHOUT --search-ms uses the default cap of the tool
 (8000 ms, wall clock) and IS cached: its result is then the one of the machine that recorded it (stable, never flaky).
-The CPU count and the Node version are part of the key: on another machine every call misses (loud), never a silent old answer.
+Another major version of Node misses every call (loud), never a silent old answer.
 The cache sees only literal relative require() calls: a closure file with a computed require() is refused (a strict error), because the key could not cover what it loads.
 FREEZE_CACHE (the same variable as the Python caches):
   (unset)  no cache: every call starts the real solver (what `node phone/test-ladder.js` does by hand).
@@ -20,7 +24,6 @@ The cache of a test file is phone/fixtures/autospin-cache/NAME.json (NAME = the 
 */
 const crypto = require('crypto');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
@@ -89,9 +92,11 @@ function part(arg) {
   return { key: `A${text}`, shown: text };
 }
 
+const nodeMajor = (version = process.version) => /^v\d+/.exec(version)[0];
+
 function keyOf(args) {
   const h = crypto.createHash('sha256');
-  h.update(`v2;node=${process.version};cpus=${os.cpus().length};${closureDigest()};`);
+  h.update(`v3;node=${nodeMajor()};${closureDigest()};`);
   const shown = [];
   for (const arg of args) {
     const p = part(arg);
@@ -147,7 +152,7 @@ async function runAutospin(args) {
   const hit = entries()[key];
   if (hit) { used.set(key, hit); return { code: hit.code, out: hit.out }; }
   if (m === 'strict') {
-    throw new Error(`autospin cache miss (FREEZE_CACHE=strict) for: ${shown}\nThe solver code, a board file or the CPU count changed. Regenerate: ${REGEN}`);
+    throw new Error(`autospin cache miss (FREEZE_CACHE=strict) for: ${shown}\nThe solver code, a board file or the major version of Node changed. Regenerate: ${REGEN}`);
   }
   const result = await runReal(args);
   used.set(key, { args: shown, code: result.code, out: result.out });
@@ -155,4 +160,4 @@ async function runAutospin(args) {
   return result;
 }
 
-module.exports = { runAutospin, keyOf, closureDigest, requireClosure, cacheFile };
+module.exports = { runAutospin, keyOf, closureDigest, requireClosure, cacheFile, nodeMajor, contentBytes };

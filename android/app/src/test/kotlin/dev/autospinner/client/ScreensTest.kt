@@ -28,6 +28,20 @@ class ScreensTest {
         for (other in listOf("OverlayService.kt", "ui/Overlay.kt", "ui/Panes.kt", "ui/BarView.kt", "ui/HandleView.kt")) assertFalse(other, "KEEP_SCREEN_ON" in File(main, "kotlin/dev/autospinner/client/$other").readText())
     }
 
+    /** Work order 159: the box Enemy read. A tripwire too: the box shows the stored switch, goes into the form, is grey while the overlay runs, and says in few words what OFF does not cover. */
+    @Test
+    fun `the settings screen has the box Enemy read, as the box NO TOUCH`() {
+        val source = File(main, "kotlin/dev/autospinner/client/MainActivity.kt").readText().replace("\r\n", "\n")
+        val box = onCreate("MainActivity.kt").lines().single { "enemyRead = CheckBox(this)" in it }
+        assertTrue(box, "isChecked = f.enemyRead" in box && box.trimEnd().endsWith(".also(page::addView)"))
+        val text = box.substringAfter("text = \"").substringBefore("\"")
+        assertEquals("Enemy read: the PC asks about the enemy icon. Off: it does not ask, and Auto plays at once with the strategy on the bar (plain = none). The arena still asks", text)
+        // where the other box stands, this one stands too
+        assertTrue("noTouch.isChecked, enemyRead.isChecked)" in source.substringAfter("private fun form()").substringBefore("\n"))
+        val name = source.substringAfter("private fun name(running: Boolean) {").substringBefore("\n    }")
+        for (part in listOf("noTouch.isEnabled = !running", "enemyRead.isEnabled = !running", "noTouch.isChecked = it.noTouch; enemyRead.isChecked = it.enemyRead")) assertTrue(part, part in name)
+    }
+
     @Test
     fun `no wake lock - no such permission, and no code that takes one`() {
         val manifest = File(main, "AndroidManifest.xml").readText()

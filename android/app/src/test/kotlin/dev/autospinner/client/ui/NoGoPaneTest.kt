@@ -95,7 +95,7 @@ class NoGoPaneTest {
             val taps = listOfNotNull<PaneRig.(Bar) -> Boolean>(
                 { bar -> phase == "IDLE" && after(500) { press(bar, "Plan") } },
                 if (noGo) null else { bar -> phase == "READY" && after(500) { press(bar, "Go") } },
-                { bar -> (phase == "IDLE" && bar.places.none { it.live }).also { end = bar.status } },
+                { bar -> (phase == "IDLE" && bar.places.none { it.live }).also { end = bar.status; if (it) close() } }, // a step that only looks: nothing comes after it
             )
             val rig = play(AnyOrder(), *taps.toTypedArray(), noGo = noGo, noTouch = true)
             assertEquals(listOf<Any>(0, listOf("not_sent")), listOf(rig.touches, rig.told()))

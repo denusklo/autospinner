@@ -37,7 +37,7 @@ The bar as a witness for the same enemy (work order 167, issue #146; `by_the_bar
 first picture that shows them. So a bar that is lower at its place after ONE move, not empty and SURELY below full, is the bar of the same enemy, also when the picture moved by a share between the
 two limits or something moved behind the counter; and `full before and after` is only a bar that really reads full. This part of the rule needs two things that no tool gives: NEAR (the caller knows
 that nothing but this one move, or nothing at all, lies between the two frames; a frame of a run folder can come after several moves by hand) and the `limits` of every bar in both fingerprints (how
-far the fill goes at least and at most: bridge/bar_ends.py). Only the service of the phone app gives them, and never in the arena, so every answer of the tools is the one of before.
+far the fill goes at least and at most: bar_ends.py). Only the service of the phone app gives them, and never in the arena, so every answer of the tools is the one of before.
 
 The state file is not the only witness (work order 126, issue #83): `capture_check` compares the planning capture of every arena move with the last judged frame of the run folder, so
 that a wave that ended by a hand move stops the next tool move (drag.py sets the mark of `mark_touch` in a run folder that has a state). Its text says exactly what is compared, the rule for a

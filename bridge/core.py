@@ -764,7 +764,7 @@ class Bridge:
         try:
             flags = options.check(flags, **s.twos.asks)
         except options.NotTaken as error:
-            why, named_ = Why('rules_refused', error.text), options.title(error.option)
+            why, named_ = Why('rules_refused', error.text), options.title(error.option, s.twos.asks)
             if named_:
                 why.words = f'The PC does not take this rule: {named_}. The rules did not change.'
             raise Refusal('rules_refused', f'{error.text}. Nothing changed', cells=[], why=why, more=dict(option=error.option)) from error

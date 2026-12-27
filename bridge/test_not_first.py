@@ -357,6 +357,11 @@ class Calls(Http):
                     self.assertEqual(self.use(marks)['rules_now']['flags'], marks)   # and Use sends them back
         self.app.start(flags={NO: 'w'})   # each app from before order 171 reads the line only
         self.assertEqual(self.app.post('session/rules', {})['rules_now'], dict(line='never 1st: \u6c34', open=False))
+        refused = self.app.rules({NO: 'w'})['refused']   # its panel has no such row (it had one until order 170): refused as before, and no title that it does not show
+        self.assertEqual((refused['code'], refused['option'], refused['phone']), ('rules_refused', NO, phone_texts.LATER['rules_refused']), refused)
+        self.start()
+        refused = self.use({NO: 'w,x'})['refused']
+        self.assertEqual((refused['option'], refused['phone']), (NO, 'The PC does not take this rule: Not in 1st batch. The rules did not change.'), refused)
 
     def test_the_rule_of_the_enemy_icon(self):
         """The crest of Dark. The app takes the rule out of the words of the question and adds it to its set (`Use rule`); then nothing is open, and its panel marks it."""

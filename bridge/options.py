@@ -276,8 +276,10 @@ def shown(flags, **knows):
     return out
 
 
-def title(name):
-    return (row(name) or {}).get('title')
+def title(name, app=None):
+    """The title of the row NAME, or None. APP (the words of an app, as in `wave_rows`): None too for a row that this app does not have. Its panel does not show it, so the title says nothing to him."""
+    r = row(name) or {}
+    return None if app is not None and 'room' in r and name not in [mine['id'] for mine in wave_rows(**app)] else r.get('title')
 
 
 def teams():

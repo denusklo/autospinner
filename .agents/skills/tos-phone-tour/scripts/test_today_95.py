@@ -94,6 +94,15 @@ class Look(unittest.TestCase):
         with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:2,1: a line'):
             self.check(mark(board_of_today(), 'line', 8), **known)
 
+    def test_the_eye_badge_does_not_answer_for_a_rune_that_the_reader_flags(self):
+        """The look stops the FIRST rune of the board, so nothing has asked the reader yet. Rule d (the eye badge) must know its flags all the same: before the look such a rune was a stop."""
+        badges = special_cells._no_badges()._replace(accepted={(0, 0): LAYOUT[0]})
+        board = mark(board_of_today(), 'line', 0)
+        with patch.object(special_cells, 'badges_of', lambda frame: badges):
+            self.assertIn('accepted by rule d', self.check(board)[0])   # the reader sees no other mark on it: the badge explains the light
+            with patch.object(turn, 'reader_flags', lambda *a, **k: {(0, 0)}), self.assertRaisesRegex(turn.Stop, '^unknown_or_special_cell:0,0: a line along an edge'):
+                self.check(board)
+
     def test_a_provisional_answer_does_not_stand_in_for_the_look(self):
         asked = []
         with patch.object(board_answers, 'match', lambda answers, cell, x, y, *a, flagged, **k: asked.append(((x, y), flagged()))), self.assertRaises(turn.Stop):

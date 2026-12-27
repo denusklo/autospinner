@@ -1220,13 +1220,13 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         odd = stands_out(cells[i], label, i, mask, middle=mask is None) if fine and today and not looks[i] else ''
         if odd and takes(atlas()[-6:]):   # a saved rune with a Pandora skull: the skull is no line and no crack
             odd = ''
-        if fine and not odd:
+        if fine:   # (also when the look stops the cell: rule d below must know what the reader says of it)
             if flagged is None:
                 try:
                     flagged = reader_flags(framed, {*exempt, *owner}, soft, spill, labels, notes)   # the reader misreads a mark: marks.py explained it
                 except special_cells.Refused as e:
                     raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
-            if (col, row) not in flagged:
+            if not odd and (col, row) not in flagged:
                 slivers = left_out.get((col, row))
                 notes.append(f'cell {where} {label}: not pixel-identical, accepted by rule a (tolerant match, reader sees an ordinary cell)'
                              + (f'; {slivers} spark sliver pixels of the GO/END mark were left out (work order 110)' if slivers else ''))

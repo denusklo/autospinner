@@ -304,6 +304,22 @@ class Skull(Once):
             with self.subTest(name):
                 self.assertEqual(taken(shown, letters, (1, 3)), turn.LETTER[name])
 
+    def test_the_first_light_or_dark_one_is_named_so_that_its_pictures_are_kept(self):
+        """Issue #160 (review 166, L2): the lines of the real turn.ordinary, whatever rule took the rune."""
+        board, letters = core.BOARDS['two']
+        i = 3 * 6 + 1
+        for name, cell in turn.enhanced_atlas():
+            for skull in (True, False):
+                shown = with_rune(board, (1, 3), with_skull(cell) if skull else GALLERY[[k for k, _ in GALLERY].index(name)][1])
+                dead = spin_one.skulls_of(shown)
+                notes = turn.ordinary(drag.board(shown), core.names(letters[:i] + turn.LETTER[name] + letters[i + 1:]), GALLERY, dead=dead)
+                lines = spin_one.keep_pictures('m1', notes, dead)
+                with self.subTest(name, skull=skull):
+                    self.assertEqual([line[:21] for line in lines], ['KEEP_PICTURES 1,3: an'] if skull and name in ('Light', 'Dark') else [], notes)
+                    self.assertTrue(all('m1.ref.raw' in line for line in lines))
+        source = inspect.getsource(spin_one._run)
+        self.assertIn('keep_lines = keep_pictures(name, accepted, dead)', source)
+
     def test_a_skull_rune_with_another_mark_stops(self):
         """The marks of the core tests (a shield, ice, a shock, a sign, a sticky glow) under a painted skull. No recording has a shock, a sign or a sticky glow with a skull."""
         board, letters = core.BOARDS['two']

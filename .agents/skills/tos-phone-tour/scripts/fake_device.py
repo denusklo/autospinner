@@ -1,7 +1,7 @@
 """Fake phone for the replay rig (work order 65). No real device, no real adb, no input.
 
 It sits on the adb command seam that the tools already use in their tests: `subprocess.check_output(['adb', '-s', SERIAL, ...])`
-(drag.capture_raw, capture_ready, capture_png, native_board_digest) and the MaaTouch stream (`drag.maatouch_stream`). It serves the
+(capture_ready, capture_png, native_board_digest), `drag.take_frame` (drag.capture_raw) and the MaaTouch stream (`drag.maatouch_stream`). It serves the
 frames that a recorded session saved, in order, and records every touch packet. It never makes a frame up:
 
   * a planning capture gets the recorded reference frame of the turn (NAME.ref.raw);
@@ -215,7 +215,7 @@ class FakeDevice:
         return self.cache[key]
 
     def capture(self):
-        """The raw 540x1170 RGB bytes that `screenrecord ... raw-frames` returns now."""
+        """The raw 540x1170 RGB bytes that `screenrecord ... raw-frames` returns now (drag.take_frame)."""
         scene = self.scene
         self.clock.sleep(CAPTURE_S)
         if self.in_send:
@@ -270,7 +270,7 @@ class FakeDevice:
             return (b'  Display: mDisplayId=0\n    init=1080x2340 440dpi cur=1080x2340 app=1080x2220 rng=1080x1010-2220x2150\n')
         if rest == ['shell', 'dumpsys battery']:
             return f'Current Battery Service state:\n  AC powered: false\n  USB powered: true\n  level: {self.battery}\n'.encode()
-        if rest == ['exec-out', drag.RAW_COMMAND]:
+        if rest == ['exec-out', drag.FRAME_COMMAND]:
             return self.capture()
         raise RecordingEnded(f'RECORDING ENDS: the fake phone has no answer for the adb command {rest!r} '
                              '(the PNG observer and the native digest probe are not replayed; the rig forces the raw observer)')
@@ -327,7 +327,7 @@ class FakeDevice:
             finally:
                 self.end_drag()
 
-        with patch.object(subprocess, 'check_output', check_output), patch.object(subprocess, 'Popen', popen), \
+        with patch.object(subprocess, 'check_output', check_output), patch.object(subprocess, 'Popen', popen), patch.object(drag, 'take_frame', lambda cmd, timeout: self.adb(cmd)), \
                 patch.object(drag, 'maatouch_stream', self.stream), patch.object(drag, 'send_once', send_once), \
                 patch.object(drag, 'pacer_test', lambda *a, **k: dict(OK_PACER)), \
                 patch.object(drag, 'time', self.clock), patch.object(spin_one, 'time', self.clock), patch.object(turn, 'time', self.clock):
@@ -340,8 +340,9 @@ class FakeDevice:
 
 def env_for(serial, *, profile=None, schedule=None):
     """Environment of one replayed turn: the pinned serial, the recorded profile and schedule, and the raw observer (the only one
-    that the recording supports: it keeps the last raw sample, not the PNG transfers)."""
-    env = {'TOS_SERIAL': serial, 'TOS_DRAG_OBSERVER': 'raw'}
+    that the recording supports: it keeps the last raw sample, not the PNG transfers). The eval marker (work order 66) is on: a replay
+    writes nothing into the real data, also when it is started by hand (issue #106: the rows of shadow.jsonl)."""
+    env = {'TOS_SERIAL': serial, 'TOS_DRAG_OBSERVER': 'raw', 'TOS_EVAL_SANDBOX': '1'}
     if profile:
         env['TOS_DRAG_PROFILE'] = profile
     if schedule:

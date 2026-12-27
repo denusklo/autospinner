@@ -7,8 +7,8 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeCoveragePlanner, computeMaxFirstRunesBound, computeMaxFirstCombosBound, computeMaxTotalCombosBound } = require('../algorithm.js');
-const { solveDoraParallel, solveClearAllParallel } = require('./parallel.js');
+const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeCoveragePlanner, computeMaxFirstRunesBound, computeMaxFirstCombosBound, computeMaxTotalCombosBound, solveMaxFirstCombos, betterFirstBatch } = require('../algorithm.js');
+const { solveDoraParallel, solveClearAllParallel, solveMaxFirstCombosParallel } = require('./parallel.js');
 const { trackMarks } = require('./dissolve-later.js');
 
 const LETTERS = 'wfgldh', H = 5, D = 4, KINDS = ['all', 'first', 'later'];
@@ -189,6 +189,29 @@ test('the worker threads count as this thread does', async () => {
   }
   assert.strictEqual(BoardSimulator.twoMatchWhen, 'all');
   assert.ok(seen.first[0] >= 5 && seen.all[0] >= 5, JSON.stringify(seen));
+});
+
+test('issue #151: the most combos of the first batch: a second search aims at the limit by threes, and the better plan stays', async () => {
+  // A recorded board on which the one search, aimed at the limit by twos (9), ended with 5 combos; before order 168 it aimed at the limit by threes and found 8.
+  const b = board('ghddgf/hdgdwg/ghglhh/wwhlhl/lhdggh'), options = { twoMatch: [H], plannerBeamWidth: 1, plannerMaxPath: 1 };
+  for (const most of [await solveMaxFirstCombosParallel(b, options, 15), solveMaxFirstCombos(b, options)]) {
+    assert.deepStrictEqual([most.achieved, most.bound], [8, 9]);
+    assert.strictEqual(BoardSimulator.resolve(most.solution.board, { twoMatch: [H] }).firstCombos, 8);
+  }
+  // a plan with more combos never takes the place of one that keeps a demand which it breaks itself
+  const plan = rows => { const p = board(rows), sim = BoardSimulator.resolve(p, {}); return { board: p, firstCombos: sim.firstCombos }; };
+  const two = plan('wwwfgl/fffgld/gldwfg/ldwfgl/dwfgld'), one = plan('wwwfgl/ffgfld/gldwfg/ldwfgl/dwfgld'), better = options => betterFirstBatch(board('wwwfgl/ffgfld/gldwfg/ldwfgl/dwfgld'), options, two, one);
+  assert.deepStrictEqual([two.firstCombos, one.firstCombos], [2, 1]);
+  assert.deepStrictEqual([better({}), better({ firstWaveNoTypes: [1] }), better({ keepTypes: [1] }), better({ firstWaveNoTypes: [0] })], [true, false, false, true]);   // (the last one: both break it)
+});
+
+test('issue #151: the wide rungs also run after a missed "at least N" when a type clears in twos, and not without one', () => {
+  const file = path.join(os.tmpdir(), `two-wide-${process.pid}.txt`);
+  fs.writeFileSync(file, 'l l d h h l\nl g h l w g\nw l l w w g\nd w w l f l\nd f h f h l\n');
+  try {
+    const wide = (...options) => /WIDE_WORK states=0 of 40000 .*stopped_by=states/.test(spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file, '--dry', '--workers=2', '--search-ms=0', '--search-states=40000', '--max-moves=120', ...options], { encoding: 'utf8' }).stdout);   // (a budget that the ladder uses up: only the start of the wide rungs is looked at)
+    assert.deepStrictEqual([wide('--2-match=h', '--first-combos=10+'), wide('--2-match=h', '--first-combos=10'), wide('--first-combos=9+'), wide('--2-match=h', '--2-match-when=later', '--first-combos=9+')], [true, true, false, false]);
+  } finally { fs.unlinkSync(file); }
 });
 
 test('autospin.js: the lines of each kind, the default, and what it refuses', () => {

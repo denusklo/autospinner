@@ -14,11 +14,15 @@ import dev.autospinner.client.session.Tap
  *
  * During a move the bar is away, and the small window outside the screen (`Overlay`) still gets these events. The finger of the root helper is device [HELPER_DEVICE], which no touch screen has:
  * its own DOWN is counted apart ([own]), and each other DOWN in that time is a real finger.
+ *
+ * [game] counts the real touches of the game alone (work order 172): a path is not played without Go when a finger was on the game since the tap on Plan. A touch of the bar is none: the watcher is below the
+ * bar, and Android tells a window only the touches of the windows below it.
  */
 class Fingers(private val clock: Clock) {
     private val on = HashSet<Pane>() // the windows of the app that have a real finger on them
     private var lastMs: Long? = null
     private var count = 0L
+    private var game = 0L
     private var moving = false
     private var own = 0
 
@@ -39,8 +43,15 @@ class Fingers(private val clock: Clock) {
     /** A touch began outside the window that tells it. [device]: `MotionEvent.getDeviceId`. */
     @Synchronized
     fun outside(device: Int) {
-        if (moving && device == HELPER_DEVICE) own++ else note()
+        if (moving && device == HELPER_DEVICE) own++ else {
+            game++
+            note()
+        }
     }
+
+    /** A number that is another one after each real touch outside of the windows of the app. */
+    @Synchronized
+    fun game() = game
 
     /** The helper plays from now on ([on]), or has played. */
     @Synchronized
@@ -105,6 +116,7 @@ class Fingers(private val clock: Clock) {
 /**
  * A key takes no tap in the first [DEAD_MS] after it came alive or got another label: a second tap on the same place ("did my tap count?") must not answer a key that the user did not read,
  * such as Go in the place of Yes. Stop is free of this rule: it starts nothing, and it must always count. Main thread only.
+ * One Stop waits (issue #134; review 153, L4): the one that came in the place of Back. Nothing is under way then, and the second tap of a double tap on Back would drop the path that Back gave back.
  * Two keys wait longer, by their own [Key.restMs]: Go in front of a path that is the answer to Use of the pane "Board" or to Yes (`Presenter`; review 162, L6), and Auto in front of the question
  * "Another enemy?" (review 159 round 2, R2-L3).
  *
@@ -122,7 +134,7 @@ class Fingers(private val clock: Clock) {
 class KeyRest(private val clock: Clock) {
     private var shown = emptyList<Key>()
     private var since = emptyList<Long>()
-    private var from: Long? = null
+    private var late = emptySet<Int>() // the places of a Stop that came in the place of Back
     private var shield = false
 
     fun set(keys: List<Key>) {
@@ -131,30 +143,28 @@ class KeyRest(private val clock: Clock) {
             val old = shown.getOrNull(i)
             if (old != null && old.tap != null && old.label == key.label) since[i] else now
         }
+        late = keys.indices.filterTo(HashSet()) { i -> keys[i].tap == Tap.Stop && shown.getOrNull(i)?.tap.let { it == Tap.Back || (it == Tap.Stop && i in late) } }
         shown = keys
     }
 
     fun takes(i: Int): Boolean {
         if (shield) return false
         val key = shown.getOrNull(i) ?: return false
-        return key.tap != null && (key.tap == Tap.Stop || clock.now() - since[i] >= key.restMs)
+        return key.tap != null && ((key.tap == Tap.Stop && i !in late) || clock.now() - since[i] >= key.restMs)
     }
 
     /** The keys come on the screen anew (the bar after an unfold, the handle after a fold): the next [set] counts each key as one that came alive now. */
     fun forget() {
         shown = emptyList()
         since = emptyList()
-        from = clock.now()
+        late = emptySet()
         shield = false
     }
 
-    /** The window of these keys is only a shield of its place from now on: no key takes a tap, also not Stop and not the switch of the speed, until the next [forget]. */
+    /** The window of these keys is only a shield of its place from now on: no key takes a tap, also not Stop, until the next [forget]. */
     fun none() {
         shield = true
     }
-
-    /** False in the first [DEAD_MS] after [forget], and while the window is a shield ([none]). For the switch of the speed, which is no [Key] of the list. */
-    fun awake(): Boolean = !shield && (from?.let { clock.now() - it >= DEAD_MS } ?: true)
 
     companion object {
         const val DEAD_MS = 500L

@@ -17,6 +17,7 @@ import json
 import adb_seam   # work order 69: the one seam that decides which adb is started (the real one, or the fake phone)
 import helptext
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
+import plan_replay   # work order 173: the board that the finger leaves when runes turn on its way
 import layout  # board geometry, HUD regions and anchors of the game version in layouts/CURRENT
 import route_limit   # work order 88: the exact schedule of a touch route against the move time
 import special_cells
@@ -80,6 +81,10 @@ CHANNEL_DELTA = 60
 MAX_CHANGED_PIXELS = PATCH * PATCH // 4
 RAW_COMMAND = (f'screenrecord --size {RAW_WIDTH}x{RAW_HEIGHT} --output-format=raw-frames '
                f'--time-limit 1 - 2>/dev/null | head -c {RAW_BYTES}')
+# Issue #98: the recorder sees only at its next frame that nobody reads any more. On a still screen the line above took 0.5 to 6 s for one picture, and that time counted in the age rule. FRAME_COMMAND
+# gives its reader the process ID of the recorder (`exec` keeps the ID of the shell), and the reader stops exactly that recorder when it has the bytes (SIGINT: what Ctrl+C is for screenrecord).
+# NOT proven on the phone. RAW_COMMAND stays: recorder_sample uses it, and a test of the app reads it here (HelperTest.kt).
+FRAME_COMMAND = "sh -c 'echo $$; exec {}' | {{ read -r recorder; {}; kill -INT $recorder; }} 2>/dev/null".format(*RAW_COMMAND.split(' | '))
 
 
 class GuardRefusal(ValueError):
@@ -137,8 +142,31 @@ def raw_frame(raw):
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 
+def take_frame(command, timeout):
+    """The bytes of one frame from the output of COMMAND, as soon as the last one is there. sp.check_output also waited for the end of the line on the phone (issue #98). The child that was started here
+    (the adb client, by its handle) is ended on every way out; FRAME_COMMAND stops the recorder on the phone. As before: fewer bytes come back as they are (raw_frame refuses them), a line that ends with an
+    error raises CalledProcessError, and TimeoutExpired after TIMEOUT seconds."""
+    with sp.Popen(command, stdout=sp.PIPE) as child:
+        got = []
+        reader = Thread(target=lambda: got.append(child.stdout.read(RAW_BYTES)), daemon=True)
+        reader.start()
+        try:
+            reader.join(timeout)
+            if not got:
+                raise sp.TimeoutExpired(command, timeout)
+            if len(got[0]) < RAW_BYTES and child.wait(timeout):
+                raise sp.CalledProcessError(child.returncode, command, got[0])
+            return got[0]
+        finally:
+            child.kill()
+            reader.join()   # the end of the child ends its output: nothing reads the pipe when it is closed
+
+
 def capture_raw(adb, deadline=None):
-    return sp.check_output(adb + ['exec-out', RAW_COMMAND], timeout=timeout_for(30, deadline))
+    limit = timeout_for(30, deadline)
+    if adb_seam.active():   # the launcher of the fake phone ends by itself, and it writes its state after the frame
+        return sp.check_output(adb + ['exec-out', FRAME_COMMAND], timeout=limit)
+    return take_frame(adb + ['exec-out', FRAME_COMMAND], limit)
 
 
 def post_observer(adb):
@@ -661,16 +689,15 @@ def route(text):
 
 
 def release_rows(text, path):
-    """Predict the layout after swaps, before any matches dissolve or new runes fall."""
+    """Predict the layout that the finger leaves, before any matches dissolve or new runes fall: the swaps of PATH, and the runes that turn on its way when the plan log TEXT says so (work order 173, 轉化)."""
     rows = re.findall(r'^\[TOS\] BOARD_ROW(\d+)=(.*)$', text, re.M)
     colors = dict(Water='w', Fire='f', Wood='g', Light='l', Dark='d', Heart='h')
     if [k for k, _ in rows] != list('01234'):
         return None
     grid = [[colors.get(c) for c in row.strip().split(',')] for _,row in rows]
     if any(len(row) != 6 or not all(row) for row in grid): return None
-    for (x,y),(u,v) in zip(path,path[1:]):
-        grid[y][x], grid[v][u] = grid[v][u], grid[y][x]
-    return [''.join(row) for row in grid]
+    after = plan_replay.moved({(x,y): grid[y][x] for y in range(5) for x in range(6)}, path, plan_replay.turns(text))
+    return [''.join(after[x,y] for x in range(6)) for y in range(5)]
 
 
 def checked_points(path, animated, profile=touch_profile.CONSERVATIVE, lead=()):
@@ -1700,7 +1727,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
              5: 'MOVE TOO LONG: the drag took (almost) the whole move time, the game may have ended the move early and the taps were dropped. Look at the phone and compare the board with BOARD_AFTER_ROW.'}[code]
     if ended:
         state, detail = f'The move was played: {ended}. The board did not settle because the screen went on.', ''
-    launched = tap_tools.launch_text(attempt.launch)
+    launched = tap_tools.launch_text(attempt.launch, expected=attempt.taps_done > 0)   # issue #38: ` unsure` when taps were sent and the picture does not decide
     note = f' LAUNCH{launched} (portrait glow picture test, not the tap stream; no retry by the tool)' if launched else ''
     if excepted and attempt.down:
         note += f' EXCEPTION MOVE purify_mark at {excepted}: tell the user.'

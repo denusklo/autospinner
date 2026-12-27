@@ -69,8 +69,8 @@ class BoardTurnsTest {
     private fun View.shown() = pane!!.let { d -> listOf(d.selected, d.cells.filter { it.cell in d.set }, d.cells.filter { it.cell in d.proposed }) }
 
     /** A service that gives these answers in this order; no other call may come. "!" = it dies. "..." = it never answers. */
-    private fun script(vararg answers: Pair<String, String>, get: (String) -> Act = HandBoard.get(), body: Rig.() -> Unit): Rig {
-        val rig = Rig(get = get) { i, r ->
+    private fun script(vararg answers: Pair<String, String>, get: (String) -> Act = HandBoard.get(), noGo: Boolean = false, body: Rig.() -> Unit): Rig {
+        val rig = Rig(get = get, noGo = NoGo(noGo, {}, { 0L })) { i, r ->
             val (call, text) = answers.getOrElse(i) { "nothing" to "!" }
             if (call != r.call) errors += "call $i: ${r.call}, not $call"
             if (text == "!") Act.Die else if (text == "...") Act.Silence else Act.Answer(200, text)
@@ -933,6 +933,38 @@ class BoardTurnsTest {
                 Tap.Rules
             }, { v ->
                 assertTrue("the panel begins with the rules of the service again", v.panel!!.empty)
+                Tap.End
+            })
+        }
+    }
+
+    @Test
+    fun `the switch no Go - a tap on Use never plays, a path with a rune of the owner waits for Go and says so, and Re-plan keeps it that way`() {
+        fun clean(answer: String) = answer.replaceFirst("{", "{\"infos\": [], ") // the PC says that no line only informs
+        val bare = clean(counted(emptyList(), "empty")) // Use without a rune: what the PC reads. No line of the PC stops it, and it is still no tap on Plan
+        script(
+            "session/start" to START, "plan" to REFUSED, "plan" to clean(counted(listOf(heart), "one")), "plan" to clean(counted(listOf(heart), "two")), "ticket" to TICKET, "confirm" to goOn("two"), "result" to same(),
+            "plan" to clean(path("next", listOf("f4"))), "plan" to bare.replace("\"frame\": \"f1\"", "\"frame\": \"f4\""), "ticket" to TICKET, "confirm" to goOn("empty"), "result" to same(), "plan" to clean(path("last", listOf("f4"))),
+            "session/stop" to "{}", noGo = true,
+        ) {
+            fun waits(moves: Int, why: WhyGo?) = { v: View ->
+                assertEquals("${v.text}", listOf(Phase.READY, why, moves), listOf(v.phase, v.go.why, plays.size))
+                for (tap in listOf(Tap.Plan) + listOfNotNull(Tap.Go(v.plan!!.id, byPlan = true).takeIf { why != null })) assertFalse("${tap.button}", turns.tap(tap))
+            }
+            run(start, plan, open, type('h'), use, { v ->
+                waits(0, WhyGo.RUNES)(v)
+                Tap.Replan(v.plan!!.id)
+            }, { v ->
+                waits(0, WhyGo.RUNES)(v)
+                Tap.Go(v.plan!!.id)
+            }, { v ->
+                waits(1, null)(v) // the next path: a new board, and no rune of his
+                BoardTap.Open
+            }, use, { v ->
+                waits(1, null)(v)
+                Tap.Go(v.plan!!.id, byPlan = true) // the key Plan
+            }, { v ->
+                waits(2, null)(v)
                 Tap.End
             })
         }

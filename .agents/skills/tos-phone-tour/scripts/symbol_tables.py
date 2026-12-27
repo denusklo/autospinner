@@ -2,7 +2,7 @@
 
   python symbol_tables.py            # tables 1 to 4: the stored cells (no recording needed); tables 5 and 6 need the recordings (TOS_SHOTS or the main folder's phone/screenshots)
 
-Reads only; writes nothing; no device. Run time about 40 s.
+Reads only; writes nothing; no device. Run time about 60 s.
 """
 import collections
 import os
@@ -109,29 +109,27 @@ def main():
     for letter in 'lgwdfh':
         row(sr.LETTER_NAME[letter], rec[letter])
     print('  cells with no answer:', dict(where))
-    print('\n6. the shocked Dark of arena-1214/cmd/b2w2.mp4 (3,4), every 4th frame: what the symbol says (review 101, High)')
+    print('\n6. the three recorded shocked Darks (arena-1214/cmd), each frame until the board starts to move: what the symbol says (truth: d)')
     import cv2
     import marks
-    video = shots / 'arena-1214/cmd/b2w2.mp4'
-    if video.is_file():
-        cap = cv2.VideoCapture(str(video))
-        i = 0
-        plain, strict = collections.Counter(), collections.Counter()
-        while True:
+    # The last frame at rest: on the next one two or more cells change and stay changed. After the move the cell holds another rune (b2w2: a real Heart; review 103 round 2, Low: the old table counted it).
+    for name, cell, rest in (('b2w2', (3, 4), 421), ('a15b1w3', (4, 4), 393), ('a15b2w3', (4, 2), 411)):
+        cap = cv2.VideoCapture(str(shots / f'arena-1214/cmd/{name}.mp4'))
+        plain, strict, frames = collections.Counter(), collections.Counter(), 0
+        while frames < rest:
             ok, frame = cap.read()
             if not ok:
                 break
-            i += 1
-            if i % 4:
-                continue
-            patch = marks.cell_of(marks.board(frame), 3, 4)
-            letter, sim, margin, _ = sr.classify_patch(patch)
+            frames += 1
+            letter, sim, margin, _ = sr.classify_patch(marks.cell_of(marks.board(frame), *cell))
             if sim >= sr.SIM_MIN and margin >= sr.MARGIN_MIN:
                 plain[letter] += 1
-            name = sr.read_checked(frame, 3, 4)[0]
-            if name:
-                strict[sr.NAME_LETTER[name]] += 1
-        print(f'  frames {i // 4}: plain confident readings {dict(plain)}, checked readings {dict(strict)} (truth: d). NOT fixed by this order: a shocked rune is a state of its own.')
+            read = sr.read_checked(frame, *cell)[0]
+            if read:
+                strict[sr.NAME_LETTER[read]] += 1
+        cap.release()
+        print(f'  {name} {cell[0]},{cell[1]}: {frames} frames at rest, plain confident readings {dict(plain)}, checked readings {dict(strict)}')
+    print('  A shocked rune is a state of its own: the lightning test of the gate names it.')
 
 
 if __name__ == '__main__':

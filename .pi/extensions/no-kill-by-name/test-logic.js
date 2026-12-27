@@ -9,7 +9,7 @@ const { pathToFileURL } = require('node:url');
 const logic = require('./logic.js');
 const shared = require('../../../.codex/hooks/kill-by-name.js');
 const guard = require('../../../.codex/hooks/pre-tool-use-guard.js');
-const { REFUSED, ALLOWED } = shared.cases();
+const { REFUSED, ALLOWED } = require('../../../.codex/hooks/kill-guard-cases.js');
 
 let count = 0;
 async function test(name, fn) { await fn(); count += 1; console.log('PASS ' + name); }
@@ -52,7 +52,7 @@ const list = logic.loadList();
     assert.strictEqual(guard.KILL_BY_NAME, shared.KILL_BY_NAME);
     assert.ok(logic.loadList().KILL_BY_NAME.length === shared.KILL_BY_NAME.length && shared.KILL_BY_NAME.length >= 20);
     const codexTest = fs.readFileSync(path.join(__dirname, '..', '..', '..', '.codex', 'hooks', 'test-kill-guard.js'), 'utf8');
-    assert.match(codexTest, /require\('\.\/kill-by-name\.js'\)\.cases\(\)/);
+    assert.match(codexTest, /= require\('\.\/kill-guard-cases\.js'\);/);
     assert.doesNotMatch(fs.readFileSync(path.join(__dirname, 'logic.js'), 'utf8'), /taskkill|pkill|killall/, 'the extension holds no pattern of its own');
   });
 

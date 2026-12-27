@@ -29,6 +29,7 @@ import status
 import team_profile
 import turn
 import wave_change as wc
+from test_guards import run_spin as run_spin_sh   # noqa: E402  the shell of spin.sh without adb, node and ffmpeg
 
 ocr_cache.install()
 HERE = Path(__file__).resolve().parent
@@ -304,6 +305,59 @@ class ReadNotRecorded(unittest.TestCase):
             lines = out.getvalue().splitlines()
             self.assertTrue(any(l.startswith('READ_DEFENDER: the first wave of this battle was not read') for l in lines), lines)
             self.assertTrue(lines[-1].startswith('STATUS wave_changed=no wave_seen=1 hp='), lines[-1])
+
+
+class TheNameOfTheMove(unittest.TestCase):
+    """Issue #115: `spin.sh RUN NAME --defender 起結有序` on the free stage, where the icon is unknown, printed `READ_DEFENDER: ... no name was given` above the STATUS line of its own move."""
+    def said(self, run, name, *more):
+        """The lines of the STATUS step after a move against `b6w1`: NAME is the picture on the screen now. The icon counts as unknown."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), patch.object(status, 'defender_text', lambda frame: 'unknown'):
+            self.assertEqual(status.main([str(OUTLINE / f'{name}.png'), '--ref', str(OUTLINE / 'b6w1.png'), '--run', run, '--arena', *more]), 0)
+        return out.getvalue().splitlines()
+
+    def test_its_entry_is_printed_while_the_wave_is_the_same_and_it_is_never_a_read(self):
+        with tempfile.TemporaryDirectory() as run:
+            wc.update(run, picture('b6w1'), arena=True)
+            wc.acknowledge(run, 'shape-strict')
+            before = self.said(run, 'b6w1')
+            self.assertIn('no name was given', before[0])
+            lines = self.said(run, 'b6w1', '--named', 'shape-strict')
+            self.assertTrue(lines[0].startswith('DEFENDER_LIST shape-strict'), lines[0])
+            self.assertTrue(lines[-1].startswith('STATUS wave_changed=no '), lines[-1])
+            self.assertFalse([line for line in lines if line.startswith('READ_DEFENDER')], lines)
+            lines = self.said(run, 'b3w2', '--named', 'shape-strict')   # another enemy: the name of the move before says nothing about it
+            self.assertTrue([line for line in lines if line.startswith('READ_DEFENDER')], lines)
+            self.assertFalse([line for line in lines if line.startswith('DEFENDER_LIST shape-strict')], lines)
+            self.assertIsNotNone(wc.unread(run))
+            self.said(run, 'b3w2', '--named', 'shape-strict')
+            self.assertIsNotNone(wc.unread(run))                        # still: only status.py --defender is a read
+
+    def test_the_result_screen_prints_no_entry(self):
+        with patch.object(status, 'build', lambda *a, **k: 'STATUS wave_changed=no wave_seen=2 hp=? screen=result'), contextlib.redirect_stdout(io.StringIO()) as out:
+            status.main([str(OUTLINE / 'b6w1.png'), '--arena', '--named', 'shape-strict'])
+        self.assertEqual(out.getvalue(), 'STATUS wave_changed=no wave_seen=2 hp=? screen=result\n')
+
+    def test_spin_sh_gives_the_name_to_the_status_step(self):
+        if not shutil.which('bash'):
+            self.skipTest('no bash')
+        with tempfile.TemporaryDirectory() as tmp:
+            tools, python = (Path(tmp) / part for part in ('tree/.agents/skills/tos-phone-tour/scripts', 'tree/.venv/bin/python'))
+            tools.mkdir(parents=True)
+            python.parent.mkdir(parents=True)
+            for name in ('spin.sh', 'snap.sh'):
+                (tools / name).write_bytes((HERE / name).read_bytes())
+            python.write_bytes(b'#!/bin/bash\n[[ $2 == */status.py ]] && printf "%s\\n" "$@" > status.args\nexit 0\n')
+            python.chmod(0o755)
+            phone = '''
+                timeout() { case "${*:5}" in 'shell dumpsys power') echo mWakefulness=Awake ;; 'shell dumpsys window | grep mCurrentFocus') echo 'focus com.madhead.tos.zh/mock' ;; *) printf capture ;; esac; }
+                sleep() { :; }; ffmpeg() { : > "${!#}"; }
+            '''
+            for name, options, want in (('a', ['--defender', 'start-end'], ['--arena', '--named', 'start-end']), ('b', ['--arena'], ['--arena']), ('c', [], [])):
+                done = run_spin_sh(tmp, [name, *options], phone, script=tools / 'spin.sh')
+                asked = Path(tmp, 'status.args').read_text(encoding='utf-8').splitlines()
+                self.assertEqual((done.returncode, asked[asked.index('--run') + 2:]), (0, want), done.stderr)
+                self.assertNotIn('--defender', asked)
 
 
 class Names(unittest.TestCase):

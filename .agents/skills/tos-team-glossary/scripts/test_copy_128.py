@@ -6,16 +6,20 @@ scan against such a run count the copies; the inputs of the scan module are the 
 Replay tests (local archives, 2 tests, they skip without them): the full scan over saved frames of cards-20261209-1041-scanA with two copies (slots 14 and 17), with the
 tap table compared by value against the scan that refuses; the four pairs that the live run cards-20261213-update refused (slots 131 to 138).
 """
+import contextlib
 import csv
+import io
 import json
 from pathlib import Path
 import re
 import shutil
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 import cv2
+import numpy as np
 
 import inventory as inv
 import scan_backpack as sb
@@ -160,6 +164,120 @@ class Copy(unittest.TestCase):
         for name in ('refusal_handled', 'record_copy'):
             used = set(getattr(sb.Scanner, name).__code__.co_names)
             self.assertFalse(used & {'dev', 'longpress', 'swipe', 'tap', 'back', 'grab', 'screencap', 'unlink', 'remove', 'replace'}, name)
+
+
+def painted(*anchors):
+    """A flat screen with the saved screen ANCHORS at their places: the real gates of the scan know it."""
+    out = np.full(sb.FULL, 60, np.uint8)
+    for name in anchors:
+        image, place = sb._anchor(name)
+        out[place['y']:place['y'] + place['h'], place['x']:place['x'] + place['w']] = image
+    return out
+
+
+class WorkerError(unittest.TestCase):
+    """Issue #111: an error in the record of a copy (the OCR, no memory) ended the worker thread without a word: the scan pressed on, recorded nothing more and could end with DONE and exit 0.
+    The real command, scan loop, gates, worker and record over a made-up backpack of four copies of one card (slots 2, 3 and 4 have the page of slot 1). The device is the fake one."""
+
+    CARDS = 4
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.run = Path(temp.name) / 'run'
+        self.page, self.grid = painted('detail_hp', 'detail_atk', 'detail_tabs'), painted('grid_title', 'grid_buttons')
+        top, half = sb.GEO['top_edge'], sb.portraits.HALF                # the list: one row of cards
+        for name, x, y in [('edge_top', 70, top), *(('edge_left', sb.CENTERS[c] - sb.GEO['centre_dx'], top + 25) for c in range(self.CARDS))]:
+            image, _ = sb._anchor(name)
+            self.grid[y:y + image.shape[0], x:x + image.shape[1]] = image
+        for c in range(self.CARDS):
+            x, y = sb.portraits.center(c, 0, sb.FIRST_Y)
+            self.grid[y - half:y + half, x - half:x + half] = texture(77)[:2 * half, :2 * half]
+
+    def scan(self, broken=None):
+        """(exit code, what the command said, slots that were pressed) of `scan_backpack.py RUN`. The reading of page number BROKEN of this call raises RuntimeError."""
+        pages, scanners = [], []
+
+        def details(image):
+            pages.append(1)
+            if len(pages) == broken:
+                raise RuntimeError('the OCR has no memory')
+            return CARD
+        anchor = [f'{self.CARDS}/5', 'order', 'arrow']
+        Readings().install(self, values=details, anchor=anchor)
+        device = FakeDevice([self.grid], self.page)
+        device.variant = lambda: png(self.page, 1)                       # every card shows the same page, byte for byte
+        back = device.back
+
+        def back_and_wait():
+            """The worker is as fast as the phone here: after each BACK it has handled the slot, or it has ended."""
+            back()
+            scanner = scanners[0]
+            for _ in range(6000):
+                if device.presses[-1] in scanner.results or not scanner.worker.is_alive():
+                    return
+                time.sleep(.01)
+            self.fail('the worker did not handle the slot in a minute')
+        device.back = back_and_wait
+        real = sb.Scanner
+
+        def make(*args, **kw):
+            scanners.append(real(*args, header=lambda reader, frame: list(anchor), sleep=lambda s: None, free_space=ENOUGH_DISK, **kw))
+            return scanners[0]
+        said = io.StringIO()
+        with patch.object(sb, 'Scanner', make), patch.object(sb, 'Device', lambda **kw: device), patch.object(inv.screen, 'engine', lambda: None), \
+                contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            code = sb.main([str(self.run)])
+        return code, said.getvalue(), device.presses
+
+    def rows(self):
+        return sorted(map(int, inv.load(self.run)['rows']))
+
+    def test_the_backpack_of_this_test_is_scanned_to_the_end(self):
+        code, said, pressed = self.scan()
+        self.assertEqual((code, pressed, self.rows()), (0, [1, 2, 3, 4], [1, 2, 3, 4]), said)
+        self.assertIn('DONE (all slots handled): 4 new slots', said)
+        self.assertIn('copies with the same detail page 3', said)
+
+    def test_an_error_in_the_record_of_a_copy_stops_the_scan_with_its_text(self):
+        code, said, pressed = self.scan(broken=2)                        # page 1: the record of slot 1; page 2: the record of slot 2 as a copy
+        self.assertEqual((code, pressed, self.rows()), (2, [1, 2], [1]), said)   # no press after the error
+        self.assertIn('STOPPED: Recording failed: RuntimeError: the OCR has no memory', said)
+        self.assertNotIn('DONE', said)
+        code, said, pressed = self.scan()                                # the same command again: the slots without a record are opened again
+        self.assertEqual((code, pressed, self.rows()), (0, [2, 3, 4], [1, 2, 3, 4]), said)
+
+    def test_the_error_at_the_last_slot_is_no_done_either(self):
+        code, said, pressed = self.scan(broken=4)                        # the loop never looks again after the last press
+        self.assertEqual((code, pressed, self.rows()), (2, [1, 2, 3, 4], [1, 2, 3]), said)
+        self.assertIn('STOPPED: Recording failed: RuntimeError: the OCR has no memory', said)
+        self.assertNotIn('DONE', said)
+
+    def test_three_refused_slots_at_the_end_stop_the_scan_too(self):
+        half = sb.portraits.HALF
+        for c in range(1, self.CARDS):                                   # the page of slot 1 under other portraits: three refusals, the third one at the last slot
+            x, y = sb.portraits.center(c, 0, sb.FIRST_Y)
+            self.grid[y - half:y + half, x - half:x + half] = texture(80 + c)[:2 * half, :2 * half]
+        code, said, pressed = self.scan()
+        self.assertEqual((code, pressed, self.rows()), (2, [1, 2, 3, 4], [1]), said)
+        self.assertIn('STOPPED: Recording failed: three refused slots in a row (last 4)', said)
+
+    def test_the_worker_of_both_scans_names_an_error_in_its_decision_about_a_refusal(self):
+        self.run.mkdir()
+
+        def refuse(*args, **kw):
+            raise ValueError(sb.COPY_REFUSAL)
+
+        def broken(*args):
+            raise MemoryError('no memory for the picture')
+        for scanner in (sb.Scanner(None, self.run, None, recorder=refuse, say=lambda t: None), us.UpdateScanner(None, self.run, None, None, recorder=refuse, say=lambda t: None)):
+            with self.subTest(type(scanner).__name__), patch.object(type(scanner), 'refusal_handled', broken):
+                scanner.start_worker()
+                scanner.jobs.put(dict(slot=2, grid='g', detail='d', col=1, row=0, cy=552))
+                scanner.finish_worker()
+                self.assertEqual(scanner.worker_error, 'MemoryError: no memory for the picture')
+                with self.assertRaisesRegex(sb.ScanStop, 'Recording failed: MemoryError'):
+                    scanner.check_worker()
 
 
 @unittest.skipUnless(tu.SCAN_A and (tu.SCAN_A / 'progress.json').is_file(), 'local archive cards-20261209-1041-scanA not present')

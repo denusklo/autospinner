@@ -30,7 +30,7 @@ object HandBoard {
     /** The service: `health` with the word `board`, and the list of options [list] (null: a service that has no list). */
     fun get(list: String? = ByHand.LIST): (String) -> Act = { name ->
         when {
-            name == "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": [${if (list == null) "" else "\"options\", "}"board"]}""")
+            name == "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": [${if (list == null) "" else "\"options\", "}"board", "nobody_looks"]}""")
             name == "options" && list != null -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "options": $list}""")
             else -> Act.Answer(404, """{"error": "no such call"}""")
         }

@@ -7,12 +7,12 @@ Usage: node docs/shared-harness/remote-data.js check  [--config FILE]           
        node docs/shared-harness/remote-data.js verify [N] [--config FILE]                SHA-256 of N files on both machines (default 300: the 15 largest, the rest spread over the list)
 Data: every file below phone/ of the MAIN folder that git does not track, without __pycache__. The names are compared in Unicode form C and by size. The time of the last change goes along
   (a tool of the skill finds the capture that is nearest in time).
-  NOT the token of the bridge (work order 156, issue #133): a token file is never listed, never sent and never written there. A token file is (tokenFile below):
+  NOT the token of the bridge (work order 156, issue #133): a token file is never sent and never written there. A token file is (tokenFile below):
     by its name   a file whose name starts with `token` (bridge/server.py writes phone/screenshots/bridge/token.txt; token-digits.txt is beside it);
     by its content   a file of 24 to 130 bytes that holds one word of the token alphabet and nothing else (the rule of read_token in bridge/server.py: 24 to 128 letters, digits,
                   - or _): what --token-file names, under any name. A small file that cannot be read counts as a token file.
-  `check` and `send` say how many files were left out here, and name the token files that are on the second machine already (from a send before this rule): the tool does not
-  delete them.
+  `check` and `send` name the files that were left out here (a file with a hash or an ID as its only word looks like a token: a test there looks for it in vain), and the token files that
+  are on the second machine already (from a send before this rule): the tool does not delete them.
 Settings: the same local file as remote-run.js (host, repo, path). No address, host name or user name is in this file.
 It only reads on the PC. There it writes only below <repo>/phone: a new file under a temporary name, renamed when its SHA-256 is right. It never deletes a file (files that exist only there are
 counted in `check`), never touches a file that git tracks there and never follows a link.
@@ -177,6 +177,8 @@ function sendFiles(settings, folder, todo) {
   });
 }
 
+const named = (list, max = 10) => list.slice(0, max).map(([name]) => `phone/${name}`).join(', ') + (list.length > max ? ` and ${list.length - max} more` : '');
+
 function sample(list, wanted) {
   const picked = new Map([...list].sort((a, b) => b[1] - a[1]).slice(0, Math.min(15, wanted)));
   const step = Math.max(1, Math.floor(list.length / Math.max(1, wanted - picked.size)));
@@ -205,8 +207,8 @@ async function main(argv, folder) {
       return bad.length ? 1 : 0;
     }
     const [leftOut, thereAlready] = [listing(true), ask(settings, program(listing, 'console.log(JSON.stringify(run(true)));'))];
-    console.log(`REMOTE_DATA LEFT OUT ${leftOut.length} token file(s) of the bridge here (by name or by content): never listed, never sent`);
-    if (thereAlready.length) console.log(`REMOTE_DATA TOKEN FILES THERE: ${thereAlready.length} (from a send before work order 156; this tool deletes nothing: remove them there by hand): ${thereAlready.slice(0, 10).map(([name]) => `phone/${name}`).join(', ')}`);
+    console.log(`REMOTE_DATA LEFT OUT ${leftOut.length} token file(s) of the bridge here (by name or by content), never sent${leftOut.length ? `: ${named(leftOut)}` : ''}`);
+    if (thereAlready.length) console.log(`REMOTE_DATA TOKEN FILES THERE: ${thereAlready.length} (from a send before work order 156; this tool deletes nothing: remove them there by hand): ${named(thereAlready)}`);
     let { todo, only } = difference(here, ask(settings, program(listing, 'console.log(JSON.stringify(run()));')));
     const bytes = todo.reduce((sum, [, size]) => sum + size, 0);
     for (const [name, [n, size]] of byFolder(todo).slice(0, 40)) console.log(`  ${name}: ${n} file(s), ${mb(size)}`);

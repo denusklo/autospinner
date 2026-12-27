@@ -104,7 +104,7 @@ class BridgeTest {
     @Test
     fun `every recorded answer is read`() {
         val names = listOf("preview", "auto", "auto_bar_ended", "auto_bar_unreadable", "auto_board_same", "auto_text", "auto_refused", "board_changed", "too_old", "not_sent", "uncertain", "full_bar", "no_alternative", "marks", "arena", "enemy_read", "enemy_offer", "enemy_stop_icon", "enemy_text", "enemy_text_icon",
-            "enemy_bar_ended", "enemy_bar_unknown", "enemy_not_same", "enemy_kept", "auto_again", "auto_again_end", "auto_again_slow", "first_live", "enemy_off", "enemy_off_arena",
+            "enemy_bar_ended", "enemy_bar_unknown", "enemy_not_same", "enemy_kept", "auto_again", "auto_again_end", "auto_again_slow", "first_live", "enemy_off", "enemy_off_arena", "rules", "rules_open", "rules_more",
         )
         for (row in names.flatMap(::recorded)) {
             val a = row.fields
@@ -112,6 +112,7 @@ class BridgeTest {
             when (row.call) {
                 "session/start" -> assertEquals(3000, Answers.started(a, enemyRead = "enemy_read" !in row.request).captureAgeMs) // only OFF is said, and only OFF comes back
                 "session/wave" -> Answers.stepped(a)
+                "session/rules" -> Answers.ruled(a)
                 "plan" -> if (Answers.need(a) == null) assertTrue(Answers.plan(a, "f0").path.size > 5)
                 "confirm" -> assertTrue(Answers.go(a).touchWithinMs in 1..3000)
                 "result" -> Answers.judged(a)
@@ -328,6 +329,35 @@ class BridgeTest {
             assertEquals("too_long", assertThrows(Fault::class.java) { service.bridge().start(Settings(stage = "x".repeat(17_000))) }.code)
             assertTrue(service.seen.isEmpty())
         }
+    }
+
+    /** The guard of [FakeService] itself (work order 151): a worker in a loop of the calls without a body ends too (review 153 round 2, L12). */
+    @Test
+    @Connections(5)
+    fun `a loop of calls ends the test and each thread that waits in a call - also in health, which has no body`() {
+        val service = FakeService(get = { Act.Die }) { _, _ -> Act.Die }
+        val bridge = service.bridge()
+        var ended = ""
+        var stop = false // the brake: without the interrupt the worker would go on beside the next tests
+        val worker = kotlin.concurrent.thread(isDaemon = true) {
+            while (!stop) try {
+                bridge.options()
+            } catch (_: Fault) {
+                // no connection: again
+            } catch (_: InterruptedException) {
+                ended = "interrupt"
+                break
+            }
+        }
+        try {
+            worker.join(10_000)
+        } catch (_: InterruptedException) {
+            // the thread of the test gets it too
+        }
+        assertTrue(assertThrows(AssertionError::class.java) { service.close() }.message!!.startsWith("A loop: more than 5 connections"))
+        worker.join(5_000)
+        stop = true
+        assertEquals("interrupt", ended)
     }
 
     @Test

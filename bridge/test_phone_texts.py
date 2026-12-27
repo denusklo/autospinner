@@ -167,6 +167,22 @@ class Texts(unittest.TestCase):
         self.assertNotIn('no_damage', core.PHONE)
         self.assertFalse([code for code, text in core.PHONE.items() if 'still full' in text])
 
+    def test_the_line_about_another_enemy(self):
+        """Work order 172: the words of the question of auto-wave, with the key of preview for the same enemy. It is a line for an app with the switch "no Go", so it has no code and is in no table."""
+        self.assertEqual(phone_texts.OTHER_ENEMY, core.phone_text('another_enemy').replace('tap Auto again.', 'tap Go.'))
+        self.assertLessEqual(len(phone_texts.OTHER_ENEMY), 90)
+        self.assertNotIn(phone_texts.OTHER_ENEMY, [text for table in TABLES.values() for text in table.values()])
+
+    def test_the_words_when_auto_wave_holds_for_a_rule_of_the_owner(self):
+        """Review 173P, L5: 2消 and 轉化 come from his own panel, so the words name the rule. Each other kind keeps the text of the code. Each name of the two rules in first_live.HELD is one of them."""
+        for kinds, rule in ((['two_match'], '2\u6d88'), (['two_match_first'], '2\u6d88'), (['turned_runes', 'turned_number'], '\u8f49\u5316'), (['sticky', 'two_match_later', 'turned_start'], '2\u6d88 and \u8f49\u5316')):
+            text = phone_texts.not_yet(kinds)
+            self.assertEqual(text, f'Auto does not play with {rule} yet. Tap Plan, look at the path, then tap Go.')
+            self.assertLessEqual(len(text), 90)
+        own = [kind for kind in first_live.HELD if phone_texts.not_yet([kind])]
+        self.assertEqual(own, [kind for kind in first_live.HELD if 'two_match' in kind or 'turned' in kind])
+        self.assertIsNone(phone_texts.not_yet([kind for kind in first_live.HELD if kind not in own]))
+
     def test_the_text_of_a_bar_that_still_falls(self):
         """Work order 167: a wish with the code `board_moves` and its own words, because the board stands still there. It is in no table (it has no code of its own)."""
         self.assertRegex(phone_texts.BAR_MOVES, r'^An enemy HP bar [a-z ]+\. Looking again\.$')
@@ -224,6 +240,17 @@ class Texts(unittest.TestCase):
         # work order 166 (review 158, M1): nor is a search for L shapes that ran out of room. The text says what the PC did, and what to try
         self.assertEqual(refused(['--l-groups=3', '--max-moves=4', '--search-states=20000'], one)['phone'], 'The PC found no path with so many L shapes. Play this turn by hand.')
         self.assertEqual(core.PHONE['no_plan'], 'No path meets the rules of this wave.')   # the copy of the app
+
+    def test_the_last_look_of_the_solver_at_turned_runes(self):
+        """Review 173, L4: autospin.js plays the route of its plan again and finds another board: a fault of the program, and no word about the rules of the wave. The phone has the words of `turned_count`, the same
+        look of the tools."""
+        line = "`[TOS] ABORT=convert-replay ${look.problem} (no touch sent)`"
+        self.assertIn(line, (seam.ROOT / 'phone' / 'autospin.js').read_text(encoding='utf-8'))
+        with self.assertRaises(turn.Stop) as stop:
+            turn.parse_plan(0, line.strip('`').replace('${look.problem}', 'the replay of the route leaves another board than the search at 3,3') + '\n')
+        answer = core.named(str(stop.exception)).answer()
+        self.assertEqual((answer['code'], answer['phone']), ('no_plan', phone_texts.TOOLS['turned_count']), answer)
+        self.assertIn('two times', answer['phone'])
 
     def test_a_search_for_l_shapes_that_found_nothing_is_no_proof(self):
         """Review 158, M1: `No path makes so many L shapes on this board.` was not true in 4 of 4 cases. The lines are those of phone/mech-search.js."""

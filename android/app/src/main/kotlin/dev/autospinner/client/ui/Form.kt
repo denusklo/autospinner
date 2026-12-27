@@ -33,8 +33,6 @@ class Form(
 
     fun settings() = Settings(team = team.ifEmpty { null }, stage = stage, speed = if (fast) "fast" else "full", enemyRead = enemyRead)
 
-    fun withSpeed(fast: Boolean) = Form(host, port, token, team, stage, fast, noTouch, enemyRead)
-
     /** The typed texts of this form with the three switches of [other]: while the overlay runs, the switches belong to it. */
     fun withSwitchesOf(other: Form) = Form(host, port, token, team, stage, other.fast, other.noTouch, other.enemyRead)
 

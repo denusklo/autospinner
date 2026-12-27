@@ -14,6 +14,10 @@
       "reason": "BRIDGE_LIVE is not set: a run by hand only, against the real service, with made-up pictures"
     },
     {
+      "test": "dev.autospinner.client.session.LiveServiceTest :: the rules of a wave - Strategy, a value, Use, a move after which the HP bar ended, and the path says that the rule is to check",
+      "reason": "BRIDGE_LIVE is not set: a run by hand only, against the real service, with made-up pictures"
+    },
+    {
       "test": "dev.autospinner.client.session.LiveServiceTest :: Enemy read in the arena - a new picture goes with the read, and then there is a path",
       "reason": "BRIDGE_LIVE is not set: a run by hand only, against the real service, with made-up pictures"
     }

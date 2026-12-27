@@ -1,7 +1,10 @@
-"""Classify a saved board. Write observations only, never a solver board or device command."""
+"""Classify a saved board. Write observations only, never a solver board or device command.
+
+Each call adds one row to DATA/shadow.jsonl. A test and a replay add none (`offline`, issue #106). `--count` counts the rows, and says how many are of a replay or a test."""
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 
@@ -15,6 +18,25 @@ from model_store import rune_path
 
 UNSCORED='unscored-overlay'
 ORDINARY=('normal','enhanced')
+# Issue #106: the markers of a test or an eval run, and of the fake phone. This is the rule of review_queue.sandbox_on (test_shadow_offline.py compares the two). It is written here again and not
+# imported: each file that this program imports is a part of the keys of the test caches (subprocess_cache.local_deps), and review_queue.py changes often.
+MARKERS=('TOS_EVAL_SANDBOX','TOS_FAKE_SESSION')
+
+
+def offline(data):
+    """True when this call is a test or a replay, and `data` is the real folder (DATA: the default, or the one that TOS_CELLS_DATA names): no row and no crop is written there. A test that gives a
+    folder of its own gets its row."""
+    return any(os.environ.get(name,'').strip() not in ('','0') for name in MARKERS) and data.resolve()==DATA.resolve()
+
+
+def count(data=DATA, shots=None):
+    """(rows of a kept picture, other rows) of shadow.jsonl. A live turn keeps its run folder below phone/screenshots. A replay or a test ran in a temporary folder, so its picture is not there:
+    before issue #106 such rows went into the real file. Only the names of folder and picture are compared: the operator can take a picture again."""
+    shots=Path(shots or os.environ.get('TOS_SHOTS') or data.resolve().parents[1]/'screenshots')
+    if not shots.is_dir(): raise ValueError(f'No recordings at {shots}. Set TOS_SHOTS.')
+    kept={(Path(folder).name,name) for folder,_,names in os.walk(shots) for name in names}
+    rows=[json.loads(line) for line in (data/'shadow.jsonl').read_text(encoding='utf-8').splitlines() if line.strip()]
+    return tuple([r for r in rows if ((r['run'],r['image']) in kept)==live] for live in (True,False))
 
 
 def special(variant):
@@ -93,6 +115,7 @@ def board_labels(path, key, data):
 
 
 def observe(path, board=None, log=None, data=DATA):
+    keep = not offline(data)
     im = frame(path, allow_half=True); key = digest(path)
     refs = {}
     if board: refs['verified'] = board_labels(board,key,data)
@@ -118,24 +141,33 @@ def observe(path, board=None, log=None, data=DATA):
                 s['compared'] += 1
                 # A reference without a suffix means a plain rune. A new class is never plain: report it, do not agree.
                 if rb in (None,b) and (rv==v or (rv is None and not novel(v))): s['agree'] += 1; continue
-            dest=data/'disagreements'/key/f'{k%6}-{k//6}.png'; dest.parent.mkdir(parents=True,exist_ok=True)
-            if not cv2.imwrite(str(dest),cell): raise OSError(dest)
+            dest=data/'disagreements'/key/f'{k%6}-{k//6}.png'
+            if keep:
+                dest.parent.mkdir(parents=True,exist_ok=True)
+                if not cv2.imwrite(str(dest),cell): raise OSError(dest)
             s['unscored' if unscored else 'disagreements'].append(dict(**entry, reference=raw,reference_base=rb,reference_variant=rv,
                                            references={source:values[k][0] for source,values in refs.items()},
                                            crop=dest.relative_to(data).as_posix()))
-    with (data/'shadow.jsonl').open('a',encoding='utf-8') as f: f.write(json.dumps(result,ensure_ascii=False)+'\n')
+    if keep:
+        with (data/'shadow.jsonl').open('a',encoding='utf-8') as f: f.write(json.dumps(result,ensure_ascii=False)+'\n')
     return result
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument('png',type=Path)
-    p.add_argument('--board',type=Path); p.add_argument('--recognizer-log',type=Path); a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument('png',type=Path,nargs='?')
+    p.add_argument('--board',type=Path); p.add_argument('--recognizer-log',type=Path)
+    p.add_argument('--count',action='store_true',help='No picture: count the rows of shadow.jsonl (read only)'); a=p.parse_args()
+    if (a.png is None)!=a.count: p.error('Give one picture, or --count alone.')
+    if a.count:
+        live,other=count()
+        print(f'{len(live)+len(other)} rows: {len(live)} with their picture in the recordings, {len(other)} without it (a replay or a test: do not count them)'); return
     obs=observe(a.png,a.board,a.recognizer_log)
     for r in range(5): print(' | '.join(f"{c['base']}:{c['variant']} {c['confidence']:.3f}" for c in obs['cells'][r*6:r*6+6]))
     extra=[f"({c['col']},{c['row']}) {c['base']}:{c['variant']}" for c in obs['cells'] if novel(c['variant'])]
     if extra: print('Special, learned from user answers (treat as unknown, never as ordinary):',', '.join(extra))
     for name,s in obs['comparisons'].items(): print(f"{name}: {s['agree']}/{s['compared']} comparable cells agree; {len(s['unscored'])} unscored")
     print('Shadow only. Confidence = 1/(1+distance), not a probability. Training frame:',obs['in_training'])
+    if offline(DATA): print('A test or a replay: no row in shadow.jsonl.')
 
 
 if __name__=='__main__': main()

@@ -1,11 +1,13 @@
 """Local review records. Only this module writes the human label sheet."""
 import csv
 from datetime import datetime,timezone
+from functools import lru_cache
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -150,14 +152,26 @@ def sandbox_on():
     return any(os.environ.get(name,'').strip() not in ('','0') for name in (SANDBOX_ENV,FAKE_ENV))
 
 
+@lru_cache(maxsize=None)
+def git_main(folder):
+    """The main checkout of the Git repository that FOLDER lies in, as git names it; None in no repository, or without git."""
+    try: done=subprocess.run(['git','-C',str(folder),'rev-parse','--path-format=absolute','--git-common-dir'],capture_output=True,text=True)
+    except OSError: return None
+    return Path(done.stdout.strip()).parent if done.returncode==0 and done.stdout.strip() else None
+
+
 def real_stores(repo=None):
-    """The review folders that hold the user's real answers: this checkout's and, in a worktree, the main checkout's."""
+    """The review folders that hold the user's real answers: this checkout's and, in a worktree, the main checkout's. A copy of the source tree without its `.git` (a scratch copy inside the
+    repository or a worktree) asks git, which knows the folders above it (issue #139; review 165, L3). A copy outside of the repository finds only its own: nobody can name the real one there."""
     repo=Path(repo or REPO)
     found={(repo/'phone/datasets/review').resolve()}
     git=repo/'.git'
     if git.is_file():   # a worktree: '.git' names <main>/.git/worktrees/<name>
         m=re.match(r'gitdir:\s*(.+?)[/\x5c]\.git[/\x5c]worktrees[/\x5c]',git.read_text(encoding='utf-8',errors='replace').strip())
         if m: found.add((Path(m.group(1))/'phone/datasets/review').resolve())
+    elif not git.exists():
+        main=git_main(repo)
+        if main: found.add((main/'phone/datasets/review').resolve())
     return found
 
 

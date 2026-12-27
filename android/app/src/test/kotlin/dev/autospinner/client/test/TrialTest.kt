@@ -145,7 +145,6 @@ class TrialTest {
         assertEquals(listOf("show TEST keys=0 drawing=null", "state"), log)
         assertEquals(1, starts)
         assertTrue(Trial.BAR.status.startsWith("TEST"))
-        assertFalse(Trial.BAR.speedFree)
         assertEquals("nothing is played by a start", 0, played.size)
         focused = false
         assertEquals("the helper starts also then, and the screen says what is in the way", Guard.NO_FOCUS, trial.begin())
@@ -428,6 +427,27 @@ class TrialTest {
         assertFalse("the overlay came between the tap and the screen", ways.enter("third", overlayRuns = true))
         ways.leave("first")
         assertNull("the screen that was refused is not open", ways.whyNoOverlay())
+    }
+
+    @Test
+    fun `the test screen waits for the worker of a closed overlay - its last move and its root helper end some seconds after Close overlay`() {
+        // Issue #112: `OverlayService.running` is false then, and the test screen opened and said "A root helper is in use already"
+        val ways = Ways()
+        val first = ways.overlay()
+        assertEquals("the overlay was closed, and its worker still ends the move", Ways.OVERLAY_RUNS, ways.invite(overlayRuns = false, notWhole = null))
+        assertFalse(ways.enter("a", overlayRuns = false))
+        assertNull("the overlay itself can start again: its new worker waits for the old one (`Client.run`)", ways.whyNoOverlay())
+        val second = ways.overlay()
+        first()
+        assertEquals("one of two has ended", Ways.OVERLAY_RUNS, ways.invite(overlayRuns = false, notWhole = null))
+        second()
+        assertNull(ways.invite(overlayRuns = false, notWhole = null))
+        // an overlay that starts between the tap and the screen
+        val third = ways.overlay()
+        assertFalse(ways.enter("b", overlayRuns = false))
+        third()
+        assertNull(ways.invite(overlayRuns = false, notWhole = null))
+        assertTrue(ways.enter("c", overlayRuns = false))
     }
 
     @Test

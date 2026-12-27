@@ -162,16 +162,22 @@ Badges = namedtuple('Badges', 'accepted refused unsure')
 
 class ReaderStopped(unittest.TestCase):
     def test_a_capture_on_which_the_reader_stopped_is_refused_on_a_badge_board(self):
-        """Review 89 round 2 (M1), kept by work order 93: puzzle_outline_uncertain, no cell read, bracket cells known: 'Capture again'."""
+        """Review 89 round 2 (M1), kept by work order 93: puzzle_outline_uncertain, no cell read, bracket cells known: 'Capture again'. Round 3 (L1): the same for a sure outline."""
         frame = np.full((1170, 540, 3), 90, np.uint8)
-        pre = special_cells.PreTouch(None, review=Path('.'), plan_text='', badger=lambda f: Badges({}, {}, {}))
-        pre.position_cells = {(0, 4)}
         found = marks.Marks(None, None, set())
-        with patch.dict(special_cells._ABORTS, {special_cells._frame_key(frame): 'puzzle_outline_uncertain'}):
-            with self.assertRaises(special_cells.Refused) as caught:
-                pre._badges(frame, found, set(), None)
-        self.assertIn('ABORT=puzzle_outline_uncertain', str(caught.exception))
-        self.assertIn('Capture again', str(caught.exception))
+
+        def badges(stop):
+            pre = special_cells.PreTouch(None, review=Path('.'), plan_text='', badger=lambda f: Badges({}, {}, {}))
+            pre.position_cells = {(0, 4)}
+            with patch.dict(special_cells._ABORTS, {special_cells._frame_key(frame): stop}):
+                return pre._badges(frame, found, set(), None)
+        for stop in ('puzzle_outline_uncertain', 'puzzle_outline'):
+            with self.subTest(stop):
+                with self.assertRaises(special_cells.Refused) as caught:
+                    badges(stop)
+                self.assertIn(f'ABORT={stop}:', str(caught.exception))
+                self.assertIn('Capture again', str(caught.exception))
+        self.assertEqual(badges(None), set())   # the reader did not stop
 
 
 if __name__ == '__main__':

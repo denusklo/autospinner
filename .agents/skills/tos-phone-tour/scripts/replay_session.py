@@ -29,7 +29,8 @@ SESSIONS = ['arena-1209', 'arena-task/run7', 'arena-task/run8', 'arena-task/run9
             'arena-task/run12', 'arena-task/run13', 'relic-run', 'arena-t1',
             'sat-1212/b1', 'sat-1212/b2', 'sat-1212/b3', 'sat-1212/b4', 'sat-1212/b5']   # sat-1212: the five arena battles of 2026-12-12/13 (work order 80)
 BETTER, WORSE, SAME, CANNOT = 'better', 'WORSE', 'same', 'cannot-replay'
-LATER = 'with-more-work'   # found only with more solver work than the live tool's 8 s cap allows (review 65 round 2, H1)
+LATER = 'with-more-work'   # found only with more solver work than the time cap of the live tool allows (review 65 round 2, H1): LIVE_CAP
+LIVE_CAP = {False: '8 s cap', True: '13 s cap (8 s of the ladder and 5 s of the wide rungs)'}   # issue #78: key = the wide rungs ran. DEFAULT_SEARCH_MS and WIDE_EXTRA_MS of phone/autospin.js
 PASSES = 'passes-check'   # turn mode: a saved live loop that stopped at a check; today's turn.py passes it on those frames
 STOP = 'UNEXPECTED-STOP'   # turn mode only: turn.py stopped where the live move was sent, for a reason a plan does not expect
 
@@ -233,6 +234,7 @@ def plan_facts(text):
     if len(rows) == 5:
         facts['rows'] = [r.split(',') for _, r in rows]
     facts['twos'], facts['twos_when'] = plan_replay.twos(text), plan_replay.kind(text)   # work order 168: the colours that clear in twos (2消), and in which batches
+    facts['turns'] = plan_replay.turns(text)   # work order 173: so many moves turn the entered rune into the type of the start rune
     facts['kept'] = plan_replay.kept(text)   # work order 170: the colours that no batch clears (--keep), and what the second count says about them (None: they stay)
     facts['kept_problem'] = plan_replay.keeps(text, facts['kept'], facts['twos'], facts['twos_when']) if facts['kept'] and facts['solve'] else None
     return facts
@@ -270,7 +272,10 @@ def simulate_first_batch(facts):
     grid = [[LETTER.get(c) for c in row] for row in rows]
     if any(c is None for row in grid for c in row):
         return None
-    for (x, y), (u, v) in zip(path, path[1:]):
+    start = grid[path[0][1]][path[0][0]]
+    for step, ((x, y), (u, v)) in enumerate(zip(path, path[1:]), 1):
+        if step <= facts.get('turns', 0):   # work order 173: the first runes that the finger enters turn into the type of the start rune
+            grid[v][u] = start
         grid[y][x], grid[v][u] = grid[v][u], grid[y][x]
     matched, two = set(), plan_replay.twos_in(1, facts.get('twos') or '', facts.get('twos_when') or 'all')
     for y in range(5):
@@ -348,6 +353,10 @@ def constraints(options, facts, live_facts=None):
     asked, counted = (plan_replay.letters(flags.get('2-match')), flags.get('2-match-when', 'all')), (facts.get('twos') or '', facts.get('twos_when') or 'all')
     if (set(asked[0]), asked[1]) != (set(counted[0]), counted[1]):   # work order 168: else the count below is the count of another rule
         broken.append(f'--2-match={flags.get("2-match")} (in {asked[1]}) but the plan clears in twos: {counted[0] or "none"} (in {counted[1]})')
+    if 'convert' in flags or facts.get('turns'):   # work order 173
+        result = facts['results'].get('CONVERT_RESULT')
+        if flags.get('convert') != f'start:{facts.get("turns")}' or not result_ok(result):
+            broken.append(f'--convert={flags.get("convert")} but the plan turns {facts.get("turns") or "no"} rune(s), and CONVERT_RESULT is {result!r}')
     if 'keep' in flags and not (flags.get('overlay') and set(plan_replay.letters(flags['keep'])) <= {LETTER.get(c.partition(':')[0]) for c in (facts['results'].get('FIRST_WAVE_NO_RESULT') or '').split(' ')[0].split(',')}):
         # work order 170. (Under the green grid only the first batch clears: spin_one.py asks the solver for that batch, and the line FIRST_WAVE_NO_RESULT is judged with the others)
         result = facts['results'].get('KEEP_RESULT')
@@ -393,9 +402,7 @@ def release_score(montage, ref_frame, facts, path):
     letters = [[LETTER.get(c) for c in row] for row in rows]
     if any(c is None for row in letters for c in row):
         return None
-    grid = [row[:] for row in letters]
-    for (x, y), (u, v) in zip(path, path[1:]):
-        grid[y][x], grid[v][u] = grid[v][u], grid[y][x]
+    after = plan_replay.moved({(x, y): c for y, row in enumerate(letters) for x, c in enumerate(row)}, path, facts.get('turns', 0))   # (with the runes that turn on the way, work order 173)
     image = cv2.imread(str(montage))
     if image is None or image.shape != (387, 1080, 3):
         return None
@@ -418,7 +425,7 @@ def release_score(montage, ref_frame, facts, path):
                 if dist > 70:
                     continue
                 readable += 1
-                match += name == grid[r][c]
+                match += name == after[c, r]
         if best is None or match > best[0]:
             best = (match, readable, k + 1)
     return best
@@ -771,9 +778,10 @@ def replay_turn(t, folder, turns, index, ctx):
     if more_work and row.verdict in (SAME, BETTER):
         row.verdict = LATER
         used = work_now['states'] if work_now else '?'
-        detail.append(f'found only with more work than the live tool does in its 8 s cap: {more_work["states"]} states ran out the work budget of '
+        cap = LIVE_CAP[bool(facts_now and facts_now['wide'])]
+        detail.append(f'found only with more work than the live tool does in its {cap}: {more_work["states"]} states ran out the work budget of '
                       f'{more_work["budget"]}, the full run needed {used} states and {work_now["ms"] if work_now else "?"} ms here (not '
-                      'counted as better). The live tool finds it if its 8 s cap allows that much work on its machine; add --search-ms=0 to the spin options to be sure')
+                      'counted as better). The live tool finds it if this cap allows that much work on its machine; add --search-ms=0 to the spin options to be sure')
     row.seconds = round(time.time() - started, 1)
     return row
 

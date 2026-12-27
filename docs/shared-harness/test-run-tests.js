@@ -850,6 +850,52 @@ test('work order 121: the discovery does not enter the output folders of Gradle'
   assert.strictEqual(hidden.stdout, '', 'no tracked file is in a folder that the discovery skips');
 });
 
+test('issue 105: a scratch copy (an untracked folder whose name starts with a dot) is not searched; a dot folder with a tracked file is, with its new files; without git every folder is', () => {
+  const dir = tempDir('rt-scratch-');
+  const plain = tempDir('rt-scratch-');
+  try {
+    git(dir, 'init', '-q', '-b', 'master');
+    for (const file of ['.tool/hooks/test-old.js', 'docs/.inner/test_b.py', 'docs/test_a.py']) put(dir, file, '\n');
+    git(dir, 'add', '-A');
+    for (const file of ['.tool/hooks/test-new.js', '.tool/.deep/test-x.js', '.scratch/docs/test_a.py', 'docs/.old/test_a.py', 'docs/test_new.py']) put(dir, file, '\n');
+    const left = [];
+    assert.deepStrictEqual(runner.discover(dir, left), ['.tool/hooks/test-new.js', '.tool/hooks/test-old.js', 'docs/.inner/test_b.py', 'docs/test_a.py', 'docs/test_new.py', 'verify.js']);
+    assert.deepStrictEqual(left.sort(), ['.scratch', '.tool/.deep', 'docs/.old']);
+    put(plain, '.scratch/test_a.py', '\n');
+    left.length = 0;
+    assert.deepStrictEqual([runner.discover(plain, left), left], [['.scratch/test_a.py', 'verify.js'], []], 'no answer of git: nothing is left out');
+  } finally { for (const folder of [dir, plain]) fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('issue 105: --only and --changed do not run or read an old copy of a test in a scratch folder, and the run names the folder', () => {
+  const dir = tempDir('rt-scratch-');
+  const shared = path.join(dir, 'docs', 'shared-harness');
+  const run = (...args) => { const r = spawnSync(NODE, [path.join(shared, 'run-tests.js'), ...args], { cwd: dir, encoding: 'utf8' }); return { code: r.status, out: r.stdout, err: r.stderr }; };
+  try {
+    git(dir, 'init', '-q', '-b', 'master');
+    for (const name of ['run-tests.js', 'check_test_classes.py', 'platform.js', 'per-test.js', 'tier-names.js']) { fs.mkdirSync(shared, { recursive: true }); fs.copyFileSync(path.join(__dirname, name), path.join(shared, name)); }
+    put(dir, 'docs/shared-harness/platform-skips.json', '{"skips": []}');
+    put(dir, 'test-mine.js', "console.log('ok   the test of now');\n");
+    put(dir, 'test-other.js', "console.log('ok   another test');\n");
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'base');
+    put(dir, 'test-mine.js', "console.log('FAIL the test of now');\nprocess.exit(1);\n");
+    put(dir, '.scratch/test-mine.js', "console.log('ok   an old copy that passes');\n");
+    put(dir, '.scratch/table.json', '{}\n');
+    const only = run('--only', 'test-mine.js', '--jobs', '1');
+    assert.strictEqual(only.code, 1, only.out + only.err);
+    assert.match(only.out, /^NOT SEARCHED \(untracked, and the name starts with a dot\): \.scratch$/m);
+    assert.match(only.out, /^1 files, 1 failed/m);
+    const list = run('--list');
+    assert.deepStrictEqual([list.code, list.out.trim().split(/\r?\n/), list.err.trim()], [0, ['test-mine.js', 'test-other.js', 'verify.js'], 'NOT SEARCHED (untracked, and the name starts with a dot): .scratch'], 'the names stay alone on the standard output');
+    const changed = run('--changed', 'master', '--list');
+    assert.strictEqual(changed.code, 0, changed.err);
+    assert.match(changed.out, /^CHANGED against master: 1 file\(s\)\n  test-mine\.js$/m);
+    assert.match(changed.out, /^RUN 1 of 3 test files:$/m);
+    assert.doesNotMatch(changed.out, /UNKNOWN DEPENDENCY|\.scratch\//);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('review M1: the runner, the tiers file and the CPU wrapper are global triggers', () => {
   const dir = makeRepo();
   for (const file of ['docs/shared-harness/run-tests.js', 'docs/shared-harness/test-tiers.json', 'docs/shared-harness/cpu_run.py', 'requirements.txt', 'docs/shared-harness/py_report.py',

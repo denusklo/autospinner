@@ -25,7 +25,7 @@ wave-state.json), from the enemy bars, the enemy picture, a bar back at full, th
 to compare with, a dialog, a banner, an error): a missed change is the dangerous error. `no` on the result screen: the battle is over. wave_seen=N (only with --run DIR; spin.sh passes it) counts the
 changes seen (starts at 1). With --run, after yes or unsure, the lines WAVE_CHANGED and READ_DEFENDER come above the STATUS line, and the next arena move is refused until the operator names the defender in a
 step of its own: `status.py --capture --run DIR --defender NAME` (or unlisted) for the screen in front of you. The FIRST wave of an arena battle needs that step too (work order 118: the default; the arena
-is seen on the frame, --arena is not necessary). A read on a dialog, a banner, a result screen or without --run is not recorded: the line READ_NOT_RECORDED says why.
+is seen on the frame, --arena is not necessary). A read on a dialog, a dark board, an open choice of a skill, a banner, a result screen or without --run is not recorded: the line READ_NOT_RECORDED says why.
 
 sub_wave=ended|unknown (work order 126, issue #80) is the answer of the enemy HP bars, from EVERY bar of every enemy (enemy.hp_stack: an enemy has one bar or two, the upper one is the active one).
 Each HP bar is a sub-wave. `ended`: one enemy less, the upper bar of a two-bar enemy is gone, a bar is empty, or a bar is full again. `unknown`: a bar cannot be read on one of the two frames (`?` in
@@ -39,6 +39,9 @@ wave=n/total is only the NUMBER of the wave, never a signal of a change; it is l
 printed when the counter is on the frame, when the caller identified the wave on this frame (turn.py: wave book), or when the wave was given (--wave N[/TOTAL]) and wave_changed=no.
 
 board=special:selection_prompt (work order 118): the game waits for the choice of a skill, not for a move (selection_prompt.py). The line SELECTION_PROMPT above the STATUS line says what to do; plan nothing.
+board=special:start_buoy@C,R or special:start_buoy@slotN (issue #94): the 起動浮標 is on the board cell C,R (free custom stage) or on the portrait of slot N, and the rest of the board is dimmed until the
+touch. The next drag must start there, and the checks of spin.sh and turn.py refuse such a board. The other special cells follow the word.
+A dark board (a story dialog over the board, a fade, a menu page) is `screen=other board=not-a-board ... other=board_dark` (issue #94): no rune is read. Look at the picture, and capture again when it is clear.
 enemy_hp: the fill of each enemy HP bar left to right (`100%,40%`; `0%` = dying), `-` on a screen without enemies.
   A boss with two bars prints `ACTIVE+NEXT` (work order 117): `12%+100%` = the active upper bar has 12 percent, a full bar follows; `?+100%` = the active bar is not readable.
   `?` for one bar: an effect or a banner hides a part of it, so the percentage is not known: read the picture before you decide about the kill move.
@@ -67,6 +70,7 @@ sys.path.insert(0, str(HERE))
 DIM_LIMIT = 60.0      # mean V of the board (normal 145, falling runes 72, VICTORY banner 12)
 SPECIAL_LIMIT = 15    # this many special cells or more: board=? (animation or overlay)
 PROMPT_BOARD = 'special:selection_prompt'
+DARK_BOARD = 'dark'   # issue #94: what read_board says about a board on which every cell is `Dim` (work order 116). `build` makes `screen=other other=board_dark` of it
 CELL_CHANGE = 30.0   # mean colour change (max channel) of a board cell that counts as a changed cell
 
 
@@ -162,7 +166,22 @@ def _shield_cells(frame):
 
 
 def read_board(frame):
-    """(board text, marks text or None) from a native 540x1170 frame. '?' when a reader refuses."""
+    """(board text, marks text or None) from a native 540x1170 frame. '?' when a reader refuses. Issue #94: a board with the start buoy has its own word in front of its special cells (`start_buoy@C,R`,
+    `start_buoy@slotN`): the cell readers call such a board `ordinary`, or they list the dimmed cells."""
+    import marks
+    text, known = _read_cells(frame)
+    if text in (PROMPT_BOARD, DARK_BOARD):
+        return text, known
+    slot, cell = marks.find_buoy(frame) if marks.buoy_dimmed(frame) else None, marks.buoy_cell(frame)
+    if not slot and not cell:
+        return text, known
+    at = f'slot{slot}' if slot else f'{cell[0]},{cell[1]}'
+    cells = text.removeprefix('special:').split('+') if text.startswith('special:') else []
+    return 'special:' + '+'.join([f'start_buoy@{at}'] + ([c for c in cells if c != at] if len(cells) < SPECIAL_LIMIT - 1 else [])), known   # most cells special: the dimming, not a judgement
+
+
+def _read_cells(frame):
+    """The answer of the cell readers (read_board)."""
     import marks
     import selection_prompt
     import special_cells
@@ -178,6 +197,8 @@ def read_board(frame):
         return '?', None
     if flagged == 'puzzle':
         return 'special:puzzle', None
+    if flagged and len(flagged) == 30 and all(label == 'Dim' for _, _, label in flagged):
+        return DARK_BOARD, None
     cells = {(x, y) for x, y, _ in flagged or []}
     labels = {(x, y): label for x, y, label in flagged or []}
     try:
@@ -250,6 +271,8 @@ def screen_names(data, state):
         return 'result=' + ('戰鬥結算' if data.get('result_title') else 'complete')
     if state == 'other' and data.get('preview') == 'busy':
         return 'other=preview_busy'
+    if state == 'other' and data.get('board_dark'):
+        return 'other=board_dark'
     if state == 'dialog':
         found = [*(data.get('dialog') or []), *(data.get('warnings') or []), *(data.get('buttons') or [])]
         names = list(dict.fromkeys(word(t) for t in found if word(t)))
@@ -323,10 +346,10 @@ def planned_combos(text):
 
 
 def charged_slots(small):
-    """The attacker slots whose portrait glows on this frame (taps.glowing_slots), [] when the frame has no portrait row to read."""
+    """The attacker slots whose portrait glows on this frame (taps.glowing_slots), [] when the frame has no portrait row to read, ['?'] when a portrait lies between dark and glowing (issue #38)."""
     try:
         import taps
-        return [] if taps.unsure_slots(small) else taps.glowing_slots(small)
+        return ['?'] if taps.unsure_slots(small) else taps.glowing_slots(small)
     except (ImportError, ValueError, IndexError):
         return []
 
@@ -351,15 +374,18 @@ def wave_signal(run_dir, small, before, data, state, read=None, arena=False, mov
     next arena battle in this folder starts unread (work order 118); a banner or a loading screen is `unsure` and leaves a pending read; a dialog or another screen is `unsure` and does not touch the
     state. READ: the operator read the defender of THIS screen (--defender NAME). It counts on a settled battle screen only; anywhere else the line READ_NOT_RECORDED says why. MOVED: False when
     the board of BEFORE did not change (no move was played between the two frames: a dry run); None: wave_change.update decides. ICON: the `defender=` label of the frame when the
-    caller has read it: it is kept in the state beside the fingerprint (work order 126: the planning capture of the next move is compared with both)."""
+    caller has read it: it is kept in the state beside the fingerprint (work order 126: the planning capture of the next move is compared with both). Issue #94: a frame on which the game waits for the
+    choice of a skill is judged as before, but a read does not count on it (the service of the app calls this function too)."""
+    import selection_prompt
     import wave_change
     seen = lambda: (wave_change.load_state(run_dir) or {}).get('wave_seen', 1)   # noqa: E731
     if state == 'battle':
         verdict, saved = wave_change.update(run_dir, small, before=before, banner=bool(data.get('transition')), arena=arena, moved=moved, icon=icon)
-        if read and not data.get('transition'):   # no READ_DEFENDER now, the next move may go on
+        prompt = bool(read and selection_prompt.read(small).state)
+        if read and not data.get('transition') and not prompt:   # no READ_DEFENDER now, the next move may go on
             wave_change.acknowledge(run_dir, read)
             return f'{verdict.text()} wave_seen={saved["wave_seen"]}', []
-        lines = [not_recorded('a banner or a loading screen is on the frame')] if read else []
+        lines = [not_recorded('the game waits for the choice of a skill (SELECTION_PROMPT)' if prompt else 'a banner or a loading screen is on the frame')] if read else []
         return f'{verdict.text()} wave_seen={saved["wave_seen"]}', lines + wave_change.read_lines(verdict, saved)
     if state == 'result':
         count = seen()
@@ -389,6 +415,8 @@ def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, 
     board, marks = read_board(small) if state == 'battle' else ('not-a-board' if state in ('dialog', 'result', 'other') else '?', None)
     if state == 'battle' and board.startswith('special:') and board.count('+') + 1 >= SPECIAL_LIMIT:
         board = '?'   # most cells special: an animation or an overlay, not a judgement
+    if board == DARK_BOARD:   # issue #94: the HP strip of a story dialog stays readable, so `state` was `battle` and a read step counted there
+        state, board, data = 'other', 'not-a-board', dict(data, board_dark=True)
     changed = board_changed(before, small) if before is not None else '?'
     battle = state == 'battle'
     if notes is not None and board == PROMPT_BOARD:
@@ -430,7 +458,7 @@ def load(path):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     p.add_argument('frame', nargs='?', type=Path)
-    p.add_argument('--charged', action='store_true', help='Work order 89: add charged=SLOTS (the attacker portraits that glow). Only for a 心動值 team (1-29): another team gives false readings.')
+    p.add_argument('--charged', action='store_true', help='Work order 89: add charged=SLOTS (the attacker portraits that glow; ? when the picture does not decide). Only for a 心動值 team (1-29): another team gives false readings.')
     p.add_argument('--capture', action='store_true', help='Capture a native frame (read only, like drag.py) instead of reading FRAME.')
     p.add_argument('--ref', type=Path, help='Frame before the move (for changed=).')
     p.add_argument('--wave', type=parse_wave_arg, metavar='N[/TOTAL]', help='The wave of the move before (see wave=n/total above).')
@@ -439,6 +467,7 @@ def main(argv=None):
     p.add_argument('--run', type=Path, metavar='DIR', help='Work order 90: the run folder. wave_changed= compares with --ref, else with the state of the folder (wave-state.json); adds wave_seen=N and prints WAVE_CHANGED and READ_DEFENDER above the line after a change, and on the first wave of an arena battle.')
     p.add_argument('--arena', action='store_true', help='Work order 90: an arena battle: print the entry of the defender list (defender_list.py) that the icon points to, or READ_DEFENDER, above the STATUS line. With --run the arena is also seen on the frame (work order 118).')
     p.add_argument('--defender', metavar='NAME', help='Work order 90: the defender the operator read (a name or key of defender_list.py list, or unlisted): its entry is printed above the STATUS line.')
+    p.add_argument('--named', metavar='NAME', help='Issue #115: the defender that spin.sh --defender named for the move that was just played. While wave_changed=no its entry is printed and not READ_DEFENDER. It is never a read: after yes or unsure it counts for nothing.')
     a = p.parse_args(argv)
     if a.capture == (a.frame is not None):
         p.error('Give FRAME or --capture.')
@@ -463,8 +492,12 @@ def main(argv=None):
     if arena:   # work order 90: the defender list prints the next instruction; READ_DEFENDER when it cannot name the defender
         import defender_list
         label = re.search(r' defender=(\S+)', status_line)
+        same = a.named and not a.defender and status_line.startswith('STATUS wave_changed=no ')   # issue #115: the enemy that was named for the move before
         try:
-            listed, _, ask = defender_list.next_lines(label[1] if label else None, a.defender)
+            if same and label is None:
+                listed, ask = [], False   # the result screen: no enemy is there
+            else:
+                listed, _, ask = defender_list.next_lines(label[1] if label else None, a.named if same else a.defender)
         except defender_list.ListError as error:
             print(error, file=sys.stderr)
             return 2

@@ -58,7 +58,7 @@ class ObserverTests(unittest.TestCase):
                 clock.sleep(timeout); raise subprocess.TimeoutExpired(cmd, timeout)
             clock.sleep(latency); return frame
         deadline = clock.now + window
-        with patch.object(drag, 'time', clock), patch.object(drag, 'capture_ready'), patch.object(drag.sp, 'check_output', check_output):
+        with patch.object(drag, 'time', clock), patch.object(drag, 'capture_ready'), patch.object(drag.sp, 'check_output', check_output), patch.object(drag, 'take_frame', check_output):
             try:
                 drag.observe_board(ADB, self.before, (), attempt, deadline)
                 error = None

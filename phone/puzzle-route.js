@@ -343,7 +343,9 @@ function pinCell(cell) {
  *   END beside the shape  -> the shape cannot have the colour of the start rune (a rune of the shape colour beside the shape breaks the exact shape);
  *   a colour needs as many runes as the shape has cells, and the runes of that colour that are left over need a cell that is neither in the shape nor beside it
  *   (END is such a cell only for the start rune).
- * Returns { types: the colours that pass (in the order 0 to 5), reasons: one sentence per colour that fails, fatal: a sentence when no colour can pass for a reason of the cells }.
+ * The second line and the room for the left-over runes rest on the rule of the planner that no rune of the shape colour lies beside the shape (inspect). The text of the game does not ask for it (issue #114).
+ * Returns { types: the colours that pass (in the order 0 to 5), reasons: one sentence per colour that fails, underRule: is one of these a proof under that rule only, fatal: a sentence when no colour can pass
+ * for a reason of the cells, unsupported: true when FATAL is no proof, only a case that is not built }.
  */
 function pinnedFeasibility(types, mask, options = {}) {
   const NAMES = ['Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart'];
@@ -354,22 +356,23 @@ function pinnedFeasibility(types, mask, options = {}) {
   const at = i => `${i % WIDTH},${Math.floor(i / WIDTH)}`;
   const maskSet = new Set(mask);
   if (!validMatchShape(maskSet)) return { types: [], reasons: [], fatal: 'the cells of the shape do not dissolve as one group (every cell must be in a line of three inside the shape)' };
-  if (start === end) return { types: [], reasons: [], fatal: `the start and the end are the same cell (${at(start)}): no such wave was recorded and no route is planned for it` };
+  if (start === end) return { types: [], reasons: [], unsupported: true, fatal: `the start and the end are the same cell (${at(start)}): no such wave was recorded and no route is planned for it` };
   const moves = options.maxMoves === undefined ? 30 : options.maxMoves;
   if (DIST[start][end] > moves) return { types: [], reasons: [], fatal: `the end ${at(end)} is ${DIST[start][end]} moves from the start ${at(start)}, the route limit is ${moves}` };
   const boundary = maskBoundary(maskSet);
   const held = types[start];
   const endInShape = maskSet.has(end), endBeside = boundary.includes(end);
   const passed = [], reasons = [];
+  let underRule = false;
   for (const type of common.type === null ? [0, 1, 2, 3, 4, 5] : [common.type]) {
     if (counts[type] < maskSet.size) { reasons.push(`${NAMES[type]}: the shape needs ${maskSet.size}, the board has ${counts[type]}`); continue; }
     if (endInShape && type !== held) { reasons.push(`${NAMES[type]}: the end ${at(end)} is inside the shape and the rune that ends there is the start rune (${NAMES[held]})`); continue; }
-    if (endBeside && type === held) { reasons.push(`${NAMES[type]}: the end ${at(end)} is beside the shape and the start rune (${NAMES[held]}) ends there: the shape would not be exact`); continue; }
+    if (endBeside && type === held) { reasons.push(`${NAMES[type]}: the end ${at(end)} is beside the shape and the start rune (${NAMES[held]}) ends there: the shape would not be exact`); underRule = true; continue; }
     const free = SIZE - maskSet.size - boundary.length - (!endInShape && !endBeside && type !== held ? 1 : 0);
-    if (counts[type] - maskSet.size > free) { reasons.push(`${NAMES[type]}: ${counts[type] - maskSet.size} runes are left over and only ${free} cells are neither in the shape nor beside it`); continue; }
+    if (counts[type] - maskSet.size > free) { reasons.push(`${NAMES[type]}: ${counts[type] - maskSet.size} runes are left over and only ${free} cells are neither in the shape nor beside it`); underRule = true; continue; }
     passed.push(type);
   }
-  return { types: passed, reasons, fatal: null };
+  return { types: passed, reasons, underRule, fatal: null };
 }
 
 function verifyPinned(types, mask, path, options = {}) {

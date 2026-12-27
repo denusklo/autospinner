@@ -11,6 +11,7 @@ import android.os.Looper
 import android.util.Log
 import dev.autospinner.client.net.Bridge
 import dev.autospinner.client.session.PhoneClock
+import dev.autospinner.client.test.Ways
 import dev.autospinner.client.ui.Client
 import dev.autospinner.client.ui.Fingers
 import dev.autospinner.client.ui.HelperFactory
@@ -35,14 +36,19 @@ class OverlayService : Service() {
         if (form.problem() != null || !android.provider.Settings.canDrawOverlays(this)) return stopSelf()
         lateinit var c: Client
         val fingers = Fingers(PhoneClock)
-        val o = Overlay(this, fingers, onTap = { c.tap(it) }, onSpeed = { c.speed()?.let { fast -> store.write(store.read().withSpeed(fast)) } })
-        c = Client(Bridge(form.server()), form, o, Helpers { HelperFactory.open(applicationInfo.sourceDir) }, PhoneClock, fingers) { Log.i("autospinner", it); Moves.keep({ filesDir }, it, PhoneClock) }
+        val o = Overlay(this, fingers, onTap = { c.tap(it) })
+        c = Client(Bridge(form.server()), form, o, Helpers { HelperFactory.open(applicationInfo.sourceDir) }, PhoneClock, fingers, store.noGo(), { store.noGo(it) }) { Log.i("autospinner", it); Moves.keep({ filesDir }, it, PhoneClock) }
         client = c
         overlay = o
         running = true
         o.open {
+            val ended = Ways.app.overlay() // the test screen waits for the end of this worker, not only for the end of the overlay
             thread(name = "turns") {
-                c.run()
+                try {
+                    c.run()
+                } finally {
+                    ended()
+                }
                 Handler(Looper.getMainLooper()).post(::stopSelf)
             }
         }

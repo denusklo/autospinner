@@ -139,7 +139,7 @@ class Pane(tb.Http):
 
 class Reading(Pane):
     def test_health_names_the_feature(self):
-        self.assertEqual(self.app.get('health'), dict(service='bridge', protocol=1, features=['options', 'board']))
+        self.assertEqual(self.app.get('health'), dict(service='bridge', protocol=1, features=['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks']))
 
     def test_a_plan_has_what_the_pc_reads(self):
         self.app.start()
@@ -409,7 +409,7 @@ class Cells(Pane):
         self.refused(first, 'unknown_rune')
         plan = self.set(first, cell('2,2', 'w'))
         self.assertIn('plan', plan, plan)
-        self.assertEqual(plan['first_live_kind'], 'l_shield+owner_cells')
+        self.assertEqual(plan['first_live_kind'], 'owner_cells')   # (work order 174: the L shapes have their live proof)
         self.assertRegex(plan['results']['L_GROUPS_RESULT'], r'^[1-9]/1 ok$')
         self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.frame(SPOT))['go'])
         self.app.start(flags={'--l-groups': '1'}, speed='shapes')
@@ -430,7 +430,7 @@ class Grid(Pane):
         self.app.start()
         plan = self.app.plan(under_grid())
         self.assertIn('plan', plan, plan)
-        self.assertEqual((plan['first_live_kind'], plan['board'], plan['reading']), ('grid', LETTERS, dict(frame='f1', rows=LETTERS, marks={}, cells=[], known=[])))
+        self.assertEqual((plan['warnings'][0], plan['board'], plan['reading']), (spin_one.FIRST_BATCH_LINE, LETTERS, dict(frame='f1', rows=LETTERS, marks={}, cells=[], known=[])))
         refused = self.asked_under_grid(SPOT)
         self.assertEqual((refused['refused']['cells'], refused['reading']), (['2,2'], dict(frame='f1', rows=LETTERS, marks={'2,2': '?'}, cells=[], known=[])))
 
@@ -556,7 +556,7 @@ class Merged(Pane):
             return answer
         answer = self.set(two(), cell('2,2', 'w'), flags=self.RULE)
         self.assertIn('plan', answer, answer)   # planned on his picture. On the other one the tools take no set rune (`grid_with_mark`)
-        self.assertNotIn('grid', answer['first_live_kind'].split('+'))
+        self.assertIn(spin_one.GRID_UNSEEN_LINE, answer['warnings'])
         in_front = lambda: spin_one.grid_board.seen(self.bridge.session.kept['f1'][0][0].frame)   # noqa: E731
         self.assertFalse(in_front())
         self.set(two(), flags=self.RULE)   # no set rune: the picture with the grid goes in front
@@ -714,7 +714,7 @@ GOLDEN = HERE / 'golden' / 'board-answers.json'   # real answers of this service
 class Golden(Pane):
     """One case for each answer that the pane can meet. The frames are made up, so no picture and no word of an account is in the file."""
     MOVES = 'plan', 'session', 'ms', 'line', 'search', 'folder', 'age_ms', 'touch_within_ms', 'ticket', 'down_to_up_ms'   # the entries that are other ones each time
-    SOLVED = 'path', 'touch', 'first_batch', 'combos', 'moves', 'results', 'rules'   # what the search finds: the same number of states gives another path on a machine with another number of processors
+    SOLVED = 'path', 'touch', 'first_batch', 'combos', 'moves', 'results', 'rules', 'clears'   # what the search finds: the same number of states gives another path on a machine with another number of processors
 
     def cases(self):
         out = []

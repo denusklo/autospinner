@@ -530,6 +530,22 @@ class TapSend(unittest.TestCase):
             self.assertNotIn('restart the app', err.getvalue())   # L1: the game restart did not clear the emulator pointer, a reboot did
             self.assertIn('exit=4', (run / 'actions.log').read_text(encoding='utf-8'))
 
+    def test_the_last_line_says_when_the_picture_does_not_decide_about_the_launches(self):
+        """Issue #38 (review 89 round 3, L3): an unsure reading printed no LAUNCH text at all, as a move without taps."""
+        def last_line(taps_done, launch):
+            def sent(adb, path, reference, gate, attempt, *a, **kw):
+                attempt.down = attempt.confirmed = True
+                attempt.taps_done, attempt.launch = taps_done, launch
+            with tempfile.TemporaryDirectory() as tmp, patch.object(drag, 'send_once', side_effect=sent), patch.object(special_cells, 'PreTouch', return_value=Mock(notes=[])), \
+                    redirect_stdout(io.StringIO()) as out:
+                plan = Path(tmp) / 'plan.txt'
+                plan.write_text(SOLVE % 3 + PLAN, encoding='utf-8')
+                self.assertEqual(drag.execute_plan(USB, Path(tmp), Path(tmp) / 'ref.png', plan, [(0, 0), (1, 0), (1, 1)], np.zeros((450, 540, 3), np.uint8), taps=self.spec if taps_done else None), 0)
+            return out.getvalue()
+        self.assertIn(' LAUNCH unsure (portrait glow picture test', last_line(3, None))
+        self.assertIn(' LAUNCH launched=3/3 ', last_line(3, {'launched': 3, 'planned': 3, 'still_charged': [], 'charged_now': []}))
+        self.assertNotIn('LAUNCH', last_line(0, None))   # no tap was sent: nothing to report
+
 
 class Dry(unittest.TestCase):
     def run_main(self, text, *args):

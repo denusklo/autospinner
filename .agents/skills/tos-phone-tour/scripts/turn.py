@@ -773,7 +773,8 @@ def atlas():
 #   b. the user answered THIS cell on THIS board (board_answers: validated answer, same cell, handling normal, state
 #      normal or enhanced, same colour as the recognizer, the cell passes the tolerant match against the saved crop, and
 #      all 30 cells pass it against the frame saved with the question: the board is unchanged, however long the user
-#      took; work order 57);
+#      took; work order 57; and the cell shows the picture of the question, with the strict edge line on every board: a
+#      mark that came after the answer is not hidden by it; work order 155 round 3, mark_guard.same_picture);
 #   c. enhanced rune with a confident base colour equal to the recognizer's colour (work order 48, enhanced.resolve).
 # Anything else stops (unknown_or_special_cell). Measured on phone/screenshots/arena-t1 (new install, 27 of 30
 # cells fail exact): worst strong pixels 29, patch 27, row/column 11. An enhanced Fire (arena-task/run7 t7, 3,1)
@@ -1034,7 +1035,8 @@ def spill_masks(spill, left_out=None):
     the rest of the cell is judged as usual, and a strip with more than SPILL_MAX such pixels (a glow, a blob) is not excused. A GO or END cell itself is exempt.
     Work order 110: the colour mask excuses nothing where the rune has the colour of the sparks, so the strip also leaves out the spark SLIVERS (spark_slivers: thin, small patches of added light in the
     colour of the mark, found against the exemplar of the rune, whatever its colour), up to SPILL_MAX pixels. Everything else in the cell is judged as before.
-    LEFT_OUT (work order 110 round 2, review Low): a dict that the masks fill with {cell: sliver pixels left out} so that the caller can log which neighbour needed the new rule."""
+    LEFT_OUT (work order 110 round 2, review Low): a dict that the masks fill with {cell: sliver pixels left out} so that the caller can log which neighbour needed the new rule. A mask runs
+    once for each comparison of its cell: the number is the one of the comparison that left out the most, not the sum of them."""
     parts = {}
     for (sx, sy), kind in spill.items():
         for dx in (-1, 0, 1):
@@ -1050,7 +1052,7 @@ def spill_masks(spill, left_out=None):
     for cell, items in parts.items():
         def make(items=items, where=cell):
             def fn(frame_cell, example):
-                found = np.zeros((90, 90), bool)
+                found, left = np.zeros((90, 90), bool), 0
                 for strip, kind in items:
                     mine = spill_palette(frame_cell, kind) & strip
                     theirs = cv2.dilate(spill_palette(example, kind).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
@@ -1060,8 +1062,9 @@ def spill_masks(spill, left_out=None):
                     slivers = spark_slivers(frame_cell, example, strip, kind)   # work order 110: thin patches in the colours of the mark, whatever the colour of the rune
                     if int(slivers.sum()) <= SPILL_MAX:
                         found |= slivers
-                        if left_out is not None and int(slivers.sum()):
-                            left_out[where] = left_out.get(where, 0) + int(slivers.sum())
+                        left += int(slivers.sum())
+                if left_out is not None and left:
+                    left_out[where] = max(left_out.get(where, 0), left)
                 return cv2.dilate(found.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
             return fn
         out[cell] = make()
@@ -1079,6 +1082,13 @@ def spill_of(marked):
     """{cell: kind} of the GO and END cells of a mark_info result (none when the board has no start/end marks)."""
     route = marked.get('route') if marked else None
     return {route[0]: 'go', route[1]: 'end'} if route else {}
+
+
+def unused_answer(answers, cell):
+    """The words for a stop when rule b had a saved answer for CELL of this board and did not use it, '' when there is none: an answer of the user that was given for another picture (work order 155
+    round 3: board_answers.match), else a provisional answer that the mark guard refused (work order 148)."""
+    changed, guard = (getattr(answers, name, {}).get(cell) for name in ('changed', 'guard'))
+    return f'the answer of the user was not used: {changed}' if changed else f'a provisional answer was refused: {guard}' if guard else ''
 
 
 def reader_flags(framed, exempt, soft, spill=None, labels=None, notes=None):
@@ -1143,6 +1153,9 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     framed = embed_board(board)
     others = sum((i % 6, i // 6) not in owner for i in inexact)   # work order 160: the inexact cells that nobody set
     whole_board = others >= CELL_GLOBAL_MIN - len(set(exempt) - set(owner))   # the render changed everywhere: edge lines cannot tell an outline
+    # Work order 155 (issue #135): the edge form that rule a asks on THIS board, in words, for the mark guard of rule b (a provisional answer is asked the same form).
+    # It is read from the two values that rule a itself reads below (whole_board, and OTHERS: the inexact cells that nobody set, work order 160); rule a is not changed.
+    edge = 'none' if whole_board else 'shimmer' if others >= CELL_SHIMMER_MIN else 'strict'
     flagged = None   # cells that autospin's reader flags; read once, only when a cell passes the pixel limits
     notes, covered, enhanced_cells = [], set(), None
     skulls = None
@@ -1168,7 +1181,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         if answers is None:
             import board_answers
             try:
-                answers = board_answers.recent(review, now, board=cells, similar=answer_pixels, skip=set(exempt))
+                answers = board_answers.recent(review, now, board=cells, similar=answer_pixels, skip=set(exempt), edge=edge)
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []   # unusable answers count as none; rule c may still apply
         import board_answers
@@ -1183,7 +1196,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
                 except special_cells.Refused as e:
                     raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
             return cell in flagged
-        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4), flagged=reader_says)
+        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4), flagged=reader_says, edge=edge, mask=mask)
         if said:
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule b ({said[0]})')
@@ -1213,11 +1226,11 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
                 notes.append(f'cell {where} {label}: accepted by rule e ({why})')
                 continue
         # Work order 148 (issue #125): a provisional answer for this cell of this board that the mark guard refused counts nowhere; the stop names the guard.
-        guard = getattr(answers, 'guard', {}).get((col, row))
+        unused = unused_answer(answers, (col, row))
         if (col, row) in badges.refused or (col, row) in badges.unsure:
             names, why = badges.refused.get((col, row)) or badges.unsure[(col, row)]
-            raise Stop(f'unknown_or_special_cell:{where}: eye badge (race_badge), base colour not confident, candidates {names} ({why})' + (f'; a provisional answer was refused: {guard}' if guard else ''))
-        raise Stop(f'unknown_or_special_cell:{where}' + (f': a provisional answer was refused: {guard}' if guard else ''))
+            raise Stop(f'unknown_or_special_cell:{where}: eye badge (race_badge), base colour not confident, candidates {names} ({why})' + (f'; {unused}' if unused else ''))
+        raise Stop(f'unknown_or_special_cell:{where}' + (f': {unused}' if unused else ''))
     # A cell that the reader flags and no answer or enhanced rule explained keeps the stop (a flagged exact cell too).
     if flagged is None:   # every inexact cell was explained by an answer or the enhanced rule: the reader still must agree
         try:
@@ -1226,8 +1239,8 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             raise Stop(f'unknown_or_special_cell:{inexact[0]%6},{inexact[0]//6}: {e}') from e
     left = sorted(flagged - covered, key=lambda c: (c[1], c[0]))
     if left:
-        guard = getattr(answers, 'guard', {}).get(left[0])   # work order 148: named when the answers were read for this board
-        raise Stop(f'unknown_or_special_cell:{left[0][0]},{left[0][1]}' + (f': a provisional answer was refused: {guard}' if guard else ''))
+        unused = unused_answer(answers, left[0])   # work order 148: named when the answers were read for this board
+        raise Stop(f'unknown_or_special_cell:{left[0][0]},{left[0][1]}' + (f': {unused}' if unused else ''))
     return notes
 
 
@@ -1372,8 +1385,8 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
         if said:
             out[(x, y)] = LETTER[said[1]]
             lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, passed to the solver as {said[1]} (rule b: {said[0]})')
-        elif getattr(answers, 'guard', {}).get((x, y)):   # work order 148: a provisional answer that the mark guard refused counts nowhere; say why the cell stays unknown
-            lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, NOT passed to the solver, a provisional answer was refused: {answers.guard[(x, y)]}')
+        elif unused_answer(answers, (x, y)):   # work order 148: a saved answer that was not used; say why the cell stays unknown
+            lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, NOT passed to the solver, {unused_answer(answers, (x, y))}')
     return {**out, **spill}, lines + spill_lines
 
 
@@ -1394,11 +1407,10 @@ def symbol_exempt(frame):   # returns (exempt {cell: name}, lines, badge_cells d
     glow_now = None if mono is not None else symbol_runes.dragon_board(framed)
     if mono is not None or glow_now is not None:
         # work order 103 round 2 (review 103, Medium): a cell that may be SHOCKED (lightning, or white with blue arcs that is not a pale Water read by its silhouette) is HAND on these boards: no
-        # cell is named by its symbol (the shocked rune has the same label as the glow and every symbol cue can say the wrong colour); the old readings and their refusals stand
-        silhouette = {c for c, (name, how) in (glow_now or {}).items() if how == 'silhouette'}
-        lit = sorted(marks.halo_cells(framed) | (marks.find_shocked(framed) - silhouette), key=lambda c: (c[1], c[0]))
-        if lit:
-            return {}, ['black-and-white or dragon board with cell(s) that look shocked (' + ' '.join(f'{x},{y}' for x, y in lit) + '): no cell is read by its symbol (HAND)'], decided
+        # cell is named by its symbol (the shocked rune has the same label as the glow and the symbol can say the wrong colour); the old readings and their refusals stand
+        why = symbol_runes.shock_refusal(framed, None if glow_now is None else {c for c, (name, how) in glow_now.items() if how == 'silhouette'})
+        if why:
+            return {}, [f'black-and-white or dragon board: {why}. No cell is read by its symbol'], decided
     if mono is not None:
         if all(name for name, _, _ in mono.values()):
             out = {cell: name for cell, (name, _, _) in mono.items()}
@@ -1851,9 +1863,9 @@ def mark_info(frame, user_flags=(), more=None):
             raise Stop(str(error)) from error
     exempt, flags, info = {}, [], dict(route=None, locked=[], blocked=[], notes=[], soft={}, plain={})
 
-    def put(cell, name):
+    def put(cell, name, how=''):
         if name is None:
-            raise Stop(f'mark_colour_unreadable:{cell[0]},{cell[1]}')
+            raise Stop(f'mark_colour_unreadable:{cell[0]},{cell[1]}' + (f': {how}' if how else ''))
         if exempt.get(cell, name) != name:
             raise Stop(f'mark_colour_conflict:{cell[0]},{cell[1]}')
         exempt[cell] = name
@@ -1867,9 +1879,9 @@ def mark_info(frame, user_flags=(), more=None):
             # colour stays unread (mark_colour_unreadable). Without further captures (more is None) nothing confirms it.
             extra = more() if more is not None else []
             if not extra or any(marks.find_go(other) != found.go or marks.go_colour(other, found.go)[0] != go_name for other in extra):
-                go_name = None
-        put(found.go, go_name)
-        put(found.end, marks.end_colour(frame, found.end, skull=found.end in found.skulls)[0])   # work order 96, round 3: the vote with the sparks painted out first (the sparks pull the median hue), then the SYMBOL of the rune. OPENED refusal: END on a pale enhanced rune no longer stops here (before round 2: mark_colour_unreadable); the symbol alone names it, no typed board and no PreTouch behind it in this loop. Phone evidence: the hand send of 12-17 (yz-1217 w4g, see REPORT 'round 3').
+                go_name, go_how = None, f'only the ring of the rune names a colour ({go_name}), and a further capture does not show the same' if extra else 'only the ring of the rune names a colour, and there is no further capture'
+        put(found.go, go_name, go_how)   # review 110 round 2, Low: the stop has the numbers of the ring (`ring_refuses the median colour ...`)
+        put(found.end, *marks.end_colour(frame, found.end, skull=found.end in found.skulls))   # work order 96, round 3: the vote with the sparks painted out first (the sparks pull the median hue), then the SYMBOL of the rune. OPENED refusal: END on a pale enhanced rune no longer stops here (before round 2: mark_colour_unreadable); the symbol alone names it, no typed board and no PreTouch behind it in this loop. Phone evidence: the hand send of 12-17 (yz-1217 w4g, see REPORT 'round 3').
         flags += [f'--start={found.go[0]},{found.go[1]}', f'--end={found.end[0]},{found.end[1]}']
         info['route'] = (found.go, found.end)
     # A Pandora skull is NOT accepted here: the fast loop never plays a board with a skull (drag.py may, for a typed plan).
@@ -1996,7 +2008,7 @@ def parse_plan(code, text, min_total_combos=None, frozen=(), shielded=()):
     if refusal:
         # work order 105 (review 105): a stop that is not `no-end-cell-route` may still be the work of the no-end rule (the only plans left under it miss a floor): say so
         noted = re.search(r'^\[TOS\] NO_END_CELLS=(\S+(?: \S+)*?) \(', text, re.M)
-        note = f' [--no-end-cell {noted[1]} was on: the same demand may have a plan that ends on such a cell; the route never touches a shocked rune, so HAND or another target]' if noted and 'ABORT=no-end-cell' not in refusal[0] else ''
+        note = f' [--no-end-cell {noted[1]} was on: the same demand may have a plan that ends on such a cell; the route never touches a shocked or sticky rune (or a cell that you typed), so HAND or another target]' if noted and 'ABORT=no-end-cell' not in refusal[0] else ''
         raise Stop('solver_refused:' + refusal[0][:200] + note)
     if code != 0:
         raise RuntimeError(f'Solver exit {code}.')
@@ -2759,6 +2771,11 @@ def defender_flags(a, frame, record, seen, adb=None):
         if clash:   # review 90 round 1 (M): the name and the icon ask for different demands (毛倡妓: clear-all by the icon, first-wave-no by the text)
             raise Stop(f'plan_handoff:defender_list_conflict:{listed["key"]}: the entry says {" ".join(listed["move"]["flags"])} and the icon reading adds {" ".join(clash)}; '
                        'the icon is not the rule: play this wave with spin.sh and the flags of the entry, and KEEP every --total-combos=N+ of a side mark in the command (it is an added demand)')
+        second = defender_list.second_rule(listed, reading.flags)
+        if second:   # issue #110: the entry (`--sticky`) names no demand of the move, the icon has a second mark with one
+            raise Stop(f'plan_handoff:defender_list_conflict:{listed["key"]}: the entry says only {" ".join(listed["move"]["flags"])}, and the icon reading adds {" ".join(second)}, the rule of a second mark: '
+                       f'no such wave was recorded. Read the enemy text and play this wave with spin.sh --defender NAME {" ".join([*listed["move"]["flags"], *second])}: type the rule of the icon too, '
+                       'and every --total-combos=N+ of a side mark')
         listed_stop = defender_list.stop_text(listed, ('--sticky',) if getattr(a, 'sticky', False) else ()) if listed is not None else None   # work order 127 round 2: the sticky entry goes on only with --sticky
         if listed_stop:
             raise Stop(listed_stop)

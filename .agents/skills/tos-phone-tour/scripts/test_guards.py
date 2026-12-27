@@ -25,7 +25,8 @@ _real_pretouch = special_cells.PreTouch
 special_cells.PreTouch = lambda path, **kw: _real_pretouch(path, **kw, inspector=lambda frame, timeout=10: None)
 
 DISPLAY = b'Display: mDisplayId=0\r\n  init=1080x2340 440dpi cur=1080x2340 app=1080x2200\r\n'
-RAW_COMMAND = 'screenrecord --size 540x1170 --output-format=raw-frames --time-limit 1 - 2>/dev/null | head -c 1895400'
+RAW_COMMAND = ("sh -c 'echo $$; exec screenrecord --size 540x1170 --output-format=raw-frames --time-limit 1 - 2>/dev/null' | "
+               "{ read -r recorder; head -c 1895400; kill -INT $recorder; } 2>/dev/null")
 ADB = ['adb', '-s', 'offline-only']
 PROBE = json.loads((Path(__file__).parent / 'fixtures/maatouch-probe-20261203.json').read_bytes())
 
@@ -49,7 +50,7 @@ def fast_reference(ref, run):
     raw = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes()
     source, png = run / 'reference.raw', run / 'reference.png'
     with patch.dict(os.environ, TOS_SERIAL=ADB[-1]), patch.object(drag, 'device_ready'), \
-         patch.object(drag.sp, 'check_output') as read:
+         patch.object(drag.sp, 'check_output') as read, patch.object(drag, 'take_frame', read):
         for output in (source, png):
             read.side_effect = [DISPLAY, raw]
             cli(['--capture-ref', output], 0, '')
@@ -281,7 +282,7 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
          patch.object(drag, 'ThreadPoolExecutor', clock.png_worker), \
          patch.object(drag, 'nonblocking_input'), patch.object(drag, 'require_quiet_pipe'), \
          patch.object(drag, 'HEADER_TIMEOUT', 0.05 if header == 'silent' else 5.0), \
-         patch.object(drag.sp, 'Popen', side_effect=start) as popen, patch.object(drag.sp, 'check_output', side_effect=read_device), \
+         patch.object(drag.sp, 'Popen', side_effect=start) as popen, patch.object(drag.sp, 'check_output', side_effect=read_device), patch.object(drag, 'take_frame', read_device), \
          patch.object(drag.sp, 'run', side_effect=AssertionError('Unexpected extra process')) as extra, \
          patch.object(Path, 'open', open_file), redirect_stdout(out), redirect_stderr(err):
         code = drag.main(cmd)

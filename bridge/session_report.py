@@ -323,7 +323,7 @@ class Session:
             return [(clock, '-', 'failed', text)]
         if not text.startswith(NOTE):
             return []
-        said = re.match(re.escape(NOTE) + r'`([a-z]+)`: .*?the rule says: (.*)', text)
+        said = re.match(re.escape(NOTE) + r'`([a-z_]+)`: .*?the rule says: (.*)', text)
         one, two = self.compared(row, n) if row else ('?', '?')
         return [(clock, row.name if row else '-', 'note', f'{said[1] if said else "?"}: {one} AND {two} | {said[2] if said else text}')]
 

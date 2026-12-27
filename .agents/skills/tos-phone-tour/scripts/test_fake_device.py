@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import drag
 import fake_device as fd
@@ -457,6 +458,17 @@ class TurnMode(unittest.TestCase):
     def test_a_solver_timeout_of_the_replay_is_cannot_replay(self):
         import turn_replay as tr
         self.assertEqual(tr.classify_stop('solver_timeout', 0, 3, {}, {})[0], rs.CANNOT)   # wall clock, machine dependent
+
+    def test_each_loop_of_the_replay_has_120_s_for_a_search(self):
+        """Issue #154: the battles had it, the saved loops (live_loops) had the live limit of 20 s. Both go through this function."""
+        import turn
+        import turn_replay as tr
+        asked = []
+        with tempfile.TemporaryDirectory() as run, patch.object(turn, 'main', lambda args: asked.append(turn.options(args).solver_seconds)):
+            ref = Path(run) / 'ref.png'
+            ref.write_bytes(b'x')
+            tr.run_turns_main([run, '--wave-ref', str(ref), '--max-turns', '1'], device(), dict(serial=SERIAL), None)
+        self.assertEqual(asked, [120])
 
     def test_a_wave_above_the_plan_is_cannot_replay_not_a_stop(self):
         import turn_replay as tr

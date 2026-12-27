@@ -1,0 +1,22 @@
+# The four points that `Lamp.isOn` reads for the square of the line at the top of the screen (`Lamp.RESULT`, work order 172), in each recorded frame of the game: 3,183 raw frames of
+# 540x1170. They have 19 distinct sets of values. One line: red green blue of the four points (columns 37 and 43, rows 15 and 21 of the frame), the nearest set to the colour of the
+# lamp first. No frame shows a window of the app.
+166 142 93 181 156 107 101 86 58 72 58 35
+41 36 29 37 36 27 33 28 21 31 27 21
+82 74 60 84 77 62 33 30 16 29 27 12
+8 9 8 6 7 6 157 148 139 231 230 231
+6 6 6 6 6 6 8 8 8 8 8 8
+9 9 9 7 7 7 66 53 39 7 3 4
+8 9 8 6 7 6 65 53 38 7 3 4
+8 9 8 6 7 6 66 52 37 6 3 4
+8 9 8 6 7 6 65 52 36 7 3 4
+4 5 4 4 4 4 39 31 23 4 2 4
+12 13 4 16 16 6 12 13 4 14 14 6
+12 13 4 14 15 6 16 15 4 12 13 4
+12 13 4 16 16 6 14 14 4 12 13 4
+12 13 4 14 15 6 16 16 6 12 13 4
+12 13 4 14 15 6 16 15 6 12 13 4
+14 15 6 12 13 4 12 13 4 16 16 6
+12 13 4 16 16 6 12 14 4 12 13 4
+5 5 5 4 4 4 234 233 232 4 2 2
+2 2 2 2 2 2 14 11 8 2 1 2

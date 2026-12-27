@@ -176,10 +176,15 @@ test('review 59 M2: NOT_FOUND names the max-path of the stage plan when that is 
   assert.match(bad.out, /--route-room must be a whole number of cells/);
 });
 
-test('review 61 L: the planner message with TOUCH_ENDS cells is not called a proof', async () => {
-  const r = await run(['--board', path.join(FIX, 'bar2.board'), '--first-combos', '8+', '--max-moves', '60', '--search-states=300000', ...NOCAP]);
-  assert.match(r.out, /NOT_FOUND: the planner finds no arrangement for routes that never touch the cells where a touch ends the move/);
-  assert.ok(!/NOT_FOUND by count: the planner/.test(r.out) && !/wider search cannot change this/.test(r.out), r.out);
+test('review 61 L, issue #149: an empty list of the planner with TOUCH_ENDS cells is no proof, and the wider searches run (they find 6 combos here)', async () => {
+  const bar2 = ['--board', path.join(FIX, 'bar2.board'), '--max-moves', '60', '--search-states=300000', ...NOCAP];
+  const r = await run([...bar2, '--first-combos', '8+']);
+  assert.match(r.out, /PLANNER=failed reason=no-target-in-part /);
+  assert.match(r.out, /ESCALATE [\s\S]*NOT_FOUND after ladder/);
+  assert.ok(!/NOT_FOUND by count/.test(r.out) && !/wider search cannot change this/.test(r.out), r.out);
+  const six = await run([...bar2, '--first-combos', '6+']);   // (before: refused without a search)
+  assert.match(six.out, /SOLVE .* first=6 /);
+  assert.ok(!/ABORT=/.test(six.out), six.out);
 });
 
 (async () => {

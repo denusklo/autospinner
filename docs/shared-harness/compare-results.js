@@ -8,6 +8,8 @@ Usage: node docs/shared-harness/compare-results.js PC.json OTHER.json           
 Equal means: the same files ran, each file ended the same way (passed or not), and every single test has the same status on both machines. A test that looked in vain for a recording on
 one machine only (`missing`, see py_report.py) is a difference, also when it passed on both; so is a folder that a file listed with another number of recordings. The only difference that is allowed is a test that platform-skips.json names FOR THAT PLATFORM in
 that commit (read from git, not from the report): it is counted and printed. A test that both machines skipped is equal and is counted: neither machine showed anything about it.
+The list has no entry for the PC (platform.js). A test that needs what Windows does not have skips there with the reason `planned skip on Windows: ...`; when it passed on the other machine,
+that machine showed more than the PC: it is a named skip too (issue #140). With other words, or the other way round, it is a difference.
 Not comparable (exit 2, never `equal`): another commit, tier or filter; a tree that was not clean; a report without its end mark; a file that is no report.
 The proof (review 135, M1): the row is the THREE NEWEST commits on the first-parent line of the branch, whatever reports exist. Each of them must have a full run of the PC in its main
 folder AND a full run of the second machine, all those runs passed (exit 0) and all are equal. A commit of the row without a report of one machine (a merge check without RUN_TESTS_JSON
@@ -29,6 +31,7 @@ const { skipsOf, LIST_NAME } = require('./platform.js');
 const ROOT = path.resolve(__dirname, '..', '..');
 const PC = 'win32';
 const ROW = 3;   // commits in a row
+const PLANNED = 'planned skip on Windows: ';
 
 class NotComparable extends Error {}
 
@@ -74,7 +77,7 @@ function compare(a, b, entries) {
     if (x.kind !== y.kind) say(file, `the results were read in two ways (${x.kind}, ${y.kind})`);
     const rows = [x, y].map(f => {
       const names = new Map();
-      for (const [name, status, , missing] of f.tests) names.set(name, [...(names.get(name) || []), { status, missing: [...(missing || [])].sort().join(', ') }]);
+      for (const [name, status, reason, missing] of f.tests) names.set(name, [...(names.get(name) || []), { status, reason, missing: [...(missing || [])].sort().join(', ') }]);
       return names;
     });
     for (const name of new Set(rows.flatMap(names => [...names.keys()]))) {
@@ -86,6 +89,8 @@ function compare(a, b, entries) {
         else say(file, `${name}: left out on ${off[1].platform}, but ${LIST_NAME} does not name it`);
         continue;
       }
+      const planned = [[p, a, q], [q, b, p]].some(([list, r, others]) => r.platform === PC && list.length && list.every(row => row.status === 'skip' && String(row.reason).startsWith(PLANNED)) && others.length && others.every(row => row.status === 'ok' && !row.missing));
+      if (planned) { out.named.push(`${x.base} :: ${name} on ${PC} (planned)`); continue; }
       const text = list => (list.length ? list.map(row => row.status).sort().join(' + ') : 'no result');
       if (text(p) !== text(q)) say(file, `${name}: ${text(p)} on ${a.platform}, ${text(q)} on ${b.platform}`);
       else if (p.map(row => row.missing).sort().join('; ') !== q.map(row => row.missing).sort().join('; ')) {

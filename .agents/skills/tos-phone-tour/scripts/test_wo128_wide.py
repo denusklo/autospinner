@@ -95,6 +95,16 @@ class SpinRow(unittest.TestCase):
         self.assertTrue(any('the full run (default budget of 4000000 states' in d for d in row.detail), row.detail)
         self.assertTrue(any('with the wide rungs' in d for d in row.detail), row.detail)
 
+    def test_the_note_about_more_work_names_the_cap_of_the_search_that_found_the_plan(self):
+        """Issue #78: the wide rungs have 5 s more than the ladder, and the note named the 8 s of the ladder for both."""
+        source = (HERE.parents[3] / 'phone' / 'autospin.js').read_text(encoding='utf-8')
+        ladder, extra = (int(re.search(rf'^const {name} = (\d+);', source, re.M)[1]) // 1000 for name in ('DEFAULT_SEARCH_MS', 'WIDE_EXTRA_MS'))
+        for log, cap in ((FOUND, f'{ladder + extra} s cap ({ladder} s of the ladder and {extra} s of the wide rungs)'), (FOUND[:FOUND.index('\n')].replace('not-found', 'found'), f'{ladder} s cap')):
+            row, calls = self.row((1, CUT_STATES), (0, log + '\n[TOS] SOLVE first=7 combos=8 moves=1\n[TOS] PATH=0,0 1,0\n'))
+            self.assertEqual((row.verdict, calls), (rs.LATER, [rs.WORK_STATES, None]), row.detail)
+            note, = [d for d in row.detail if d.startswith('found only with more work')]
+            self.assertTrue(note.startswith(f'found only with more work than the live tool does in its {cap}: '), note)
+
     def test_a_search_that_ended_by_itself_stays_a_plain_refusal(self):
         row, calls = self.row((1, CUT_STATES.replace('stopped_by=states ', '')))
         self.assertEqual(calls, [rs.WORK_STATES])

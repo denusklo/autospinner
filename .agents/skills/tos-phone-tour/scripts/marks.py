@@ -790,8 +790,9 @@ def go_colour(frame, cell, skull=False):
     Work order 110 round 2 (review 110, Medium 1): a 'median' or 'vote' colour is an answer only when the ring of the gem SUPPORTS THAT colour too (ring_supports: the same test as the plan letter
     of a badge board has). On a pale Heart under GO the median reader sees only the green burst (83 to 104 pixels, hue 45 to 60: the Wood band), and a ring that names Heart against a median
     that says Wood, or a ring that is too thin to say anything, is NO ANSWER (how = 'ring_refuses ...'), never the median alone and never the ring against the median (the rule that end_colour
-    has for a vote against the symbol). Measured: every recorded GO cell that the median reads has ring support for the same colour (review 110: 111 of 111). turn.mark_info, the veto
-    (marked_board.colour_under) and the gate all read through this function, so the rule is the same in the three places."""
+    has for a vote against the symbol). Measured: every recorded GO cell that the median reads has ring support for the same colour (review 110: 111 of 111). turn.mark_info and the veto
+    (marked_board.colour_under) read through this function. The gate (special_cells.PreTouch._colour_agrees) has its own path, because it compares with the letter of the plan: it asks the same
+    ring for a median or vote colour, but the ring alone never names a colour there. (None, how): the numbers of the ring."""
     name = base_colour(frame, *cell, tag=True, skull=skull)
     how = 'median'
     if name is None:
@@ -802,8 +803,8 @@ def go_colour(frame, cell, skull=False):
         if supported:
             return name, how
         return None, f'ring_refuses the {how} colour {name}: {why}'
-    name, _ = go_ring_colour(frame, *cell)
-    return (name, 'ring') if name else (None, 'none')
+    name, why = go_ring_colour(frame, *cell)
+    return (name, 'ring') if name else (None, f'no median hue, no hue vote, and {why}')
 
 
 def check_typed_board(frame, letters):
@@ -865,6 +866,30 @@ def buoy_dimmed(frame):
             if not BUOY_DIM[0] <= mean <= BUOY_DIM[1]:
                 return False
     return True
+
+
+# Issue #94: on the free custom stage the buoy stands on a BOARD cell (指定位置出現『起動浮標』, 只能在指定起動浮標位置起手). That one rune is at full brightness, the 29 others have the dimmed look of a buoy
+# move, and the same yellow rhombus bobs over the rune, up to half a cell above it. Measured on free-1218/e_buoy s1 to s8 (one board): the rune 211 to 219, the others 103 to 130, yellow pixels of the
+# rhombus 131 to 402 (131 where it fades). For the STATUS line only: no tool plans or sends by it.
+BUOY_CELL_YELLOW = 60
+
+
+def buoy_cell(frame):
+    """The (column, row) of the board cell that shows the 起動浮標, or None."""
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    bright = []
+    for y in range(5):
+        for x in range(6):
+            mean = float(hsv[620 + 90*y:710 + 90*y, 90*x:90*x + 90, 2][_DISC].mean())
+            if mean < BUOY_DIM[0]:
+                return None
+            if mean > BUOY_DIM[1]:
+                bright.append((x, y))
+    if len(bright) != 1:
+        return None
+    x, y = bright[0]
+    h, s, v = (hsv[575 + 90*y:710 + 90*y, 90*x:90*x + 90, i].astype(int) for i in range(3))
+    return bright[0] if ((h >= 18) & (h <= 34) & (s >= 130) & (v >= 190)).sum() >= BUOY_CELL_YELLOW else None
 
 
 def find_locked(frame):

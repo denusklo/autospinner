@@ -146,7 +146,8 @@ def no_time_cap(real_flags):
 
 
 def run_turns_main(args, dev, ctx, profile):
-    """turn.main(args) against the fake phone. Returns (result dict or None, stderr text, ended text)."""
+    """turn.main(args) against the fake phone. Returns (result dict or None, stderr text, ended text). Each search has 120 s: no `solver_timeout` from a loaded machine (issue #154: the saved loops of
+    live_loops had the live limit of 20 s)."""
     import fake_device
     import turn
     out, err = io.StringIO(), io.StringIO()
@@ -160,7 +161,7 @@ def run_turns_main(args, dev, ctx, profile):
         dev.transport = '%s profile=%s schedule=%s' % (ctx.get('transport', 'usb'), touch_profile.choose(ctx['serial']).name,
                                                           drag.schedule_mode(['adb', '-s', ctx['serial']]))
         try:
-            code = turn.main(args)
+            code = turn.main([*args, '--solver-seconds', '120'])
         except fake_device.RecordingEnded as error:
             code, ended = None, str(error).replace('RECORDING ENDS: ', 'recording ends: ')
     result = None
@@ -330,7 +331,7 @@ def play_battle(session, folder, number, battle, ctx, live_options=False):
             work = Path(tempfile.mkdtemp(prefix='replay-turn-', dir=ctx['work']))
             profile = None if ctx.get('transport') == 'wifi' else (moves[index][1].get('profile') or None)
             dev = fake_device.FakeDevice(scenes[index:], serial=ctx['serial'], advance_on_drag=True)
-            args = [str(work), '--plan', str(plan), '--wave', str(wave), '--max-turns', '12', '--solver-seconds', '120', '--waves-read']   # work order 90: the plan lists the defenders as read in the preview   # no solver_timeout from a loaded machine
+            args = [str(work), '--plan', str(plan), '--wave', str(wave), '--max-turns', '12', '--waves-read']   # work order 90: the plan lists the defenders as read in the preview
             try:
                 result, text, ended = run_turns_main(args, dev, ctx, profile)
             except Exception as error:

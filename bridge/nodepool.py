@@ -155,8 +155,9 @@ class Pool:
         return calls
 
     def played(self, log):
-        """The arguments of the search whose output is LOG, the bytes of the log of a plan (work order 166, review 164 L4); the last search when none is."""
-        return next((args for args, out in reversed(self.searches) if out == log), self.last_search)
+        """The arguments of the search with whose output LOG ends, the bytes of the log of a plan (work order 166, review 164 L4); the last search when none is. (Issue #152, REL2-L2: the log of a plan with runes that
+        the owner set has a line in front of it, OWNER_CELLS.)"""
+        return next((args for args, out in reversed(self.searches) if out and log.endswith(out)), self.last_search)
 
     def close(self):
         """The waiting processes get the end of their input and leave by themselves."""

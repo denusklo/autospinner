@@ -1,11 +1,11 @@
 package dev.autospinner.client.net
 
 /**
- * Answers of the service with the list of options, WRITTEN BY HAND from DESIGN-OPTIONS-20261225.md, section 4 (work order 153). The service of that section is a later order: no answer
- * here was recorded. After that order: record real ones (../../../../../../record/record_answers.py, the scenes `rules...`), and put them in the place of these texts.
- * Where section 4 leaves a thing open, the texts follow the readings of the builder of the service (PROTOCOL-NOTES-154.md in the task folder of the two orders): the object `rules_now` is
- * in each answer that says which rules count, and the same object is under `rules` too, but not in a plan answer; the values of the choices of [LIST] are those of its point 8. The titles
- * and labels of [LIST] are those of the sketch of the design: the service can have others, and the app has none of them.
+ * Answers of the service with the list of options, written by hand (work order 153): a test makes from them the cases that a recording does not have (another wave, another mode, a list of 13 rows).
+ * The REAL answers are recorded (issue #134; `rules`, `rules_open`, `rules_more` and `options.json` of ../../../../../../record/record_answers.py): `RulesTurnsTest` plays the two conversations, and
+ * `OptionsTest`, `the answers that are written by hand have the form of the recorded ones ...`, compares each form of this file with them. So a change of the service that a new recording shows cannot stay unseen here.
+ * The object `rules_now` is in each answer that says which rules count, and the same object is under `rules` too, but not in the answers of a plan. [LIST] is the list of the design: the service of today has
+ * more rows and other titles, and the app has none of them in its code.
  */
 object ByHand {
     private const val COLOURS = """{"value": "w", "label": "Water"}, {"value": "f", "label": "Fire"}, {"value": "g", "label": "Wood"}, {"value": "l", "label": "Light"}, {"value": "d", "label": "Dark"}, {"value": "h", "label": "Heart"}"""
@@ -55,7 +55,7 @@ object ByHand {
     fun now(line: String, open: Boolean = false, twin: Boolean = true) = "\"rules_now\": ${rules(line, open)}" + if (twin) ", \"rules\": ${rules(line, open)}" else ""
 
     /**
-     * The recorded [answer] of the service of today, with what the service of the list adds to it: `rules_now`, and `rules` with the same object. A plan answer has the long list `rules`
+     * The recorded [answer] of a service from before the list, with what the service of the list adds to it: `rules_now`, and `rules` with the same object. A plan answer has the long list `rules`
      * of the solver options: it keeps that list and gets `rules_now` only.
      */
     fun with(answer: String, line: String = "plain", open: Boolean = false): String {
@@ -82,10 +82,40 @@ object ByHand {
     fun real(name: String): String = ByHand::class.java.getResourceAsStream("/bridge/real154.txt")!!.reader().readLines().filter { !it.startsWith("#") }
         .single { it.substringBefore('\t') == name }.substringAfter('\t')
 
-    /** The first warning of a preview plan of that service while the rules [line] are to check (`_rules_warning` in bridge/core.py of order 154 at fc1bbb7). 110 characters and the line. */
-    fun warning(line: String) = "the rules of this wave are to check ($line): the enemy may be another one, or in another phase, since they were set"
+    /** The whole answer of `GET /v1/options` of the service of today, recorded with the scene `rules`. */
+    val RECORDED: String = ByHand::class.java.getResourceAsStream("/bridge/options.json")!!.reader().readText()
+
+    /** The calls without a body of the service of today: the words of its `health`, and [RECORDED]. */
+    val TODAY: (String) -> Act = { name -> if (name == "health") Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options"]}""") else Act.Answer(200, RECORDED) }
+
+    /** As [TODAY], for an app that knows how long 2消 counts (work order 171): the list with the key `1 turn`, recorded with the scenes `twos_*` and `no_go*`. */
+    val STAYS: (String) -> Act = { name ->
+        when (name) {
+            "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "twos_stay", "nobody_looks"]}""")
+            "options?twos_stay" -> Act.Answer(200, ByHand::class.java.getResourceAsStream("/bridge/options_twos.json")!!.reader().readText())
+            else -> Act.Answer(404, """{"error": "no such call"}""")
+        }
+    }
+
+    /** The first warning of a preview plan of that service while the rules [line] are to check (`_rules_warning` in bridge/core.py, the short words of issue #138). `OptionsTest` compares it with the recorded one. */
+    fun warning(line: String) = "rules to check ($line): the enemy may have changed"
+
+    /** The same sentence from a service of before issue #138 (order 154 at fc1bbb7): 110 characters and the line. */
+    fun longWarning(line: String) = "the rules of this wave are to check ($line): the enemy may be another one, or in another phase, since they were set"
 
     const val REFUSED = "The PC does not take this rule: Shielded runes. The rules did not change."
     const val CHANGED = "The list of rules on the PC is new. Tap Rules again."
     const val CHECK = "The enemy may have changed. Check the rules of this wave, then tap Auto."
+
+    /** The calls without a body of the service of work order 173, for an app that has the room for the row with the number: recorded with the scenes `turned_*`. */
+    val TURNED: (String) -> Act = { name ->
+        when (name) {
+            "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "twos_stay", "turned_runes"]}""")
+            "options?twos_stay&turned_runes" -> Act.Answer(200, NUMBER)
+            else -> Act.Answer(404, """{"error": "no such call"}""")
+        }
+    }
+
+    /** The whole answer of `GET /v1/options?twos_stay&turned_runes`: the list with the row that has a number. */
+    val NUMBER: String get() = ByHand::class.java.getResourceAsStream("/bridge/options_turned.json")!!.reader().readText()
 }

@@ -16,9 +16,11 @@ import dev.autospinner.client.session.BoardDraft
 import dev.autospinner.client.session.BoardNow
 import dev.autospinner.client.session.BoardTap
 import dev.autospinner.client.session.Clock
+import dev.autospinner.client.session.GoNow
 import dev.autospinner.client.session.Phase
 import dev.autospinner.client.session.Tap
 import dev.autospinner.client.session.View
+import dev.autospinner.client.session.WhyGo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -45,8 +47,8 @@ class BoardPresenterTest {
 
     private fun view(
         phase: Phase, text: String = "x", board: BoardNow? = BoardNow(reading(), null), read: WaveStep? = null, listed: Boolean = true, cells: List<Cell> = emptyList(), code: String? = null, said: String? = null, look: Boolean = false,
-        plan: Plan? = null, rules: Rules? = plain, dropped: Boolean = false, folded: Boolean = false, wave: Int = 2, panel: Draft? = null,
-    ) = View(phase, text, code, cells, look, wave, false, plan, read, dropped, said, folded = folded, listed = listed, rules = if (listed) rules else null, panel = panel, board = board)
+        plan: Plan? = null, rules: Rules? = plain, dropped: Boolean = false, folded: Boolean = false, wave: Int = 2, panel: Draft? = null, go: GoNow = GoNow(),
+    ) = View(phase, text, code, cells, look, wave, false, plan, read, dropped, said, folded = folded, listed = listed, rules = if (listed) rules else null, panel = panel, board = board, go = go)
 
     private fun bar(v: View, noTouch: Boolean = false, enemyRead: Boolean = true) = presenter.bar(v, Form(noTouch = noTouch, enemyRead = enemyRead))
     private fun draft(named: List<Cell> = listOf(at31), last: List<SetCell> = emptyList(), reading: Reading = reading()) = BoardDraft.of(reading, named, last)
@@ -193,12 +195,12 @@ class BoardPresenterTest {
 
     @Test
     fun `a path with runes of the owner - the line begins with them, from what the plan counts, and the caution, the combos and the plan time are never cut away for them`() {
-        fun ready(runes: List<SetCell>, kind: String?, rules: Rules, dropped: Boolean = false, said: String? = null, code: String? = null, wave: Int = 2): View {
+        fun ready(runes: List<SetCell>, kind: String?, rules: Rules, dropped: Boolean = false, said: String? = null, code: String? = null, wave: Int = 2, go: GoNow = GoNow()): View {
             val p = plan(runes, kind)
             val text = listOfNotNull(p.caution, p.brief, "first live use (x): a mark of an enemy skill that is long", "the enemy icon reads `unknown`. Auto needs Enemy read first").joinToString(". ")
             presenter.bar(view(Phase.PLANNING, wave = wave), Form(noTouch = false))
             now += 12_340
-            return view(Phase.READY, text, BoardNow(p.reading, null), plan = p, rules = rules, dropped = dropped, said = said, code = code, wave = wave)
+            return view(Phase.READY, text, BoardNow(p.reading, null), plan = p, rules = rules, dropped = dropped, said = said, code = code, wave = wave, go = go)
         }
         val two = bar(ready(listOf(heart, water), "owner_cells", plain)).status
         assertTrue(two, two.startsWith("W2 \u00B7 plain | Your runes: 3,1 Heart; 0,4 Water (not touched). Look at the path before Go. 7 combos, first 5. first live use (x): ") && two.endsWith("\u2026 | 12.3 s"))
@@ -222,6 +224,26 @@ class BoardPresenterTest {
             assertTrue(name, status.startsWith((if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + "W2 \u00B7 ${if (rules.open) "strategy? " else ""}${rules.line} | $words"))
             assertTrue("the caution and the combos: $name", "${v.plan!!.caution}. 7 combos, first 5" in status)
             assertTrue("two lines of the bar: $name", wide(status) <= 1_810)
+        }
+        // work order 172: with the switch "no Go" on there is one word more in front, and the caution can have shorter words. Nothing of it, of the combos and of the time is cut
+        for (n in listOf(1, 2, 3, 5, 9, 30)) for (kind in listOf("owner_cells", "owner_cells+no_entry_sign")) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (rules in listOf(plain, longest)) {
+            val v = ready(Reading.CELLS.take(n).mapIndexed { i, c -> SetCell(c, "wfgldh"[i % 6], i % 3 != 0) }, kind, rules, go = GoNow(true, why = WhyGo.RUNES))
+            val status = bar(v, noTouch, enemyRead).status
+            val name = "$n $kind $noTouch $enemyRead ${rules.line}: $status"
+            assertTrue(name, status.length <= Presenter.STATUS_MOST && status.endsWith(" | 12.3 s"))
+            assertTrue(name, status.startsWith((if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + "no Go | W2 \u00B7 ${if (rules.open) "strategy? " else ""}${rules.line} | "))
+            assertTrue(name, " | Your runes: " in status || " | Runes: $n. " in status)
+            assertTrue("the caution and the combos: $name", "${v.plan!!.caution}. 7 combos, first 5".let { it in status || it.replace(" at the path", "") in status })
+            assertTrue("two lines of the bar: $name", wide(status) <= 1_810)
+        }
+        // work order 173: three kinds more, and the longest line with three rules that are always named. The names of the kinds go, and everything else is there
+        val all = Rules("2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8", true)
+        for (n in listOf(1, 30)) for (enemyRead in listOf(true, false)) for (noGo in listOf(false, true)) { // and with the switch "no Go" of work order 172 in front: only there the shortest caution
+            val runes = Reading.CELLS.take(n).map { SetCell(it, 'w', true) }
+            val status = bar(ready(runes, "owner_cells+turned_runes+turned_number+turned_start", all, go = if (noGo) GoNow(true, why = WhyGo.RUNES) else GoNow()), false, enemyRead).status
+            val caution = if (noGo && !enemyRead) "(First live use: l|L)ook before Go" else "First live use: look before Go"
+            assertTrue(status, status.startsWith((if (enemyRead) "" else "no ER | ") + (if (noGo) "no Go | " else "") + "W2 \u00B7 strategy? ${all.line} | ") && Regex("(Your r|R)unes: $n\\. $caution\\. 7 combos, first 5").containsMatchIn(status) && status.endsWith(" | 12.3 s"))
+            assertTrue("two lines of the bar: $status", wide(status) <= 1_810)
         }
         // the four forms of the line
         val many = List(9) { SetCell(Reading.CELLS[it], 'w', it > 1) }

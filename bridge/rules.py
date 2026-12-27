@@ -21,7 +21,7 @@ TYPES = rf'({LETTERS}|{COLOUR}(,{COLOUR})*)'
 # --defender and --use-team-ignores (fields of the session), --shocked-series (it names files; a series over HTTP is not built).
 FLAGS = {
     '--first-combos': rf'({TARGET}|max)', '--first-attr-combos': TARGET, '--first-runes': TARGET, '--total-combos': r'(0?[1-9]|[1-9][0-9])[+]|max',
-    '--combo-policy': r'(auto|off)', '--2-match': rf'{TYPES}(,(first|later))?', '--2-match-when': r'(all|first|later)', '--keep': rf'{TYPES}(,first)?', '--first-wave-no': TYPES, '--first-wave-have': TYPES, '--first-wave-have-enhanced': TYPES, '--clear-all': rf'{TYPES}(,most)?', '--prefer': TYPES,
+    '--combo-policy': r'(auto|off)', '--2-match': rf'{TYPES}(,(first|later))?(,turn)?', '--2-match-when': r'(all|first|later)', '--convert': r'start:[1-9][0-9]?(,turn)?', '--keep': rf'{TYPES}(,first)?', '--first-wave-no': TYPES, '--first-wave-have': TYPES, '--first-wave-have-enhanced': TYPES, '--clear-all': rf'{TYPES}(,most)?', '--prefer': TYPES,
     '--shield-rule': r'(clear_all|keep_one|keep:[1-9]|clear_none)', '--stop-rows': r'[0-4](,[0-4]){0,4}', '--stop-cell': rf'{CELL}(\+{CELL}){{0,29}}',
     '--enhanced-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--no-end-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--dissolve-later': rf'{CELL}(\+{CELL}){{0,5}}',
     '--start': CELL, '--end': CELL, '--beam': r'[0-9]{2,4}', '--move-time-ms': r'[1-9][0-9]{3,4}', '--max-path': r'[0-9]{1,2}',
@@ -81,8 +81,16 @@ def app_text(text, code, phone):
     return f'{kept}{"" if kept.endswith(".") else "."} In the app: {phone}'
 
 
+def one_turn(value):
+    """(VALUE without its last key `turn`, True when it was there) of a value of `--2-match`: `w,h,first,turn` counts for one played move, `w,h,first` for the battle or the wave (work order 171, twos.py)."""
+    rest, _, last = value.rpartition(',')
+    return (rest, True) if last == 'turn' else (value, False)
+
+
 def twos(value):
-    """(the colours, the key behind them) of a value of `--2-match`, `--keep` or `--clear-all`: `w,h,first` is ('w,h', 'first'), `w,h,most` is ('w,h', 'most'), `w,h` is ('w,h', 'all')."""
+    """(the colours, the key behind them) of a value of `--2-match`, `--keep` or `--clear-all`: `w,h,first` is ('w,h', 'first'), `w,h,most` is ('w,h', 'most'), `w,h` is ('w,h', 'all'). The key `turn` says
+    nothing about the batches: `one_turn`."""
+    value = one_turn(value)[0]
     colours, _, last = value.rpartition(',')
     return (colours, last) if last in ('first', 'later', 'most') else (value, 'all')
 
@@ -98,7 +106,7 @@ def typed(flags):
     clears in the whole move, and the solver says that at once. `--clear-all=w,f,most` is `--prefer=w,f`."""
     out = {}
     for name, value in flags.items():
-        colours, when = twos(value) if name in ('--2-match', '--keep', '--clear-all') else (value, 'all')
+        colours, when = twos(value) if name in ('--2-match', '--keep', '--clear-all') else (one_turn(value)[0], 'all')   # (work order 173: `--convert=start:5,turn` is `--convert=start:5`)
         if name == '--keep' and when == 'first' and len(set(members(colours))) < 6:
             name = '--first-wave-no'
         if name == '--clear-all' and when == 'most':
@@ -149,7 +157,8 @@ def check_flags(flags):
         if twos(out['--2-match'])[1] != 'all':
             raise ValueError('flags: --2-match names its batches already, and --2-match-when names them again')
         if when != 'all':
-            out['--2-match'] += f',{when}'
+            colours, turn = one_turn(out['--2-match'])
+            out['--2-match'] = f'{colours},{when}' + ',turn' * turn
     return out
 
 

@@ -25,7 +25,7 @@
 
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const os = require('os');
-const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, applyDragSwap, solveMaxFirstCombos, computeMaxFirstCombosBound, FROZEN, SHIELD_BASE, CURSE_BASE, baseType, ExactRunesSearch, keepOk } = require('../algorithm.js');
+const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, applyDragSwap, solveMaxFirstCombos, computeMaxFirstCombosBound, betterFirstBatch, FROZEN, SHIELD_BASE, CURSE_BASE, baseType, ExactRunesSearch, keepOk, START_TYPE, runesOf } = require('../algorithm.js');
 
 // Work order 74: the shield rule (BoardSimulator.shieldRule) is a process-wide setting. A worker is a new isolate with its own copy of
 // algorithm.js, so the driver hands the rule over in workerData and the worker sets it before it builds any solver.
@@ -84,13 +84,18 @@ function betterSol(a, b) {
 }
 const mergePick = (a, b) => (b !== null && b !== undefined && betterSol(b, a ?? null) ? b : (a ?? null));
 // Work order 59: ranking for the escalation ladder (option rankCombosFirst): more total combos, then a shorter route, then weight.
-function betterCombosFirst(a, b) {
+// TURNED (work order 173): and before the route more combos in the first batch.
+function betterCombosFirst(a, b, turned = false) {
   if (b === null) return true;
   if (a.worth !== undefined && b.worth !== undefined && a.worth !== b.worth) return a.worth > b.worth;   // work order 170, as above
   if (a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
+  if (turned && a.firstCombos !== b.firstCombos) return a.firstCombos > b.firstCombos;
   if (a.moves.length !== b.moves.length) return a.moves.length < b.moves.length;
   return a.score > b.score;
 }
+
+/** How many runes of type T a clear-all wants: all that were on the board; with turned runes (work order 173) all that are of this type when the finger lifts. */
+const owed = (sol, options, totals, t) => (options.convertType === START_TYPE ? runesOf(sol.board, t) : totals[t]);
 
 /** Does a finished solution meet every hard demand in `options`? Mirrors the
  * `qualifies` conjunction inside DoraSolver.solve (workers already gate their
@@ -109,7 +114,7 @@ function qualifies(sol, options, clearTypeTotals) {
   if (minT > 0 && (options.exactTotalCombos ? sol.comboCount !== minT : sol.comboCount < minT)) return false;
   if (minR > 0 && (options.exactFirstRunes ? sol.firstRunes !== minR : sol.firstRunes < minR)) return false;
   for (const t of options.clearTypes ?? []) {
-    if (sol.firstClearedByType[t] < clearTypeTotals[t]) return false;
+    if (sol.firstClearedByType[t] < owed(sol, options, clearTypeTotals, t)) return false;
   }
   for (const t of options.firstWaveNoTypes ?? []) {
     if ((sol.firstClearedByType[t] ?? 0) > 0) return false;
@@ -182,7 +187,7 @@ function hardDemandsSatisfied(sol, options, clearTypeTotals) {
   }
   const clearTypes = options.clearTypes ?? [];
   for (const t of clearTypes ?? []) {
-    if (sol.firstClearedByType[t] < clearTypeTotals[t]) return false;
+    if (sol.firstClearedByType[t] < owed(sol, options, clearTypeTotals, t)) return false;
   }
   if (!shieldClearAllOk(sol, options) || !keptOk(sol, options)) return false;
   return true;
@@ -246,7 +251,7 @@ async function solveDoraParallel(board, options = {}, workers = defaultWorkers()
   const beamWidth = opts.beamWidth ?? 450;
   const maxPath = opts.maxPath ?? 30;
   // Work order 59: work counted in states (workStates on the result); maxStates and deadline stop the search between steps.
-  const rank = opts.rankCombosFirst ? betterCombosFirst : betterSol;
+  const rank = opts.rankCombosFirst ? (a, b) => betterCombosFirst(a, b, opts.convertType === START_TYPE) : betterSol;
   const mergePick = (a, b) => (b !== null && b !== undefined && rank(b, a ?? null) ? b : (a ?? null));
   if (workers <= 1 || maxPath <= 4) {
     const solver = new DoraSolver(board, opts);
@@ -902,16 +907,23 @@ async function solveMaxFirstCombosParallel(board, options = {}, workers = defaul
   const convertCount = opts.convertCount ?? 0;
   const wantGroupType = opts.wantGroupType ?? null;
   const wantGroupSize = opts.wantGroupSize ?? 0;
-  const bound = computeMaxFirstCombosBound(board, opts);
+  const bound = opts.turnRoom ?? computeMaxFirstCombosBound(board, opts);   // (work order 173, as solveMaxFirstCombos)
 
-  const dora = await solveDoraParallel(board, {
+  const aimAt = combos => solveDoraParallel(board, {
     beamWidth: opts.beamWidth ?? 200, maxPath: opts.maxPath ?? 30,
-    sealedColumns, flags, minFirstCombos: bound, minFirstAttrCombos, exactFirstAttrCombos,
+    sealedColumns, flags, minFirstCombos: combos, minFirstAttrCombos, exactFirstAttrCombos,
     priorityCells: opts.priorityCells ?? [], startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, convertType, convertCount, wantGroupType, wantGroupSize,
   }, workers);
+  const dora = await aimAt(bound);
   let best = dora, achieved = dora.firstCombos;
+  // Issue #151, as solveMaxFirstCombos: with 2消 a second search aims at the limit by threes.
+  const threes = computeMaxFirstCombosBound(board, { ...opts, twoMatch: null });
+  if (opts.turnRoom === undefined && threes < bound && achieved < bound) {
+    const second = await aimAt(threes);
+    if (betterFirstBatch(board, opts, second, best)) { best = second; achieved = second.firstCombos; }
+  }
 
-  for (let n = bound; n > achieved; n--) {
+  for (let n = bound; opts.turnRoom === undefined && n > achieved; n--) {
     const plannerOpts = {
       sealedColumns, flags, minFirstCombos: n, minFirstAttrCombos, exactFirstAttrCombos, convertType, convertCount,
       beamWidth: opts.plannerBeamWidth ?? 300,
@@ -988,4 +1000,4 @@ if (!isMainThread && workerData && workerData.mode === 'rearrange-convert-worker
   });
 }
 
-module.exports = { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads, threadsFor, DEFAULT_SPLIT, commitInOrder, runShards, lanePool };
+module.exports = { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads, threadsFor, DEFAULT_SPLIT, commitInOrder, runShards, lanePool, qualifies };   // (qualifies: for the tests)

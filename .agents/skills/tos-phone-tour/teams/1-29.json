@@ -18,8 +18,8 @@
   },
   {
    "slot": 3,
-   "name": "五河琴里 (戰艦火網 EP 11, never cast; gains no 心動值)",
-   "card": 11329
+   "name": "隱居者 ‧ 四糸乃 (third copy, named by her portrait; EP 8 on the strip of 2026-12-20). In the runs of 2026-12-15 and 2026-12-16 五河琴里 (card 11329) stood here",
+   "card": null
   },
   {
    "slot": 4,
@@ -59,6 +59,11 @@
    "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md"
   },
   {
+   "value": 24489,
+   "where": "戰鬥準備 of the free stage with the own 十香 and the third 四糸乃 in slot 3 (2026-12-20; RCV 3,126; ATK Water 7,468, Wood 1,687, Dark 2,632, Fire 0, Light 0; space 100/195)",
+   "source": "phone/screenshots/free-1218/b_goend29/t2b.png"
+  },
+  {
    "value": 2171205,
    "where": "battle HP in the free stage preview with the lent 十香 (team 1-29 with 士道)",
    "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md"
@@ -78,6 +83,8 @@
   "gaps": [
    "Read from the 編輯隊伍 screen and the card pages (second read), NOT from 戰鬥準備: the 戰友技能 and 隊伍技能 tabs of 戰鬥準備 were never opened. The battle-menu 隊伍資訊 TEAM page was read to its end on 2026-12-14/15 (PHONE-HEART-REPORT, GODS-NIGHT-REPORT PART B2): sections 以[X]角色作成員, 以 ≥3 個[攻], 隊中只有[X] (攻略), the 十香 section; the CRAFT page shows one weapon only (the leader's 【5883】四糸奈龍符).",
    "The 十香 ally section (解除碎裂及移形換影, 一步一傷傷害減至 0, 心動值上限 1,000, 回合結束時 技能 EP +10) is only summarised, not transcribed here.",
+   "Slot 3 changed after the runs: 五河琴里 stood there on 2026-12-14 (second read) and in the runs of 2026-12-15 and 2026-12-16. The damage runs of 2026-12-18 (DAMAGE-1-29.md) and the strip of 2026-12-20 (phone/screenshots/free-1218/b_goend29/t2b.png, the same portrait as slots 1 and 2) have a third 四糸乃. No card page of that copy was read, so its card number is null.",
+   "All that this profile says about 琴里 (戰艦火網, its fixed board, its +15 combos) is about the old team. The block engine is about the old team too: no run looked at the 心動值 or at a launch of slot 3.",
    "HP: the arena once showed this slot as Lv 1 HP 300; the card pages and every battle since show HP 17,699 / 24,121 (with 十香). Check 戰鬥準備 with team_profile.py check before every entry."
   ]
  },
@@ -270,7 +277,7 @@
    },
    "answers": [],
    "never_cast_live": true,
-   "note": "EP 11; never cast on the phone (not needed). Changes Light, Dark and Heart runes on the cast and sets a fixed board at turn end (see board_rules)."
+   "note": "琴里 is not in the slot since 2026-12-18 (see read.gaps). EP 11; never cast on the phone (not needed). Changes Light, Dark and Heart runes on the cast and sets a fixed board at turn end (see board_rules)."
   },
   {
    "member": "村雨令音",
@@ -289,7 +296,7 @@
     "note": "one confirm"
    },
    "answers": [
-    "W6 of 地獄級: ATK x3 and a sleep turn; first and only use"
+    "W6 of 地獄級: ATK x3 for 2 turns; in these turns the team RCV is 0 (card text: no heal); the sleep turn of the card text was not seen; first and only use"
    ],
    "never_cast_live": false,
    "note": "Phone-proven m98 (地獄級 W6). After the cast SLv 2: CD 16."
@@ -506,7 +513,7 @@
     ],
     "fails_under": [],
     "does_not_remove": [],
-    "note": "Used once per run on 地獄級 W6. The sleep turn of the card text was NOT seen: W6 did not attack after m98 and no sleep icon was visible (reason unknown).",
+    "note": "Used once per run on 地獄級 W6. The sleep turn of the card text was NOT seen: W6 did not attack after m98 and no sleep icon was visible (reason unknown). Card text, not tested on the phone: the team RCV is 0 for the same 2 turns, so Hearts heal nothing.",
     "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
    },
    {

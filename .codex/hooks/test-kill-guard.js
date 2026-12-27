@@ -19,7 +19,7 @@ const denied = command => {
   return result && result.hookSpecificOutput && result.hookSpecificOutput.permissionDecision === 'deny' ? result.hookSpecificOutput.permissionDecisionReason : null;
 };
 
-const { REFUSED, ALLOWED } = require('./kill-by-name.js').cases();   // the same table for the pi extension test (work order 111)
+const { REFUSED, ALLOWED } = require('./kill-guard-cases.js');   // the same table for the pi extension test (work order 111)
 
 let failures = 0;
 const check = (name, fn) => {

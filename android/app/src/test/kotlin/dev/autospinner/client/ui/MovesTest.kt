@@ -273,6 +273,17 @@ class MovesTest {
     }
 
     @Test
+    fun `the fingers - the touches of the game have a number of their own, and no touch of the bar, no UP and no DOWN of the helper changes it`() {
+        fun changes(what: () -> Unit) = fingers.game().let { before -> what(); fingers.game() != before }
+        for (pane in listOf(Pane.BAR, Pane.HANDLE, Pane.RULES, Pane.BOARD)) assertFalse("$pane", changes { fingers.down(pane); fingers.up(pane); fingers.gone(pane) })
+        assertTrue(changes { fingers.outside(4) })
+        assertTrue("before a move a touch of that device is no touch of this app", changes { fingers.outside(Fingers.HELPER_DEVICE) })
+        fingers.moving(true)
+        assertFalse("the helper plays", changes { fingers.outside(Fingers.HELPER_DEVICE) })
+        assertTrue(changes { fingers.outside(4) })
+    }
+
+    @Test
     fun `the fingers - the bar and the handle are counted apart, and the end of one window says nothing about a finger on the other`() {
         // Review 150: for half a second after a fold or an unfold both windows are on the screen, and one of them leaves then
         fingers.down(Pane.BAR)
@@ -418,6 +429,38 @@ class MovesTest {
         clock.pass(KeyRest.DEAD_MS)
         assertTrue(rest.takes(0))
         assertFalse(rest.takes(3))
+    }
+
+    @Test
+    fun `a Stop in the place of Back waits its half second - the second tap of a double tap on Back does not drop the path, and each other Stop counts at once`() {
+        // Issue #134 (review 153, L4)
+        val rest = KeyRest(clock)
+        val back = listOf(Key("Use", Tap.Clear), Key("Back", Tap.Back))
+        val path = listOf(Key("Go", Tap.Plan), Key("Stop", Tap.Stop))
+        rest.set(back)
+        clock.pass(KeyRest.DEAD_MS)
+        assertTrue("the tap on Back", rest.takes(1))
+        rest.set(path)
+        assertFalse("the second tap, on the same place", rest.takes(1))
+        clock.pass(300)
+        rest.set(path) // the same view again keeps the time
+        clock.pass(KeyRest.DEAD_MS - 301)
+        assertFalse(rest.takes(1))
+        clock.pass(1)
+        assertTrue(rest.takes(1))
+        rest.set(listOf(Key("Go", null), Key("Stop", Tap.Stop)))
+        assertTrue("the same Stop in the next view", rest.takes(1))
+        // a Stop that is dead after Back, and comes with the next tap: something is under way then, and it counts at once
+        rest.set(back)
+        rest.set(listOf(Key("Plan", Tap.Plan), Key("Stop", null)))
+        rest.set(path)
+        assertTrue(rest.takes(1))
+        // and after an unfold no key of before counts
+        rest.set(back)
+        rest.set(path)
+        rest.forget()
+        rest.set(path)
+        assertTrue(rest.takes(1))
     }
 
     private companion object {

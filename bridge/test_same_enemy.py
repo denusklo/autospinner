@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import test_bridge as base  # noqa: E402  (the frames and the service of the bridge tests)
 import bar_ends  # noqa: E402
+import core  # noqa: E402
 import cv2  # noqa: E402
 import drag  # noqa: E402
 import enemy  # noqa: E402
@@ -115,6 +116,18 @@ class Limits(unittest.TestCase):
         limits, number, width = self.one(spot)
         self.assertTrue(number == '?' and (limits is None or limits[1] >= width), (limits, number))
 
+    def test_the_empty_track_is_three_columns_wide_and_no_fill_stands_behind_it(self):
+        """Issue #156, L6: two parts of `surely below full` that no test held."""
+        (x0, x1, _), = enemy.hp_bars(shot(100))
+        spark = shot(100)
+        spark[447:451, x1 - 1:x1 + 1], spark[447:451, x1 + 1:x1 + 4] = (12, 13, 12), 255   # two dark columns at the end of a full bar and something white behind them
+        limits = bar_ends._limits(spark, x0, x1, 'lower')
+        self.assertTrue(limits is None or limits[1] >= x1 - x0, limits)
+        torn = shot(50)
+        torn[447:451, x0 + 250:x0 + 270] = torn[447:451, x0 + 20:x0 + 40]   # a fill behind the empty track is a contradiction: nobody knows this bar
+        self.assertIsNotNone(bar_ends._limits(shot(50), x0, x1, 'lower'))
+        self.assertIsNone(bar_ends._limits(torn, x0, x1, 'lower'))
+
     def test_no_limits_where_the_bar_is_not_known(self):
         self.assertEqual([bar[4] for bar in bar_ends.seen(base.three_bars())], [None])   # the third bar is the active one
         ring = shot(50)
@@ -142,6 +155,8 @@ class Limits(unittest.TestCase):
         almost[447:451, x1 - 1:x1 + 4] = (12, 13, 12)
         self.assertEqual((enemy.hp_text(almost), bar_ends.read(almost)[0][2], rules.hp_text(rules.bars(almost)), rules.hp_text(rules.bars(shot(100)))), ('100%', 100, '99%', '100%'))
         self.assertTrue(wave_look.is_same(wave_look.judge_frames(shot(100), turned(almost), near=True)))
+        hidden = lambda *limits: [dict(x0=100, x1=440, text='?', upper=None, lower='?', limits=limits)]   # noqa: E731  (issue #156, L6: auto-wave plans no bar that can be full)
+        self.assertEqual([rules.known(hidden(200, end)) for end in (339, 340, 344)], [True, False, False])
 
 
 class Rule(unittest.TestCase):
@@ -194,6 +209,19 @@ class Rule(unittest.TestCase):
         self.assertEqual(wave_change.by_the_bar(made(50, (170, 171)), made('?', (3, 90)), True, 'unknown', 'hidden')[0], 'same')
         verdict = self.judge(shot(96), shot(97))   # 3 columns higher: no reading errs by that
         self.assertEqual((verdict.sub_wave, verdict.sub_reason), ('unknown', 'an enemy HP bar rose'))
+        self.assertEqual(core.Bridge._enemy_code(verdict, (verdict.before, rules.stack(rules.bars(shot(97))))), 'bar_unclear')   # and not the text of a full bar (issue #156, L6)
+
+    def test_the_parts_of_surely_lower(self):
+        """Issue #156, L6: the margin of the reading, two bars of one enemy, and a banner."""
+        made = lambda limits, lower=50, upper=None: dict(bars=[[100, 440, lower]], stack=[[lower, upper]], limits=[limits])   # noqa: E731
+        proof = lambda new, moved=True, old=(170, 171): wave_change.by_the_bar(made(old), made(new), moved, 'same', '')[3]   # noqa: E731
+        self.assertEqual([bool(proof(new)) for new in ((168, 169), (167, 168))], [False, True])   # one column can be the reading; two are a lower bar
+        self.assertEqual([bool(proof(new, False)) for new in ((172, 172), (173, 173))], [True, False])   # the same between two captures without a move: it stands where it stood, or it rose
+        two_bars = lambda lower: wave_change.by_the_bar(made((272, 273), 100, 80), made((136, 137), lower, 40), True, 'unknown', 'x')   # noqa: E731
+        self.assertTrue(two_bars(100)[3])
+        self.assertEqual(two_bars(60), ('unknown', 'x', False, ''))   # the lower bar cannot fall while the upper one is there
+        old, new = (wave_look._fingerprints(f, False)[1] for f in (shot(80), turned(shot(60))))
+        self.assertEqual([wave_change.judge(old, new, near=True, banner=banner).changed for banner in (False, True)], ['no', 'unsure'])   # (no caller gives both today)
 
     def test_a_new_enemy(self):
         """Another place, another picture, a count that really stepped: as before, also with a lower bar (a new enemy that an effect hit at once: none is recorded, and these are the witnesses that hold it)."""
@@ -321,8 +349,9 @@ class Rule(unittest.TestCase):
         one = self.judge(shot(100), shot(97))
         self.assertTrue(wave_look.bar_rests(shot(97), one))
         self.assertTrue(wave_look.bar_rests(turned(shot(97)), one))
-        for first in (shot(99), shot(96), drag.raw_frame(base.frame(bars=None)), beside(shot(97), 4)):
-            self.assertFalse(wave_look.bar_rests(first, one))
+        for first, said in ((shot(99), False), (shot(96), False), (beside(shot(97), 4), False), (drag.raw_frame(base.frame(bars=None)), None), (strip('foot', count=COUNT), False)):
+            self.assertIs(wave_look.bar_rests(first, one), said)
+        self.assertIsNone(wave_look.bar_rests(drag.raw_frame(base.heart()), self.judge(drag.raw_frame(base.heart(False)), drag.raw_frame(base.heart(False)))))   # one end is hidden: nobody can say that it moved
 
 
 class Service(base.Http):
@@ -420,6 +449,14 @@ class Service(base.Http):
             else:
                 answer = self.app.result(plan, raw(shot(97), other_board()))
                 self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']['may_continue']), ('same', 'same', True), answer)
+
+    def test_a_bar_that_was_hidden_on_the_picture_before(self):
+        """Issue #156, L5: a sign stood in front of the bar on the first of the two pictures. The service asks for one more as before, but it does not say that the bar moves."""
+        answer, plan = self.moved(shot(100), shot(97), first=drag.raw_frame(base.frame(bars=None)))
+        self.assertEqual((answer['settled'], answer['again_ms'], answer['again']['code'], answer['again']['phone']), (False, 1050, 'board_moves', wave_look.AGAIN['bar_hidden'][2]), answer)
+        self.clock.forward(1.05)
+        answer = self.app.result(plan, raw(shot(97), other_board()))
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer['settled']), ('same', 'same', True), answer)
 
     def test_the_planning_frame_helps(self):
         """The live frame of the GO shows no bar (a sign in front of it): the bar of the planning frame, 0.8 s earlier on the same untouched screen, counts."""

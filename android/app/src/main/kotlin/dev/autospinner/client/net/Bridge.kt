@@ -111,12 +111,30 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
     /** The service said at the last [options] that it takes the runes of the owner: `features` of `health` has `board`. */
     @Volatile var board = false
         private set
+
+    /** The service takes the word that nobody looks at a path before its move ([UNSEEN]; `features` of `health` has it). It then asks for such a move what it asks for a move of auto. Without it no path plays without Go. */
+    @Volatile var strict = false
+        private set
+
+    /** The service has a list, and this app cannot read or show it: the last [options] gave null for that reason, and not because there is no list (issue #134). */
+    @Volatile var unshown = false
+        private set
+
+    /**
+     * The service can keep a rule for the battle or for one turn (work order 171; `features` of `health` has `twos_stay`). Then this client asks for the list with those keys and says at the session start that
+     * it knows them, and each answer that says which rules count must have the whole set of them ([Rules.flags]): that service changes the rules by itself.
+     */
+    @Volatile private var stays = false
+
+    /** With [stays]: the service has a row with a number too (work order 173; `features` has `turned_runes`). This client has the lines for it and can draw it, and it says so in the same two places. */
+    @Volatile private var turned = false
     private val packing = Packing()
 
     /**
      * The list of the service, or null: the service does not have one (its `health` has no `features` with `options`: a service from before the list), and the app is the app of before.
-     * The list is not kept here. A service that says it has one and gives none that is as the protocol says is a [Fault]: the app and the service do not agree. After a fault this client
-     * reads the answers as before the call.
+     * The list is not kept here. A service that says it has one and gives no answer of the bridge is a [Fault]: the app and the service do not agree. After a fault this client reads the answers as before
+     * the call. A list in an answer of the bridge that this app cannot read or show (a kind of row of a later service, more rows than the panel has room for) is null too, and [unshown] says so: such a
+     * service is for this app one without a list, as it is for each app from before the list.
      */
     fun options(stopped: () -> Boolean = NEVER): Options? {
         val features = get("health", stopped) { a ->
@@ -125,12 +143,28 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         }
         if (FEATURE !in features) {
             listed = false
+            unshown = false
+            stays = false
+            turned = false
             board = BOARD in features
+            strict = false
             return null
         }
-        return get("options", stopped, Options::of).also {
-            listed = true
+        val knows = listOf(STAYS, TURNED).takeWhile { it in features } // a service with the second word has the first one
+        return get("options" + if (knows.isEmpty()) "" else "?" + knows.joinToString("&"), stopped) { a ->
+            Options.ours(a)
+            try {
+                Options.of(a)
+            } catch (_: Broken) {
+                null
+            }
+        }.also {
+            listed = it != null
+            unshown = it == null
+            stays = listed && STAYS in knows
+            turned = listed && TURNED in knows
             board = BOARD in features
+            strict = UNSEEN in features
         }
     }
 
@@ -141,7 +175,12 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
     fun rules(flags: Map<String, String>?, version: String, stopped: () -> Boolean = NEVER): Ruled {
         val fields = linkedMapOf<String, Any?>("session" to session, "options" to version)
         flags?.let { fields["flags"] = it }
-        return post("session/rules", fields, limits.session, stopped, read = Answers::ruled)
+        return post("session/rules", fields, limits.session, stopped) { a -> Answers.ruled(a).also { whole(it.rules) } }
+    }
+
+    /** From a service with [stays] a line of the rules without their set is no answer: the panel would mark rules that do not count any more. */
+    private fun whole(rules: Rules?) {
+        if (stays && rules != null && rules.flags == null) throw Broken("the answer does not say the whole set of the rules")
     }
 
     fun start(s: Settings, stopped: () -> Boolean = NEVER): Started {
@@ -151,8 +190,10 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         s.hpFloor?.let { fields["hp_floor"] = it }
         s.speed?.let { fields["speed"] = it }
         if (!s.enemyRead) fields["enemy_read"] = false // only OFF is said. ON is what each service does by itself, also one from before the switch, which would refuse the field
+        if (stays) fields[STAYS] = true
+        if (turned) fields[TURNED] = true
         val started = try {
-            post("session/start", fields, limits.session, stopped) { Answers.started(it, listed, s.enemyRead) }
+            post("session/start", fields, limits.session, stopped) { a -> Answers.started(a, listed, s.enemyRead).also { whole(it.rules) } }
         } catch (f: Fault) {
             if (s.enemyRead || f.kind != Fault.Kind.REJECTED || f.text != OLD_SERVICE) throw f
             throw Fault(f.kind, "no_enemy_read", "This PC service has no switch Enemy read: switch it ON on the settings screen, or start the new service")
@@ -170,11 +211,15 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         step.iconRead?.let { fields["icon_read"] = it }
         step.defender?.let { fields["defender"] = it }
         frame?.let { fields["device"] = device(it) }
-        return post("session/wave", fields, if (frame == null) limits.session else limits.read, stopped, listOfNotNull(frame)) { Answers.stepped(it, listed) }
+        return post("session/wave", fields, if (frame == null) limits.session else limits.read, stopped, listOfNotNull(frame)) { a -> Answers.stepped(a, listed).also { whole(it.rules) } }
     }
 
     /** A plan on new [frames], or the wish of the service for more frames. Exactly one of the two is not null. */
-    fun plan(frames: List<Frame>, stopped: () -> Boolean = NEVER): Pair<Plan?, Need?> = plan(mapOf("session" to session, "device" to device(frames.last())), frames, null, stopped)
+    fun plan(frames: List<Frame>, unseen: Boolean = false, stopped: () -> Boolean = NEVER): Pair<Plan?, Need?> =
+        plan(mapOf("session" to session, "device" to device(frames.last())) + word(unseen), frames, null, stopped)
+
+    /** The field of a `plan` and of a `confirm` for a move that nobody looks at. Only true is said: each other request is the one of before. */
+    private fun word(unseen: Boolean): Map<String, Any?> = if (unseen && strict) mapOf(UNSEEN to true) else emptyMap()
 
     /**
      * A plan on the frame [named] that the service has. [exclude]: the plans that the user refused on this board.
@@ -191,15 +236,15 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
     private fun plan(fields: Map<String, Any?>, frames: List<Frame>, named: String?, stopped: () -> Boolean): Pair<Plan?, Need?> =
         post("plan", fields, limits.plan, stopped, frames) { a ->
             val need = Answers.need(a)
-            (if (need == null) Answers.plan(a, named, listed, board) else null) to need
+            (if (need == null) Answers.plan(a, named, listed, board).also { whole(it.rules) } else null) to need
         }
 
     fun ticket(plan: String, stopped: () -> Boolean = NEVER): String =
         post("ticket", mapOf("session" to session, "plan" to plan), limits.ticket, stopped) { it.text("ticket").ifBlank { throw Broken("`ticket` is empty") } }
 
     /** Returns only for `go: true`. */
-    fun confirm(plan: String, ticket: String, frame: Frame, capturedMsAgo: Long, stopped: () -> Boolean = NEVER): Go {
-        val fields = mapOf("session" to session, "plan" to plan, "ticket" to ticket, "device" to device(frame), "captured_ms_ago" to capturedMsAgo)
+    fun confirm(plan: String, ticket: String, frame: Frame, capturedMsAgo: Long, unseen: Boolean = false, stopped: () -> Boolean = NEVER): Go {
+        val fields = mapOf("session" to session, "plan" to plan, "ticket" to ticket, "device" to device(frame), "captured_ms_ago" to capturedMsAgo) + word(unseen)
         return post("confirm", fields, limits.confirm, stopped, listOf(frame), Answers::go)
     }
 
@@ -207,7 +252,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
     fun result(plan: String, touch: String, downToUpMs: Long?, frame: Frame?, stopped: () -> Boolean = NEVER): Judged {
         val fields = linkedMapOf<String, Any?>("session" to session, "plan" to plan, "touch" to touch)
         downToUpMs?.let { fields["down_to_up_ms"] = it }
-        return post("result", fields, limits.result, stopped, listOfNotNull(frame)) { Answers.judged(it, listed, played = touch != "not_sent") }
+        return post("result", fields, limits.result, stopped, listOfNotNull(frame)) { a -> Answers.judged(a, listed, played = touch != "not_sent").also { whole(it.rules) } }
     }
 
     /** The entry of a picture in the request, and its bytes. The format and the stamp are those of the capture: nothing here makes one up. */
@@ -387,6 +432,9 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         const val FOR_APP = "In the app: "
         const val FEATURE = "options" // `features` of `health` (DESIGN-OPTIONS, section 4.2)
         const val BOARD = "board" // the same list (PROTOCOL-NOTES-BOARD, section 1)
+        const val STAYS = "twos_stay" // the same list, the query of `options` and the field of `session/start` (bridge/PROTOCOL.md, "2消 for the battle or for one turn")
+        const val TURNED = "turned_runes" // the same three places (bridge/PROTOCOL.md, "轉化 in the panel")
+        const val UNSEEN = "nobody_looks" // the same list, and the field of `plan` and `confirm` (bridge/PROTOCOL.md, 'The switch "no Go" of the app')
         const val OLD_SERVICE = "unknown field: enemy_read" // bridge/server.py, `parse`: the 400 of a service from before the switch Enemy read (work order 159)
 
         /** A long text starts with its part for the app, when it has one: the service puts it last, behind the commands of the PC. */

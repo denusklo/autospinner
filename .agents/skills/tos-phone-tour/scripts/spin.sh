@@ -17,6 +17,7 @@ for arg in "$@"; do
   esac
 done
 options=()
+defender=''   # the value of --defender
 typed=''   # one mark `seen[KEY]` per option typed so far. A string, not an associative array: macOS has bash 3.2, which has none (work order 135, issue #86)
 has() { [[ $typed == *"seen[$1]"* ]]; }
 target='(0?[1-9]|[1-9][0-9])[+]?'
@@ -35,6 +36,7 @@ while (( $# )); do
     --total-combos) pattern="^(0?[1-9]|[1-9][0-9])[+]$|^max$" ;;   # work order 70: combos of ALL waves of the drag, not the first batch
     --combo-policy) pattern='^(auto|off)$' ;;
     --first-wave-no|--first-wave-have|--first-wave-have-enhanced|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;
+    --convert) pattern='^start:[1-9][0-9]?$' ;;   # work order 173: the first N touched runes turn into the type of the START rune (轉化), before the first batch
     --keep) pattern="^($letters|$color(,$color)*)$" ;;   # work order 170: the types that clear in NO batch of the move
     --prefer) pattern="^($letters|$color(,$color)*)$" ;;   # work order 170: a wish: many runes of these types should clear, and still good combos
     --2-match) pattern="^($letters|$color(,$color)*)$" ;;   # work order 168: 2消, the colours that the team clears in twos
@@ -68,6 +70,7 @@ while (( $# )); do
     value=$1; shift
   fi
   [[ $value =~ $pattern ]] || die "Invalid value for $key."
+  if [[ $key == --defender ]]; then defender=$value; fi
   options+=("$key=$value")
 done
 if has --first-runes && { has --first-combos || has --first-attr-combos; }; then
@@ -78,7 +81,7 @@ if has --2-match-when && ! has --2-match; then die 'Use --2-match-when with --2-
 mech=0; for k in --l-groups --squares --colour-runes; do if has "$k"; then mech=$((mech+1)); fi; done
 if (( mech > 1 )); then die 'Use one of --l-groups, --squares, --colour-runes.'; fi
 if (( mech == 1 )); then
-  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --keep --prefer --2-match --2-match-when --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky; do
+  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --convert --keep --prefer --2-match --2-match-when --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky; do
     ! has "$k" || die "A mechanic target is solved alone: remove $k."
   done
 fi
@@ -117,6 +120,7 @@ wave_args=()
 # adds the entry of the defender list, or READ_DEFENDER, above the STATUS line. The STATUS line is always the LAST line.
 arena_args=()
 if has --arena || has --defender; then arena_args=(--arena); fi
+if has --defender; then arena_args+=(--named "$defender"); fi   # issue #115: the name is known while the wave is the same: no READ_DEFENDER for it. It is no read (--defender of status.py would be one)
 status_out=$("$py" -B "$tools/status.py" --capture --ref "$d/$name.ref.raw" --plan-log "$d/$name.log" --run "$d" ${arena_args[@]+"${arena_args[@]}"} ${wave_args[@]+"${wave_args[@]}"} 2>/dev/null) || true
 status=$(printf '%s\n' "$status_out" | grep '^STATUS' | tail -n 1) || true
 printf '%s\n' "$status_out" | grep -v '^STATUS' || true

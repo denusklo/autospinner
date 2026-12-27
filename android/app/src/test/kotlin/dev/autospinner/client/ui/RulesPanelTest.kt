@@ -2,7 +2,11 @@ package dev.autospinner.client.ui
 
 import dev.autospinner.client.net.Act
 import dev.autospinner.client.net.ByHand
+import dev.autospinner.client.net.Draft
 import dev.autospinner.client.net.FakeService
+import dev.autospinner.client.net.Fields
+import dev.autospinner.client.net.Json
+import dev.autospinner.client.net.Options
 import dev.autospinner.client.net.Request
 import dev.autospinner.client.net.recorded
 import dev.autospinner.client.session.Tap
@@ -76,6 +80,7 @@ class RulesPanelTest {
                     panelBar = bar
                     val never = bar.panel!!.rows.single { it.title == "Never in 1st batch" }.lines.single().keys
                     seen["the mark is on the panel, and the bar says what counts"] = listOf(never.filter { it.on }.map { it.label }, bar.status, bar.panel!!.head)
+                    seen["the same value at once (a double tap): the mark stays"] = rig.mark(bar, "Never in 1st batch", "Fire")
                     seen["a second value at once: the keys of the panel did not come anew"] = rig.mark(bar, "Shorter path", "16")
                 }
                 step == 3 && bar.panel != null -> {
@@ -108,6 +113,7 @@ class RulesPanelTest {
                 step == 7 && bar.keys[1].tap is Tap.Go -> {
                     step = 8
                     seen["Back: the path again, and the panel as the shield of its place"] = listOf(rig.on.toSet(), rig.panes.shields, rig.blank.toSet())
+                    seen["a double tap on Back: Stop is in its place, and the path stays"] = listOf(bar.places[5].label, rig.press(bar, "Stop"))
                     rig.clock.pass(KeyRest.DEAD_MS)
                     seen["half a second later"] = rig.on.toSet()
                     rig.close()
@@ -124,6 +130,7 @@ class RulesPanelTest {
             "the keys of before the panel, by their old taps" to List(5) { false },
             "a value after the half second" to true,
             "the mark is on the panel, and the bar says what counts" to listOf(listOf("Fire"), "W1 \u00B7 plain | Strategy: tap the choices. Then Use", "Strategy of wave 1 | counts now: plain | search: Fast"),
+            "the same value at once (a double tap): the mark stays" to false,
             "a second value at once: the keys of the panel did not come anew" to true,
             "Use" to true,
             "sending: the windows, the shields, what draws nothing" to listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES), setOf(Pane.RULES), setOf(Pane.RULES), null),
@@ -135,6 +142,7 @@ class RulesPanelTest {
             "the panel over the path: the windows, and the marks are the rules of the service" to listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES), listOf("Fire", "16")),
             "Back" to true,
             "Back: the path again, and the panel as the shield of its place" to listOf(setOf(Pane.WATCHER, Pane.BAR, Pane.RULES, Pane.PATH), setOf(Pane.RULES), setOf(Pane.RULES)),
+            "a double tap on Back: Stop is in its place, and the path stays" to listOf("Stop", false),
             "half a second later" to setOf(Pane.WATCHER, Pane.BAR, Pane.PATH),
         )
         assertEquals(expected, seen as Map<String, Any?>)
@@ -142,6 +150,29 @@ class RulesPanelTest {
         assertEquals("one set went to the PC: both marks, in the order of the list", listOf<Any?>(mapOf("--first-wave-no" to "f", "--max-moves" to "16")), sets)
         assertEquals("one picture, for the plan after Use, and no touch", listOf(1, 0), listOf(rig.log.count { it == "capture" }, rig.touches))
         assertTrue("the log of the phone has the phases and no rule: ${rig.lines}", rig.lines.any { it.startsWith("RULES wave 1") } && rig.lines.any { it.startsWith("SENDING wave 1") } && rig.lines.none { "Fire" in it || "--" in it })
+    }
+
+    @Test
+    fun `a value waits half a second after each tap that changed its mark - each other value of the panel takes the next tap at once`() {
+        // Issue #134 (review 153, L5)
+        val list = Options.of(Fields.of(Json.parse(ByHand.answer()), "answer"))
+        val clock = PaneRig.Ticks()
+        val rest = KeyRest(clock)
+        fun panel(draft: Draft) = Panel("", null, listOf(PanelRow("", listOf(PanelLine(null, list.wave.flatMap { e -> e.choices.map { PanelKey(it.label, Tap.Mark(e.id, it.value), draft.marked(e.id, it.value)) } })))))
+        val ids = list.wave.flatMap { e -> e.choices.map { e.id to it.value } }
+        val five = ids.indexOf("--first-combos" to "5+")
+        val six = ids.indexOf("--first-combos" to "6+")
+        var draft = Draft.of(list, mapOf("--first-combos" to "5+"))
+        fun set() = rest.set(panel(draft).rests)
+        set()
+        clock.pass(KeyRest.DEAD_MS)
+        assertTrue(ids.indices.all(rest::takes))
+        draft = draft.tap("--first-combos", "6+")!! // a row of one value: the mark goes from 5 to 6, and both keys changed
+        set()
+        assertEquals(listOf(five, six), ids.indices.filterNot(rest::takes))
+        clock.pass(KeyRest.DEAD_MS)
+        assertTrue(ids.indices.all(rest::takes))
+        assertTrue("the panel of the app asks this list", "rest.set(panel.rests)" in PaneRig.source("RulesView.kt"))
     }
 
     @Test

@@ -2,15 +2,20 @@
 import os
 from pathlib import Path
 import re
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
 
+import make_wo118_fixtures as prompts
+import marks
 import ocr_cache
 import screen
 import status
 import turn
+import wave_change
 
 ocr_cache.install()   # work order 60: OCR model output replayed from fixtures/ocr-cache.json (97 model runs took 16 s)
 
@@ -135,6 +140,79 @@ class SavedFrames(unittest.TestCase):
         f = self.line('enota4-20261203-001504/dialog.png')
         self.assertNotEqual(f['screen'], 'battle')
         self.assertEqual(f['board'], 'not-a-board')
+
+
+class OwnWords(unittest.TestCase):
+    """Issue #94: three screens that are no board at rest had an ordinary word, and a read step counted on two of them. Small crops, no name and no number: fixtures/issue94/buoy-cells.png (free-1218/e_buoy,
+    540x1170: cell 0,0 of s1, s3 and s5, three phases of the buoy, and the dimmed cell 1,0 of s1), fixtures/wo116/dim-rows.png (three rows behind a story dialog), fixtures/wo118 (the corners of an open prompt)."""
+    FIXTURES = turn.HERE / 'fixtures'
+
+    def frame(self, board):
+        out = np.full((1170, 540, 3), 45, np.uint8)
+        out[620:1070] = board
+        return out
+
+    def plain(self):
+        return cv2.imread(str(self.FIXTURES / 'turn-plain.png'))
+
+    def dark(self):
+        rows = cv2.imread(str(self.FIXTURES / 'wo116' / 'dim-rows.png'))
+        return np.vstack([rows, rows[:180]])
+
+    def buoy(self, phase, *cells):
+        """29 (or fewer) dimmed runes, and the rune with the buoy in PHASE (0 to 2) on each of CELLS."""
+        crops = np.hsplit(cv2.imread(str(self.FIXTURES / 'issue94' / 'buoy-cells.png')), 4)
+        board = np.vstack([np.hstack([crops[3]] * 6)] * 5)
+        for x, y in cells:
+            board[90*y:90*y + 90, 90*x:90*x + 90] = crops[phase]
+        return board
+
+    def line(self, board, run=None, read=None):
+        """(the STATUS line, the lines above it) of a battle screen with BOARD."""
+        notes = []
+        with patch.object(turn, 'scan', lambda frame, reader: dict(Format.DATA)):
+            return status.build(self.frame(board), None, run_dir=run, read=read, notes=notes, arena=True), notes
+
+    def test_a_story_dialog_over_the_board_is_no_battle_screen_and_no_read_counts_there(self):
+        with tempfile.TemporaryDirectory() as run:
+            text, notes = self.line(self.dark(), run, 'unlisted')
+            self.assertIn(' board=not-a-board screen=other ', text)
+            self.assertTrue(text.endswith(' other=board_dark'), text)
+            self.assertTrue(notes[0].startswith('READ_NOT_RECORDED: the screen is `other`'), notes)
+            self.assertIsNone(wave_change.load_state(run))
+
+    def test_a_board_with_the_start_buoy_names_the_place_of_the_buoy(self):
+        text, _ = self.line(self.buoy(0, (0, 0)))
+        self.assertIn(' board=special:start_buoy@0,0 screen=battle ', text)
+        for phase in range(3):   # over the rune, half above it, fading
+            for cell in ((0, 0), (5, 0), (2, 4)):
+                self.assertEqual(marks.buoy_cell(self.frame(self.buoy(phase, cell))), cell, phase)
+        no_rhombus = self.buoy(0)
+        no_rhombus[90:180, 90:180] = self.plain()[90:180, 90:180]   # one plain rune at full brightness
+        for name, board in (('dimmed runes alone', self.buoy(0)), ('two bright runes', self.buoy(0, (0, 0), (3, 2))), ('no rhombus', no_rhombus), ('a plain board', self.plain()), ('a dark board', self.dark())):
+            self.assertIsNone(marks.buoy_cell(self.frame(board)), name)
+
+    def test_the_buoy_on_a_portrait_and_the_other_special_cells(self):
+        rows = cv2.imread(str(self.FIXTURES / 'wo116' / 'buoy-rows.png'))
+        frame = self.frame(np.vstack([rows, rows[:180]]))
+        for cells, want in (('ordinary', 'special:start_buoy@slot4'), ('?', 'special:start_buoy@slot4'), ('special:shield@1,0+shield@0,4', 'special:start_buoy@slot4+shield@1,0+shield@0,4'),
+                            ('special:' + '+'.join(f'badge?@{i % 6},{i // 6}' for i in range(30)), 'special:start_buoy@slot4')):   # the dimming alone makes the badge reader doubt each cell
+            with patch.object(status, '_read_cells', lambda f: (cells, None)):
+                with patch.object(marks, 'find_buoy', lambda f: 4):
+                    self.assertEqual(status.read_board(frame), (want, None))
+                self.assertEqual(status.read_board(frame), (cells, None))   # no buoy on a portrait: the word of before
+
+    def test_no_read_counts_while_the_game_waits_for_the_choice_of_a_skill(self):
+        prompt = prompts.paint(self.frame(self.plain()), 'phone-heart/s5.png')[620:1070]
+        with tempfile.TemporaryDirectory() as run:
+            text, notes = self.line(prompt, run, 'unlisted')
+            self.assertIn(' board=special:selection_prompt screen=battle ', text)
+            self.assertTrue([note for note in notes if note.startswith('READ_NOT_RECORDED: the game waits for the choice of a skill')], notes)
+            self.assertIsNotNone(wave_change.unread(run))
+            self.assertFalse([note for note in self.line(prompt, run)[1] if note.startswith('READ_NOT_RECORDED')])   # nobody named a defender
+            _, notes = self.line(self.plain(), run, 'unlisted')   # the choice is made: the read of the settled board counts
+            self.assertFalse([note for note in notes if note.startswith('READ_NOT_RECORDED')], notes)
+            self.assertIsNone(wave_change.unread(run))
 
 
 class Docs(unittest.TestCase):

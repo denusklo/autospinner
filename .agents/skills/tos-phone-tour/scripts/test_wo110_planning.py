@@ -95,11 +95,15 @@ class SparkNeighbours(unittest.TestCase):
 
     def test_the_log_says_which_neighbour_needed_the_sliver_rule(self):
         """Review 110 round 2 (Low): the note of rule a names the spark sliver pixels that were left out, so that a live pass shows which cell used the rule."""
+        # The numbers are the pixels of the cell. A cell that was compared two times had the double number (2,4 of w3z: 406, review 110 round 2, Low); 3,3 of w3z has the pixels of GO and of END.
+        numbers = {'w3z': {(2, 4): 203, (3, 3): 322}, 'w4e': {(4, 4): 114, (3, 2): 223}}
         for name in ('m177', 'cd355', 'w3z', 'w4e'):
             with self.subTest(name):
                 x, y = INDEX[name]['stop']
                 board, labels, exempt, spill = board_of(name)
                 notes = judge(board, labels, exempt, spill)
+                for (cx, cy), pixels in numbers.get(name, {}).items():
+                    self.assertTrue(any(n.startswith(f'cell {cx},{cy} ') and f'; {pixels} spark sliver pixels' in n for n in notes), notes)
                 mine = [n for n in notes if n.startswith(f'cell {x},{y} ')]
                 self.assertEqual(len(mine), 1, notes)
                 self.assertRegex(mine[0], r'; \d+ spark sliver pixels of the GO/END mark were left out')

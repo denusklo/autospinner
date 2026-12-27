@@ -23,14 +23,14 @@ the recorded ones (the nearest recorded drag for a dry turn); the observer is fo
 not saved).
 
 WHAT IS FAKED (everything else is today's real code)
-  - the adb command seam (`subprocess.check_output` of `adb -s SERIAL ...`): dumpsys power, focus, displays, battery and the raw capture;
+  - the adb command seam (`subprocess.check_output` of `adb -s SERIAL ...`: dumpsys power, focus, displays, battery) and the raw capture (`drag.take_frame`);
     any other adb command stops the run; a real adb process cannot start.
   - the MaaTouch stream: it records the packets and never reports a protocol warning, a closed stream or a short write (`poll`,
     `check_status`, `wait` always succeed), so those refusal paths are not exercised.
   - the clock (`drag`, `spin_one`, `turn`): a capture costs 0.45 s, a query 0.02 s, `sleep` only moves the clock. The seconds that the
     solver and the OCR really take are not charged to it.
   - `drag.pacer_test`: the self-test of the phone's sleep loop always passes with a good result (the device schedule never falls back).
-  - the solver's WORK budget, not its clock. The live tool stops a search at 8 s of wall clock (`--search-ms`, default 8000): that is more
+  - the solver's WORK budget, not its clock. The live tool stops a search at 8 s of wall clock (`--search-ms`, default 8000; 13 s when the wide rungs run after the ladder): that is more
     or less work on a faster or a busier machine, so two live runs on the same frame can differ. The replay cannot copy a clock. It runs
     with `--search-ms=0 --search-states=1000000` (WORK_STATES). WHAT THAT GUARANTEES: the same row on every run on ONE machine. WHAT IT
     THE SAME NUMBERS ON ANOTHER MACHINE (since work order 134): the solver splits its beam into 15 shards on every machine

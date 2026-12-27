@@ -49,7 +49,7 @@ class NoGoTest {
     }).bar(v, Form(noTouch = noTouch))
 
     /** The key [label] of the bar on the screen: its tap, or null when it is dead. */
-    private fun key(v: View, label: String) = bar(v).places.single { it.label == label }.tap
+    private fun key(v: View, label: String) = bar(v).places.singleOrNull { it.label == label }?.tap
 
     /** A tap on the key [label], which must be alive. */
     private fun press(label: String) = { v: View -> key(v, label) ?: throw AssertionError("`$label` is dead in ${v.phase}: ${bar(v).status}") }
@@ -244,7 +244,9 @@ class NoGoTest {
         val asked = read[1].answer.replaceFirst("{", "{$PLAIN, ")
         val steps = read[3].answer.replaceFirst("{", "{$PLAIN, ")
         val good = service(plan = { n, a -> if (n == 1) asked else a.replace("\"enemy_icon\": \"unknown\"", "\"enemy_icon\": \"combo_floor:5\"") })
-        val rig = play(switch(true), { i, r -> if (r.call == "session/wave") Act.Answer(200, steps) else good(i, r) }, { Tap.Start(Settings()) }, press("Plan"), press("Enemy read"), press("No rule"), press("Plan"), { v ->
+        val begun = eye[0].answer.replace("\"enemy_read\": false, ", "") // ON: with OFF the icon asks nothing
+        val act = { i: Int, r: Request -> if (r.call == "session/wave") Act.Answer(200, steps) else if (r.call == "session/start") Act.Answer(200, begun) else good(i, r) }
+        val rig = play(switch(true), act, { Tap.Start(Settings()) }, press("Plan"), press("Enemy read"), press("No rule"), press("Plan"), { v ->
             assertEquals(listOf(Phase.READY, WhyGo.ENEMY), listOf(v.phase, v.go.why))
             assertEquals("no Go | W1 \u00B7 plain | Read the enemy before Go. 6 combos, first 5. The enemy icon reads `combo_floor:5`: does the path obey its rule?", bar(v).status)
             Tap.End

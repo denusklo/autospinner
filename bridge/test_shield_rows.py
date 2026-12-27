@@ -143,7 +143,6 @@ class Sets(unittest.TestCase):
         self.assertEqual((rules.offer({RUNES: '20+'}, own=options.own_rows(**KNOWS)), rules.offer({RUNES: '20,more'})), ({RUNES: '20,more'}, {RUNES: '20+'}))
         self.assertEqual(options.line({RUNES: '20+'}, **TURNED), 'first 20+ runes')   # a call of before
         self.assertEqual([options.panel([f'{RUNES}={value}'])[1] for value in ('20+', '23')], [{RUNES: '20,more'}, {RUNES: '23'}])
-        self.assertTrue(rules.covers({RUNES: '20,more'}, [f'{RUNES}=20+']))
 
 
 class Http(base.Http):

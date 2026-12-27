@@ -180,6 +180,31 @@ One launch of 攻略 (a tap on a glowing portrait with 心動值 100 or more, se
 
 Status words as above. Sources (local, not in Git): RS = `phone/screenshots/arena-task/RELIC-SHEETS-1216.md`; H16 = `phone/screenshots/arena-task/HANDOVER-1216.md`; H17 = `phone/screenshots/arena-task/HANDOVER-1217.md`; the logs `gods-night/b/actions.log` (commander sends, "exception move"), `arena-1216/actions.log`, `arena-1217/actions.log`, `story-1217/actions.log`; `m` = the move number of the commander log. Team 1-29 = the 心動值 team with the official 十香; see [teams/1-29.json](../../.agents/skills/tos-phone-tour/teams/1-29.json).
 
+### Shields that count runes, groups or combos (work order 179, issue #183; the paths are replay-proven, NOT phone-proven)
+Texts of the skill list of the stage editor. In each one the enemy takes damage 1 when the demand is not met.
+
+| Shield | Text | What the path must do | Option of `spin.sh` |
+|---|---|---|---|
+| 首消 N 粒數盾 (N = 13 to 25 seen) | 首批消除 N 粒符石 | exactly N runes in the first batch (the next section) | `--first-runes 13` (`13+`: at least) |
+| 光暗, 三原屬, 五屬強化盾, also 指定 2, 3, 4 種屬性 | 同時消除 … 強化符石 | the first batch clears an enhanced rune of each colour | `--first-wave-have-enhanced l,d` |
+| ≥N 粒 X 符石盾 (N = 5, 6, 9, 10, 12, 15, 20, 25, 30; Heart to 20) | 消除 ≥N 粒 X 符石 | N runes of the colour at least. The text does not say 首批: all groups and batches count together. 2026-12-14 (`arena-1214c/b3/m1.log`): 7 Hearts in two groups (4 and 3) killed the enemy with ≥6 粒心符石盾 | `--type-runes h,6` |
+| 連擊相等盾 (2 to 5 types, also Heart) | 同時首批消除相同組數的 … 符石 | the first batch has the same number of groups of each type, one at least | `--equal-groups w,f` |
+| ≤N 連擊盾 (N = 1 to 20) | 達成 ≤N 連擊 (Combo) | N combos at most in the whole move, and the runes that fall in count too | `--most-combos 4` |
+
+**New runes make combos.** After an ordinary path one more combo or more came in 35 % of the played falls (one combo of three runes) to 60 % (four combos), and two or more in 12 to 28 %. So a path with exactly N combos breaks ≤N 連擊盾 in about every second move. `--most-combos` looks for fewer combos and for places where new runes find no neighbour. The price is `BoardSimulator.mostPrice`: a combo more is worth 5 % of risk. 30 recorded boards, one beam, 1500 falls of another seed for each path:
+
+| N | price 5: combos, the number holds | price 10 | **price 20 (used)** | price 40 |
+|---|---|---|---|---|
+| 1 | 1.0, 95 % | 1.0, 95 % | **1.0, 95 %** | 1.0, 95 % |
+| 2 | 2.0, 90 % | 1.0, 99 % | **1.0, 99 %** | 1.0, 99 % |
+| 3 | 2.9, 83 % | 2.0, 99 % | **2.0, 99 %** | 2.0, 99 % |
+| 4 | 3.0, 96 % | 3.0, 97 % | **2.9, 97 %** | 2.0, 100 % |
+| 5 | 4.0, 93 % | 4.0, 93 % | **3.1, 99 %** | 3.0, 99 % |
+| 6 | 5.0, 88 % | 4.4, 95 % | **4.0, 99 %** | 3.4, 100 % |
+| 8 | 6.3, 87 % | 6.0, 93 % | **5.1, 99 %** | 5.0, 99 % |
+
+Not known: combos that a skill of the team adds, and a 天降 of the team (more runes of one type): `--fall-chances` of `autospin.js` for a dry run.
+
 ### Count shields, counters and freezing (team 1-29, phone-proven on 12-16)
 - **A count shield (首消 N 粒數盾 - 反擊) wants EXACTLY N runes in the first batch.** The gap counts both ways: 30 runes against N = 23 gave 7 counters plus the attack (暴風之舞 W5, m361, video g354). A wrong count is safe only when the move KILLS the enemy. (RS, "Proven facts")
 - **An enemy that dies in the move does not counter** (m363; 歌姬 W3 in 7 runs). (RS)

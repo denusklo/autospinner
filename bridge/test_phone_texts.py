@@ -263,7 +263,7 @@ class Texts(unittest.TestCase):
             '1 combo at most, and another rule asks for 3. Tap Rules.': (['--total-combos=3+', '--most-combos=1'], one),
             '3 colours must clear: that is 3 combos at least, and 2 may come. Tap Rules.': (['--equal-groups=w,g,l', '--most-combos=2'], one),
             'As many combos as possible, and few combos: both are not possible. Tap Rules.': (['--total-combos=max', '--most-combos=4'], one),
-            'No-entry sign: Water cannot clear now, and a rule wants it. Tap Rules.': (['--type-runes=w,5', '--no-solvable=w'], one),
+            'No-entry sign: Water cannot clear now. Tap Rules.': (['--type-runes=w,5', '--no-solvable=w'], one),
             'Light cannot stay and clear in one move. Tap Rules. ': (['--keep=l,f', '--type-runes=l,5'], one),
             'So many runes are not possible: 29 can clear in the 1st batch at most. Tap Rules.': (['--first-runes=30'], one),
             'So few runes are not possible: a combo needs 3. Tap Rules.': (['--first-runes=2'], one),

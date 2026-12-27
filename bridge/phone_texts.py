@@ -297,7 +297,7 @@ PROOFS = (
     (r'ABORT=most-combos-count --\S+ asks for (\d+) combos, and at most (\d+) may come', lambda m: f'{m[2]} combo{"" if m[2] == "1" else "s"} at most, and another rule asks for {m[1]}. {TAP_RULES}'),
     (r'ABORT=most-combos-count (\d) types must clear in the first batch .*? at most (\d+) combo', lambda m: f'{m[1]} colours must clear: that is {m[1]} combos at least, and {m[2]} may come. {TAP_RULES}'),
     (r'ABORT=most-combos-count ', lambda m: f'As many combos as possible, and few combos: both are not possible. {TAP_RULES}'),   # (a call of before: the panel does not let the user mark the two)
-    (rf'ABORT=demand-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --\S+ and --no-solvable', lambda m: f'No-entry sign: {m[1].replace(",", ", ")} cannot clear now, and a rule wants it. {TAP_RULES}'),
+    (rf'ABORT=demand-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --\S+ and --no-solvable', lambda m: f'No-entry sign: {m[1].replace(",", ", ")} cannot clear now. {TAP_RULES}'),
     (rf'ABORT=demand-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both', lambda m: f'{m[1].replace(",", ", ")} cannot stay and clear in one move. {TAP_RULES}'),
     (r'ABORT=first-runes .*?cannot be met: at most (\d+) runes can clear', lambda m: f'So many runes are not possible: {m[1]} can clear in the 1st batch at most. {TAP_RULES}'),
     (r'ABORT=first-runes .*?cannot be met: a group needs (\d)', lambda m: f'So few runes are not possible: a combo needs {m[1]}. {TAP_RULES}'),

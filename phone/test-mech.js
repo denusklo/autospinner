@@ -387,7 +387,10 @@ test('Heart comes last: a marked Heart is what he wants; the time limit is one f
   const cut = mode(types, [`--l-groups=${n}`, '--max-moves=60', '--search-ms=2000', '--search-states=60000'], { started: 0, now: () => (calls === 2 ? 1e6 : 0) }, { moreCombos: (t, found, o) => { calls++; return real(t, found, o); } });
   assert.strictEqual(planOf(cut), was);
   assert.match(cut.filter(l => l.startsWith('L_GROUPS_WORK'))[1], /^L_GROUPS_WORK states=0 of 60000 ms=\d+ stopped_by=time \(the time limit of 10000 ms from the start of the program cut the search for fewer Heart groups: /);
-  assert.match(lineOf(cut, 'L_GROUPS_HEART='), /no path with fewer came$/);
+  assert.match(lineOf(cut, 'L_GROUPS_HEART='), /the time cut the second search, so the first plan stays$/);
+  calls = 0;   // also when it had found one already
+  const late = mode(types, [`--l-groups=${n}`, '--max-moves=60', '--search-ms=2000', '--search-states=60000'], {}, { moreCombos: (t, found, o) => (++calls === 2 ? { ...real(t, found, o), over: 'time' } : real(t, found, o)) });
+  assert.deepStrictEqual([planOf(late), calls, late.some(l => l.includes('fewer Heart groups, beam'))], [was, 2, true]);
   for (const [groups, needed] of [[[W, H], 1], [[W, F], 0], [[H, H], 2], [[W, F, H], 0], [[W, H, H], 1]]) assert.strictEqual(M.heartsNeeded(groups.map(type => ({ type })), 2), needed);
   // two are asked, and by chance three came, two of them Heart: the second search asks for three, first without Heart and then with one
   const solved = filler([D, F]), walk = [{ x: 2, y: 1 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 1 }];

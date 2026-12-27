@@ -133,6 +133,7 @@ function more(types, target, result, room, out, hearts = Infinity) {
   if (first) line('the first route with the groups', first, used);
   const { best, states: more, over } = mech.moreCombos(types, first, { shape: target.shape, count: target.count, colour: target.colour, hearts, maxMoves, states, late,
     onPlan: (p, by) => line(`${less ? 'fewer Heart groups, ' : ''}beam ${by.beam}`, p, by.states) });
+  room.over = over;
   const cut = over === 'time' ? `the search for ${less ? 'fewer Heart groups' : 'more combos'}` : result.late ? 'the search for the groups, which has half of it' : null;
   out(`${name}_WORK states=${more} of ${states} ms=${Math.round(now() - began)} ${cut ? `stopped_by=time (the time limit of ${limitMs} ms from the start of the program cut ${cut}: another run can find another plan)`
     : `${over === 'states' ? 'stopped_by=states' : 'finished=all_rungs'} (the same plan on every machine)`}`);
@@ -142,8 +143,8 @@ function more(types, target, result, room, out, hearts = Infinity) {
   return best;
 }
 // Issue #155, L4 (the owner agreed: the PC uses Heart last): PLAN has the groups that are asked for, but not without a Heart one, and nobody asked for a type. A second search looks for as many groups with fewer
-// Heart ones; never for fewer groups. It has the budget of the second phase, and what is left of the ONE time limit. PLAN stays when it finds none, or when the time ends before it finds one; and each plan that needs
-// no Heart group stays as it is. The number of runes says how few Heart groups are possible: below it nobody looks.
+// Heart ones; never for fewer groups. It has the budget of the second phase, and what is left of the ONE time limit. PLAN stays when it finds none, and when the time cuts it (also behind a plan: that one can have few
+// combos, and another run another plan); and each plan that needs no Heart group stays as it is. The number of runes says how few Heart groups are possible: below it nobody looks.
 function withoutHeart(types, target, plan, room, out) {
   const has = p => p.hits.filter(h => h.type === mech.HEART).length;
   if (target.colour !== null || mech.heartsNeeded(plan.hits, target.count) === 0) return plan;
@@ -152,6 +153,7 @@ function withoutHeart(types, target, plan, room, out) {
   if (least >= has(plan)) { out(`${name}_HEART=${has(plan)} of ${count} groups: the other types have runes for ${others} at most`); return plan; }
   for (let hearts = least; hearts < has(plan); hearts++) {
     const found = more(types, { ...target, count }, { path: null }, room, out, hearts);
+    if (room.over === 'time') { out(`${name}_HEART=${has(plan)} of ${count} groups: the time cut the second search, so the first plan stays`); return plan; }
     if (!found.path) continue;
     out(`${name}_HEART=${has(found)} of ${found.hits.length} groups, in the place of ${has(plan)} of ${count} (first=${found.groups.length} for ${plan.groups.length})`);
     return found;

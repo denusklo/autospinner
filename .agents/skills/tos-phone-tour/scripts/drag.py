@@ -1624,7 +1624,16 @@ def main(args):
     if series_paths:
         check_series_fresh(run, ref, series_paths)
 
-    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait, shocked_series=load_series(series_paths) if series_paths else (), allow_marks=allow_marks)
+    import wave_change   # issue #83: this move can end the wave too. A run folder with a wave state gets the mark that spin.sh sets for its own moves
+    state = wave_change.load_state(run)
+    if state is not None:
+        wave_change.mark_touch(run)
+    code = execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait, shocked_series=load_series(series_paths) if series_paths else (), allow_marks=allow_marks)
+    if state is not None and code == 1:   # refused before the touch: nothing was played
+        wave_change.undo_touch(run, state)
+    elif state is not None:
+        emit(sys.stderr if code else sys.stdout, f'WAVE_STATE this move is open in the run folder: in the arena spin.sh refuses the next move until `status.py --capture --run {run} --ref {ref}` judged the screen after it.')
+    return code
 
 
 def touch_route_fits_move_time(adb, path, profile=None):

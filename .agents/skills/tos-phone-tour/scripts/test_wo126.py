@@ -489,6 +489,58 @@ class DragAndThePrompt(unittest.TestCase):
                 drag.reference_frame(Path(tmp) / 'bad.png')
 
 
+class DragMarksItsMove(unittest.TestCase):
+    """Issue #83: a typed plan can end the wave as a move of spin.sh can. Without a mark in the run folder a second EQUAL defender (the same bars, picture and icon) got the next move of spin.sh unread."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.run_dir = Path(self.tmp.name)
+
+    def typed(self, live, post):
+        """(exit code, was the board touched, the printed text) of `drag.py RUN REF PLAN` on the plain arena board."""
+        reference = frame(arena=True)
+        (self.run_dir / 'ref.raw').write_bytes(raw(reference))
+        (self.run_dir / 'typed.plan').write_text(DragAndThePrompt.PLAN, encoding='utf-8')
+        dev, out = fake_device.FakeDevice([fake_device.Scene('x', pre=[raw(reference)], gate=raw(live), post=raw(post))], advance_on_drag=False), io.StringIO()
+        with dev.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = drag.main([str(self.run_dir), str(self.run_dir / 'ref.raw'), str(self.run_dir / 'typed.plan')])
+        return code, any(d.events for d in dev.drags), out.getvalue()
+
+    def test_the_next_move_of_spin_waits_until_the_screen_after_the_typed_plan_is_judged(self):
+        first = frame(arena=True)
+        after = first.copy()
+        after[620:1070] = after[620:1070, ::-1]
+        for post, want in ((after, 0), (first, 3)):   # played; no change seen, the outcome is open
+            read_step(self.run_dir, first)
+            self.assertIsNone(wc.unread(self.run_dir))
+            code, touched, text = self.typed(first, post)
+            self.assertEqual((code, touched), (want, True), text)
+            self.assertIn('WAVE_STATE this move is open in the run folder', text)
+            self.assertIn('a move was sent and no frame after it was judged', wc.unread(self.run_dir))
+            code, touches, solved = SpinOnTheFakePhone().run_spin(self.run_dir, [after], after, after, name=f'next{want}')   # the same bars, picture and icon: the capture alone says nothing
+            self.assertTrue(str(code).startswith('read_defender: '), code)
+            self.assertEqual((touches, solved), ([], []))
+        with patch.object(wc, 'icon_of', return_value='none'):
+            wc.update(self.run_dir, with_fill(after, 60), before=first, arena=True)   # `status.py --capture --run RUN --ref REF`: the same enemy, damaged
+        self.assertIsNone(wc.unread(self.run_dir))
+
+    def test_a_refused_plan_leaves_the_state_as_it_was(self):
+        first, prompt = frame(arena=True), fx.paint(frame(arena=True))
+        read_step(self.run_dir, first)
+        for before in ('nothing is open', 'a move is open'):
+            state = wc.load_state(self.run_dir)
+            code, touched, text = self.typed(prompt, first)
+            self.assertEqual((code, touched, 'WAVE_STATE' in text), (1, False, False), text)
+            self.assertEqual(wc.load_state(self.run_dir), state, before)
+            wc.mark_touch(self.run_dir)   # an earlier move with exit 3: a refused plan does not close it
+
+    def test_a_folder_without_a_state_gets_none(self):
+        after = frame(arena=True)
+        after[620:1070] = after[620:1070, ::-1]
+        code, touched, text = self.typed(frame(arena=True), after)
+        self.assertEqual((code, touched, 'WAVE_STATE' in text, wc.load_state(self.run_dir)), (0, True, False, None))
+
+
 class EndReason(unittest.TestCase):
     """drag.end_reason (the evidence after an uncertain release) reads the ONE wave signal."""
 

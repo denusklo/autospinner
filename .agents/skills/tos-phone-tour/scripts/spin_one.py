@@ -346,8 +346,8 @@ def arena_default(folder, arena, frame):
 
 def capture_gate(folder, arena, frame):
     """The wave gate on the planning capture FRAME, before any reader and before the solver. First arena_default (the arena is seen on the frame). Then, in an arena run, work order 126
-    (issue #83): the capture against the last judged frame of the run folder (wave_change.capture_check). The state file knows only the moves of spin.sh and turn.py; a wave that was
-    ended by a typed plan through drag.py or by hand is seen here, on the picture, and the move stops with `read_defender` (11 of 92 recorded wave changes passed before)."""
+    (issue #83): the capture against the last judged frame of the run folder (wave_change.capture_check). The state file knows only the moves of spin.sh, turn.py and drag.py; a wave that was
+    ended by hand is seen here, on the picture, and the move stops with `read_defender` (11 of 92 recorded wave changes passed before)."""
     arena_default(folder, arena, frame)
     if not arena['arena']:
         return

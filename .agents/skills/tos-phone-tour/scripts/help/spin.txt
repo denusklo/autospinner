@@ -208,8 +208,8 @@ EVERY HP BAR (work order 126, issue #80; replay-proven, NOT phone-proven). The s
 the upper bar gone, a bar empty, a bar full again); `sub_wave=unknown` = a bar cannot be read (`?`: a piece behind an effect is never a number), bars at other places, a bar that rose, or a bar that is full
 before and after a move (no damage, or the next bar: the two look the same). Nothing is printed for `same`. spin.sh does not stop on `sub_wave=`: it is for you, and it is the stop of the automatic play of
 the phone app. In the arena the next bar of the same enemy and a bar that cannot be read are `wave_changed=unsure` (READ_DEFENDER).
-A WAVE THAT ENDED OUTSIDE THE TOOLS (work order 126, issue #83; replay-proven, NOT phone-proven). The run folder knows only the moves of spin.sh and turn.py. A wave that ended by a typed plan through
-drag.py or by a hand move leaves no mark there. So each arena move compares its planning capture with the LAST JUDGED FRAME of the folder (the frame after the last move, or the frame of the last read
+A WAVE THAT ENDED OUTSIDE THE TOOLS (work order 126, issue #83; replay-proven, NOT phone-proven). The run folder knows the moves of spin.sh and turn.py, and those of drag.py
+(issue #83: after a typed plan the next spin.sh move is refused until a frame after it is judged; drag.py prints the command). A wave that ended by a hand move leaves no mark there. So each arena move compares its planning capture with the LAST JUDGED FRAME of the folder (the frame after the last move, or the frame of the last read
 step): the enemy HP bars (how many, where, every bar), the enemy picture (rows 150 to 440 as a grid), the counter at the top left and the label of the skill icon beside the enemy. Not compared: the wave
 counter (a banner, not on a settled screen), the board, the team. The move goes on in three cases only. (1) The bars and the picture are the same (a picture share of 0.15 or less) and the two icons
 are not both readable and different. (2) The bars are found on both captures, every bar is readable and none is higher than before, the picture moved by a share between the two limits (0.15 and

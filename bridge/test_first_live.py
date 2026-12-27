@@ -27,6 +27,7 @@ import cv2  # noqa: E402
 import defender_list  # noqa: E402
 import enhanced  # noqa: E402
 import first_live  # noqa: E402
+import phone_texts  # noqa: E402
 import replay_session  # noqa: E402
 import rules  # noqa: E402
 import spin_one  # noqa: E402
@@ -299,8 +300,19 @@ class Sparks(tb.Http):
         self.refused(self.app.plan(self.picture((3, 4), of=None)), '3,4')
         first = self.app.plan(self.picture((3, 4)))
         self.assertEqual(first['need']['code'], 'lock_sparkle')
-        self.refused(self.app.plan(frame=first['frame_ids'][0], cells=[dict(cell='2,1', base='f', touch=True)]), '3,4')
-        self.assertEqual(self.bridge._beside_lock(tb.drag.raw_frame(self.picture()), []), False)   # a refusal that names no cell
+        self.refused(self.app.plan(frame=first['frame_ids'][0], cells=[dict(cell='5,0', base='f', touch=True)]), '3,4')
+
+    def test_a_rune_that_he_set_beside_a_locked_one(self):
+        """Issue #194: such a path came, and then each Go was refused, because the light of the locked rune changes the pixels of the rune that he set. Now he reads it at once, and the board pane keeps its reading."""
+        self.app.start()
+        frame = self.app.plan(self.picture())['frame_ids'][0]
+        for cell, base, touch in (('3,4', 'h', True), ('2,1', 'f', False)):   # a side of 4,4, and a corner of 1,2
+            answer = self.app.plan(frame=frame, cells=[dict(cell='5,0', base='f', touch=True), dict(cell=cell, base=base, touch=touch)])
+            self.assertEqual((answer['refused']['code'], answer['refused']['cells'], answer['refused']['phone'], answer['refused']['again']), ('owner_cell_lock', [cell], phone_texts.LATER['owner_cell_lock'], 'look'), answer)
+            self.assertEqual((answer['reading']['frame'], len(answer['reading']['cells'])), (frame, 2))
+        self.assertEqual((self.session.folder / 'actions.log').read_text(encoding='utf-8').count('| guarded spin '), 1)   # the first plan: no search for the others
+        plan = self.app.plan(frame=frame, cells=[dict(cell='5,0', base='f', touch=True)])   # no locked rune beside it
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: self.picture())['go'], plan)
 
 
 class Texts(tb.Http):

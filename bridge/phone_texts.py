@@ -107,6 +107,7 @@ LATER = {
     'owner_cell_mark': "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.",
     'owner_cell_closed': 'The PC cannot play a rune with this mark. Play this turn by hand.',   # the same refusal for a cell that has `Don't touch` already, and for a mark that this box does not open (board_pane.box_helps)
     'owner_cell_grid': 'Under the green grid the PC takes no rune that you set. Clear them, then tap Plan.',   # `grid_with_mark` of the tools (work order 164) for a plan with set cells
+    'owner_cell_lock': 'A rune beside a locked one cannot be set. Clear it, then tap Plan.',   # issue #194: the light of a locked rune moves over it
     'overlay_on_frame': 'The board pane is on the picture. Close it, then tap Plan.',
     'line_on_frame': 'The line at the top of the screen is on the picture. Tap Plan again.',   # work order 172: the same code, for the line of what a plan clears (plan_result.square)
 }

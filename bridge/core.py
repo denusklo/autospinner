@@ -892,6 +892,10 @@ class Bridge:
         warnings, s.said = s.said + warnings, []
         s.looks, frame = 0, shots[0].frame
         s.kept = {name: (shots, received) for name in s.kept}
+        moving = [cell for cell in cells if cell in self._by_lock(frame)] if cells else []
+        if moving:   # issue #194, L2: before the search. Such a path came, and then each Go was refused with `board_changed`
+            raise Refusal('owner_cell_lock', 'the light of a locked rune moves over the runes beside it, and a rune that the owner set must show the same pixels before the touch: '
+                          + ' '.join(f'{x},{y}' for x, y in moving), cells=moving)
         try:
             ends = self._ends(s, body.get('exclude'), merged, frame)
         except Refusal as refusal:
@@ -922,7 +926,7 @@ class Bridge:
                 self._log(s, f'{name} | guarded spin {" ".join(options)} | {name}.log')
                 answer = self._run_plan(s, name, options, second, f'full after {s.speed}', merged, flags, shots, received, icon, until)
         except Refusal as refusal:
-            if refusal.code == 'unknown_rune' and not cells and self._may_look(s, body, shots) and self._beside_lock(frame, refusal.cells):
+            if refusal.code == 'unknown_rune' and not cells and self._may_look(s, body, shots) and refusal.cells and set(refusal.cells) <= self._by_lock(frame):
                 return self._look_again(s, 'lock_sparkle', refusal.text, warnings)
             if refusal.code == 'owner_cell_mark' and not (board_pane.box_helps(refusal.text) and any(cells.get(cell, ('', False))[1] for cell in refusal.cells)):   # work order 161: `Tap Don't touch` is not true for a cell that has it already, nor for a mark that this box does not open
                 refusal.why = Why('owner_cell_closed', refusal.text)
@@ -1076,11 +1080,13 @@ class Bridge:
         return dict(need=dict(frames=most, gap_ms=wait, code=code, phone=phone, why=why), auto=self._auto(s))
 
     @staticmethod
-    def _beside_lock(frame, cells):
-        """Issue #185: each of CELLS, the runes of FRAME that nobody knows, touches a locked rune (marks.find_locked: at least three of them). The light round a locked rune sparkles, and a spark can lie over the rune beside
-        it (1 of 13 recorded pictures of one still board). The next picture is planned as it stands: a mark that stays is refused as before. Auto-wave holds each path of such a board (first_live.py, `lock_glow`)."""
-        locked = turn.marks.find_locked(frame) if cells else {}
-        return bool(locked) and all(any((x, y) != (a, b) and abs(x - a) <= 1 and abs(y - b) <= 1 for a, b in locked) for x, y in cells)
+    def _by_lock(frame):
+        """The cells of FRAME beside a locked rune, at a side or at a corner (marks.find_locked: at least three of them on a board). The light of a locked rune moves and sparkles, and it reaches over them.
+        Issue #185: a spark can lie over such a rune (1 of 13 recorded pictures of one still board), and then nobody knows it. The next picture is planned as it stands: a mark that stays is refused as before.
+        Auto-wave holds each path of such a board (first_live.py, `lock_glow`).
+        Issue #194: between two pictures of one still board such a cell nearly never keeps its pixels: 0 of 672 recorded pairs at a side, 17 of 252 at a corner. Each other cell does: 692 of 692."""
+        locked = turn.marks.find_locked(frame)
+        return {(x, y) for x, y in board_pane.BOARD if (x, y) not in locked and any(abs(x - a) <= 1 and abs(y - b) <= 1 for a, b in locked)}
 
     def _grid_go(self, s, p, frame, refusal):
         """A REFUSAL of the live picture of a plan that was made under the grid: it asks for ONE more live picture of the same plan before the plan is closed, when the user said that the grid is there and

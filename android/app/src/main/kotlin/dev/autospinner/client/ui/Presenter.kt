@@ -155,8 +155,8 @@ class Presenter(private val clock: Clock) {
             v.wave > 0 && v.phase != Phase.OFF && !text.startsWith("Wave ") -> "W${v.wave} | "
             else -> ""
         }
-        // With both switches in front (NO TOUCH, no ER) some lines of the test need a third line at this length: their capitals are wide. Two letters less, only there
-        val most = STATUS_MOST - (if (form.noTouch && !form.enemyRead) 2 else 0) - letters(tail)
+        // With NO TOUCH and another switch in front some lines of the test need a third line at this length: their capitals are wide. Two letters less for each of the others, only there
+        val most = STATUS_MOST - (if (form.noTouch) 2 * listOf(!form.enemyRead, v.go.on).count { it } else 0) - letters(tail)
         val all = fronted(v, way(v, text)).let { if (v.go.on) it + it.last().replace(LOOK_FIRST, LOOK_SHORT) else it }
         text = all.firstOrNull { letters(front(it)) + letters(it) <= most } ?: all.last()
         val front = front(text)

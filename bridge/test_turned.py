@@ -82,6 +82,18 @@ class Plans(Turned):
             self.assertIn(first_live.warning(names), answer['warnings'])
         self.assertNotIn('NO_TURN_CELLS', self.text())   # thirty plain runes
 
+    def test_the_names_of_what_was_never_played(self):
+        log = '[TOS] CONVERT_RESULT=start:{0} {1} from 2,3: 5 of 30 moves turn a rune, and the turned runes lie on 1,1 when the finger lifts ok'
+        kinds = lambda number, start: first_live.kinds({}, ['--combo-policy=auto', f'--convert=start:{number}'], log.format(number, start))   # noqa: E731
+        for start in ('Wood', 'Light', 'Dark'):
+            self.assertEqual(kinds(10, start), ['turned_runes'])   # recorded, and still no path of the PC was played
+            self.assertEqual(kinds(5, start), ['turned_runes', 'turned_number'])
+        for start in ('Water', 'Fire', 'Heart'):
+            self.assertEqual(kinds(10, start), ['turned_runes', 'turned_start'])
+            self.assertEqual(kinds(9, start), ['turned_runes', 'turned_number', 'turned_start'])
+        self.assertEqual(first_live.kinds({}, ['--convert=start:10'], 'a log without the line'), ['turned_runes', 'turned_start'])   # nobody knows the start rune
+        self.assertEqual(first_live.kinds({}, ['--combo-policy=auto'], log.format(5, 'Heart')), [])
+
     def test_auto_holds(self):
         self.app.start(mode='auto-wave', flags={CONVERT: 'start:5'})
         self.app.post('session/wave', dict(step='same', icon_read=tb.defender.read(tb.drag.raw_frame(tb.frame(picture(ONE)))).label))

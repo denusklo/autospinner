@@ -1000,4 +1000,4 @@ if (!isMainThread && workerData && workerData.mode === 'rearrange-convert-worker
   });
 }
 
-module.exports = { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads, threadsFor, DEFAULT_SPLIT, commitInOrder, runShards, lanePool };
+module.exports = { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers, setThreads, threadsFor, DEFAULT_SPLIT, commitInOrder, runShards, lanePool, qualifies };   // (qualifies: for the tests)

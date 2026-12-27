@@ -226,6 +226,9 @@ test('the plan is the same with one thread and with three, and the workers count
     const { after, batches } = judged(rows, all, 6);
     assert.strictEqual(count(batches[0].letters, letter), count(after, letter), `${rows} ${letter} ${starts ? 'from a rune of it' : ''}`);
   }
+  const said = (cleared, rows, more) => parallel.qualifies({ moves: ['right'], path: [{ x: 0, y: 0 }, { x: 1, y: 0 }], firstClearedByType: [0, 0, 0, 0, 0, cleared], firstCombos: 1, comboCount: 1, board: board(rows) }, { clearTypes: [5], ...more }, [0, 0, 0, 0, 0, 3]);
+  const FOUR = 'hhhwfg/wfglld/lgwfdf/dlfhgl/fdwgld', turning = { convertType: START_TYPE, convertCount: 5 };   // three Hearts were on the board, and one more came into being
+  assert.deepStrictEqual([said(3, FOUR, turning), said(4, FOUR, turning), said(3, FOUR, {}), said(2, FOUR, {})], [false, true, true, false]);
   const exact = await parallel.solveExactRunesParallel(board(TWO), { ...options, minFirstCombos: 0, minFirstRunes: 12, exactFirstRunes: true, exactBeamWidth: 60, maxStates: 60000 }, 4);
   assert.strictEqual(judged(TWO, exact.solution, 6).batches[0].letters.length, 12);
 });

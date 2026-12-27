@@ -222,7 +222,8 @@ class ExposureRules(unittest.TestCase):
                  'CURSE_RESULT': '[TOS] CURSE_RESULT=ok\n', 'NO_SOLVABLE_RESULT': '[TOS] NO_SOLVABLE_RESULT=Fire:0 ok\n', 'DISSOLVE_LATER_RESULT': '[TOS] DISSOLVE_LATER_RESULT=0,3:batch2 ok\n',
                  'CLEAR_ALL_TARGET': '[TOS] CLEAR_ALL_TARGET=Heart:3\n', 'TOTAL_COMBOS_TARGET': '[TOS] TOTAL_COMBOS_TARGET=7 (exactly)\n', 'TOTAL_COMBOS_RESULT': '[TOS] TOTAL_COMBOS_RESULT=7/7 replay ok\n',
                  'WANT_GROUP_TARGET': '[TOS] WANT_GROUP_TARGET=Water:5\n', 'WANT_GROUP_RESULT': '[TOS] WANT_GROUP_RESULT=Water:5 ok\n', 'CONVERT_TARGET': '[TOS] CONVERT_TARGET=Heart count=3\n',
-                 'CONVERT_RESULT': '[TOS] CONVERT_RESULT=start Heart replay ok\n'}
+                 'CONVERT_RESULT': '[TOS] CONVERT_RESULT=start Heart replay ok\n', 'TYPE_RUNES_RESULT': '[TOS] TYPE_RUNES_RESULT=Fire 6 of 6 at least (first batch 3) ok\n',
+                 'MOST_COMBOS_RESULT': '[TOS] MOST_COMBOS_RESULT=2 of 4 at most ok\n'}
         self.assertEqual(set(lines), set(overlay_read.EVERY_BATCH_LINES))
         for name, line in lines.items():
             with self.subTest(name):
@@ -237,7 +238,8 @@ class ExposureRules(unittest.TestCase):
 
     # The other *_RESULT and *_TARGET lines of the solver. For the first group the window test is enough: a hidden cell can break such a demand only by a line of three in the first batch.
     FIRST_BATCH = {'FIRST_WAVE_HAVE_TARGET', 'FIRST_WAVE_HAVE_RESULT', 'FIRST_WAVE_HAVE_ENHANCED_TARGET', 'FIRST_WAVE_HAVE_ENHANCED_RESULT', 'FIRST_WAVE_NO_RESULT', 'FIRST_ATTR_COMBOS_TARGET',
-                   'FIRST_ATTR_COMBOS_RESULT', 'MECH_TARGET', 'COLOUR_RUNES_RESULT', 'SQUARES_RESULT', 'L_GROUPS_RESULT', 'SHAPE_TARGET', 'SHAPE_RESULT', 'START_PORTRAIT_RESULT'}
+                   'FIRST_ATTR_COMBOS_RESULT', 'MECH_TARGET', 'COLOUR_RUNES_RESULT', 'SQUARES_RESULT', 'L_GROUPS_RESULT', 'SHAPE_TARGET', 'SHAPE_RESULT', 'START_PORTRAIT_RESULT',
+                   'EQUAL_GROUPS_RESULT'}   # (the last one: work order 179)
     OTHER_REASON = {'SHIELD_RESULT': 'its rule is followed through every batch', 'FROZEN_RESULT': 'a frozen rune is in no group, whatever the other runes are', 'PREFER_RESULT': 'a wish, no demand',
                     'TOUCH_RESULT': 'touches of the columns, no dissolve'}
 

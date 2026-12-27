@@ -189,6 +189,7 @@ OTHER_RULE_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'PUZZLE_PLAN')   # pla
 # of the solver speaks about the first batch or is judged in another way: the table with the reasons is in test_wo104_core.py, and its test finds a new line of the solver that is in neither.
 EVERY_BATCH_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'CURSE_RESULT', 'AVOID_CLEAR_RESULT', 'RESERVE_RESULT', 'TWO_MATCH', 'KEEP_RESULT', 'NO_SOLVABLE_RESULT', 'DISSOLVE_LATER_RESULT',
                      'TOTAL_COMBOS_TARGET', 'TOTAL_COMBOS_RESULT', 'WANT_GROUP_TARGET', 'WANT_GROUP_RESULT',
+                     'TYPE_RUNES_RESULT', 'MOST_COMBOS_RESULT',   # work order 179: the runes of a type, and the combos, of the whole move
                      'CLEAR_ALL_TARGET',                    # every rune of the colour dissolves in the first batch: a hidden cell that IS such a rune breaks it with no line of three
                      'CONVERT_TARGET', 'CONVERT_RESULT')    # the drag changes the colour of runes: the replay of the route here does not
 

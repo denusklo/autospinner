@@ -145,6 +145,36 @@ class ScrollPanelTest {
     }
 
     @Test
+    fun `quick taps on the shape, the number and the type give what he tapped, and a double tap on the shape is one tap`() {
+        // Review 178, L4: the numbers come alive with the shape. Before, a tap on 2 in the half second after T did not count, and the path had one T in the place of two
+        fun key(panel: Panel, label: String) = panel.keys.indexOf(panel.rows.single { it.title == "Shape alone, 1st batch" }.lines.flatMap { it.keys }.single { it.label == label })
+        fun marks(bar: Bar) = bar.panel!!.marks.single().substringAfter(": ")
+        val rig = play(
+            strategy,
+            open { panel -> reach(panel, key(panel, "T")) },
+            { bar ->
+                same("the shape brings its number", "T, 1", marks(bar))
+                clock.pass(80)
+                same("the second tap of a double tap on T: nothing, and no other key", false, poke(bar.panel!!, key(bar.panel, "T")))
+                clock.pass(40)
+                poke(bar.panel, key(bar.panel, "2"))
+            },
+            { bar -> same("T, 2", "T, 2", marks(bar)); clock.pass(80); poke(bar.panel!!, key(bar.panel, "\u6C34")) },
+            { bar ->
+                same("T, 2, and the type", "T, 2, \u6C34", marks(bar))
+                clock.pass(80)
+                same("a double tap on the type", false, poke(bar.panel!!, key(bar.panel, "\u6C34")))
+                same("nor on the number: its mark is new", false, poke(bar.panel, key(bar.panel, "2")))
+                after(500) { finger("Clear") }
+            },
+            // the row is empty again, and its other keys are grey. T, and then the key that got its mark by itself: nothing changes
+            { bar -> bar.panel!!.marks.isEmpty() && after(500) { poke(bar.panel, key(bar.panel, "+")) } },
+            { bar -> same("begins with 1", "+, 1", marks(bar)); same("1 has its mark only now", false, poke(bar.panel!!, key(bar.panel, "1"))); clock.pass(499); same("499 ms", false, poke(bar.panel, key(bar.panel, "+"))); true },
+        )
+        assertEquals(emptyList<String>(), rig.game)
+    }
+
+    @Test
     fun `a service of today - the app asks for the list of today and says nothing more, and all of it is on the screen, without a sign`() {
         val rig = play(strategy, open { panel ->
             same("the rows", 12, panel.rows.size)

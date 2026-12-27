@@ -128,6 +128,8 @@ class Fingers(private val clock: Clock) {
  * A key takes no tap in the first [DEAD_MS] after it came alive or got another label: a second tap on the same place ("did my tap count?") must not answer a key that the user did not read,
  * such as Go in the place of Yes. Stop is free of this rule: it starts nothing, and it must always count. Main thread only.
  * One Stop waits (issue #134; review 153, L4): the one that came in the place of Back. Nothing is under way then, and the second tap of a double tap on Back would drop the path that Back gave back.
+ * The panel of the rules (review 178, L4): a mark there makes other keys alive, as the shape does with its numbers. The user has seen such a key at its place before, with the same label, and when he taps it he means it. So
+ * it keeps its time ([Key.grey]). The second tap of a double tap lands on the key that got the mark, and that one waits, as does each key whose label or mark is another one now.
  * Two keys wait longer, by their own [Key.restMs]: Go in front of a path that is the answer to Use of the pane "Board" or to Yes (`Presenter`; review 162, L6), and Auto in front of the question
  * "Another enemy?" (review 159 round 2, R2-L3).
  *
@@ -152,7 +154,7 @@ class KeyRest(private val clock: Clock) {
         val now = clock.now()
         since = keys.mapIndexed { i, key ->
             val old = shown.getOrNull(i)
-            if (old != null && old.tap != null && old.label == key.label) since[i] else now
+            if (old != null && (old.tap != null || key.grey) && old.label == key.label) since[i] else now
         }
         late = keys.indices.filterTo(HashSet()) { i -> keys[i].tap == Tap.Stop && shown.getOrNull(i)?.tap.let { it == Tap.Back || (it == Tap.Stop && i in late) } }
         shown = keys

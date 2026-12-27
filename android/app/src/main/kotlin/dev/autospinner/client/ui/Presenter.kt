@@ -19,8 +19,9 @@ enum class Tone { NORMAL, LOOK, MOVING }
 /**
  * One key of the bar. [tap] null: the key is grey and does nothing. [restMs]: how long it takes no tap after it came alive (`KeyRest`).
  * [live]: this key can move runes in this overlay, because NO TOUCH is off: `BarView` draws the word [LIVE] below its label (issue #109).
+ * [grey]: while it was grey, with the same label, it was this key already, so it keeps its time when it comes alive (`KeyRest`). For the panel of the rules, whose labels say the value and its mark ([Panel.rests]).
  */
-class Key(val label: String, val tap: Tap?, val restMs: Long = KeyRest.DEAD_MS, val live: Boolean = false) {
+class Key(val label: String, val tap: Tap?, val restMs: Long = KeyRest.DEAD_MS, val live: Boolean = false, val grey: Boolean = false) {
     companion object {
         const val LIVE = "LIVE"
     }
@@ -87,8 +88,9 @@ class Panel(val head: String, val note: String?, val rows: List<PanelRow>, val n
     /**
      * [keys] for the half second: the name of a key says if it has a mark, so a value waits its half second after each tap that changed its mark, and each other value takes the next tap at once. The second
      * tap of a double tap would take away the mark that the first one made (issue #134; review 153, L5). The switch "no Go" is the last one, in the same way, so no other key changes its number.
+     * A key that was only grey is no new key ([Key.grey]): the numbers come alive with the shape, and "T, 2" as two quick taps must give T, 2 (review 178, L4).
      */
-    val rests: List<Key> get() = keys.map { Key("${it.label} ${it.on}", it.tap) } + Key("${Presenter.NO_GO} $noGo", Tap.NoGo)
+    val rests: List<Key> get() = keys.map { Key("${it.label} ${it.on}", it.tap, grey = true) } + Key("${Presenter.NO_GO} $noGo", Tap.NoGo)
 }
 
 /** What is above the board: the route that waits for Go, the cells that a refusal names, and the runes of the owner that the plan of this route counts (never those that he only tapped). */

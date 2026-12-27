@@ -173,6 +173,32 @@ class RulesPanelTest {
         clock.pass(KeyRest.DEAD_MS)
         assertTrue(ids.indices.all(rest::takes))
         assertTrue("the panel of the app asks this list", "rest.set(panel.rests)" in PaneRig.source("RulesView.kt"))
+        // Review 178, L4: a key that was only grey is no new key when it comes alive with the same label and the same mark. One with another label or another mark at its place is, and each key is when the panel comes
+        val value = Tap.Mark("a", "b")
+        fun one(label: String, tap: Tap?, grey: Boolean = true) = rest.set(listOf(Key(label, tap, grey = grey)))
+        for ((before, now, counts) in listOf(Triple("2 false", "2 false", true), Triple("2 false", "2 true", false), Triple("5 false", "6 false", false))) {
+            rest.forget()
+            one(before, null)
+            clock.pass(KeyRest.DEAD_MS)
+            assertEquals("a grey key takes no tap", false, rest.takes(0))
+            one(now, value)
+            assertEquals("$before, then $now", counts, rest.takes(0))
+            clock.pass(KeyRest.DEAD_MS)
+            assertTrue(rest.takes(0))
+        }
+        rest.forget()
+        one("2 false", null)
+        clock.pass(300)
+        one("2 false", value)
+        assertEquals("the panel came 300 ms ago", false, rest.takes(0))
+        clock.pass(200)
+        assertTrue(rest.takes(0))
+        // the keys of the bar have no such word: Go that comes alive waits, also when it was there grey
+        one("Go", null, grey = false)
+        clock.pass(KeyRest.DEAD_MS)
+        one("Go", value, grey = false)
+        assertEquals("a key of the bar", false, rest.takes(0))
+        assertTrue("each value of the panel has the word, and the switch in its head is never grey", panel(draft).rests.let { it.dropLast(1).all(Key::grey) && !it.last().grey })
     }
 
     @Test

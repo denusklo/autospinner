@@ -152,6 +152,8 @@ TABLE = (
          why='It has no row of its own: the key `most` of the row `Clear a colour` says it', comes='row'),
     dict(id='--2-match-when', cls=B, where='wave', group='team', does='In which batches two runes are enough: in every batch (`all`), in the first one only (`first`), or in every one but the first (`later`).',
          why='It has no row of its own: the last two keys of the row `Clears in twos` say it', comes='row'),
+    dict(id='--convert', cls=B, where='wave', group='team', does='The first N runes that the finger touches turn into the type of the start rune (\u8f49\u5316), before the first batch. The path is made for the board after them.',
+         why='The panel has no free line for it', comes='line'),
     dict(id='--max-moves', cls=B, where='wave', group='path', does='The path has N steps at most.',   # (`group`: a call of before can still set it, and it stays a rule about the path only)
          why='It had a line until 2026-12-26: `Clears in twos` has it now, and `Move time` makes the path shorter too', comes='line'),
     dict(id='--first-wave-have-enhanced', cls=B, where='wave', does='The first batch clears an ENHANCED rune (a white sparkle) of each named colour.',

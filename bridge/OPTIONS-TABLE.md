@@ -4,7 +4,7 @@ This page is made from the one table in `options.py`. Do not change it by hand: 
 
 **In short**
 
-- The PC tools and the PC service have 46 options. The Rules panel of the app has 11 of them, in 12 lines of keys. The panel has room for 12 lines.
+- The PC tools and the PC service have 47 options. The Rules panel of the app has 11 of them, in 12 lines of keys. The panel has room for 12 lines.
 - 715 commands were typed with the PC tools until 2026-12-26. The app can make 517 of them as they were typed. It can make 547 when the PC reads the arena and the GO and END marks on the picture by itself, as it does today.
 - With the wider searches of the PC in the place of `--beam` and `--max-path` it is 593. The path is then not always the same one.
 - The largest gap is `--use-team-ignores`: 98 commands. 70 of them also name the enemy of the arena.
@@ -66,6 +66,7 @@ The last column says how many of the recorded commands have the option. A `-` is
 | `--shock-bases` | The colours under the shocked runes, when the PC cannot see them. | no | True for one board only: the order of its shocked runes. **The board editor: issue #144** | 1 |
 | `--prefer` | The path clears as many runes of a named colour as it can, and still makes good combos. | no | It has no row of its own: the key `most` of the row `Clear a colour` says it. **Nothing: the panel has it, in another row** | 0 |
 | `--2-match-when` | In which batches two runes are enough: in every batch (`all`), in the first one only (`first`), or in every one but the first (`later`). | no | It has no row of its own: the last two keys of the row `Clears in twos` say it. **Nothing: the panel has it, in another row** | 0 |
+| `--convert` | The first N runes that the finger touches turn into the type of the start rune (轉化), before the first batch. The path is made for the board after them. | no | The panel has no free line for it. **A longer panel: no order yet** | 0 |
 | `--first-runes` | The first batch clears exactly N runes, or at least N. | no | N can be each number from 3 to 30, and a line has 8 keys. **A key for a typed number in the panel: no order yet** | 0 |
 | `--stop-rows` | A touch on a rune of these rows ends the move (rows that the enemy shot): the path can end there and never goes through. | no | The PC does not know the look of a shot rune, and the panel has no free line. **The look of a shot rune first (issue #24), then a longer panel** | 0 |
 | `--stop-cell` | A touch on one of these cells ends the move: the path can end there and never goes through. | no | Cells of one board: true for one move only. **The board editor: issue #144** | 0 |

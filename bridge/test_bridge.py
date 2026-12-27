@@ -1581,7 +1581,8 @@ class WaveRules(Http):
 
     def test_l_shapes_of_the_panel(self):
         """Work order 158, for the owner's enemy of 2026-12-26 (at least 3 L shapes in the first batch): the plan has them (counted again by the check of turn.py on the route that the app would play),
-        preview says that it is a first live use, auto-wave holds, and the search `fast` plans at its first try (work order 163: the L search takes `--search-ms`)."""
+        and the search `fast` plans at its first try (work order 163: the L search takes `--search-ms`). Work order 174: the kind has its live proof (first_live.PROVEN), so preview says nothing about
+        a first live use and auto-wave plays it. After a sign that the enemy can be another one the rule is to check as before."""
         import mechanics
         self.enterContext(patch.dict(self.service.bridge.speeds, full=(('--search-states=600000',), None), fast=(('--search-ms=2000',), ('--search-states=600000',))))
         for speed, flags in (('full', {'--l-groups': '2'}), ('fast', {'--l-groups': '1', '--move-time-ms': '4500'})):
@@ -1589,8 +1590,8 @@ class WaveRules(Http):
                 self.app.start(speed=speed)
                 self.assertEqual(self.app.rules(flags)['flags'], flags)
                 plan = self.app.plan(self.shot())
-                self.assertEqual((plan.get('first_live_kind'), plan['results'].get('L_GROUPS_RESULT', '')[-3:], plan['search']['ran']), ('l_shield', ' ok', speed), plan)
-                self.assertIn('first live use (l_shield)', plan['warnings'][0])
+                self.assertEqual((plan.get('first_live_kind'), plan['results'].get('L_GROUPS_RESULT', '')[-3:], plan['search']['ran']), (None, ' ok', speed), plan)
+                self.assertFalse([w for w in plan['warnings'] if 'first live use' in w], plan['warnings'])
                 runes, route = ['wfgldh'.index(c) for row in plan['board'] for c in row], [int(p[0]) + 6 * int(p[2]) for p in plan['path']]
                 for a, b in zip(route, route[1:]):
                     runes[a], runes[b] = runes[b], runes[a]
@@ -1598,8 +1599,12 @@ class WaveRules(Http):
                 self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])   # preview: the user looked at the path and tapped Go
         self.ruled({'--l-groups': '1'})
         plan = self.app.plan(self.shot())
-        self.assertEqual((plan['first_live_kind'], plan['auto']['may_continue'], plan['auto']['code']), ('l_shield', False, 'first_live_kind'), plan)
-        self.assertEqual(self.app.confirm(plan['plan'], self.shot)['refused']['code'], 'auto_stopped')
+        self.assertEqual((plan.get('first_live_kind'), plan['auto'], plan['results']['L_GROUPS_RESULT'][-3:]), (None, dict(may_continue=True, reason=None), ' ok'), plan)
+        self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
+        judged = self.judged(plan['plan'], frame(other_board(), bars='one_a100', art=200))   # another enemy: the wave step first, then the rule
+        self.assertEqual((judged['wave'], judged['auto']['may_continue'], judged['rules_now']), ('changed', False, dict(line='L x1', open=True)), judged)
+        self.word()
+        self.check(self.app.plan(self.shot(60, other_board())))
 
     def test_runes_that_clear_in_twos(self):
         """Work order 168 (2\u6d88, the owner's battle of 2026-12-26): `session/rules` brings the colours, the solver gets them, and the first batch and the whole move of the plan are the count of

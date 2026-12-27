@@ -43,6 +43,7 @@ No indexed PvE stage has ES7935–7940, so no wave, cost or HP is verified. Do n
 [ES7281](https://tos.fandom.com/zh/wiki/敵人技能/7281): the enemy takes damage only if ≥3 groups of five runes in an L shape are cleared in the first batch; otherwise damage becomes 1. ES7279/7280 require one or two; color variants 7284 水、7287 火、7290 木、7293 光、7296 暗.
 
 - Read the icon (`SKI1301`) **and the count**; there need not be an outline. Form at least three separate L groups of five runes in the first batch (example `X../X../XXX`). Each group is one color; the colors need not differ. Cascades and bonus combos do not count.
+- **Live, 2026-12-26: ten moves of the app with `--l-groups=3`** (work order 174). Each first batch had three real L shapes, the three L of the enemy were gone after it, and the damage was never 1.
 - **Tool gap:** `--puzzle auto` reads one closed gold outline and `--puzzle cross` tests a plus; neither counts free-position L groups. Enumerate the four rotations of a three-by-three corner (arms 3+3, shared elbow), simulate the first batch, reject overlap, merged groups and any sixth connected matched cell, and apply the required color to each group. No freeze.
 - **Acceptance for a detector:** an offline positive board plus negatives (two Ls, a six-rune group, a third L only after a cascade), compared with the screenshot. Never validate it with a shape bypass or sealed outer columns. Suitable fixtures belong in `phone/test-puzzle-route.js`.
 - Shortest route: 攻略第四層 III › 第十五話 石碇岩 W2 (7281, also 技能封鎖 and 每回轉化⏵五屬均分).

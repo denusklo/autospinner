@@ -438,7 +438,7 @@ class Memory(unittest.TestCase):
         self.assertEqual(list(one.played({'--keep': 'f', TWO: 'h,turn', '--shield-rule': 'keep_one'}, True).items()), [('--keep', 'f'), (TWO, 'w'), ('--shield-rule', 'keep_one')])
 
     def test_the_words(self):
-        for text in (*SAYS.values(), phone_texts.OTHER_BATTLE):
+        for text in (SAYS['kept'], SAYS['over'], SAYS['back'], phone_texts.OTHER_BATTLE):   # (those of 轉化 and of both: test_turned_row.py)
             self.assertLessEqual(len(text), 90)
             self.assertNotIn('--', text)
             self.assertIn('2\u6d88', text)

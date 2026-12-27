@@ -341,6 +341,33 @@ class PanelHandTest {
         }
     }
 
+    @Test
+    fun `a slip of the finger on a list that cannot go that way is no run - the next tap counts at once`() {
+        // Review 178, L3: 30 pixels in 40 ms. The list "ran" without a way to go, and for 270 ms no tap counted: on each list that fits, and at both ends of a longer one
+        fun slip(f: Finger, by: Int) {
+            f.down(600, 700)
+            for (i in 1..4) f.move(600, 700 + by * i / 4, after = 10)
+            f.up(600, 700 + by)
+        }
+        for (note in listOf(false, true)) for (lines in listOf(13, 40)) for (by in listOf(-30, 30)) for (end in listOf(false, true)) {
+            val panel = long(lines, note)
+            val f = finger(panel)
+            if (end) repeat(6) { f.drag(500, 1000, -800) }
+            val at = f.hand.offset
+            val room = maxOf(0, PanelLines(panel).height - (PanelPlace.BOTTOM - f.hand.top))
+            val name = "$lines lines, note: $note, at the end: $end, a slip by $by"
+            slip(f, by)
+            val goes = if (by < 0) at < room else at > 0
+            assertEquals("$name: it runs exactly when it can go that way", goes && f.hand.offset != (if (by < 0) room else 0), f.hand.runs)
+            if (!goes) {
+                assertEquals(name, at, f.hand.offset)
+                assertTrue("$name: the next tap", f.tap(600, 700) in panel.keys.indices)
+            } else {
+                assertEquals("$name: the control, a real run: the touch that stops it marks nothing", PanelHand.NONE, f.tap(600, 700))
+            }
+        }
+    }
+
     // ---- the next view of the panel, and its end
 
     @Test

@@ -133,12 +133,15 @@ class PanelHand {
         offset = within(offset + to)
     }
 
-    /** The finger has left the glass in a drag: the list runs on with the speed of its last [LOOK_MS]. */
+    /**
+     * The finger has left the glass in a drag: the list runs on with the speed of its last [LOOK_MS]. Not when it cannot go that way: the list fits, or it stands at that end. Nothing moves then, and after a slip of the
+     * finger the next tap must count at once (review 178, L3).
+     */
     private fun run(ms: Long) {
         val (first, at) = way.first()
         if (ms <= first) return
         speed = ((at - way.last().second) / (ms - first)).coerceIn(-FASTEST, FASTEST)
-        if (abs(speed) < SLOWEST) return
+        if (abs(speed) < SLOWEST || within(offset + if (speed > 0) 1 else -1) == offset) return
         from = offset
         since = ms
         runs = true

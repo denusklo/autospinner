@@ -5,6 +5,7 @@ import dev.autospinner.client.net.Cell
 import dev.autospinner.client.net.Draft
 import dev.autospinner.client.net.Fields
 import dev.autospinner.client.net.Json
+import dev.autospinner.client.net.LongList
 import dev.autospinner.client.net.Options
 import dev.autospinner.client.net.Plan
 import dev.autospinner.client.net.Rules
@@ -425,7 +426,8 @@ class PresenterTest {
         assertTrue(rest.takes(i))
         assertEquals(listOf("no Go: OFF", "no Go: ON"), listOf(NoGoKey.label(false), NoGoKey.label(true)))
         val source = PaneRig.source("RulesView.kt")
-        assertTrue("the panel of the app asks this number", "noGo.set(panel.noGo) { if (rest.takes(panel.keys.size)) onTap(Tap.NoGo) }" in source)
+        assertEquals("the switch is the key behind the last one of the list, and no other number is a key", listOf(Tap.NoGo, null, null), listOf(i, i + 1, PanelHand.NONE).map(panel(false)::tap))
+        assertTrue("the panel of the app draws this state", "noGo.set(panel.noGo)" in source)
     }
 
     @Test
@@ -704,28 +706,60 @@ class PresenterTest {
         assertEquals("NO TOUCH | W2 \u00B7 strategy? ${rules.line} | ${Presenter.UNREAD} ${Presenter.WHICH}", line(listed(Phase.UNSURE, "", rules, look = true, dropped = true)))
     }
 
+    /** How many lines a text of the panel has in a view with this width, in its smallest letters, with the model of the width of a letter. */
+    private fun lines(text: String, width: Int): Int {
+        var lines = 1
+        var used = 0.0
+        for (word in text.split(' ')) {
+            val wide = word.sumOf(::em) * RulesView.SMALLEST
+            if (used == 0.0) used = wide else if (used + em(' ') * RulesView.SMALLEST + wide <= width) used += em(' ') * RulesView.SMALLEST + wide else { lines++; used = wide }
+        }
+        return lines
+    }
+
+    @Test
+    fun `the head of the panel names every mark - three lines at most, whatever counts now, the first marks whole, and how many more there are`() {
+        // Work order 178: he does not see each row at each moment. The marks of the whole list in its order, one more at each step: the last key of a row that still takes a tap
+        val long = options(LongList.of(40))
+        val drafts = ArrayList(listOf(Draft.of(long, emptyMap())))
+        for (row in long.wave) row.choices.lastOrNull { drafts.last().takes(row.id, it.value) }?.let { drafts += drafts.last().tap(row.id, it.value)!! }
+        assertTrue("${drafts.size}", drafts.size > 30)
+        fun fits(text: String) = text.split('\n').sumOf { lines(it, PanelPlace.HEAD_WIDTH) } <= 3
+        val rules = listOf("plain", "total 5+ \u00B7 never: \u6C34 \u00B7 path 12", "2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8")
+        val whole = HashMap<String, Int>()
+        for (line in rules) for (team in listOf("", "1-28", "a".repeat(48))) for (draft in drafts) {
+            val panel = presenter.bar(listed(Phase.RULES, "x", Rules(line, true), draft), Form(team = team, fast = false)).panel!!
+            val words = draft.flags().map { (id, value) -> long.words(id, value)!! }
+            assertEquals(words, panel.marks)
+            val head = panel.headline(::fits)
+            assertTrue(head, fits(head) && "counts now: strategy? $line" in head)
+            val said = head.substringAfter("\nMarked: ").split(" \u00B7 ")
+            val named = said.filterNot { it.startsWith("+") }
+            if (words.isEmpty()) assertEquals(listOf("nothing"), said) else {
+                assertEquals("the first ones, each one whole", words.take(named.size), named)
+                assertEquals("and never one left out in silence", if (named.size == words.size) emptyList() else listOf("+${words.size - named.size}"), said - named.toSet())
+                if (named.size == words.size) whole.merge("$line|$team", named.size, ::maxOf)
+            }
+            assertTrue("the words about the search are there, or a mark in their place", "search: Full" in head || " | \u2026\n" in head)
+        }
+        assertEquals("so many marks are named whole: with a plain wave, with a usual line, and with the longest one", listOf(4, 4, 2), rules.map { whole["$it|1-28"] })
+    }
+
     @Test
     fun `the texts of the panel fit in its views - the head with the longest line of the rules and the longest team, and each title of the lists`() {
         // Issue #134 (review 153, L8), with the model of the width of a letter. The word of a part has a line of its own, so no title takes it away
-        fun lines(text: String, width: Int): Int {
-            var lines = 1
-            var used = 0.0
-            for (word in text.split(' ')) {
-                val wide = word.sumOf(::em) * RulesView.SMALLEST
-                if (used == 0.0) used = wide else if (used + em(' ') * RulesView.SMALLEST + wide <= width) used += em(' ') * RulesView.SMALLEST + wide else { lines++; used = wide }
-            }
-            return lines
-        }
         val room = Place.WIDTH - 50 - NoGoKey.WIDTH - 12 // the switch "no Go" is at the right end of the head (work order 172)
+        assertEquals(room, PanelPlace.HEAD_WIDTH)
         val head = presenter.bar(listed(Phase.RULES, "x", Rules("must: Water \u00B7 every: 5 colours \u00B7 path 12", true), Draft.of(options(), emptyMap())), Form(team = "a".repeat(48))).panel!!.head
         assertTrue("$head", lines(head, room) <= 3)
         // work order 171: only 2\u6D88 beside the shield rule makes the line longer than 40 letters
-        val long = presenter.bar(listed(Phase.RULES, "x", Rules("2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 shield: clear none +6", true), Draft.of(options(), emptyMap())), Form(team = "a".repeat(48), fast = false)).panel!!.head
-        assertTrue("$long", lines(long, room) <= 3)
+        val twos = presenter.bar(listed(Phase.RULES, "x", Rules("2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 shield: clear none +6", true), Draft.of(options(), emptyMap())), Form(team = "a".repeat(48), fast = false)).panel!!.head
+        assertTrue("$twos", lines(twos, room) <= 3)
         val today = Options.of(Fields.of(Json.parse(ByHand.RECORDED), "answer"))
         val turned = Options.of(Fields.of(Json.parse(ByHand.NUMBER), "answer"))
-        assertEquals("the list of the service for an app of before, the one for this app (work order 173), and the room", listOf(12, 13, 14), listOf(today.wave.sumOf { it.height }, turned.wave.sumOf { it.height }, Options.MOST_LINES))
-        for (row in options().wave + today.wave + turned.wave) assertTrue(row.title, lines(row.title, RulesView.TITLE_WIDTH) <= if (row.count != null || row.lines.first().first().part == null) 3 else 2)
+        val long = options(LongList.of(40)) // work order 178
+        assertEquals("the list of the service for an app of before, for one of work order 173, for one that scrolls, and the room", listOf(12, 13, 40, 40), listOf(today, turned, long).map { list -> list.wave.sumOf { it.height } } + Options.MOST_LINES)
+        for (row in options().wave + today.wave + turned.wave + long.wave) assertTrue(row.title, lines(row.title, RulesView.TITLE_WIDTH) <= if (row.count != null || row.lines.first().first().part == null) 3 else 2)
         val all = "2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8" // the longest line of the rules, in the head of the panel
         val rules = presenter.bar(listed(Phase.RULES, "x", Rules(all, true), Draft.of(turned, emptyMap())), Form(team = "1-28")).panel!!.head
         assertTrue(rules, all in rules && lines(rules, Place.WIDTH - 50) <= 2)

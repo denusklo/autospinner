@@ -26,7 +26,7 @@ import java.util.Collections
  *
  * One thread: the worker of [run] makes each call, also the taps of [user], which is called inside `show` as the user who sees the bar.
  */
-class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String) -> Act = FakeService.OLD) {
+class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String) -> Act = FakeService.OLD, noGo: Boolean = false) {
     /** A clock that only the test moves. [at]: what happens at a later time, while somebody waits ([sleep]). */
     class Ticks : Clock {
         @Volatile private var time = 1_000_000L
@@ -158,7 +158,10 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String
     }) { log += "helper closed" }
 
     val service = FakeService(get = get, act = act)
-    private val client = Client(service.bridge(), Form("127.0.0.1", "1", "x".repeat(24), noTouch = noTouch), Screen(), Helpers { hand }, clock, fingers) { lines += it }
+
+    /** What the switch "no Go" stored, in its order (work order 172). */
+    val kept = ArrayList<Boolean>()
+    private val client = Client(service.bridge(), Form("127.0.0.1", "1", "x".repeat(24), noTouch = noTouch), Screen(), Helpers { hand }, clock, fingers, noGo, { kept += it }) { lines += it }
 
     /** The user: called for each bar that the display shows, on the thread of the worker. */
     var user: (Bar) -> Unit = {}
@@ -206,6 +209,9 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String
         val tap = key.tap ?: return false
         return marks.takes(panel.keys.indexOf(key)) && client.tap(tap)
     }
+
+    /** A click on the switch "no Go" in the head of the panel, as `RulesView` passes it on: only when its half second is over. */
+    fun flip(bar: Bar) = bar.panel != null && marks.takes(bar.panel.keys.size) && client.tap(Tap.NoGo)
 
     /**
      * A finger on the middle of the part number [i] of the pane "Board", as `BoardView` passes it on: the part at that place of the window ([PadPlace.at]), only when the half second of that part is over,

@@ -1,6 +1,7 @@
 package dev.autospinner.client.session
 
 import dev.autospinner.client.net.Act
+import dev.autospinner.client.net.AnyOrder
 import dev.autospinner.client.net.ByHand
 import dev.autospinner.client.net.Request
 import dev.autospinner.client.net.Settings
@@ -17,12 +18,11 @@ import org.junit.Test
 import org.junit.rules.Timeout
 import java.util.Collections
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Work order 172, issue #166, the switch "no Go": NOTHING PLAYS WITHOUT A TAP ON PLAN, AND ONE TAP IS ONE MOVE AT MOST. Through the real client, the real state machine and the real bar. The conversations `no_go` and
- * `no_go_eye` are recorded with the real service (../../../../../../record/record_answers.py); [service] gives their answers in each order that a test needs. `NoGoPaneTest` has the whole app, with its windows, its
+ * `no_go_eye` are recorded with the real service (../../../../../../record/record_answers.py); [AnyOrder] gives their answers in each order that a test needs. `NoGoPaneTest` has the whole app, with its windows, its
  * fingers and the half second of its keys.
  * The rig checks in EACH test: a move in preview is the word of one tap on Go, or on Plan with the switch on, and no tap has a second move.
  */
@@ -34,11 +34,7 @@ class NoGoTest {
     private val hands = AtomicLong() // the touches of the game that the app has seen
     private fun switch(on: Boolean) = NoGo(on, { stored += it }, hands::get)
 
-    private val eye = recorded("no_go_eye")
-    private val id = eye[1].fields.text("plan")
-    private val still = eye[6].fields.texts("warnings").single() // maybe a new enemy
-    private val after = listOf(eye[16].answer, eye[17].answer) // the board still moves; then the same wave, settled
-    private val nothing = recorded("not_sent").last { it.call == "result" }.answer
+    private val still = AnyOrder.ROWS[6].fields.texts("warnings").single() // maybe a new enemy
 
     private val start = { _: View -> Tap.Start(Settings(enemyRead = false)) }
     private val flip = { _: View -> Tap.NoGo }
@@ -53,30 +49,6 @@ class NoGoTest {
 
     /** A tap on the key [label], which must be alive. */
     private fun press(label: String) = { v: View -> key(v, label) ?: throw AssertionError("`$label` is dead in ${v.phase}: ${bar(v).status}") }
-
-    /**
-     * A service without a memory: each plan has the path of the first recorded one and an ID of its own (`plan-1`, `plan-2`), and each GO is for the plan of its request. [plan], [confirm]: that answer, by its number,
-     * in another form. [comes]: called when call number n of a name has come, while the worker waits for its answer. True: this answer is lost.
-     */
-    private fun service(plan: (Int, String) -> String = { _, a -> a }, confirm: (Int, String) -> String = { _, a -> a }, comes: (String, Int) -> Boolean = { _, _ -> false }): (Int, Request) -> Act {
-        val seen = Collections.synchronizedMap(HashMap<String, Int>())
-        val judged = AtomicInteger()
-        return { _, r ->
-            val n = seen.merge(r.call, 1, Int::plus)!!
-            if (comes(r.call, n)) Act.Die else Act.Answer(
-                200,
-                when (r.call) {
-                    "session/start" -> eye[0].answer
-                    "session/wave" -> """{"wave": 1, "mode": "${r.fields["mode"]}", "flags": {}, ${PLAIN}, "auto": ${if (r.fields["mode"] == "preview") "null" else GOES}}"""
-                    "plan" -> plan(n, eye[1].answer.replace(id, "plan-$n"))
-                    "ticket" -> eye[2].answer
-                    "confirm" -> confirm(n, eye[3].answer.replace(id, r.fields["plan"] as String))
-                    "result" -> if (r.fields["touch"] == "not_sent") nothing else after[judged.getAndIncrement() % 2]
-                    else -> "{}"
-                },
-            )
-        }
-    }
 
     private fun play(noGo: NoGo, act: (Int, Request) -> Act, vararg user: (View) -> Tap, set: Rig.() -> Unit = {}): Rig = Rig(get = ByHand.STAYS, noGo = noGo, act = act).use { rig ->
         rig.set()
@@ -117,14 +89,14 @@ class NoGoTest {
             press(next)(v)
         }
         // the switch is switched on with a path on the screen; Back, No and Re-plan bring a path
-        val rig = play(switch(false), service(), start, press("Plan"), press("Strategy"), flip, press("Back"), waits(0, "Next wave"), press("No"), waits(0, "Re-plan"), waits(0, "Plan"), waits(1, "Go"), waits(2, "Re-plan"), waits(2, "Stop"), { v ->
+        val rig = play(switch(false), AnyOrder(), start, press("Plan"), press("Strategy"), flip, press("Back"), waits(0, "Next wave"), press("No"), waits(0, "Re-plan"), waits(0, "Plan"), waits(1, "Go"), waits(2, "Re-plan"), waits(2, "Stop"), { v ->
             assertEquals(listOf(Phase.IDLE, "Stopped"), listOf(v.phase, v.text))
             Tap.End
         }) { onView = { v -> if (v.phase == Phase.READY && v.go.on) counted += plays.size } }
         assertEquals("the moves when each path came", seen, counted)
         assertEquals(2, rig.plays.size)
         // the answer after the first move is lost: Plan asks, and the path after Yes waits, also behind the late judgement
-        val yes = play(switch(true), service(comes = { call, n -> call == "result" && n == 1 }), start, press("Plan"), { v ->
+        val yes = play(switch(true), AnyOrder(comes = { call, n -> call == "result" && n == 1 }), start, press("Plan"), { v ->
             assertEquals(Phase.UNSURE, v.phase)
             press("Plan")(v)
         }, { v ->
@@ -143,7 +115,7 @@ class NoGoTest {
     @Test
     fun `one tap is one move at most - each further tap on Plan until the next path is there counts for nothing, and a late tap never plays another path`() {
         val late = Collections.synchronizedList(ArrayList<String>())
-        val rig = play(switch(true), service(), start, press("Plan"), press("Plan"), { Tap.End }) {
+        val rig = play(switch(true), AnyOrder(), start, press("Plan"), press("Plan"), { Tap.End }) {
             fun all(v: View, vararg taps: Tap) = taps.filter { turns.tap(it) }.forEach { late += "${it.button} in ${v.phase} after ${plays.size} moves" }
             onView = { v ->
                 if (v.phase in setOf(Phase.PLANNING, Phase.CHECKING, Phase.MOVING, Phase.WATCHING)) all(v, Tap.Plan, Tap.Go("plan-1", true), Tap.Go("plan-2", true), Tap.Go("plan-1"), Tap.Go("plan-2"))
@@ -157,9 +129,9 @@ class NoGoTest {
 
     @Test
     fun `a check that refuses takes the word of the tap too - the path waits, and only a new tap plays it`() {
-        val old = recorded("too_old").first { it.call == "confirm" }.answer.replaceFirst("{", "{$PLAIN, ")
+        val old = recorded("too_old").first { it.call == "confirm" }.answer.replaceFirst("{", "{${AnyOrder.PLAIN}, ")
         for (open in listOf(false, true)) {
-            val rig = play(switch(true), service(confirm = { n, a -> if (n == 1) old.replace("\"line\": \"plain\", \"open\": false", "\"line\": \"plain\", \"open\": $open") else a }), start, press("Plan"), { v ->
+            val rig = play(switch(true), AnyOrder(confirm = { n, a -> if (n == 1) old.replace("\"line\": \"plain\", \"open\": false", "\"line\": \"plain\", \"open\": $open") else a }), start, press("Plan"), { v ->
                 assertEquals(listOf(Phase.READY, "capture_too_old", if (open) WhyGo.STRATEGY else null), listOf(v.phase, v.code, v.go.why))
                 val words = "The picture was too old. Tap Go again. 6 combos, first 5"
                 // the refusal can be the sign that opens the rules (`rules_now` of a refused confirm): then Plan plays nothing
@@ -170,8 +142,8 @@ class NoGoTest {
             assertEquals(listOf(1, 2), listOf(rig.plays.size, rig.service.calls.count { it == "ticket" }))
         }
         // each other refusal: at rest, and nothing follows by itself
-        val changed = recorded("board_changed").first { it.call == "confirm" }.answer.replaceFirst("{", "{$PLAIN, ")
-        val rig = play(switch(true), service(confirm = { n, a -> if (n == 1) changed else a }), start, press("Plan"), { v ->
+        val changed = recorded("board_changed").first { it.call == "confirm" }.answer.replaceFirst("{", "{${AnyOrder.PLAIN}, ")
+        val rig = play(switch(true), AnyOrder(confirm = { n, a -> if (n == 1) changed else a }), start, press("Plan"), { v ->
             assertEquals(listOf(Phase.IDLE, "board_changed"), listOf(v.phase, v.code))
             press("Plan")(v)
         }, { Tap.End })
@@ -208,7 +180,7 @@ class NoGoTest {
         )
         for (case in cases) {
             lateinit var here: Rig
-            val rig = play(switch(true), service(plan = { n, a -> if (n == 1) case.change(a) else a }), start, press("Plan"), { v ->
+            val rig = play(switch(true), AnyOrder(plan = { n, a -> if (n == 1) case.change(a) else a }), start, press("Plan"), { v ->
                 assertEquals(case.name, listOf(Phase.READY, case.why, 0), listOf(v.phase, v.go.why, here.plays.size))
                 assertEquals(case.name, "no Go | W1 \u00B7 ${case.status}", bar(v).status)
                 assertNull("${case.name}: Plan is dead", key(v, "Plan"))
@@ -220,7 +192,7 @@ class NoGoTest {
             }) { here = this }
             assertEquals(case.name, 1, rig.plays.size)
             // with the switch off the bar says what it said before this order, and Plan is dead in front of a path
-            play(switch(false), service(plan = { n, a -> if (n == 1) case.change(a) else a }), start, press("Plan"), { v ->
+            play(switch(false), AnyOrder(plan = { n, a -> if (n == 1) case.change(a) else a }), start, press("Plan"), { v ->
                 assertEquals(case.name, listOf(Phase.READY, null, null), listOf(v.phase, v.go.why, key(v, "Plan")))
                 val status = bar(v).status
                 assertFalse("${case.name}: $status", "no Go" in status || WhyGo.entries.any { why -> why.text != null && why.text in status })
@@ -233,18 +205,18 @@ class NoGoTest {
     fun `a line that only informs does not stop the move - as the PC names it, to the letter`() {
         for (line in listOf("\u6C34\u706B 10/11", "\u706B stays 93%", "Grid: only the first batch clears.", "2\u6D88 (1 turn) is over.")) {
             fun change(info: String) = { n: Int, a: String -> if (n == 1) a.warn(line).replace("\"infos\": []", "\"infos\": [\"$info\"]") else a }
-            assertEquals(line, 1, play(switch(true), service(plan = change(line)), start, press("Plan"), { Tap.End }).plays.size)
-            assertEquals("$line: almost the same line", 0, play(switch(true), service(plan = change("$line ")), start, press("Plan"), { Tap.End }).plays.size)
+            assertEquals(line, 1, play(switch(true), AnyOrder(plan = change(line)), start, press("Plan"), { Tap.End }).plays.size)
+            assertEquals("$line: almost the same line", 0, play(switch(true), AnyOrder(plan = change("$line ")), start, press("Plan"), { Tap.End }).plays.size)
         }
     }
 
     @Test
     fun `the arena - after the read of the text the icon of the enemy has a rule, and the path waits for Go`() {
         val read = recorded("enemy_text")
-        val asked = read[1].answer.replaceFirst("{", "{$PLAIN, ")
-        val steps = read[3].answer.replaceFirst("{", "{$PLAIN, ")
-        val good = service(plan = { n, a -> if (n == 1) asked else a.replace("\"enemy_icon\": \"unknown\"", "\"enemy_icon\": \"combo_floor:5\"") })
-        val begun = eye[0].answer.replace("\"enemy_read\": false, ", "") // ON: with OFF the icon asks nothing
+        val asked = read[1].answer.replaceFirst("{", "{${AnyOrder.PLAIN}, ")
+        val steps = read[3].answer.replaceFirst("{", "{${AnyOrder.PLAIN}, ")
+        val good = AnyOrder(plan = { n, a -> if (n == 1) asked else a.replace("\"enemy_icon\": \"unknown\"", "\"enemy_icon\": \"combo_floor:5\"") })
+        val begun = AnyOrder.ROWS[0].answer.replace("\"enemy_read\": false, ", "") // ON: with OFF the icon asks nothing
         val act = { i: Int, r: Request -> if (r.call == "session/wave") Act.Answer(200, steps) else if (r.call == "session/start") Act.Answer(200, begun) else good(i, r) }
         val rig = play(switch(true), act, { Tap.Start(Settings()) }, press("Plan"), press("Enemy read"), press("No rule"), press("Plan"), { v ->
             assertEquals(listOf(Phase.READY, WhyGo.ENEMY), listOf(v.phase, v.go.why))
@@ -297,7 +269,7 @@ class NoGoTest {
             }
             val first = if (at == "session/wave") arrayOf(start, press("Auto"), press("Plan")) else arrayOf(start, press("Plan")) // the PC is in auto-wave after a Stop: Plan makes the step to preview first
             val auto = at == "session/wave"
-            val act = service(comes = { call, n ->
+            val act = AnyOrder(comes = { call, n ->
                 if (auto && call == "plan" && n == 1) here.turns.tap(Tap.Stop)
                 else if (call == at && n == (if (auto) 2 else 1)) comes()
                 false
@@ -331,12 +303,12 @@ class NoGoTest {
     @Test
     fun `a finger that was on the game before the tap or comes after the move stops nothing - and without the switch all is as before`() {
         val touch = { call: String, n: Int -> false.also { if (call == "result" || (call == "plan" && n == 2)) hands.incrementAndGet() } }
-        val rig = play(switch(true), service(comes = touch), start, { v -> press("Plan")(v).also { hands.incrementAndGet() } }, { v ->
+        val rig = play(switch(true), AnyOrder(comes = touch), start, { v -> press("Plan")(v).also { hands.incrementAndGet() } }, { v ->
             assertEquals(listOf(Phase.READY, null), listOf(v.phase, v.code))
             press("Plan")(v)
         }, { Tap.End })
         assertEquals(2, rig.plays.size)
-        val off = play(switch(false), service(comes = { call, _ -> false.also { if (call != "session/start") hands.incrementAndGet() } }), start, press("Plan"), { v ->
+        val off = play(switch(false), AnyOrder(comes = { call, _ -> false.also { if (call != "session/start") hands.incrementAndGet() } }), start, press("Plan"), { v ->
             assertEquals(listOf(Phase.READY, null), listOf(v.phase, v.code))
             press("Go")(v)
         }, { Tap.End }) {
@@ -348,7 +320,7 @@ class NoGoTest {
     @Test
     fun `Fold is alive as a Stop only from a tap on Plan with the switch on until its move`() {
         val alive = LinkedHashMap<String, Boolean>()
-        play(switch(true), service(), start, press("Plan"), press("Go"), press("Auto"), { Tap.End }) {
+        play(switch(true), AnyOrder(), start, press("Plan"), press("Go"), press("Auto"), { Tap.End }) {
             var auto = 0
             onView = { v ->
                 if (v.phase !in setOf(Phase.OFF, Phase.STARTING, Phase.CLOSED)) alive["${plays.size} ${if (v.auto) "auto " else ""}${v.phase}"] = v.takes(Button.FOLD)
@@ -365,7 +337,7 @@ class NoGoTest {
 
     @Test
     fun `the switch - OFF from the start, it changes at once and is stored, the marks stay, Back keeps it, nothing goes to the PC, and only the panel has it`() {
-        val rig = play(switch(false), service(), start, press("Strategy"), { v -> Tap.Mark("--clear-all", "w").also { assertFalse(v.go.on) } }, flip, { v ->
+        val rig = play(switch(false), AnyOrder(), start, press("Strategy"), { v -> Tap.Mark("--clear-all", "w").also { assertFalse(v.go.on) } }, flip, { v ->
             assertEquals(listOf(true, mapOf("--clear-all" to "w")), listOf(v.go.on, v.panel!!.flags()))
             assertEquals("no Go | W1 \u00B7 plain | no Go is ON: Plan plays the path at once, one move for each tap", bar(v).status)
             assertTrue(bar(v).panel!!.noGo)
@@ -415,10 +387,5 @@ class NoGoTest {
         assertTrue(turns(on).size > 5)
         assertEquals(turns(off), turns(on))
         assertTrue("the bar shows it always", on.views.filter { it.listed && it.phase != Phase.OFF }.all { bar(it).status.startsWith("no Go | ") })
-    }
-
-    private companion object {
-        const val PLAIN = """"rules_now": {"line": "plain", "open": false, "flags": {}, "stays": {}, "ends": null}"""
-        const val GOES = """{"may_continue": true, "reason": null}"""
     }
 }

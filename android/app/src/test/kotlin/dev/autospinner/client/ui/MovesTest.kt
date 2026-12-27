@@ -273,6 +273,17 @@ class MovesTest {
     }
 
     @Test
+    fun `the fingers - the touches of the game have a number of their own, and no touch of the bar, no UP and no DOWN of the helper changes it`() {
+        fun changes(what: () -> Unit) = fingers.game().let { before -> what(); fingers.game() != before }
+        for (pane in listOf(Pane.BAR, Pane.HANDLE, Pane.RULES, Pane.BOARD)) assertFalse("$pane", changes { fingers.down(pane); fingers.up(pane); fingers.gone(pane) })
+        assertTrue(changes { fingers.outside(4) })
+        assertTrue("before a move a touch of that device is no touch of this app", changes { fingers.outside(Fingers.HELPER_DEVICE) })
+        fingers.moving(true)
+        assertFalse("the helper plays", changes { fingers.outside(Fingers.HELPER_DEVICE) })
+        assertTrue(changes { fingers.outside(4) })
+    }
+
+    @Test
     fun `the fingers - the bar and the handle are counted apart, and the end of one window says nothing about a finger on the other`() {
         // Review 150: for half a second after a fold or an unfold both windows are on the screen, and one of them leaves then
         fingers.down(Pane.BAR)

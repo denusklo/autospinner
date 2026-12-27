@@ -136,6 +136,18 @@ def heart(covered=True, board=PLAIN, **look):
     return raw(out, board)
 
 
+def shape(cells):
+    """Raw bytes of a frame with the gold border of a shape round CELLS, drawn over the plain board (issue #132). The solver asks eight points of each edge, none near a corner: gold corners are the mark of a position."""
+    out = filled(80)
+    for x, y in cells:
+        left, top = 90 * x, 620 + 90 * y
+        across, down = (left + 15, left + 75), (top + 15, top + 75)
+        for beside, rows, columns in (((x, y - 1), (top - 4, top + 7), across), ((x, y + 1), (top + 86, top + 97), across), ((x - 1, y), down, (max(0, left - 4), left + 5)), ((x + 1, y), down, (left + 86, left + 95))):
+            if beside not in cells:
+                out[slice(*rows), slice(*columns)] = (45, 115, 140)
+    return raw(out)
+
+
 def with_icon(picture, name, side=None):
     """PICTURE (540x1170) with the skill icon NAME of the tracked examples of defender.py under a `CD` label, and with the timed mark SIDE at the left edge: the service names it as on a recorded
     frame (the way of the recorder of the app, android/app/src/test/record/record_answers.py)."""
@@ -382,6 +394,16 @@ class Frames(Http):
         board[90:180, 180:270] = np.random.default_rng(3).integers(0, 255, (90, 90, 3), np.uint8)
         refusal = self.refused(frame(board))
         self.assertIn('2,1', refusal['cells'], refusal)
+
+    def test_a_board_with_a_shape_is_refused_with_the_cells_of_the_shape(self):
+        """Issue #132: the solver names them by their numbers, row by row, and `cells=2,3,4,9,15` was read as ONE rune, 2,3. The phone marked it, and it is not in the shape. Shapes of recorded boards."""
+        for numbers in ((0, 1, 2, 7, 13), (2, 3, 4, 8, 14), (2, 3, 4, 9, 15), (1, 2, 3, 6, 7, 8), (15, 19, 20, 21, 27)):
+            with self.subTest(numbers):
+                cells = [(n % 6, n // 6) for n in numbers]
+                refusal = self.refused(shape(cells))
+                self.assertIn('ABORT=puzzle_outline cells=' + ','.join(map(str, numbers)), refusal['text'])
+                self.assertEqual((refusal['code'], refusal['phone'], refusal['cells']), ('shape_outline', 'The board shows a shape. Play this turn by hand.', [f'{x},{y}' for x, y in cells]))
+        self.assertEqual(core.named('solver_refused:[TOS] ABORT=puzzle_outline_uncertain: Puzzle outline border is partial or ambiguous').cells, [])   # no list: no rune is marked
 
 
 class Gate(Http):

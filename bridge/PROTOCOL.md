@@ -125,7 +125,7 @@ The report of work order 147 has the other rows of the 370 recorded sends of the
 
 **Only `"go": true` permits a touch.** Every other answer, a timeout and a broken connection mean: no touch.
 
-A refusal is `{"refused": {"code", "phone", "text", "cells", "again"}}`. Show `phone` and mark `cells`. `text` is for the log: it comes from the tools and can name commands of the PC. `again` says what can help: `fresh_frame` (the same plan, a new ticket and a new live frame), `new_plan` (a new planning frame) or `look` (the user reads the text first).
+A refusal is `{"refused": {"code", "phone", "text", "cells", "again"}}`. Show `phone` and mark `cells`. (For `shape_outline`, a board with a shape, these are the runes inside its border: issue #132.) `text` is for the log: it comes from the tools and can name commands of the PC. `again` says what can help: `fresh_frame` (the same plan, a new ticket and a new live frame), `new_plan` (a new planning frame) or `look` (the user reads the text first).
 
 Three refusals carry more fields (work order 138). A client that does not know them reads the five fields as before.
 

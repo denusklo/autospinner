@@ -147,12 +147,19 @@ Shot = namedtuple('Shot', 'raw frame kind label stamp')
 Arrived = namedtuple('Arrived', 'sent data digest problem')
 
 
+def _shape(text):
+    """The cells of the shape in the TEXT of the solver. It names them by their numbers, row by row: in `ABORT=puzzle_outline cells=2,3,4,9,15` the number 9 is column 3 of row 1. Read as `column,row` such a list
+    was one wrong rune when it began with two small numbers (issue #132)."""
+    numbers = re.search(r'ABORT=puzzle_outline cells=((?:\d+,)*\d+)', text)
+    return [(int(n) % 6, int(n) // 6) for n in numbers[1].split(',')] if numbers else []
+
+
 def named(text):
     """The Refusal of a TEXT of the tools."""
     text = re.sub(r'^(?:GuardRefusal|Refused|Stop|ValueError): ', '', text.strip())
     for pattern, code, again in TEXTS:
         if re.search(pattern, text):
-            return Refusal(code, text + (READ_HINT if code == 'read_defender' else ''), again, **({'cells': []} if code == 'read_defender' else {}))
+            return Refusal(code, text + (READ_HINT if code == 'read_defender' else ''), again, cells={'read_defender': [], 'shape_outline': _shape(text)}.get(code))
     m = re.match(r'(?:plan_handoff:)?([a-z][a-z_]{3,40})(?::|$)', text)
     return Refusal(m[1] if m else 'gate_refused', text)
 

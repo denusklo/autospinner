@@ -157,6 +157,7 @@ class NoGoTest {
     @Test
     fun `a path that needs his eye waits for Go - nothing is played, Plan is dead, the bar says why, and Go plays it`() {
         val icon = "the enemy icon reads `unknown` and the flags of this wave do not cover it: read the enemy text and set the flags"
+        val kept = recorded("twos_unseen").last { it.call == "plan" }.fields.texts("warnings").first { "(1 turn)" in it } // in the words of the service
         class Case(val name: String, val why: WhyGo, val status: String, val change: (String) -> String)
         val path = "6 combos, first 5"
         val cases = listOf(
@@ -164,9 +165,7 @@ class NoGoTest {
             Case("a line that nobody knows, behind one that only informs", WhyGo.WARNING, "plain | Read the warning before Go. $path. A line of a later order. Grid: only the first batch clears.") { // the PC has them the other way round
                 it.warn("Grid: only the first batch clears.", "A line of a later order").replace("\"infos\": []", "\"infos\": [\"Grid: only the first batch clears.\"]")
             },
-            Case("nobody saw if the last move was played", WhyGo.WARNING, "plain | Read the warning before Go. $path. The PC did not see if the last move was played: 2\u6D88 (1 turn) still counts.") {
-                it.warn("The PC did not see if the last move was played: 2\u6D88 (1 turn) still counts.")
-            },
+            Case("nobody saw if the last move was played, and 2\u6D88 for one turn still counts", WhyGo.WARNING, "plain | Read the warning before Go. $path. $kept") { it.warn(kept) },
             Case("what an earlier plan said and nobody has read", WhyGo.WARNING, "plain | Read the warning before Go. $path. $still") { it.replace("\"infos\": [], ", "\"infos\": [], \"unread\": [\"$still\"], ") },
             Case("a kind of board without a live proof", WhyGo.FIRST_LIVE, "plain | First live use (sticky): look at the path before Go. $path") { "{\"first_live_kind\": \"sticky\", " + it.drop(1) },
             Case("the same with its line", WhyGo.FIRST_LIVE, "plain | First live use (grid): look at the path before Go. $path. first live use (grid): look") { "{\"first_live_kind\": \"grid\", " + it.warn("first live use (grid): look").drop(1) },

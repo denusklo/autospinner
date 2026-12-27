@@ -249,8 +249,8 @@ An app with the switch plays without Go only when `infos` is there, each line of
 | The line of `warnings` | Verdict | Why |
 |---|---|---|
 | `rules to check (LINE): ...` | needs his eye | another enemy or another battle can stand there. Auto-wave refuses the plan (`rules_check`) |
-| `The PC did not see if the last move was played: 2消 (1 turn) still counts.` | needs his eye | the path counts on a rule of which nobody knows if it still counts |
-| `2消 (1 turn) is over.`, and `...: the 2消 of the battle counts again.` | informs | the PC saw the move that used it up, and the path is made with the rules of now |
+| 2消 (1 turn) still counts, and nobody saw if the last move was played (`phone_texts.TURN`, `kept`) | needs his eye | the path counts on a rule of which nobody knows if it still counts |
+| 2消 (1 turn) is over, also with the 2消 of the battle that counts again (`phone_texts.TURN`, `over` and `back`) | informs | the PC saw the move that used it up, and the path is made with the rules of now |
 | `first live use (NAME): ...` | needs his eye | no live wave has proven it. Auto-wave holds |
 | `Grid: only the first batch clears.` | informs | it says how the path was made. While the grid itself is not proven live, the line of the first live use beside it holds the plan |
 | `Grid: no batch after the first one clears, so 2消 "not 1st" never counts here.` | needs his eye | his rule does nothing on this board. Unsure: it stops |

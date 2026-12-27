@@ -290,7 +290,7 @@ The settings are in the private storage of the app, and no backup takes them. Th
 
 `首消: 木4 火3 | 之後: 暗3 心2+5` (work order 172). 首消 is the first batch, 之後 is everything that clears after it. "2+5" are two groups of one rune type, one of 2 runes and one of 5. A dash: nothing clears there. A long line is broken into two at the `|`.
 
-- **It comes with the path, stays while the finger moves and after it,** until the next plan, a step of the wave, Stop, Fold or Close overlay. In Auto it comes with the check of each plan. A path that leaves without a move takes its line with it.
+- **It comes with the path, stays while the finger moves and after it,** until the next plan, a step of the wave, Stop, Fold, the end of the battle or Close overlay. In Auto it comes with the check of each plan. A path that leaves without a move takes its line with it.
 - The PC counts these groups again with code that is not its search. **Runes that fall from above are not in it:** nobody knows them before the move. Under the green grid only the first batch clears, so 之後 has a dash.
 - It has no line with a PC service from before this order, or when the two counts of the PC differ (the log of the PC says why). The path is then as good as always.
 - It stands in the ornament at the top of the battle screen (rows 16 to 163), above the chest and the coins, and it takes no touch: a tap there goes to the game. Outside of a battle it would cover the header of the game, so **fold the bar before you leave the board**: the fold takes the line away.

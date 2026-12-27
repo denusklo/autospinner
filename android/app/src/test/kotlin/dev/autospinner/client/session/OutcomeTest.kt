@@ -128,6 +128,13 @@ class OutcomeTest {
     }
 
     @Test
+    fun `the end of the battle ends the line - it was there while the app watched the board, and nothing brings it back`() {
+        val rig = play("battle_over", start(), plan, go, next, no, next, yes, plan)
+        val after = rig.lines().dropWhile { it.first != Phase.WATCHING }
+        assertEquals(listOf(Phase.WATCHING to "水", Phase.OVER to "-", Phase.ASKING to "-", Phase.OVER to "-", Phase.ASKING to "-", Phase.STEPPING to "-", Phase.IDLE to "-", Phase.PLANNING to "-", Phase.READY to "火", Phase.CLOSED to "-"), after)
+    }
+
+    @Test
     fun `an answer without the field - no line in any view, and the same views`() {
         val rows = recorded("preview")
         val rig = Rig(act = Rig.follow(rows, errors)).use { it.run(start(), plan, { v -> Tap.Replan(v.plan!!.id) }, go) }

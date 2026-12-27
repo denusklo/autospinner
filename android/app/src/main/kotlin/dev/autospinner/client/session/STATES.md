@@ -380,8 +380,9 @@ The interface is `PROTOCOL-NOTES-BOARD.md` (frozen; order 161 builds the service
 | READY | the one of the path on the screen, also after a refused Re-plan |
 | CHECKING, MOVING, WATCHING | the one of the path that is on its way or was played. In auto it comes with CHECKING, because no path is shown there |
 | ASKING, RULES, BOARD | as before the question or the panel |
-| IDLE, UNSURE, CHANGED, OVER | the one of the last move, when the finger moved or can have moved. Else none: a path that leaves without a move takes its line with it |
+| IDLE, UNSURE, CHANGED | the one of the last move, when the finger moved or can have moved. Else none: a path that leaves without a move takes its line with it |
 | PLANNING, STEPPING, SENDING, STARTING, OFF, CLOSED | none |
+| OVER | none: the battle is over, and the game draws the header of its result page there (P `the end of the battle ends the line - ...`) |
 | each phase, after a Stop or a Fold | none; the view of the unfold does not bring it back |
 
 | Rule | Test |

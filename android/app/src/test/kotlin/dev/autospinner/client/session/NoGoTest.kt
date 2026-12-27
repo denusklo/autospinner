@@ -372,7 +372,8 @@ class NoGoTest {
 
     @Test
     fun `a service without the list - there is no panel to switch it off, so the stored switch does not count`() {
-        val rows = recorded("preview")
+        // the answers of today, without a line that needs his eye: so nothing but the missing list makes these paths wait
+        val rows = recorded("preview").map { row -> if (row.call == "plan") row.with(row.answer.replace(Regex("\"warnings\": \\[.*?]"), "\"warnings\": [], \"infos\": []").also { check(it != row.answer) }) else row }
         val start = { _: View -> Tap.Start(Settings(flags = mapOf("--first-combos" to "3+"))) }
         fun user() = arrayOf(start, { _: View -> Tap.Plan }, { v: View -> Tap.Replan(v.plan!!.id) }, { v: View -> Tap.Go(v.plan!!.id) })
         val (on, off) = listOf(true, false).map { with -> Rig(noGo = switch(with), act = Rig.follow(rows, errors)).use { it.run(*user()) } }

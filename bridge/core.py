@@ -180,6 +180,7 @@ class Session:
         self.last = None           # the last judged frame of this wave (auto-wave compares the next planning frame with it)
         self.text = self.text_of = None   # the text reading of the last judged frame, while it runs beside the next plan
         self.last_hp = None        # team HP on that frame
+        self.hp_before = False     # issue #152, L2: `last_hp` is from the battle before this one
         self.icon_now = None       # the enemy icon on the last planning frame
         self.played = None         # (board, route) of the last move that was sent
         self.rules_sign = None     # work order 154: the first sign since the user last said the rules of this wave that the enemy may be another one (a text), or None: `_rules_open`
@@ -592,6 +593,8 @@ class Bridge:
             flags = stays
         elif s.move:   # a move that nobody judged can have used `1 turn` up: nobody knows it
             self._turn_used(s, None)
+        ended = self._over_now(s)
+        s.hp_before = s.hp_before or ended
         s.mode, s.flags, s.defender, s.icon = mode, flags, name, icon or None
         s.read = bool(read) or (s.read and step == 'same')   # a step `next` without a read: the next enemy was not read
         s.wave += step == 'next'
@@ -599,6 +602,8 @@ class Bridge:
             self._exit_line(s, 3, 'no judged frame after the move: the user made a wave step')
         s.stop = s.need_step = s.plan = s.move = s.last = s.played = s.text = None
         s.looks, s.said, s.cut = 0, [], None
+        if ended and step == 'same' and flags and 'flags' not in body and not self._rules_open(s):   # issue #152, L9: the read of the next defender. (Open rules have their own line, with their names)
+            s.said = [phone_texts.OLD_RULES.format(options.line(flags, **s.twos.asks))]
         if step == 'next' or read:   # the user said that a new enemy stands there, or read it: the line about a bar that is still full is answered
             s.still_full, s.told = False, None
         if read:   # as with spin.sh, the next move has its own capture after the read; auto-wave compares it with the frame that was read
@@ -1784,12 +1789,16 @@ class Bridge:
         over = self._over(data) or self._gone(m['after'], state, data) or (state != 'battle' and not rules.bars(m['after']) and (m['gone'] or bool(m.get('banner')) and self._over(m['banner'].result())))
         hp, old = data.get('hp') if state == 'battle' else None, s.last_hp
         good = bool(hp) and 0 <= hp[0] <= hp[1] and hp[1] > 0
+        hit = (f'the team HP is more than {HIT_LIMIT} percent lower than at the end of the battle before: a hard hit, or another team' if s.hp_before else
+               f'the last hit took more than {HIT_LIMIT} percent of the team HP')
         stop = next((Why(code, text) for wrong, code, text in (
             (over, 'battle_over', 'the battle is over'), (state != 'battle', 'no_battle_screen', f'the screen is no battle screen ({state})'),
             (data.get('transition'), 'wave_banner', 'the banner of a wave is on the screen'), (not good, 'team_hp_unread', 'the team HP cannot be read'),
             (good and 100 * hp[0] < s.floor * hp[1], 'team_hp_low', f'the team HP is below {s.floor} percent'),
-            (good and old and 100 * (old[0] - hp[0]) > HIT_LIMIT * hp[1], 'hard_hit', f'the last hit took more than {HIT_LIMIT} percent of the team HP')) if wrong), None)
-        s.last_hp = hp if good else old
+            (good and old and 100 * (old[0] - hp[0]) > HIT_LIMIT * hp[1], 'hard_hit', hit)) if wrong), None)
+        if s.hp_before and stop is not None and stop.code == 'hard_hit':   # issue #152, L2: the stop stays, and its words say what is known
+            stop.phone = stop.words = phone_texts.HP_BEFORE
+        s.last_hp, s.hp_before = (hp, False) if good else (old, s.hp_before)
         self._log(s, f'{m["name"]} | ' + status.line(data, state=state, changed='yes' if m['changed'] else 'no', enemy_hp=enemy.hp_text(m['after']) if state == 'battle' else None, wave_info=signal))
         for text in lines:
             self._log(s, 'bridge | ' + text)

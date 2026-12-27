@@ -263,6 +263,7 @@ An app with the switch plays without Go only when `infos` is there, each line of
 | `水火 14/16` | informs | the count of his own wish. Auto-wave plays |
 | `火 stays 93%` | informs | the chance of his own rule. Auto-wave plays |
 | `The enemy HP bar is still full: ...` | needs his eye | maybe a NEW enemy. Auto-wave stops (`no_damage`) |
+| `The battle before is over. Its rules still count: LINE.` (one time, after the read of the next defender in the arena) | needs his eye | a rule that he set for the battle before makes this path |
 | each other line | needs his eye | nobody has judged it |
 
 ### `ticket`, then `confirm`
@@ -720,7 +721,8 @@ The first battle that the app won (2026-12-26): the frame after VICTORY was blac
 - The answer has `battle_over: true`, whatever its `wave` says: the frame can already show the board of the next battle (`wave: changed`). In auto-wave the stop is `battle_over`.
 - **Every `plan` is refused with `battle_over` until the wave step `next`, in preview and in auto-wave** ("The battle is over. On the board of the next battle: tap Next wave."). So is the plan beside which the text of the last move was read (before: a warning in preview). In the arena the read of the next defender comes first, as after each other frame that is no battle screen.
 - **The next battle starts with no rule.** The step `next` has only the flags that it names. The rules of the battle that ended are "to check" from the end on, as after each sign; a client shows them no more, and says what was cleared when the next wave begins.
-- **A step `same` is refused with `battle_over` too (review 157, M1).** Before, it made the service forget the end, and auto-wave went on in the next battle: a client whose answer with the end was lost, or an app that does not know `battle_over`. When the service was wrong and the battle goes on, the way is `next` as well: the user sets his rules again. One exception: in the arena the read of the next defender (`same` with a frame and `defender`).
+- **A step `same` is refused with `battle_over` too (review 157, M1).** Before, it made the service forget the end, and auto-wave went on in the next battle: a client whose answer with the end was lost, or an app that does not know `battle_over`. When the service was wrong and the battle goes on, the way is `next` as well: the user sets his rules again. One exception: in the arena the read of the next defender (`same` with a frame and `defender`). It keeps the rules, so the first plan after it says it in `warnings` (issue #152): "The battle before is over. Its rules still count: total most." Rules that are to check have the line `rules to check (LINE): ...` in its place.
+- **The team HP of the battle before.** The first judged move of a battle is compared with the team HP at the end of the battle before, perhaps of another team. The stop `hard_hit` stays there, with its own words: "The team HP is much lower than in the battle before. Look at it, then tap Auto."
 - `session/rules` before that step is refused with `wave_step`, as in each state that needs a step.
 
 ### The arena

@@ -64,6 +64,7 @@
     "bridge/test_same_enemy.py",
     "bridge/test_twos_stay.py",
     "bridge/test_turned.py",
+    "bridge/test_turned_row.py",
     "bridge/test_grid.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo164_grid.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo164_replay.py",

@@ -323,7 +323,7 @@ class Presenter(private val clock: Clock) {
         /** In front of the status line, and on the switch in the head of the panel (work order 172): a tap on Plan plays its path at once. */
         const val NO_GO = "no Go"
 
-        /** With [NO_GO] in front the longest line has no room for all words of a caution ("look at the path before Go"): then these go ("look before Go"), and the combos behind it stay whole. */
+        /** With [NO_GO] in front a long line has no room for all words of a caution ("look at the path before Go"): then these go ("look before Go"). The combos behind it stay whole, and more of a warning. */
         private const val AT_THE_PATH = " at the path"
 
         /** So long takes the key Go no tap after a path came that is the answer to Use of the pane "Board" or to Yes ([View.used]), and the key Auto after the question "Another enemy?" came. */

@@ -169,7 +169,7 @@ class NoGoTest {
             Case("what an earlier plan said and nobody has read", WhyGo.WARNING, "plain | Read the warning before Go. $path. $still") { it.replace("\"infos\": [], ", "\"infos\": [], \"unread\": [\"$still\"], ") },
             Case("a kind of board without a live proof", WhyGo.FIRST_LIVE, "plain | First live use (sticky): look at the path before Go. $path") { "{\"first_live_kind\": \"sticky\", " + it.drop(1) },
             Case("the same with its line", WhyGo.FIRST_LIVE, "plain | First live use (grid): look at the path before Go. $path. first live use (grid): look") { "{\"first_live_kind\": \"grid\", " + it.warn("first live use (grid): look").drop(1) },
-            Case("the same, and what nobody has read", WhyGo.FIRST_LIVE, "plain | First live use (sticky): look at the path before Go. $path. $still") {
+            Case("the same, and what nobody has read: the line is whole, with shorter words in front", WhyGo.FIRST_LIVE, "plain | First live use (sticky): look before Go. $path. $still") {
                 "{\"first_live_kind\": \"sticky\", " + it.replace("\"infos\": [], ", "\"infos\": [], \"unread\": [\"$still\"], ").drop(1)
             },
             Case("rules that are to check", WhyGo.STRATEGY, "strategy? total 5+ | Check the strategy before Go. $path. Check it: tap Strategy") {

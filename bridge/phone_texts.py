@@ -54,6 +54,10 @@ TOOLS = _by_code({
     'The PC counted the combos of this path two times, and the counts differ. Plan again.': 'two_match_count',   # work order 168 (spin_one.py): a plan with 2消
     'The second count of this path does not keep the runes that you keep. Plan again.': 'keep_count',   # work order 170 (spin_one.py): a plan with --keep
     'The PC counted the runes of this path two times, and the counts differ. Plan again.': 'prefer_count',   # and one with --prefer
+    # work order 173 (turned_runes.py, spin_one.py): a plan in which the first touched runes turn (轉化)
+    'The PC counted the runes that turn two times, and the counts differ. Plan again.': 'turned_count',
+    'A rune that turns has a mark, and the PC does not know what it does. Play this turn by hand.': 'turned_mark',
+    'A shape is on the board, and runes turn in this move. Play this turn by hand.': 'turned_with_outline',
     'The answer of the search is not complete. Plan again.': 'missing_final_dry_marker missing_or_ambiguous_total_combos total_combos_below_minimum',
     # The loop of turn.py: the service does not run it. They have a text all the same, because they are names of the same tool.
     'The game is not on a still battle screen. Look at the game.':
@@ -194,6 +198,11 @@ PROOFS = (
     (rf'ABORT=first-wave-have-enhanced-impossible no enhanced {_COLOUR} rune', lambda m: f'Must clear enhanced {m[1]} is not possible: the PC sees no such rune. {TAP_RULES}'),
     (rf'ABORT=first-wave-have-enhanced-impossible only (\d+) {_COLOUR} runes', lambda m: f'Must clear enhanced {m[2]} is not possible: the board has {_runes(m[1], m[2])}. {TAP_RULES}'),
     (r'ABORT=first-attr-combos-infeasible only (\d+) attribute', lambda m: f'So many non-Heart combos are not possible: with these rules {m[1]} at most. {TAP_RULES}'),
+    # work order 173: the first touched runes turn (轉化). The first one is a count, the others say what nobody has seen
+    (r'ABORT=convert-count at most (\d+) combo\(s\) (in the first batch|in all batches) with (\d+) turned', lambda m: f'With {m[3]} turned rune{"" if m[3] == "1" else "s"} this board can make {m[1]} combo{"" if m[1] == "1" else "s"}'
+     f'{" in the 1st batch" if "first" in m[2] else ""} at most. {TAP_RULES}'),
+    (r'ABORT=convert-no-start ', lambda m: 'Runes turn, and no plain rune is there to start on. Play this turn by hand.'),
+    (r'ABORT=convert-start-marked ', lambda m: 'The start rune has a mark: the PC does not know what turns there. Play this turn by hand.'),
     # work order 170: the rune types that stay on the board (`Never clear`)
     (r'ABORT=keep-all ', lambda m: f'No path: you keep all six types, so no rune can clear. {TAP_RULES}'),
     (r'ABORT=keep-too-few ', lambda m: f'No path: the runes that you do not keep are too few for a combo. {TAP_RULES}'),

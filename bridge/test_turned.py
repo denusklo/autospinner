@@ -1,0 +1,184 @@
+"""Work order 173 (issue #167, 轉化): "the first N touched runes turn into the type of the start rune" through the HTTP interface of the bridge (PROTOCOL.md, "The first runes that the finger touches turn"). The frames
+are made of the saved runes of test_bridge.py; the solver, the cell check, the second count and the gate are the real ones. No recording, no device, no adb. The searches: phone/test-turn-runes.js, the tools around
+them: test_wo173_turned.py."""
+from pathlib import Path
+import random
+import sys
+import unittest
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import test_bridge as tb  # noqa: E402  (the service, the app and the frames of the bridge tests)
+import test_board_service as boards  # noqa: E402  (boards with a mark, and the pool that asks a search once)
+import first_live  # noqa: E402
+import numpy as np  # noqa: E402
+import plan_replay  # noqa: E402
+import test_editor_table as te  # noqa: E402
+import turn  # noqa: E402
+import turned_runes  # noqa: E402
+
+CONVERT = '--convert'
+ONE = 'hddfwd/wllwhg/gdwlhg/hldwdd/hghggl'   # a board of the owner's battle of 2026-12-25
+
+
+def picture(rows):
+    """The picture of a board of saved plain runes. ROWS: `hddfwd/...`, or {(x, y): letter}."""
+    cells = {letter: te.cell_of(tb.PLAIN, i % 6, i // 6).copy() for i, letter in enumerate(turn.PLAIN[:24])}
+    rows = rows if isinstance(rows, str) else '/'.join(''.join(rows[x, y] for x in range(6)) for y in range(5))
+    return np.vstack([np.hstack([cells[c] for c in row]) for row in rows.split('/')])
+
+
+def cells(rows):
+    return {(x, y): c for y, row in enumerate(rows.split('/')) for x, c in enumerate(row)}
+
+
+def game(board, path, number, dice):
+    """What the game shows after a move of a card that turns NUMBER runes: the batches, and new runes that fall in."""
+    board = plan_replay.moved(board, path, number)
+    while gone := plan_replay.in_line(board):
+        board = plan_replay.fallen(board, gone)
+        board.update({(x, y): dice.choice('wfgldh') for x in range(6) for y in range(5) if (x, y) not in board})
+    return board
+
+
+class Turned(tb.Http):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.service.bridge.speeds['full'] = (('--search-ms=0', '--search-states=40000'), None)
+        cls.service.bridge.seam.pool.close()
+        cls.service.bridge.seam.pool = boards.Pool()
+
+    def log(self):
+        return (self.session.folder / 'actions.log').read_text(encoding='utf-8')
+
+    def text(self, n=-1):
+        """The log of the solver of the last plan."""
+        return sorted(self.session.folder.glob('t*.log'))[n].read_text(encoding='utf-8-sig')
+
+    def planned(self, rows=ONE, number=5, board=None, **more):
+        self.app.start(flags={CONVERT: f'start:{number}', **more.pop('flags', {})})
+        answer = self.app.plan(tb.frame(picture(rows) if board is None else board), **more)
+        self.assertIn('plan', answer, answer)
+        self.assertEqual(plan_replay.turns(self.text()), number)
+        return answer
+
+
+class Plans(Turned):
+    def test_a_plan_says_what_was_never_played(self):
+        for number in (5, 10):
+            answer = self.planned(number=number)
+            path = [tuple(c) for c in answer['path']]
+            after = plan_replay.moved(cells(ONE), path, number)
+            found = plan_replay.batches(after)
+            self.assertEqual((answer['first_batch'], answer['combos']), (found[0].combos, sum(b.combos for b in found)))   # the numbers on the phone are those of the board after the turned runes
+            names = ['turned_runes'] + ['turned_number'] * (number != 10) + ['turned_start'] * (cells(ONE)[path[0]] in 'wfh')
+            self.assertEqual(answer['first_live_kind'].split('+'), names)
+            self.assertIn(first_live.warning(names), answer['warnings'])
+        self.assertNotIn('NO_TURN_CELLS', self.text())   # thirty plain runes
+
+    def test_auto_holds(self):
+        self.app.start(mode='auto-wave', flags={CONVERT: 'start:5'})
+        self.app.post('session/wave', dict(step='same', icon_read=tb.defender.read(tb.drag.raw_frame(tb.frame(picture(ONE)))).label))
+        answer = self.app.plan(tb.frame(picture(ONE)))
+        self.assertIn('plan', answer, answer)
+        self.assertEqual((answer['auto']['may_continue'], answer['auto']['code']), (False, 'first_live_kind'))
+        self.assertEqual(self.app.confirm(answer['plan'], lambda: tb.frame(picture(ONE)))['refused']['code'], 'auto_stopped')
+
+    def test_go_judges_the_board_of_before(self):
+        """The picture before the touch shows the runes of now: the check before the touch is the one of every plan."""
+        answer = self.planned()
+        turned = plan_replay.moved(cells(ONE), [tuple(c) for c in answer['path']], 5)
+        self.assertEqual(self.app.confirm(answer['plan'], lambda: tb.frame(picture(turned)))['refused']['code'], 'board_changed')
+        answer = self.planned()
+        self.assertTrue(self.app.confirm(answer['plan'], lambda: tb.frame(picture(ONE))).get('go'))
+
+    def test_a_rune_with_a_mark_does_not_turn(self):
+        skull = picture(ONE)
+        te.cell_of(skull, 4, 1)[:] = te.cell_of(boards.SKULL, 4, 1)
+        for board, rows, still, more in ((skull, ONE[:7] + ONE[7:11] + 'w' + ONE[12:], {(4, 1)}, {}), (boards.GLOW, None, {(3, 0)}, dict(cells=[boards.cell([3, 0], 'g')]))):
+            for number in (5, 10):
+                answer = self.planned(board=board, number=number, **more)
+                self.assertRegex(self.text(), r'(?m)^\[TOS\] NO_TURN_CELLS=' + ' '.join(f'{x},{y}' for x, y in sorted(still)) + r' \(')
+                self.assertFalse(still & {tuple(c) for c in answer['path'][:number + 1]}, answer['path'])
+
+    def test_the_second_look_before_the_touch(self):
+        """A solver that turns another number of runes than it says, or a rune with a mark, is stopped: no plan comes to the phone."""
+        real = plan_replay.turned
+        for lie, words in ((lambda text, *a, **kw: real(text.replace('CONVERT_TARGET=start:5', 'CONVERT_TARGET=start:4'), *a, **kw), 'the solver counted with 4 runes'),
+                           (lambda text, *a, **kw: real(text, *a, **dict(kw, no_touch=[(x, y) for x in range(6) for y in range(5)])), 'a rune with a mark')):
+            self.app.start(flags={CONVERT: 'start:5'})
+            with patch.object(plan_replay, 'turned', lie):
+                answer = self.app.plan(tb.frame(picture(ONE)))
+            self.assertEqual(answer['refused']['code'], 'turned_count', answer)
+            self.assertIn(words, answer['refused']['text'])
+            self.assertEqual(answer['refused']['phone'], 'The PC counted the runes that turn two times, and the counts differ. Plan again.')
+
+    def test_with_the_other_rules_of_a_wave(self):
+        for flags, true in (({'--first-combos': '4+'}, lambda b: b[0].combos >= 4), ({'--keep': 'd'}, lambda b: not any('d' in x.colours for x in b)), ({'--clear-all': 'l'}, None), ({'--first-wave-have': 'w,h'}, lambda b: {'w', 'h'} <= set(b[0].colours)),
+                            ({'--2-match': 'h,l'}, None), ({'--overlay': 'grid', '--keep': 'd'}, lambda b: 'd' not in b[0].colours), ({'--move-time-ms': '1500'}, None)):
+            answer = self.planned(flags=flags)
+            path, two = [tuple(c) for c in answer['path']], flags.get('--2-match', '').replace(',', '')
+            after = plan_replay.moved(cells(ONE), path, 5)
+            found = plan_replay.batches(after, two)
+            self.assertEqual(answer['first_batch'], found[0].combos, flags)
+            self.assertTrue(true is None or true(found), flags)
+            count = lambda board, letter: list(board.values()).count(letter)   # noqa: E731
+            for letter in flags.get('--keep', '') + flags.get('--clear-all', ''):
+                self.assertGreaterEqual(count(after, letter), count(cells(ONE), letter), flags)   # no rune of it turned into another one
+            for letter in flags.get('--clear-all', ''):
+                self.assertFalse([c for c, rune in after.items() if rune == letter and c not in found[0].cells])
+            if '--move-time-ms' in flags:
+                self.assertLessEqual(len(path) - 1, 32)
+
+    def test_no_path_says_why(self):
+        self.app.start(flags={CONVERT: 'start:1', '--first-combos': '10+'})
+        answer = self.app.plan(tb.frame(picture(ONE)))
+        self.assertEqual((answer['refused']['code'], answer['refused']['phone']), ('no_plan', 'With 1 turned rune this board can make 9 combos in the 1st batch at most. Tap Rules.'), answer)
+
+    def test_a_number_that_the_service_does_not_take(self):
+        for bad in ('start:0', 'start:100', 'wood:5', 'start', 'start:5,'):
+            self.assertIn('flags', self.app.post('session/start', dict(mode='preview', flags={CONVERT: bad})).get('error', ''), bad)
+
+
+class After(Turned):
+    def played(self, true, dice):
+        """One move of a card that turns TRUE runes, where the owner set 5. Returns the line of the log about it."""
+        shot = tb.raw(tb.filled(80, board=picture(ONE)))
+        self.app.start(flags={CONVERT: 'start:5'})
+        plan = self.app.plan(shot)
+        self.assertIn('plan', plan, plan)
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: shot).get('go'))
+        seen = game(cells(ONE), [tuple(c) for c in plan['path']], true, dice)
+        self.judged(plan['plan'], tb.raw(tb.filled(60, board=picture(seen))))
+        self.app.post('session/rules', dict(options='a request'))   # what waited for the end of the answer is done before the next request
+        lines = [line for line in self.log().splitlines() if '| turned runes |' in line]
+        self.assertEqual(len(lines), 1, self.log())
+        return lines[0], seen
+
+    def test_the_log_says_if_the_rule_held(self):
+        dice, words = random.Random(173), []
+        for true in (5, 4, 6):
+            for _ in range(4):
+                line, seen = self.played(true, dice)
+                self.assertIn('| read ' + '/'.join(''.join(seen[x, y] for x in range(6)) for y in range(5)) + ' |', line)
+                self.assertRegex(line, r'\| 4 turned: .* \| 5 turned: .* \| 6 turned: ')
+                words.append((true, 'held' if 'the rule held' in line else 'not' if 'the rule did NOT hold' in line else 'open'))
+        self.assertIn((5, 'held'), words)
+        self.assertTrue({(4, 'not'), (6, 'not')} & set(words), words)
+        self.assertFalse({(5, 'not'), (4, 'held'), (6, 'held')} & set(words), words)
+
+    def test_a_board_that_nobody_can_read_and_a_move_without_turned_runes(self):
+        with patch.object(turned_runes, 'after_move', lambda *_: None):
+            line, _ = self.played(5, random.Random(1))
+        self.assertIn('the board after the move could not be read, so nobody knows if the rule held', line)
+        self.app.start()
+        plan = self.go(shot := tb.raw(tb.filled(80)), shot)
+        self.judged(plan, tb.raw(tb.filled(60, board=tb.other_board())))
+        self.app.post('session/rules', dict(options='a request'))
+        self.assertNotIn('turned runes', self.log())
+
+
+if __name__ == '__main__':
+    unittest.main()

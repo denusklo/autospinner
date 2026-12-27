@@ -53,10 +53,11 @@ def _small(cell):
     return cv2.resize(cell, (18, 18), interpolation=cv2.INTER_AREA).astype(np.int16)
 
 
-def still(frame, special=()):
-    """The cells of FRAME that no turning touch may enter, in the order of the board: the SPECIAL ones that the caller knows (marks, set cells), and each cell that `plain` does not name."""
-    ok = plain(frame)
-    return [(x, y) for y in range(5) for x in range(6) if (x, y) not in ok or (x, y) in set(map(tuple, special))]
+def still(frame, special=(), colours=''):
+    """The cells of FRAME that no turning touch may enter, in the order of the board: the SPECIAL ones that the caller knows (marks, set cells), and each cell that `plain` does not name. COLOURS: and each rune of these
+    colours (letters): the ones that the wave keeps under the green grid, where the solver is asked for the first batch only and does not know that these runes have to stay (spin_one.keep_first_batch)."""
+    ok, special = plain(frame), set(map(tuple, special))
+    return [(x, y) for y in range(5) for x in range(6) if (x, y) not in ok or (x, y) in special or turn.LETTER[ok[x, y]] in colours]
 
 
 def flag(cells):

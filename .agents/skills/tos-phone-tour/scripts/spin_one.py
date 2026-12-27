@@ -548,7 +548,8 @@ def first_batch_search(solve, floor, until, wish=False):
         said.append(f'{least}+ gave {got}' if least else f'the rules alone gave {got}')
         best, worth, letters = done, got + plan_replay.wish_worth(text), list(special_cells.plan_letters(text).values())
         two = plan_replay.twos_in(1, plan_replay.twos(text), plan_replay.kind(text))   # work order 168: a colour that clears in twos in the first batch makes a combo of two runes
-        if letters and got >= sum(letters.count(c) // plan_replay.need(c, two) for c in set(letters)):
+        room = re.search(r'^\[TOS\] CONVERT_ROOM=first:(\d+) ', text, re.M)   # work order 173: with turned runes the numbers of the board of now say nothing, and the solver has counted them
+        if letters and got >= (int(room[1]) if room else sum(letters.count(c) // plan_replay.need(c, two) for c in set(letters))):
             said.append('every group of the board')
             break
     if wish and got >= max(floor, 0) and until - time.monotonic() >= SEARCH_LEAST_S:   # (without a plan of the climb there is nothing to improve)
@@ -717,7 +718,7 @@ def _run(folder, name, flags):
         if turning:
             if outline:
                 raise turn.Stop('turned_with_outline: runes that turn on a board with an outline that the team ignores: the outline must be the ONLY special thing; play this turn by hand')
-            unturned = turned_runes.still(frame, [*owner, *enhanced, *dead, *frozen, *shielded, *route_marked['exempt'], *shocked, *sticky, *info])
+            unturned = turned_runes.still(frame, [*owner, *enhanced, *dead, *frozen, *shielded, *route_marked['exempt'], *shocked, *sticky, *info], kept_colours(options) if only_first else '')
             options = options + turned_runes.flag(unturned)
         grid_lines, floor, keep = [], None, kept_colours(options)
         if only_first:   # work order 164: a later batch clears nothing

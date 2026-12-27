@@ -75,7 +75,8 @@
     "docs/shared-harness/test-per-test.js",
     "docs/shared-harness/test-py-report-ab.js",
     "docs/shared-harness/macrun/test_macrun.py",
-    ".agents/skills/tos-phone-tour/scripts/test_guards.py"
+    ".agents/skills/tos-phone-tour/scripts/test_guards.py",
+    ".agents/skills/tos-phone-tour/scripts/test_heart_run_route.py"
   ],
   "skip": [],
   "shards": {

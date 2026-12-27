@@ -336,6 +336,7 @@ class NoGoTest {
 
     @Test
     fun `the switch - OFF from the start, it changes at once and is stored, the marks stay, Back keeps it, nothing goes to the PC, and only the panel has it`() {
+        lateinit var here: Rig
         val rig = play(switch(false), AnyOrder(), start, press("Strategy"), { v -> Tap.Mark("--clear-all", "w").also { assertFalse(v.go.on) } }, flip, { v ->
             assertEquals(listOf(true, mapOf("--clear-all" to "w")), listOf(v.go.on, v.panel!!.flags()))
             assertEquals("no Go | W1 \u00B7 plain | no Go is ON: Plan plays the path at once, one move for each tap", bar(v).status)
@@ -346,16 +347,26 @@ class NoGoTest {
             Tap.NoGo
         }, press("Back"), { v ->
             assertEquals(listOf(Phase.IDLE, "no Go | W1 \u00B7 plain"), listOf(v.phase, bar(v).status))
+            assertEquals("nothing went to the PC", listOf("session/start"), here.service.calls)
             Tap.Fold
         }, { v -> Tap.Unfold.also { assertTrue(v.folded) } }, { v ->
             assertTrue("a fold changes nothing", v.go.on && bar(v).status.startsWith("no Go | "))
-            start(v) // a new session
+            press("Next wave")(v)
+        }, press("Yes"), { v ->
+            assertEquals("the next wave", listOf(2, true, 0), listOf(v.wave, v.go.on, here.plays.size))
+            press("Plan")(v)
         }, { v ->
+            assertEquals("Next wave played nothing, and the tap on Plan did", listOf(Phase.READY, 1), listOf(v.phase, here.plays.size))
+            press("Stop")(v)
+        }, start, { v -> // a new session
             assertTrue(v.go.on)
             Tap.End
-        }) { onView = { v -> if (v.phase != Phase.RULES) assertFalse("${v.phase}", v.takes(Button.NO_GO) || turns.tap(Tap.NoGo)) } }
+        }) {
+            here = this
+            onView = { v -> if (v.phase != Phase.RULES) assertFalse("${v.phase}", v.takes(Button.NO_GO) || turns.tap(Tap.NoGo)) }
+        }
         assertEquals(listOf(true, false, true), stored)
-        assertEquals(listOf("session/start", "session/start", "session/stop"), rig.service.calls)
+        assertEquals(listOf("session/start", "session/wave", "plan", "ticket", "confirm", "result", "result", "plan", "session/start", "session/stop"), rig.service.calls)
         assertFalse("a machine that nobody gives a switch", View(Phase.IDLE, "x", null, emptyList(), false, 1, false, null).go.on)
     }
 

@@ -66,9 +66,9 @@ The fast tier, the full tier and the merge check do not start Gradle. The comman
 
 | Android class | The rule | Where the rule is, and its test | What only the phone shows |
 |---|---|---|---|
-| `Store` | NO TOUCH is on after a fresh install, and each switch comes back as it was | `Store` itself with a stand-in for the storage: `StoreTest`; `Form`: `FormTest` | |
+| `Store` | NO TOUCH is on after a fresh install, "no Go" is off, and each switch comes back as it was | `Store` itself with a stand-in for the storage: `StoreTest`; `Form`: `FormTest` | |
 | `Overlay` | which windows are there in each state, none but the watcher and the line at the top during a move, none on a picture, the shields | `Panes`: `PanesTest`, `BoardPanesTest` (each order of the calls); the whole app with these rules: `RulesPanelTest`, `BoardPaneTest`, `ResultPaneTest`, `ShieldTest`, `FingerOnBarTest`; the calls of `Overlay` to `Panes`: by text | that three frames are sufficient (part B, the flags), and the frames of the windows (`dumpsys input`) |
-| `BarView`, `RulesView`, `BoardView`, `HandleView` | a key counts only when it is alive and its half second is over; each finger on a window is told | `Presenter`, `Runes`, `KeyRest`, `Fingers`: `PresenterTest`, `BoardPresenterTest`, `MovesTest`; the calls of the views: by text | that a tap reaches its key, and that a text fits |
+| `BarView`, `RulesView`, `NoGoKey`, `BoardView`, `HandleView` | a key counts only when it is alive and its half second is over; each finger on a window is told | `Presenter`, `Runes`, `KeyRest`, `Fingers`: `PresenterTest`, `BoardPresenterTest`, `MovesTest`; the calls of the views: by text | that a tap reaches its key, and that a text fits |
 | `PathView`, `BoardView` | what is drawn where | `Lane`, `PadPlace`: `PresenterTest`, `PadDrawingTest` | the picture |
 | `OverlayService` | one worker, one `Fingers` for the windows and the moves, the flag of the overlay | `Client`, `Moves`: `ClientTest`, `MovesTest`; the lines of the service: `OverlayServiceTest`, by text | the start and the end |
 | `MainActivity` | no overlay beside the test screen, NO TOUCH goes into the overlay | `Ways`: `TrialTest`; the lines of the screen: `ScreensTest`, `RulesTest`, by text | the page |
@@ -236,7 +236,7 @@ The two screens of the app are "not resizeable": Android 10 does not put them in
 
 The box **NO TOUCH** on the settings screen is on after a fresh install. With it the app does each step of a turn except the touch: plan, path, ticket, new picture and the check of the PC. Then it tells the PC `not_sent`, and the bar says "Nothing was played: the switch on the settings screen is on". The root helper is never asked to play. Auto stops after its first turn for the same reason.
 
-- The status line of the bar begins with "NO TOUCH" while the switch is on. **While it is off, the keys Go and Auto have the word LIVE below their name.** The box stays as you left it, also on the next day: look at the two keys after each Start overlay.
+- The status line of the bar begins with "NO TOUCH" while the switch is on. **While it is off, the keys Go and Auto have the word LIVE below their name** (and Plan too, while "no Go" is on: below). The box stays as you left it, also on the next day: look at these keys after each Start overlay.
 - The switch belongs to the overlay that runs. To change it: Close overlay, change the box, Start overlay.
 - Switch it off only for a move that somebody watches.
 
@@ -264,7 +264,7 @@ The settings are in the private storage of the app, and no backup takes them. Th
 
 | Key | What it does |
 |---|---|
-| Plan (Start without a session) | a picture, then the path of the PC on the board |
+| Plan (Start without a session) | a picture, then the path of the PC on the board. With "no Go" on: one move for each tap (see "no Go" below) |
 | Go | checks a new picture, then plays this path one time. After the move the next plan comes by itself |
 | Re-plan | another path for the same board |
 | Auto | plays turn after turn in this wave, without Go. It stops at each doubt |
@@ -273,7 +273,7 @@ The settings are in the private storage of the app, and no backup takes them. Th
 | Strategy | the seventh key (its name was "Rules"). It opens the panel of your spin strategy: the rules of this wave, or of the next one after a wave change and after the end of a battle. Only with a PC service that has the list of rules; else the place is empty. **Alive each time that the app rests in a session**, also when Plan and Auto are grey. It never starts a plan or a move. See "Strategy" below |
 | Enemy read | the eighth place, only while the PC asks about the enemy; at each other time the place has the key Board, or it is empty. It opens one question. See "Enemy read" below. With the box Enemy read off it comes in the arena only |
 | Board | the eighth place while "Enemy read" is not there, and always while the panel of the strategy is open (Strategy, then Board). Only with a PC service that takes the runes of the owner. Alive at rest when the PC has read a board of this wave. It opens the pane in which you say what a rune is. See "Board" below |
-| Fold | at the right end of the status line. It folds the bar to its handle, so that you reach the keys of the game below the bar. Alive only while the app rests without a path and without a question. It also takes your "no rule" about the enemy away, as Stop does. See "The fold" below |
+| Fold | at the right end of the status line. It folds the bar to its handle, so that you reach the keys of the game below the bar. Alive only while the app rests without a path and without a question. (With "no Go" on also from your tap on Plan until the finger moves: there it is a Stop, and the next tap folds.) It also takes your "no rule" about the enemy away, as Stop does. See "The fold" below |
 
 - **The row has eight places of 135 pixels** (it had seven of 154): Plan, Go, Re-plan, Auto, Next wave, Stop, Strategy, Enemy read or Board. Each key has its place in each view. The key Fast / Full is gone from the bar: the search speed is the box "Fast search" of the settings screen, and it belongs to the overlay that runs (Close overlay, change the box, Start overlay).
 - **Brown bar: look at the game before the next tap.** "Still wave N?" comes only when the app does not know it. After a touch that is not sure the bar names the reason in one word: `touched` (the app saw a real finger), `late` (the whole path was played, but not on time), `fault`.
@@ -383,6 +383,22 @@ A rule tells the PC which path to look for: "no Fire rune clears in the first ba
 - **A rule of the wave that the panel cannot show** (a rule from "Use rule" that the list does not have): the panel says "1 of the rules that count is not in this list: Use takes it away." The status line still names it, in the words of the PC.
 - The panel has no key Save and no presets yet (a later order), and the choices of a session (team, search, HP floor) stay on the settings screen.
 - **What a wrong rule does:** the move is right for the PC and wrong for the game. No rule of the panel changes a check before the touch. Read the enemy text before you choose.
+
+### no Go: a tap on Plan is a move
+
+You asked for it on 2026-12-27 (issue #166). The switch is in the panel **Strategy**, at the right end of its head: `no Go: OFF`. It is OFF until you switch it on.
+
+- **One tap changes it.** Use is not necessary, and Back keeps it. The bar says "no Go is ON: Plan plays the path at once, one move for each tap". It stays until you change it: over waves, over battles, and after Close overlay and Start overlay. While it is on, each line of the bar begins with `no Go`, and the key Plan has the word LIVE.
+- **Plan:** the PC makes the path, checks a new picture, and the finger moves at once. You do not see the path first; the line at the top says what it clears. Each check of a Go is there.
+- **One tap is one move.** After the move the next path comes by itself and waits on the board. A tap on Plan plays it. (Go does the same.) Nothing moves before you tap.
+- **Sometimes the path waits for Go all the same.** Plan is grey then, and the bar says why:
+  - you set a rune (Board);
+  - the kind of board or rule was never played live ("First live use ...", for example 2消);
+  - the PC warns: maybe a new enemy ("The enemy HP bar is still full ..."), `strategy?`, a question about the enemy, the green grid that it does not see, a text of the screen after the last move. Look, then tap Go. A line that only tells you something (`水火 14/16`, `火 stays 93%`, "2消 (1 turn) is over.") does not stop the move.
+- **Do not touch the game after your tap.** A finger on the game between the tap and the move ends it: "You touched the game: nothing was played." The path waits on the board, or you tap Plan again. Stop and Fold end it too. A second tap on Plan does nothing.
+- After "Still wave N?" and Yes, after Re-plan and after Use the path waits: tap Plan or Go.
+- With NO TOUCH nothing moves, as with Go. Auto does not change.
+- The PC service must be from the same day as the app or newer. With an older one each path waits: "No Go needs a newer PC service: look at the path before Go".
 
 ### Board: you say what a rune is
 
@@ -628,6 +644,15 @@ Step 4, one move with Go, nobody touches the screen:
 6. A brown bar with `(touch: late)` in the first 5 moves: stop, and report the line `move: uncertain (late): ...` of the log.
 7. The lost result: Plan, Go, and end the PC service on the PC directly after the GO line in its log. The bar is brown, and Plan or Auto asks "Still wave N?".
 - Stop when the bar says nothing about the touch and the board is not the plan, with no finger on the screen; when a finger stays down; when the bar says `too_late` more than one time.
+
+Step 4b, the switch "no Go" (work order 172), after step 4 is good:
+1. Strategy, then `no Go: OFF` at the right end of the head of the panel. It says `no Go: ON`, and the bar begins with `no Go`. Each title and each key of the panel is readable, and no line of the list is gone. Back.
+2. Plan, one tap. The finger moves without Go. The log has `NO GO` behind PLANNING, CHECKING and MOVING. After the move the next path is on the board, and nothing moves for 30 s.
+3. Plan with a double tap: one move. If the bar says "You touched the game" then, this Android tells the watcher of the taps on the bar too: write it down and tell the commander (nothing moved, and one tap still works).
+4. Plan, and touch a portrait while the bar says "Planning": no move, "You touched the game: nothing was played."
+5. Plan, then Stop while the bar says "Planning": no move. Plan, then Fold: no move; the second tap on Fold folds.
+6. Close overlay, Start overlay: `no Go` is still there. Switch it off again if you do not want it.
+- Stop when anything moves without a tap on Plan, Go or Auto, or when one tap makes two moves.
 
 Step 5, five moves with Go, then one wave with Auto:
 1. Each board against its plan. Stop at the first difference.

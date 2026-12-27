@@ -8,6 +8,8 @@ Replay-proven only. No phone has used it.
 
 **2消 for the battle or for one turn (work order 171).** 2消 of the row "Clears in twos" stays after Next wave, until the battle ends. With the key `1 turn` it counts for one played move, and a 2消 of the battle that was there before comes back. A move that you play by hand is not always seen: then take 2消 away yourself (Strategy, each marked key of that row, Use). `twos.py` has the memory of it. [PROTOCOL.md](PROTOCOL.md), "2消 for the battle or for one turn".
 
+**The switch "no Go" of the app (work order 172).** With it a tap on Plan plays the path at once. The service does not know the switch, but each preview plan says which of its warnings only inform (`infos`) and what an earlier plan said that nobody has read (`unread`). A new line of `warnings` waits for Go until somebody puts it into `plan_result.infos`. [PROTOCOL.md](PROTOCOL.md), 'The switch "no Go" of the app'.
+
 **The board pane (work order 161).** Each answer of a plan says what the PC reads on the board (`reading`), and the owner can set a rune that the PC does not know (`cells`, preview only). After a played move the service stores what he said, for the confirm on the PC. [PROTOCOL.md](PROTOCOL.md), "The board pane".
 
 ## Start
@@ -92,6 +94,7 @@ When the Go fails again and again, play this turn by hand, or go to a network wi
 | `gate_area.py` | the rows that the check of a live frame reads: "same pixels, same verdict" |
 | `memory.py` | the picture readers, asked once for the same pixels |
 | `rules.py` | the flags that the app can set, the HP bars as sub-waves, the text of a refusal without options that the app cannot set; the enemy icon against the rules of a wave, the choices of an answer, and the refusals after which the word of the user about the icon still counts (work order 138) |
+| `plan_result.py` | work order 172: what a plan clears, by batch and rune type (`clears`, for the line at the top of the screen; the count is the one of `plan_replay.py`), the square of that line, and which warnings only inform (`infos`) |
 | `twos.py` | work order 171: how long 2消 counts: for the battle or for one turn; what the next wave step leaves there; the sign for another battle (the coin count of the stage has started again, `counter.begins`) |
 | `options.py` | work order 154: the ONE table of the options: the class of each option of `spin.sh` and of each field of a session start (A: a choice of the app, B: later, C: never), and for class A the title, the choices, the short texts, the group and the pairs that cannot go together. `GET /v1/options` gives its class A part; `session/rules` takes only that. `python bridge/options.py --recorded` counts the recorded commands by class; `--by-rules` plans the recorded commands that the panel can make on both ways (the typed options, the set of the panel); `--left-out` plans the recorded commands with and without six options that the tools set by themselves today |
 | [OPTIONS-TABLE.md](OPTIONS-TABLE.md), `golden/typed-options.json` | work order 158: the page for the owner: every option, what it does, if the Rules panel has it, and why not. `python bridge/options.py --page` makes it from the table and from the kept options of the recorded commands (`--recorded --keep`) |
@@ -123,7 +126,7 @@ A plan with its confirm and its result frames needs 4 to 8 MB. Nothing deletes o
 
 ## Tests
 
-`test_bridge.py`, `test_bridge_frames.py`, `test_gate_area.py`, `test_first_live.py`, `test_wave_look.py`, `test_clock.py`, `test_phone_texts.py`, `test_icon_rules.py`, `test_twos_stay.py`, `test_same_enemy.py`, `test_options.py` (it runs the solver on typed boards), `test_board_pane.py`, `test_board_service.py` and `test_golden.py` need no recordings and no text reader (one test of `test_golden.py` skips without them; three tests of `test_first_live.py` skip without the local cell model). `test_bridge_replay.py` uses the recorded sends of the main folder and skips without them.
+`test_bridge.py`, `test_bridge_frames.py`, `test_gate_area.py`, `test_first_live.py`, `test_wave_look.py`, `test_clock.py`, `test_phone_texts.py`, `test_icon_rules.py`, `test_twos_stay.py`, `test_plan_result.py`, `test_same_enemy.py`, `test_options.py` (it runs the solver on typed boards), `test_board_pane.py`, `test_board_service.py` and `test_golden.py` need no recordings and no text reader (one test of `test_golden.py` skips without them; three tests of `test_first_live.py` skip without the local cell model). `test_bridge_replay.py` uses the recorded sends of the main folder and skips without them.
 
 **The clock.** The tests and `auto_stops.py` give the service a clock that they move (`clock.Hand`). A test never waits and never moves a time inside a session. In `test_bridge.py` the real clock jumps one hour at each look: a rule that asks it fails at once. `test_clock.py` reads the source: a call of the real clock that `clock.REAL` does not name fails.
 

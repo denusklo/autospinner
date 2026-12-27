@@ -1,6 +1,6 @@
 # The states of the phone client
 
-`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service), for the rules of a wave `RulesTurnsTest` (R) and `OptionsTest` (O), and for the end of a battle and the key Strategy `BattleOverTest` (E) and `StrategyBarTest` (S). For the pane "Board": `BoardTurnsTest` (W) and `ReadingTest` (D). `Board.kt` has the taps, the draft and the memory of that pane. For the switch Enemy read OFF: `EnemyReadOffTest` (F). For the line at the top of the screen: `OutcomeTest` (P).
+`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service), for the rules of a wave `RulesTurnsTest` (R) and `OptionsTest` (O), and for the end of a battle and the key Strategy `BattleOverTest` (E) and `StrategyBarTest` (S). For the pane "Board": `BoardTurnsTest` (W) and `ReadingTest` (D). `Board.kt` has the taps, the draft and the memory of that pane. For the switch Enemy read OFF: `EnemyReadOffTest` (F). For the switch "no Go": `NoGoTest` (N). For the line at the top of the screen: `OutcomeTest` (P).
 
 **The word of the user.** `session/wave` has one call, in `Turns.step`. Only a tap of the user reaches it:
 
@@ -112,7 +112,7 @@ The bar covers keys of the game on almost each screen outside a battle (`PanesTe
 
 `Turns` has the state (`folded`), under its lock:
 
-- `Tap.Fold` counts only while the app rests without a path and without a question: OFF, IDLE, UNSURE, CHANGED, OVER (`Phase.buttons`). In a busy phase the key is dead: **auto and a move are never folded. Tap Stop first.** (The stricter of the two ways of the work order: "fold stops auto" would fold the bar while a move still ends and its pictures are still taken.) With a path (READY) or a question (ASKING) the key is dead too: Stop or No first.
+- `Tap.Fold` counts only while the app rests without a path and without a question: OFF, IDLE, UNSURE, CHANGED, OVER (`Phase.buttons`). In a busy phase the key is dead: **auto and a move are never folded. Tap Stop first.** (One exception, work order 172: from a tap on Plan with the switch "no Go" on until its move the key is alive, and the tap is a Stop. It does not fold the bar: the next tap does.) (The stricter of the two ways of the work order: "fold stops auto" would fold the bar while a move still ends and its pictures are still taken.) With a path (READY) or a question (ASKING) the key is dead too: Stop or No first.
 - The worker sets `folded` in `next`, at the top of its loop, in the same step under the lock in which it takes the tap: no call, no picture and no touch of a turn is under way then. A tap that waits for the worker, a Stop and an End win against a Fold that the worker has not taken.
 - From there until the worker has shown the view of `Tap.Unfold`, `Turns.tap` refuses every tap but Unfold and End (`View.takes` says the same to the bar). So no plan, no picture, no call to the PC and nothing for the helper can start. End (Close overlay) ends the session as always, with its one call `session/stop`.
 - A fold is a Stop too: the "no rule" of the user is gone (`doubt`), because he does something in the game that the app does not see.
@@ -130,7 +130,7 @@ The second lock is in the windows (`ui/Panes.kt`, the rules; `ui/Overlay.kt`, th
 - **A shield is never on an accepted picture.** The shield of the bar exists only while the bar is folded, and then no picture is taken (`Panes.picture` says no, and the state machine asks for none). The shield of the handle exists only while the bar is not folded: `Panes.picture` removes it before it says yes, whatever its time says, and until then it shows its square.
 - **A shield never stays during a move.** `Panes.away` removes every window but the watcher and the line at the top of the screen in each state, shields too, and a shield that was removed does not come back.
 - An unfold in the half second of the shield of the bar makes that window the bar again (it never left the screen), with keys that begin their half second; a fold in the half second of the shield of the handle makes that window the handle again, with its half second. The timer of an older shield removes nothing.
-- The other keys whose tap sends the window of the bar away are those that start a move (Go, Auto, Yes): there the rule of `Moves.ready` (master) keeps the bar on the screen until half a second after the last touch that the app saw, and a second tap on the same place lands on the bar and begins that half second again. No other key removes the window: for a picture the bar only draws nothing. Close overlay is a key of the settings screen.
+- The other keys whose tap sends the window of the bar away are those that start a move (Go, Auto, Yes, and Plan with the switch "no Go" on): there the rule of `Moves.ready` (master) keeps the bar on the screen until half a second after the last touch that the app saw, and a second tap on the same place lands on the bar and begins that half second again. No other key removes the window: for a picture the bar only draws nothing. Close overlay is a key of the settings screen.
 
 **A real finger and the windows (review 150, H1).** A finger that is down on the bar or on the handle is known to `Fingers` until its UP, in each view and through each change of the view. `Fingers.gone` ends it before the UP, and it has ONE caller: `Panes.take`, behind the check that the window was on the screen and after its removal. So the finger is forgotten at four moments only: the move (`away`), the end of a shield, a picture that removes the shield of the handle, and Close overlay. A view of the bar removes no window, and a shield that becomes its window again did not leave: the finger stays known, `Fingers.quiet` gives null, and the move is `not_sent` with "A finger is on the bar ...". The bar and the handle are counted apart (`Fingers.down(pane)`), because both can be on the screen for half a second. Before this fix each view of the bar called the old `barGone` for a handle that was not there, and the next move was played under the finger.
 
@@ -399,6 +399,58 @@ The interface is `PROTOCOL-NOTES-BOARD.md` (frozen; order 161 builds the service
 | one or two lines, inside the window with each board; readable; above each key of the battle | `ResultLineTest`; `PanesTest`, `the line at the top of the screen covers no key of the battle - ...` |
 | the square: a picture that shows it is thrown away, and no recorded frame comes near it | `HiddenFramesTest`, `a picture with the line at the top on it is thrown away - ...`; `ResultLineTest`, `the square ...`; the PC: `bridge/test_plan_result.py` |
 
+## The switch "no Go" (work order 172, issue #166)
+
+The owner, 2026-12-27: "now is everytime planing need a 'go'? at strategy can we have option to no 'go'?" The switch stands at the right end of the head of the panel (Strategy; `ui/NoGoKey.kt`). It is OFF until he switches it on. One tap changes it at once: it is no rule of a wave, nothing goes to the PC, and Back keeps it. It is stored (`Store.noGo`) and stays until he changes it: over waves, battles and a new start of the overlay. While it is on, `no Go` stands in front of each line of the bar, and the key Plan has the word LIVE as Go and Auto have it. In a session without the list of rules there is no panel, so a stored switch does not count there.
+
+**Nothing plays without a tap on Plan, and one tap is one move at most.** `NoGo.kt` has the switch and the word of ONE tap.
+
+- A tap on Plan is the word for one move (`NoGo.taken`). `NoGo.plays` spends it before the move, also when its answer is no. Each other tap, each path that waits on the screen, each rest and the end of the move take it away (`end`).
+- The move is the one of a Go (`Turns.move`): ticket, live picture, `confirm`, each limit, each look at Stop. No path is on the screen before it: the line at the top says what clears.
+- The next path comes by itself, as after a Go, and waits in READY. So does each path that comes without that tap: after Yes ("Still wave N?"), after Re-plan, after Use of the pane "Board", after Back and No, and after a check that refused the picture.
+- In front of a path that waits, the key Plan is alive and plays THAT path (`Tap.Go` with `byPlan`: it names the path). So each move is one tap on Plan, and nothing is searched two times. Go does the same there, as before.
+
+**Go stays necessary** when the path needs the eye of the user. It waits in READY, Plan is dead (`Turns.tap` drops its tap too), and the bar says why (`WhyGo`, the first reason of this list):
+
+| Why | From where | The words of the bar |
+|---|---|---|
+| RUNES | the path counts a rune that the owner set | "Your runes: 3,1 Heart. Look at the path before Go" |
+| FIRST_LIVE | `first_live_kind` | "First live use (NAME): look at the path before Go" |
+| STRATEGY | `rules_now.open`, also of a refused `confirm` or Re-plan | `strategy?` in the head, "Check the strategy before Go" |
+| ENEMY | the PC asks about the enemy icon; in the arena an icon that has a rule | "Read the enemy before Go" |
+| OLD_PC | the answer has no `infos`: a PC service from before this order | "No Go needs a newer PC service: look at the path before Go" |
+| WARNING | a line of `warnings` that is not in `infos`, or a line in `unread` | "Read the warning before Go", and that line is the first one behind the combos |
+
+`infos` names the lines that ONLY INFORM (bridge/PROTOCOL.md, 'The switch "no Go" of the app', has the verdict for each line). So a line that the PC or this app does not know waits for Go by itself.
+
+**From the tap on Plan until its move** (`GoNow.turn`: STEPPING, PLANNING, CHECKING, MOVING before the DOWN) three things of the user end it, and nothing is played:
+
+- Stop, as always.
+- Fold: it is a Stop there.
+- A finger on the game: each real touch outside of the windows of the app (`Fingers.game`) that comes after the tap. The tap itself and a second tap on the bar are none. While the path is made, the path is not lost: it waits in READY, and a new tap on Plan plays it. Later the PC hears `not_sent`. `Moves` has its own rule for each move, from before the last look of the state machine until the DOWN, so no touch falls between the two.
+
+Auto does not look at the switch. With NO TOUCH the helper is not asked, and the bar has the words of a Go.
+
+| Rule | Test |
+|---|---|
+| a tap on Plan is one move, at once; the next path waits; the calls and the lists of events are those of taps on Go | N `a tap on Plan is one move - ...` (recorded); `NoGoPaneTest`, `the switch in the panel, ...` |
+| nothing plays after Back, No, Re-plan, Yes, Stop, or by the switch itself; Plan and Go play the path that waits | N `nothing plays without a tap on Plan - ...` |
+| nothing plays after Use of the pane "Board", also with an empty set | W `the switch no Go - a tap on Use never plays, ...` |
+| each further tap on Plan in the same turn is dropped; a late tap plays no other path | N `one tap is one move at most - ...`; `NoGoPaneTest`, `the switch in the panel, ...` (a double tap with its half seconds) |
+| a check that refuses the picture takes the word of the tap; a refusal that opens the rules makes Go necessary | N `a check that refuses takes the word of the tap too - ...` |
+| each reason of the table: no touch, Plan is dead, the words of the bar, Go plays; with the switch off the bar of before | N `a path that needs his eye waits for Go - ...`, `the arena - ...` |
+| a line that only informs, to the letter | N `a line that only informs does not stop the move - ...` |
+| maybe a new enemy; a warning that Stop cut away comes again | N `the real service - after a move without damage ...` (recorded) |
+| a finger, Stop, Fold at each moment between the tap and the move | N `a finger on the game, a Stop and a Fold between ...`; `NoGoPaneTest`, `a real finger on the game ...`, `Fold in the same time is a Stop, ...` |
+| a finger before the tap or after the move stops nothing; without the switch all is as before | N `a finger that was on the game before the tap ...` |
+| Fold is alive in no other busy phase | N `Fold is alive as a Stop only ...` |
+| which touches are touches of the game | `MovesTest`, `the fingers - the touches of the game have a number of their own, ...` |
+| the switch: OFF first, at once, stored, over a wave, a fold and a new session, only in the panel | N `the switch - OFF from the start, ...`; `StoreTest`, `the switch no Go is OFF ...`; `OverlayServiceTest`, `the overlay plays with the stored settings, ...` |
+| without the list of rules the stored switch does not count | N `a service without the list - ...` |
+| auto is the same | N `auto is the same with the switch on - ...` (recorded) |
+| the words and the keys of the bar, the switch in the head of the panel | `PresenterTest`, `no Go is at the front of the status line ...`, `Plan in front of a path - ...`, `the switch in the head of the panel - ...`, `LIVE is on the keys ...` |
+| NO TOUCH: the words of a Go | `NoGoPaneTest`, `NO TOUCH - ...` |
+
 ## Enemy read OFF (work order 159)
 
 The box **Enemy read** of the settings screen goes with the session (`Settings.enemyRead`; `Bridge.start` sends `enemy_read: false`, and nothing for ON). It is ON after a fresh install and for the settings of an older app. It does not change in a session: the box is grey while the overlay runs.
@@ -438,6 +490,7 @@ With OFF the service asks nothing about the enemy icon (`bridge/PROTOCOL.md`, "E
 | IDLE, UNSURE, CHANGED, OVER | Start | STARTING; the old session is forgotten | `a new start forgets everything of the old session` |
 | IDLE | Stop, and the app has a "no rule" that counts (`word`) | IDLE with `dropped`; `word` is not set any more. The view keeps its text, code and colour when it names a reason (`View.reasoned`); else its text is "Stopped". Nothing is sent: no call to the PC, no capture, nothing for the helper. No busy phase between | `Stop at rest - one tap takes a stored word ...`; `ClientTest`, `Stop at rest - alive on the bar only while ...`; `PresenterTest`, `the keys that are alive in each phase`, `Capturing again - ...` |
 | OFF, IDLE, UNSURE, CHANGED, OVER | Fold | the same phase, `folded`: only the handle is on the screen. "No rule" is gone. Nothing is sent | `the fold - from the Fold to the view of the Unfold ...`, `the fold in each phase of rest - ...`, `the fold is a Stop too - ...`; E `the battle is over - one clear state ...` |
+| STEPPING, PLANNING, CHECKING, MOVING after a tap on Plan with "no Go" on | Fold | as Stop: IDLE, nothing is played, the bar is not folded | N `a finger on the game, a Stop and a Fold between ...` |
 | each other phase | Fold | nothing: the tap is dropped | `the taps that count in each phase`, `a tap at the wrong time is dropped and changes nothing`, `the fold - from the Fold to the view of the Unfold ...` |
 | the same phase, `folded` | each tap but Unfold and End | nothing: the tap is dropped, no view | `the fold - from the Fold to the view of the Unfold ...`, `the fold in each phase of rest - ...` |
 | the same phase, `folded` | Unfold | the same phase, not folded: the view that the bar had (`dropped` when the fold took a word away). Nothing is sent, and nothing starts | the same tests; `the fold is a Stop too - ...` |
@@ -452,6 +505,8 @@ With OFF the service asks nothing about the enemy icon (`bridge/PROTOCOL.md`, "E
 | UNSURE | Plan or Auto | ASKING "Still wave N?" with `look`; nothing is sent | `an unknown result closes the wave - ...` |
 | IDLE | Plan after a lost `not_sent` (nothing was played: the wave is known), the service is in preview | says it, then PLANNING | `a lost not_sent is said before the next plan - in auto ...` |
 | IDLE | the same, the service is still in auto | STEPPING: says it, then the step `same` to preview, then PLANNING | the same test |
+| PLANNING, after a tap on Plan with "no Go" on | a path that needs no look | CHECKING at once, without READY | N `a tap on Plan is one move - ...` |
+| the same | a path that needs his eye; or a finger was on the game | READY: the bar says why. A finger alone: code `touched`, and Plan is alive | N `a path that needs his eye waits for Go - ...`, `a finger on the game, a Stop and a Fold between ...` |
 | PLANNING | the service asks for 5 pictures | PLANNING, one time | `GO and END marks need five new pictures`, `five pictures are asked for one time only, ...` |
 | PLANNING | `frame_gone` in preview after a move | PLANNING with a new picture, one time | `preview takes one new picture when the service did not keep the frame` |
 | PLANNING | a plan of another wave or mode | OFF | `a plan of another wave or another mode is no plan` |
@@ -468,6 +523,7 @@ With OFF the service asks nothing about the enemy icon (`bridge/PROTOCOL.md`, "E
 | PLANNING | auto with Enemy read OFF: the refusal `another_enemy` | IDLE with `look` and the question, auto off, no touch. The next tap on Auto is the answer: STEPPING with the rules of the wave, PLANNING | F `another enemy - two battles that end ...`; E `another enemy - the bar has the question once, ...`, `another enemy - a question that nobody has read ...` |
 | PLANNING | auto: a plan with the warning about the icon (the service of today refuses with `enemy_rule` there) | IDLE `icon_rule` with `read`, auto off, no ticket; an older "no rule" is gone | `the PC names the icon now - ...` |
 | PLANNING | any other fault, Stop | IDLE | `whatever breaks ...`, `Stop in each busy phase`, `Stop cuts a plan and a confirm that wait`, `no picture, no plan` |
+| READY | Plan with "no Go" on, for a path that needs no look | CHECKING, as Go for this plan | N `nothing plays without a tap on Plan - ...` |
 | READY | Go for this plan | CHECKING | `two taps on Go are one move, ...` |
 | READY | Re-plan | PLANNING, READY with the new plan | `preview - ...` |
 | READY | Re-plan: `no_alternative`, or 20 refused plans | READY with the earlier plan | `no other plan - the earlier one stays, with its Go`, `after 20 refused plans the last one stays` |
@@ -487,6 +543,8 @@ With OFF the service asks nothing about the enemy icon (`bridge/PROTOCOL.md`, "E
 | PLANNING, CHECKING, STEPPING, WATCHING | a picture that does not say its format | IDLE (WATCHING: UNSURE); the picture is not sent, after a ticket the service hears `not_sent` | `a picture without a format never leaves the phone` |
 | PLANNING, CHECKING, WATCHING | a picture with a wrong stamp, or a phone that does not show the game | IDLE (WATCHING: UNSURE); the picture is not sent | `a picture with a stamp from outside its capture ...`, `a phone that does not show the game sends no picture` |
 | CHECKING, MOVING | the overlay cannot show the phase | IDLE, no capture or no touch | `an overlay that cannot hide its path stops the turn` |
+| MOVING, after a tap on Plan with "no Go" on | a finger was on the game since that tap | `not_sent`, IDLE with the code `touched`. "No rule" is gone | N `a finger on the game, a Stop and a Fold between ...` |
+| RULES | the switch "no Go" | RULES with the same marks; the switch is stored, nothing is sent | N `the switch - OFF from the start, ...` |
 | MOVING | Stop before the DOWN | `not_sent`, IDLE | `Stop in each busy phase` |
 | MOVING | the player says that no event was injected | `not_sent`, IDLE | `not_sent - no event was injected` |
 | MOVING | the UP | WATCHING | `preview - ...` |

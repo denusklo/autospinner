@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class AnyOrder(private val plan: (Int, String) -> String = { _, a -> a }, private val confirm: (Int, String) -> String = { _, a -> a }, private val comes: (String, Int) -> Boolean = { _, _ -> false }) : (Int, Request) -> Act {
     private val seen = Collections.synchronizedMap(HashMap<String, Int>())
     private val judged = AtomicInteger()
+    private val wave = AtomicInteger(1)
 
     override fun invoke(number: Int, r: Request): Act {
         val n = seen.merge(r.call, 1, Int::plus)!!
@@ -20,8 +21,8 @@ class AnyOrder(private val plan: (Int, String) -> String = { _, a -> a }, privat
             200,
             when (r.call) {
                 "session/start" -> ROWS[0].answer.let { if ("enemy_read" in r.fields) it else it.replace("\"enemy_read\": false, ", "") } // the switch as the app says it
-                "session/wave" -> """{"wave": 1, "mode": "${r.fields["mode"]}", "flags": {}, $PLAIN, "auto": ${if (preview) "null" else GOES}}"""
-                "plan" -> plan(n, ROWS[1].answer.replace(ID, "plan-$n"))
+                "session/wave" -> """{"wave": ${if (r.fields["step"] == "next") wave.incrementAndGet() else wave.get()}, "mode": "${r.fields["mode"]}", "flags": {}, $PLAIN, "auto": ${if (preview) "null" else GOES}}"""
+                "plan" -> plan(n, ROWS[1].answer.replace(ID, "plan-$n").replace("\"wave\": 1,", "\"wave\": ${wave.get()},"))
                 "ticket" -> ROWS[2].answer
                 "confirm" -> confirm(n, ROWS[3].answer.replace(ID, r.fields["plan"] as String))
                 "result" -> if (r.fields["touch"] == "not_sent") NOTHING else AFTER[judged.getAndIncrement() % 2]

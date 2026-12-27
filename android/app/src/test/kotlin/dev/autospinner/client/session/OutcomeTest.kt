@@ -104,7 +104,13 @@ class OutcomeTest {
         val at = recorded("preview").indexOfFirst { it.call == "result" }
         val lost = play("preview", start(), plan, { v -> Tap.Replan(v.plan!!.id) }, go, at = at)
         assertEquals(listOf(Phase.WATCHING to "火", Phase.UNSURE to "火"), lost.lines().dropLast(1).takeLast(2))
-        val stopped = play("auto", start(emptyMap()), plan, *auto, at = 9, act = { row -> Act.Answer(200, row.answer) }) { onView = { v -> if (v.phase == Phase.MOVING) assertTrue(turns.tap(Tap.Stop)) } }
+        val stopped = play("auto", start(emptyMap()), plan, *auto, at = 9, act = { row -> Act.Answer(200, row.answer) }) {
+            played = { p ->
+                assertTrue("the finger is down: the Stop waits for the UP", turns.tap(Tap.Stop))
+                clock.pass(p.events.last().ms.toLong())
+                Played.Sent(p.atMs, clock.now())
+            }
+        }
         assertEquals("Stopped", stopped.last.text)
         assertEquals(listOf(Phase.MOVING to "火", Phase.WATCHING to "火", Phase.IDLE to "-"), stopped.lines().dropLast(1).takeLast(3))
     }

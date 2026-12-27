@@ -45,7 +45,7 @@ class ClearsTest {
         assertEquals("each combo of the first batch is one group", plan.firstCombos, said.first.sumOf { it.groups.size })
         assertEquals(plan.combos, (said.first + said.later).sumOf { it.groups.size })
         assertEquals("each rune of the first batch is in one group", row.fields.fields("first_batch").texts("cells").size, said.first.sumOf { it.groups.sum() })
-        val broken = Answers.plan(row.replace("\"clears\": {", "\"clears\": {\"first\": 7, \"x\": ").fields.let { Fields.of(Json.parse(row.answer.replaceFirst("\"later\"", "\"late\"")), "answer") }, null)
+        val broken = Answers.plan(row.replace("\"later\"", "\"late\"").fields, null)
         assertNull(broken.clears)
         assertEquals(listOf(plan.id, plan.path, plan.combos), listOf(broken.id, broken.path, broken.combos))
         assertNull("the recorded plans of before this order", Answers.plan(recorded("preview").first { it.call == "plan" }.fields, null).clears)

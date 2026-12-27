@@ -51,7 +51,7 @@ class ResultPaneTest {
                     step = 2
                     rig.key(bar, "Go")
                 }
-                step >= 1 && rig.alive(bar).any { it != "Stop" } -> then(rig, bar)
+                step >= 1 && (bar.folded || rig.alive(bar).any { it != "Stop" }) -> then(rig, bar)
             }
         }
         rig.run()
@@ -65,7 +65,7 @@ class ResultPaneTest {
         // the planning picture (no line yet), the live picture and the two pictures after the move
         assertEquals("on each picture the line draws nothing", listOf(listOf(false, false), listOf(true, true), listOf(true, true), listOf(true, true)), seen.pictures)
         val lines = seen.views.filterIndexed { i, one -> i == 0 || one != seen.views[i - 1] }
-        val next = "首消: 水3 火3 光3+3 暗3 | 之後: 木3"
+        val next = "首消: 水3 火3 光3+3 暗3 心3 | 之後: –"
         assertEquals(listOf("OFF" to null, "STARTING" to null, "IDLE" to null, "PLANNING" to null, "READY" to first, "CHECKING" to first, "WATCHING" to first, "PLANNING" to null, "READY" to next), lines.map { (phase, line) -> phase to line })
         assertEquals("the end of the overlay", emptySet<Pane>(), seen.rig.on)
         // the bar, the path and each other window go before the move as before this order
@@ -80,7 +80,7 @@ class ResultPaneTest {
         val rows = recorded("auto").filterIndexed { i, _ -> i != 1 && i != 2 }.map { if (it.call == "plan") it.withClears(plans++) else it } // start, the step to auto, two turns
         val seen = play(rows, "Auto")
         assertEquals(List(2) { listOf(setOf(Pane.WATCHER, Pane.RESULT), false) }, seen.moves)
-        assertTrue("no picture has it: ${seen.pictures}", seen.pictures.size >= 8 && seen.pictures.all { (there, blank) -> there == blank })
+        assertTrue("no picture has it: ${seen.pictures}", seen.pictures.size == 7 && seen.pictures.all { (there, blank) -> there == blank })
         assertEquals(listOf(true, true), listOf("水", "火").map { type -> seen.views.any { it.first == "CHECKING" && type in it.second.orEmpty().substringBefore('|') } })
         assertFalse(seen.views.any { it.first.startsWith("WRONG") })
     }

@@ -50,6 +50,7 @@ The flags are added to those of the plan (colours: the union; a combo floor: the
 AFTER A REINSTALL OR A GRAPHICS CHANGE
 --------------------------------------
 Runes are redrawn a little differently, so no rune equals a saved exemplar pixel for pixel. The cell gate then accepts a board only if at least 21 of 30 cells miss the exact match (a render change touches every cell, an outline or mark only the cells it crosses), every such cell is within `turn.CELL_*` limits of an exemplar of the reported color, and autospin's reader also sees 30 ordinary cells. Otherwise it stops with `unknown_or_special_cell:X,Y` as before.
+On a board with 10 cells or more that equal the runes of today pixel for pixel (`fixtures/turn-today.png`: each colour at each place), the gate also looks for a line or a crack on each other cell (issue #95). The stop names it: `unknown_or_special_cell:X,Y: a line along an edge of the rune (N pixels)`. Look at that rune on the picture. After a graphics change no cell is equal, and this look does not come: `make_today_atlas.py` makes the pictures again from the new recordings.
 
 MARKS THE LOOP READS BY ITSELF (work order 44; marks.py)
 --------------------------------------------------------

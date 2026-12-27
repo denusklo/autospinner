@@ -398,6 +398,7 @@ def board_form(path):
       - else 'strict' (both edge forms), also for a frame with a puzzle outline.
     One exception (work order 160; review 155 round 2, L3): a cell that the owner SET in the app is an inexact cell of the frame, and rule a counts it on no side of its limits.
     This function does not know the set cells, so it counts them. Then the ask flow can say "it counts" where the turn asks a stricter form: it ends in a stop, never in a touch.
+    The same holds for the look of rule a with the runes of today (issue #95, turn.stands_out): it is not asked here, and no provisional answer opens a cell that it stops.
     Kept per (path, time, size, the outline scope). Raises OSError / ValueError / special_cells.Refused when the frame or its marks cannot be read (the caller then asks
     both forms)."""
     turn, _ = _tools()

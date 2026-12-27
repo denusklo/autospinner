@@ -591,7 +591,7 @@ class Bridge:
             raise self._ended(s)
         self._not_seen_again(s)
         sign = s.rules_sign   # work order 154: a step says nothing about the rules unless it names them (below)
-        self._pair_apart(body.get('flags'))
+        self._pair_apart(s, body.get('flags'))
         mode, flags, name = self._wave_rules(body, s.twos, s)
         named_now = body.get('defender') is not None
         if len(frames) > 1 or (frames and not named_now):
@@ -618,7 +618,7 @@ class Bridge:
         s.stop = s.need_step = s.plan = s.move = s.last = s.played = s.text = s.after = None
         s.looks, s.said, s.cut = 0, [], None
         if ended and step == 'same' and flags and 'flags' not in body and not self._rules_open(s):   # issue #152, L9: the read of the next defender. (Open rules have their own line, with their names)
-            s.said = [phone_texts.OLD_RULES.format(options.line(flags, **s.twos.asks))]
+            s.said = [phone_texts.OLD_RULES.format(self._line(s))]
         s.rested = s.rested if step == 'same' else None
         if step == 'next' or read:   # the user said that a new enemy stands there, or read it: the line about a bar that is still full is answered
             s.still_full, s.told = False, None
@@ -633,14 +633,28 @@ class Bridge:
             s.other, s.news = None, []
         self._log(s, f'bridge | wave step {step} | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} defender={s.defender or "-"} icon_read={s.icon if s.icon is not None else "-"}')
         # work order 138, points 2 and 3: the answer of a read says how the service reads the icon of that frame against the rules that count now, and which entries of the defender list fit it
-        more = dict(read=read, icon=self._icon_field(s, seen, s.flags), choices=rules.defender_choices(seen)) if read else {}
+        more = dict(read=read, icon=self._icon_field(s, seen, s.flags), choices=rules.defender_choices(seen, self._own(s))) if read else {}
         return dict(wave=s.wave, mode=s.mode, flags=s.flags, **more, auto=self._auto(s))
 
     @staticmethod
-    def _pair_apart(flags):
+    def _own(s):
+        """Work order 177: the options that a key of another row says for each app of before, and that have a row of their own in the panel of THIS app (options.own_rows)."""
+        return options.own_rows(**s.twos.asks)
+
+    @staticmethod
+    def _as_client(s, flags):
+        """FLAGS as the app of this session has them after an answer: in the form of its panel (`rules_now.flags`), or as they were sent for an app that does not read that field."""
+        return options.shown(flags, **s.twos.asks) if s.twos.on else flags
+
+    def _line(self, s, flags=None):
+        """`rules.line` for the rules FLAGS (else those that count): one line for one set, as the app of this session has it (`_as_client`)."""
+        return options.line(self._as_client(s, s.flags if flags is None else flags), **s.twos.asks)
+
+    @staticmethod
+    def _pair_apart(s, flags):
         """Work order 166 (review 158, L2): two rules of a wave step that cannot go together are refused with the words of the pair, as in `session/rules`. Before, L shapes beside another rule were status
         400 with a text for programmers, and any other pair was taken: the solver then refused each plan."""
-        broken = options.apart(flags) if isinstance(flags, dict) and all(isinstance(value, str) for value in flags.values()) else None
+        broken = options.apart(flags, **s.twos.asks) if isinstance(flags, dict) and all(isinstance(value, str) for value in flags.values()) else None
         if broken:
             raise Refusal('rules_refused', f'{broken.text}. Nothing changed', cells=[], more=dict(option=broken.option))
 
@@ -706,13 +720,13 @@ class Bridge:
             if s.twos.check:
                 why = Why('rules_check', said)
                 why.words = phone_texts.OTHER_BATTLE.replace('2\u6d88', s.twos.named(s.flags))
-            raise Refusal('rules_check', f'the rules of this wave ({options.line(s.flags, **s.twos.asks)}) are the word of the user about ONE {"battle" if s.twos.check else "enemy"}, {said}. Auto-wave does not play '
+            raise Refusal('rules_check', f'the rules of this wave ({self._line(s)}) are the word of the user about ONE {"battle" if s.twos.check else "enemy"}, {said}. Auto-wave does not play '
                           'before he has looked at them: send them again with session/rules (the same set, or another), or make a wave step with flags', cells=[], why=why)
 
     def _rules_warning(self, s):
         """Preview: the first line of `warnings` when the rules of this wave are to check. The user sees the path and taps Go himself."""
         why = f'another battle has begun: check {s.twos.named(s.flags)}' if s.twos.check else 'the enemy may have changed'   # (the app shows the end of it: "Another battle: check 轉化")
-        return [f'rules to check ({options.line(s.flags, **s.twos.asks)}): {why}'] if self._rules_open(s) else []
+        return [f'rules to check ({self._line(s)}): {why}'] if self._rules_open(s) else []
 
     def _with_rules(self, s, name, answer):
         """The rules that count, in the answers of a session start, a wave step, `session/rules`, a plan and a result (also in a refusal): `{line, open}`. LINE: the rules in at most 40
@@ -720,11 +734,11 @@ class Bridge:
         object where no answer of before had that name; a plan answer keeps its long list `rules` of every option that the solver got. A refused confirm has `rules_now` too."""
         if s is None or name not in ('session/start', 'session/wave', 'session/rules', 'plan', 'result') and not (name == 'confirm' and 'refused' in answer):
             return
-        answer['rules_now'] = dict(line=options.line(s.flags, **s.twos.asks), open=self._rules_open(s))   # (review 153, L11: also in a refused confirm, which can be the sign)
-        if s.twos.on:   # work order 171: the service changes the rules by itself here (a turn is used up, 2消 stays), so each answer has the SET too, and what the next wave step does with it
+        answer['rules_now'] = dict(line=self._line(s), open=self._rules_open(s))   # (review 153, L11: also in a refused confirm, which can be the sign)
+        if s.twos.on:   # work order 171: the service changes the rules by itself here (a turn is used up, 2消 stays), so each answer has the SET too, and what the next wave step does with it. (Work order 177: in the form of the list of this app. A call of before can have said a rule otherwise)
             stays = s.twos.stays(s.flags, self._over_now(s))
-            ends = options.line({name: value for name, value in s.flags.items() if stays.get(name) != value}, **s.twos.asks)
-            answer['rules_now'].update(flags=dict(s.flags), stays=stays, ends=None if ends == options.PLAIN else ends)
+            ends = self._line(s, {name: value for name, value in s.flags.items() if stays.get(name) != value})
+            answer['rules_now'].update(flags=dict(self._as_client(s, s.flags)), stays=stays, ends=None if ends == options.PLAIN else ends)
         if name not in ('plan', 'confirm'):
             answer['rules'] = dict(answer['rules_now'])
 
@@ -754,7 +768,7 @@ class Bridge:
         try:
             flags = options.check(flags, **s.twos.asks)
         except options.NotTaken as error:
-            why, named_ = Why('rules_refused', error.text), options.title(error.option)
+            why, named_ = Why('rules_refused', error.text), options.title(error.option, s.twos.asks)
             if named_:
                 why.words = f'The PC does not take this rule: {named_}. The rules did not change.'
             raise Refusal('rules_refused', f'{error.text}. Nothing changed', cells=[], why=why, more=dict(option=error.option)) from error
@@ -764,7 +778,7 @@ class Bridge:
         self._doubt(s, 'the rules of this wave were said again (session/rules)', sign=False)
         if s.mode == 'auto-wave':
             s.stop = s.stop or Why('rules_changed', 'the user said the rules of this wave again: a wave step starts auto-wave again')
-        self._log(s, f'bridge | rules | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} line={json.dumps(options.line(s.flags, **s.twos.asks), ensure_ascii=False)}' + (f' | the plan {void["name"]} is void' if void else ''))
+        self._log(s, f'bridge | rules | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} line={json.dumps(self._line(s), ensure_ascii=False)}' + (f' | the plan {void["name"]} is void' if void else ''))
         return dict(wave=s.wave, mode=s.mode, flags=s.flags, auto=self._auto(s))
 
     # ---- plan ----------------------------------------------------------------------------------------------------------------------
@@ -894,7 +908,7 @@ class Bridge:
             try:
                 answer = self._run_plan(s, name, options, search, s.speed, merged, flags, shots, received, icon, until)
             except Refusal as refusal:
-                if refusal.code != 'no_plan' or second is None or self._looked_at_all(self._log_text(s, name)):
+                if refusal.code != 'no_plan' or second is None or self._looked_at_all(self._log_text(s, name)) or 'ABORT=first-wave-no-too-few' in refusal.text:   # (the last one is a count of the board: `_clears`)
                     raise
                 name = f't{s.turn + 1:03d}'   # no plan inside the short search: the same frame once more with the search time of the tools
                 s.turn += 1
@@ -984,7 +998,7 @@ class Bridge:
         it (`choices`); `shield_decision` carries the shield rules that the flags permit. Each choice is a `defender` or `flags` that `session/wave` took before this order: no new way in."""
         if refusal.code == 'read_defender':
             reading = reading or defender.read(frame)
-            refusal.more.update(icon=self._icon_field(s, reading, merged), choices=rules.defender_choices(reading))
+            refusal.more.update(icon=self._icon_field(s, reading, merged), choices=rules.defender_choices(reading, self._own(s)))
         elif refusal.code == 'shield_decision':
             # the cells from the words of the tool (`shielded runes at 4,1 5,3 3,4.`): `cells` of a refusal loses a cell that stands before a full stop
             shielded = re.search(r'shielded runes at ((?:[0-5],[0-4][ .])+)', refusal.text)
@@ -1344,8 +1358,11 @@ class Bridge:
         if verdict.note:
             self._log(s, f'{name} | a reading that decides nothing: `{verdict.note}`: the digits of the chest and coin count are the same, and the rule says: wave {verdict.changed}: {verdict.reason}')
 
-    @staticmethod
-    def _icon_open(s, reading, merged):
+    def _icon_rule(self, s, reading, merged):
+        """The rule of the icon READING as this app gets it beside the rules MERGED of its wave: under a name that its panel has, and that it can add (rules.offer)."""
+        return rules.icon_flags(reading, self._as_client(s, merged), self._own(s))
+
+    def _icon_open(self, s, reading, merged):
         """rules.icon_question for this session: (code, text) of what the service must still hear about the enemy icon READING with the rules MERGED, or (None, '') when nothing is open.
 
         Work order 159 (issue #141): the ONE place of the switch Enemy read (`enemy_read` of the session start). OFF: the owner reads the enemy and sets the rules himself, so the icon is never a
@@ -1355,13 +1372,13 @@ class Bridge:
         name = s.defender if s.read else None
         if not s.enemy_read and rules.entry_of(name) is None:
             return None, ''
-        return rules.icon_question(reading, merged, s.icon, name)
+        return rules.icon_question(reading, merged, s.icon, name, self._icon_rule(s, reading, merged))
 
     def _icon_field(self, s, reading, merged):
         """Work order 138, point 2: the field `icon` of an answer: how the service reads the skill icon beside the enemy (`label`, the `flags` that it asks for, `stop`: a kind for which the tools
         always stop), and what the service must still hear about it with the rules MERGED (`code` and its words for the phone; both null when nothing is open: `_icon_open`)."""
         code, _ = self._icon_open(s, reading, merged)
-        return dict(label=reading.label, flags=rules.icon_flags(reading, merged), stop=reading.stop, code=code, phone=phone_text(code) if code else None)
+        return dict(label=reading.label, flags=self._icon_rule(s, reading, merged), stop=reading.stop, code=code, phone=phone_text(code) if code else None)
 
     def _icon(self, s, reading, merged):
         """The skill icon beside the enemy (READING of defender.py) against the flags: (warnings for preview, the field `icon`). auto-wave refuses what the flags do not cover; preview says it.
@@ -1448,15 +1465,29 @@ class Bridge:
                 self.stages.update(read=first - began, solve=last - first, check=max(0.0, checked - last))
             else:
                 self.stages['read'] = time.perf_counter() - began
+        text = self._log_text(s, name)
+        if kept or refused:   # (a path came: what it clears is judged first)
+            self._clears(text, merged)
         if refused:
             raise refused
-        text = self._log_text(s, name)
         if not kept:
             stop = re.search(r'^\[TOS\] ((?:ABORT=|NOT_FOUND|ERROR=|.*(?:MISS|INFEASIBLE)).*)$', text, re.M)
             raise named(stop[1] if stop else (printed.strip().splitlines() or [f'the solver ended with code {code}'])[-1])
         if s.played == (self._rows(text), tuple(kept['path'])):
             raise Refusal('same_move', 'the same route on the same board as the last move that was sent: never send a move again. Look at the phone, then make a wave step')
         return self._planned(s, name, text, kept, search, merged, own, shots, received)
+
+    @staticmethod
+    def _clears(text, merged):
+        """Work order 177: a wave with types that are not in the first batch, and a path of the solver log TEXT that clears NOTHING. No rune of these types is in its first batch, because it has no first batch: for
+        the solver that holds the rule (a tool of the PC asks for such a move when no damage is possible). Here it is a turn for nothing, and auto-wave would play it. So it is no plan, as beside `--keep` (work
+        order 170). The words say why when the runes of the board prove it: no other type has enough of them for one combo."""
+        asked = rules.typed(merged)
+        if '--first-wave-no' not in asked or not re.search(r'^\[TOS\] SOLVE .*\bcombos=0\b', text, re.M):
+            return
+        blocked, two = (''.join(rules.members(asked[name])) if name in asked else '' for name in ('--first-wave-no', '--2-match'))
+        proven = not plan_replay.turns(text) and plan_replay.left_to_clear(text, blocked, two, asked.get('--2-match-when', 'all')) == {}   # (a turned rune makes more of a type, so the runes of now prove nothing then)
+        raise Refusal('no_plan', 'ABORT=first-wave-no' + ('-too-few no type has runes enough for a combo of the first batch, so the path clears nothing' if proven else ' the path clears nothing') + ' (no touch sent)', cells=[])
 
     def _look(self, s, frame):
         """Work order 161: what the tools read of the planning FRAME in this plan (also when it was refused), for `_with_reading`."""

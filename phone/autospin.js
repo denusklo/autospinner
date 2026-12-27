@@ -2464,7 +2464,7 @@ const COMBO_POLICY = {
   // work order 179 (--most-combos): no climb: more combos are what the shield forbids. The rules of the wave give a plan at once, and then the worth rungs look for a smaller risk (AGAIN: as for `keep`).
   'most': {start: 'base', again: 1, baseShare: 0.4, climb: false, total: false},
   // work order 179 (--type-runes, --equal-groups, and an enhanced rune of three types or more): as `colour-shield`, but the first step can use nearly the whole budget. An easy board needs a small part of it all the
-  // same, and on a hard one a path is worth more than what is left for the climb. (60 boards, five enhanced types, 1,000,000 states: with 0.4 the policy found 23 of the 31 paths that one search finds, with 0.9 all.)
+  // same, and on a hard one a path is worth more than what is left for the climb. (60 boards, five enhanced types, 1,000,000 states: with 0.4 the policy missed 9 of the first 26 paths, with 0.9 one of 32.)
   'demand': {start: 'base', baseShare: 0.9, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
 };
 // The highest first-batch floor the climb tries for a route limit in cells (benchmark: with 23 cells 7+ in 6 of 24 boards at 1.7 million states for each miss and 8+ never;

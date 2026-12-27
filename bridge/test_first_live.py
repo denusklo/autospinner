@@ -306,7 +306,7 @@ class Sparks(tb.Http):
         """Issue #194: such a path came, and then each Go was refused, because the light of the locked rune changes the pixels of the rune that he set. Now he reads it at once, and the board pane keeps its reading."""
         self.app.start()
         frame = self.app.plan(self.picture())['frame_ids'][0]
-        for cell, base, touch in (('3,4', 'h', True), ('2,1', 'f', False)):   # a side of 4,4, and a corner of 1,2
+        for cell, base, touch in (('3,4', 'h', True), ('5,1', 'l', False)):   # at a side of 4,4, and only at a corner of 4,2
             answer = self.app.plan(frame=frame, cells=[dict(cell='5,0', base='f', touch=True), dict(cell=cell, base=base, touch=touch)])
             self.assertEqual((answer['refused']['code'], answer['refused']['cells'], answer['refused']['phone'], answer['refused']['again']), ('owner_cell_lock', [cell], phone_texts.LATER['owner_cell_lock'], 'look'), answer)
             self.assertEqual((answer['reading']['frame'], len(answer['reading']['cells'])), (frame, 2))

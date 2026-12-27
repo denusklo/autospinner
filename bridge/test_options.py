@@ -64,7 +64,7 @@ class Classes(unittest.TestCase):
 
     def test_what_is_never_a_choice(self):
         """The design, section 6: no option that names cells, no mechanic, no search internal, nothing that the service decides or does not take, and no field that loosens a demand of the enemy."""
-        never = {*rules.ONE_BOARD, *rules.MECHANIC, *rules.NOT_HERE, *rules.ALWAYS, '--beam', '--max-path', '--shock-bases'} - {'--l-groups'}   # L shapes: the owner's enemy of 2026-12-26 asks for them. Auto holds such a plan (first_live.HELD)
+        never = {*rules.ONE_BOARD, *rules.MECHANIC, *rules.NOT_HERE, *rules.ALWAYS, '--beam', '--max-path', '--shock-bases'} - {'--l-groups'}   # L shapes: the owner's enemy of 2026-12-26 asks for them. Auto plays such a plan (work order 174: first_live.PROVEN)
         self.assertEqual({name: options.cls(name) for name in never if options.cls(name) != 'C'}, {})
         self.assertEqual({name for name in (*rules.FLAGS, *server.FIELDS['session/start']) if options.cls(name) == 'A'},
                          {'--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--clear-all', '--2-match', '--convert', '--shield-rule', '--l-groups', '--overlay', '--move-time-ms',

@@ -1,29 +1,30 @@
 """Work order 127 round 2 (review 127, Medium 2; the commander's decision): the kinds of board that the tools plan and that NO live wave has proven.
 
 Work order 127 opened four kinds in spin_one.run, and so in this service, with no option: a board with the no-entry sign, a board with the lock glow, a board with sticky runes, and a GO or
-END mark on a glass rune. They are replay-proven only. The shocked-rune paths are replay-proven only too. In auto-wave nobody looks at a plan before the touch, so:
+END mark on a glass rune. They were replay-proven only, as the shocked-rune paths still are. In auto-wave nobody looks at a plan before the touch, so:
 
   * a plan that rests on one of the kinds of HELD says so in its answer: `first_live_kind` (the name; several names are joined with `+`), and a line in `warnings`;
   * in auto-wave the service stops for such a turn: `auto.may_continue` is false with the reason `first_live_kind: NAME ...`, and a confirm of that plan is refused (`auto_stopped`).
     The user changes to preview (a wave step), looks at the path and taps Go himself.
 
-HELD is the ONE place that names the kinds. An entry is removed ONLY after its live proof: one supervised live wave of that kind that the tools played without a wrong move, recorded in
+HELD is the ONE place that names the kinds that hold. An entry is removed ONLY after its live proof: one supervised live wave of that kind that the tools played without a wrong move, recorded in
 REPORT.md with its run folder. A replay, a fixture or a test is never a reason to remove an entry. The ordinary board is in no entry: it is not marked.
+
+Work order 174 (issue #171): the kinds that left HELD stand in PROVEN, each with its live proof. That table is the ONLY way out: a kind that stands in neither table holds auto-wave as before, and so
+does a kind that stands in both (HELD wins: an entry that comes back after a wrong live move holds at once, also when its row is still there).
+golden/live-proofs.json has the boards of these moves, and test_first_live.py plays them again with a replay of its own against the board that the game showed after the move.
 """
+from collections import namedtuple
 import re
 
-# name -> (how the kind is found in a plan, the text for the screen of the phone). The order is the order of the names in `first_live_kind`.
+# name -> (how the kind is found in a plan, the text for the screen of the phone). The order of the names in `first_live_kind` is the one of `signs`.
 HELD = {
-    'no_entry_sign': ('the solver got --no-solvable: every rune of one colour carries the no-entry sign (the slashed-Water path, 消水禁咒; work order 127, issue #6 and decision 1 of 2026-12-22)',
-                      'runes with the no-entry sign'),
     'lock_glow': ('the solver got --avoid-clear: runes with the lock glow, the plan may clear none (work order 127, decision 2 of 2026-12-22)', 'locked runes'),
     'sticky': ('the plan has sticky cells: the route keeps out of them (work order 127, issue #3)', 'sticky runes'),
-    'glass_under_go_end': ('the GO or the END cell of the plan is a glass-shield cell (SHIELD_CELLS; work order 127, issue #79)', 'a GO or END mark on a glass rune'),
     'shocked_series': ('the shocked cells of the plan come from a series of captures (work orders 101 and 105; no series comes over HTTP today: the entry holds the path for the day it does)',
                        'shocked runes read from a series'),
     'shocked_cell': ('the plan has a named shocked cell, --dissolve-later (work order 90; replay-proven only as the others. It names a cell, so it can come in preview only: the entry marks it)',
                      'a shocked rune'),
-    'l_shield': ('the solver got --l-groups: the first batch must make L shapes (work order 75; replay-proven only; the owner sets it with the rule of the panel, work order 158)', 'a rule for L shapes'),
     # work order 168 (2消, the colours that the team clears in twos: --2-match). The three kinds of batch are three entries: a live wave of one of them proves nothing about the other two
     'two_match': ('the solver got --2-match: the colours of 2消 clear in twos in every batch (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for runes that clear in twos'),
     'two_match_first': ('the solver got --2-match with --2-match-when=first: in the first batch only (replay-proven only)', 'a rule for runes that clear in twos in the first batch only'),
@@ -34,9 +35,38 @@ HELD = {
     'turned_runes': ('the solver got --convert=start:N: the first N touched runes turn into the type of the start rune (replay-proven only; the owner sets it with the rule of the panel)', 'runes that turn'),
     'turned_number': ('the same with another N than 10: no recording has one', 'a number of runes that turn that was never seen'),
     'turned_start': ('the same with a route that starts on Water, Fire or Heart (the line CONVERT_RESULT of the plan log): no recording has one', 'a start rune of a type that was never seen'),
-    'grid': ('drag.execute_plan got overlay = grid_board.PLANNED: a board under the green grid 結界地型, planned and judged on the picture with the grid taken out (work order 164, issue #145)',
-             'the green grid over it'),
     'owner_cells': ('the owner set the colour of a rune in the app for this plan (work order 161, issue #144; preview only: the service takes no set cell in auto-wave)', 'runes that you set'),
+}
+
+# name -> its live proof (work order 174). `found`: how the kind is found in a plan. `day`, `runs` (below phone/screenshots of the main folder) and `moves` (their names in golden/live-proofs.json): where the
+# proof is. `shows`: what the moves show, and what no live move showed yet. A new row needs all of it; a row goes only with a live move that a plan of this kind got wrong, and its entry is back in HELD then.
+Proof = namedtuple('Proof', 'found day runs moves shows')
+BATTLE = ('tailscale-test-20261225/runs/20261226-154419-db26', 'tailscale-test-20261225/runs/20261226-155227-4504', 'tailscale-test-20261225/runs/20261226-160002-ba23',
+          'tailscale-test-20261225/runs/20261226-160807-7329')
+L_AND_GRID = ('L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9', 'L10')
+PROVEN = {
+    'no_entry_sign': Proof(
+        'the solver got --no-solvable: every rune of one colour carries the no-entry sign (the slashed-Water path, 消水禁咒; work order 127, issue #6 and decision 1 of 2026-12-22)',
+        '2026-12-27', ('op-20261227/4',), ('n2', 'm2'),
+        'both boards after the move are right in each cell that can be known (12 and 11), and no signed Water rune went, also not three side by side. The tools know the sign on Water only: on another '
+        'type they stop'),
+    'glass_under_go_end': Proof(
+        'the GO or the END cell of the plan is a glass-shield cell (SHIELD_CELLS; work order 127, issue #79)',
+        '2026-12-27', ('op-20261227/7',), ('h2', 'h4'),
+        'h2: GO on a glass Water rune, h4: END on one. The banner of the first batch has the combos of the plan (6 and 5), the damage is not 0. Water and the rule keep_one only; the other types are '
+        'replay-proven'),
+    'l_shield': Proof(
+        'the solver got --l-groups: the first batch must make L shapes (work order 75; the owner sets it with the rule of the panel, work order 158)',
+        '2026-12-26', BATTLE, L_AND_GRID,
+        'ten moves at 【L字限盾 (≥3 組)】 with --l-groups=3: three L of five in each first batch, the three L of the enemy were gone after it, and never the damage 1 of a shield that holds. In L1 the '
+        'finger lost a corner of the route outside of the three L. All ten under the green grid: without it a cascade can follow, which does not count. Planned by an earlier form of the search for '
+        'more combos than the one of today'),
+    'grid': Proof(
+        'drag.execute_plan got overlay = grid_board.PLANNED: a board under the green grid 結界地型, planned and judged on the picture with the grid taken out (work order 164, issue #145)',
+        '2026-12-26', BATTLE, L_AND_GRID,
+        'the same ten moves: each board read right, and only the first batch cleared (lines of three stood after three of them, with a living enemy). They were played by the first form of the reader of '
+        'the grid (order 164, with a patch of that day). The one of today (order 166) reads the recorded pictures of these boards right and has no live move. Nor has a grid without an L shield, or a '
+        'plan of the search for the most first-batch combos'),
 }
 
 
@@ -44,15 +74,15 @@ def _value(options, name):
     return next((o.partition('=')[2] for o in options if o.partition('=')[0] == name), None)
 
 
-def kinds(call, options, log):
-    """The names of HELD that this plan rests on, in the order of HELD; [] for every other plan. CALL: the arguments of drag.execute_plan as spin_one.run made them (animated = the shocked and
+def signs(call, options, log):
+    """{name: does this plan rest on it} for every kind, with a live proof or without. CALL: the arguments of drag.execute_plan as spin_one.run made them (animated = the shocked and
     the sticky cells, shocked, shocked_series, overlay), with the cells that the owner set (owner_cells: core.py keeps them with the call). OPTIONS: the options that the solver got. LOG: the text of the
     plan log."""
     names = {o.partition('=')[0] for o in options}
     shocked = {tuple(c) for c in call.get('shocked') or ()}
     shields = re.search(r'^\[TOS\] SHIELD_CELLS=((?:[0-5],[0-4] ?)+)', log or '', re.M)
     ends = {_value(options, '--start'), _value(options, '--end')} - {None}
-    found = {
+    return {
         'no_entry_sign': '--no-solvable' in names,
         'lock_glow': bool(names & {'--avoid-clear', '--avoid-clear-penalty'}),
         'sticky': bool({tuple(c) for c in call.get('animated') or ()} - shocked),
@@ -69,7 +99,16 @@ def kinds(call, options, log):
         'grid': call.get('overlay') == 'grid',
         'owner_cells': bool(call.get('owner_cells')),
     }
-    return [name for name in HELD if found[name]]
+
+
+def kinds(call, options, log):
+    """The names without a live proof that this plan rests on (`signs`); [] for every other plan. A name counts until PROVEN has it: an entry that only left HELD holds auto-wave as before. A name in both
+    tables counts too."""
+    return [name for name, found in signs(call, options, log).items() if found and (name in HELD or name not in PROVEN)]
+
+
+def _words(names):
+    return ' and '.join(HELD[n][1] if n in HELD else 'a mark without a live proof' for n in names)
 
 
 def label(names):
@@ -79,10 +118,10 @@ def label(names):
 
 def reason(names):
     """Why auto-wave stops for this turn. It goes to the screen of the phone: no command of the PC in it."""
-    return (f'first_live_kind: {label(names)}: this board has {" and ".join(HELD[n][1] for n in names)}. No live wave has proven how the PC plays that. '
+    return (f'first_live_kind: {label(names)}: this board has {_words(names)}. No live wave has proven how the PC plays that. '
             'Auto holds this turn: change to preview, look at the path and tap Go yourself')
 
 
 def warning(names):
     """The line for `warnings` (the app shows them beside a plan in preview)."""
-    return f'first live use ({label(names)}): this board has {" and ".join(HELD[n][1] for n in names)}. No live wave has proven how the PC plays that: look at the path before Go'
+    return f'first live use ({label(names)}): this board has {_words(names)}. No live wave has proven how the PC plays that: look at the path before Go'

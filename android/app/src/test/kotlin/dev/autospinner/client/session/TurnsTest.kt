@@ -1463,13 +1463,13 @@ class TurnsTest {
 
     @Test
     fun `a kind without a live proof with the real service - auto holds the turn, the user goes to preview, sees the name and taps Go`() {
-        // record_answers.py, `first_live`: a board with the no-entry sign (bridge/test_first_live.py)
+        // record_answers.py, `first_live`: a board with locked runes (bridge/test_first_live.py)
         val rig = play("first_live", start(emptyMap()), plan, *auto, { v ->
             assertEquals(listOf(Phase.IDLE, "first_live_kind", "A rare kind of board. Look at the path and tap Go yourself.", true), listOf(v.phase, v.code, v.said, v.dropped))
             Tap.Plan // the way back to preview is a wave step
         }, { v ->
             assertEquals(Phase.READY, v.phase)
-            assertTrue(v.text, v.text.startsWith("First live use (no_entry_sign): look at the path before Go. "))
+            assertTrue(v.text, v.text.startsWith("First live use (lock_glow): look at the path before Go. "))
             Tap.Go(v.plan!!.id)
         }) {
             played = { Played.NotSent("x") } // the recording ends at the GO
@@ -1477,6 +1477,17 @@ class TurnsTest {
         assertEquals("the GO of the user came, and the finger of this test injected nothing", listOf("not_sent"), rig.touches())
         assertEquals("one ticket: the one of the user's Go", 1, rig.service.calls.count { it == "ticket" })
         assertEquals("the stop took the word away, so the step back to preview does not say it", listOf("unknown", "unknown", null), rig.said())
+    }
+
+    @Test
+    fun `a kind that has its live proof with the real service - the answer names no kind, and auto plays the board`() {
+        // record_answers.py, `proven_kind` (work order 174): a board with the no-entry sign, in auto. Nobody taps Go
+        val rig = play("proven_kind", start(emptyMap()), plan, *auto) {
+            played = { Played.NotSent("x") } // the recording ends at the GO
+        }
+        assertEquals("the app asked for the ticket by itself, and the GO came", listOf("ticket", "confirm", "result"), rig.service.calls.filter { it in setOf("ticket", "confirm", "result") })
+        assertEquals(listOf("not_sent"), rig.touches())
+        assertTrue("no text about a first live use", rig.views.none { it.code == "first_live_kind" || "irst live use" in it.text })
     }
 
     @Test

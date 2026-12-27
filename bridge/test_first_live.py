@@ -1,13 +1,16 @@
 """Work order 127 round 2 (review 127, Medium 2): the kinds of board that no live wave has proven (first_live.py), through the HTTP interface of the bridge. No recordings, no device, no adb.
 
 The boards are the fixtures of the tools (fixtures/wo127 and fixtures/marks: 450x540, no HUD) on the grey picture of test_bridge.py; the planner, the gate and the wave rules are the real ones.
-  Planned   each kind plans in preview with its mark and the user gets a GO; in auto-wave the same plan stops auto and gets no GO; an ordinary board is not marked. The boards: the recorded
-            board with the sign, and for the three other kinds the gallery board of the bridge tests with the recorded special cells in it (the plain cells of a recorded board need the
-            local cell model; the gallery cells do not)
-  Recorded  the three whole recorded boards (lock glow, sticky, GO/END on glass) plan with their mark: 3 tests, they skip without the local cell model (TOS_CELLS_DATA)
+  Planned   each kind of HELD plans in preview with its mark and the user gets a GO; in auto-wave the same plan stops auto and gets no GO. Work order 174: a kind of PROVEN has no mark and gets the
+            GO in auto-wave too, and each other stop is there as before. An ordinary board is not marked. The boards: the recorded board with the sign, and for the three other kinds the gallery
+            board of the bridge tests with the recorded special cells in it (the plain cells of a recorded board need the local cell model; the gallery cells do not)
+  Recorded  the three whole recorded boards (lock glow, sticky, GO/END on glass) plan, the two kinds of HELD with their mark: 3 tests, they skip without the local cell model (TOS_CELLS_DATA)
   Texts     what reaches the app never tells the user to run an option that the app cannot set (`--sticky`, `--shocked-series`)
   Kinds     first_live.kinds on made-up plans (the series path cannot come over HTTP), and the list itself
+  Proofs    work order 174: no entry leaves HELD without a row in PROVEN, and the live moves of each row (golden/live-proofs.json) played again with a replay that has no code of the tools
 """
+import itertools
+import json
 import os
 from pathlib import Path
 import re
@@ -23,14 +26,18 @@ import cv2  # noqa: E402
 import defender_list  # noqa: E402
 import enhanced  # noqa: E402
 import first_live  # noqa: E402
+import replay_session  # noqa: E402
 import rules  # noqa: E402
 import turn  # noqa: E402
 
 FIX = tb.FIX
+SHOTS = replay_session.data_root()
+LETTER = dict(Light='l', Wood='g', Heart='h', Fire='f', Water='w', Dark='d')
 DATA = Path(os.environ.get('TOS_CELLS_DATA') or enhanced.DATA)
 model = unittest.skipUnless((DATA / 'models/ACTIVE').is_file() or (DATA / 'model.npz').is_file(), 'no cell model (set TOS_CELLS_DATA)')
-NAMES = ('no_entry_sign', 'lock_glow', 'sticky', 'glass_under_go_end', 'shocked_series', 'shocked_cell', 'l_shield', 'two_match', 'two_match_first', 'two_match_later', 'turned_runes', 'turned_number', 'turned_start', 'grid',
-         'owner_cells')   # the last one: work order 161, test_board_service.py; the three `turned_`: work order 173, test_turned.py
+NAMES = ('lock_glow', 'sticky', 'shocked_series', 'shocked_cell', 'two_match', 'two_match_first', 'two_match_later', 'turned_runes', 'turned_number', 'turned_start',
+         'owner_cells')   # HELD. The last one: work order 161, test_board_service.py; the three `turned_`: work order 173, test_turned.py
+GONE = ('no_entry_sign', 'glass_under_go_end', 'l_shield', 'grid')   # PROVEN (work order 174). The two rules L shapes and green grid play in auto-wave in test_bridge.py and test_grid.py
 LOCKED = [(0, 0), (3, 0), (0, 1), (3, 1), (1, 2), (4, 2), (5, 3), (4, 4)]   # the eight locked Wood runes of fixtures/marks/v2
 # kind -> (the recorded board, the flags of the wave, the special cells of the recorded board). The glass board needs the shield decision of its wave, as in spin.sh; the sticky cells in the
 # gallery board leave no plan of 5 first combos in the 20,000 states of these tests, so its wave has the combo policy off.
@@ -96,14 +103,37 @@ class Planned(tb.Http):
         self.assertNotIn('GO given to the app', log)
         return held
 
+    def goes(self, name):
+        """Work order 174: a kind with a live proof has no mark in preview, and in auto-wave its plan gets the GO, with Enemy read ON and OFF. Each other stop of auto-wave is there as before."""
+        picture, flags = board(name), RECORDED[name][1]
+        self.app.start(mode='preview', flags=flags)
+        plan = self.app.plan(tb.frame(picture))
+        self.assertIn('plan', plan, plan)
+        self.assertEqual(('first_live_kind' in plan, [w for w in plan['warnings'] if 'first live' in w]), (False, []), plan)
+        word = dict(icon_read=plan['enemy_icon'])
+        self.app.start(mode='auto-wave', flags=flags)   # Enemy read ON: the question about the icon comes first, and only the word of the user ends it
+        self.assertEqual(self.app.plan(tb.frame(picture))['refused']['code'], 'enemy_rule')
+        for fields, said, live, go in (({}, word, picture, True), (dict(enemy_read=False), {}, picture, True), (dict(enemy_read=False), {}, tb.PLAIN, False)):   # the last one: another board before the touch
+            with self.subTest(name, go=go, **fields):
+                self.app.start(mode='auto-wave', flags=flags, **fields)
+                self.app.post('session/wave', dict(step='same', **said))
+                auto = self.app.plan(tb.frame(picture))
+                self.assertEqual((auto.get('auto'), 'first_live_kind' in auto, auto.get('path')), (dict(may_continue=True, reason=None), False, plan['path']), auto)
+                answer = self.app.confirm(auto['plan'], lambda: tb.frame(live))   # noqa: B023  (called at once)
+                self.assertEqual((answer['go'], answer.get('refused', {}).get('code'), answer['auto'].get('code')), (go, None if go else 'board_changed', None if go else 'board_changed'), answer)
+                if not go:
+                    self.assertEqual(self.app.plan(tb.frame(picture))['refused']['code'], 'auto_stopped')
+                log = (self.session.folder / 'actions.log').read_text(encoding='utf-8')
+                self.assertEqual(('first_live_kind' in log, 'GO given to the app' in log), (False, go))
+
     def test_a_no_entry_sign_board(self):
-        self.kind('no_entry_sign')
+        self.goes('no_entry_sign')
 
     def test_a_lock_glow_board(self):
         self.kind('lock_glow')
 
     def test_a_go_or_end_mark_on_a_glass_rune(self):
-        self.kind('glass_under_go_end')
+        self.goes('glass_under_go_end')
 
     def test_a_sticky_board_and_the_way_back_to_a_go(self):
         icon = self.kind('sticky')['enemy_icon']
@@ -206,7 +236,7 @@ class Recorded(tb.Http):
     def kind(self, name):
         self.app.start(mode='preview', flags={k: v for k, v in RECORDED[name][1].items() if k != '--combo-policy'})
         plan = self.app.plan(tb.frame(recorded(name)))
-        self.assertEqual(plan.get('first_live_kind'), name, plan)
+        self.assertEqual(plan.get('first_live_kind'), None if name in GONE else name, plan)
         self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.frame(recorded(name)))['go'])
 
     def test_the_recorded_lock_glow_board(self):
@@ -251,34 +281,72 @@ class Kinds(unittest.TestCase):
     def kinds(self, options=(), log='', **call):
         return first_live.kinds(call, [*self.PLAIN, *options], log)
 
+    def signs(self, options=(), log='', **call):
+        return [name for name, found in first_live.signs(call, [*self.PLAIN, *options], log).items() if found]
+
     def test_the_list_is_one_place_and_an_entry_goes_only_after_its_live_proof(self):
-        """A change of this list needs the live proof of the kind (the header of first_live.py): name the run folder in the commit that changes this line."""
-        self.assertEqual(tuple(first_live.HELD), NAMES)
+        """A change of this list needs the live proof of the kind (the header of first_live.py) as a row of PROVEN: name the run folder in the commit that changes these lines."""
+        self.assertEqual((tuple(first_live.HELD), tuple(first_live.PROVEN)), (NAMES, GONE))
         self.assertIn('ONLY after its live proof', first_live.__doc__)
+
+    def test_an_entry_that_only_leaves_the_list_holds_auto_wave_as_before(self):
+        """Work order 174: a kind stops to hold with its row in PROVEN and in no other way. Without its entry the texts have no words for it, but they stand. An entry that comes back holds at once, also
+        beside its row (review 174, F3)."""
+        with patch.dict(first_live.HELD):
+            del first_live.HELD['sticky']
+            self.assertEqual(self.kinds(animated=((2, 3),)), ['sticky'])
+            for text in (first_live.reason(['sticky']), first_live.warning(['sticky'])):
+                self.assertIn('(sticky)' if text.startswith('first live use') else 'first_live_kind: sticky: ', text)
+                self.assertIn('this board has a mark without a live proof. ', text)
+        with patch.dict(first_live.PROVEN):
+            del first_live.PROVEN['no_entry_sign']
+            self.assertEqual(self.kinds(['--no-solvable=w']), ['no_entry_sign'])
+        for name, options, call in (('no_entry_sign', ['--no-solvable=w'], {}), ('grid', [], dict(overlay='grid'))):
+            with patch.dict(first_live.HELD, {name: ('it went wrong on the phone', 'a board that went wrong')}):
+                self.assertIn(name, first_live.PROVEN)
+                self.assertEqual(self.kinds(options, **call), [name])
+                self.assertIn('this board has a board that went wrong. ', first_live.reason([name]))
+            self.assertEqual(self.kinds(options, **call), [])
 
     def test_an_ordinary_plan_and_what_only_looks_like_a_kind(self):
         self.assertEqual(self.kinds(), [])
         self.assertEqual(self.kinds(animated=(), shocked=(), shocked_series=()), [])
         self.assertEqual(self.kinds(['--stop-cell=2,3', '--no-end-cell=2,3', '--first-wave-no=w']), [])   # typed stop cells and a first-batch rule: no kind of the list
         shields = '[TOS] SHIELD_CELLS=4,1 5,3 3,4 (a glass shield)\n'
-        self.assertEqual(self.kinds(['--shield-rule=keep_one'], shields), [])                              # glass runes without a mark on one of them: played before work order 127
-        self.assertEqual(self.kinds(['--shield-rule=keep_one', '--start=0,0', '--end=5,4'], shields), [])   # GO and END on plain runes
+        self.assertEqual(self.signs(['--shield-rule=keep_one'], shields), [])                              # glass runes without a mark on one of them: played before work order 127
+        self.assertEqual(self.signs(['--shield-rule=keep_one', '--start=0,0', '--end=5,4'], shields), [])   # GO and END on plain runes
 
     def test_each_kind_by_its_own_sign(self):
         shields = '[TOS] SHIELD_CELLS=4,1 5,3 3,4 (a glass shield)\n'
-        self.assertEqual(self.kinds(['--no-solvable=w']), ['no_entry_sign'])
+        self.assertEqual(self.signs(['--no-solvable=w']), ['no_entry_sign'])
         self.assertEqual(self.kinds(['--avoid-clear=g', '--avoid-clear-penalty=99']), ['lock_glow'])
         self.assertEqual(self.kinds(animated=((2, 3), (1, 4))), ['sticky'])
-        self.assertEqual(self.kinds(['--start=3,4', '--end=0,0'], shields), ['glass_under_go_end'])
-        self.assertEqual(self.kinds(['--start=0,0', '--end=5,3'], shields), ['glass_under_go_end'])
+        self.assertEqual(self.signs(['--start=3,4', '--end=0,0'], shields), ['glass_under_go_end'])
+        self.assertEqual(self.signs(['--start=0,0', '--end=5,3'], shields), ['glass_under_go_end'])
         self.assertEqual(self.kinds(animated=((4, 4),), shocked=((4, 4),)), ['shocked_cell'])                                   # a shocked cell is no sticky cell
         self.assertEqual(self.kinds(animated=((4, 4),), shocked=((4, 4),), shocked_series=('frame',) * 6), ['shocked_series'])   # the series path: never over HTTP today
-        self.assertEqual(self.kinds(['--l-groups=3']), ['l_shield'])   # work order 158: a rule of the panel
+        self.assertEqual(self.signs(['--l-groups=3']), ['l_shield'])   # work order 158: a rule of the panel
         self.assertEqual(self.kinds(['--2-match=h']), ['two_match'])   # work order 168: 2消, a rule of the panel, in three kinds: a live wave of one proves nothing about the others
         self.assertEqual([self.kinds(['--2-match=h', f'--2-match-when={when}']) for when in ('all', 'first', 'later')], [['two_match'], ['two_match_first'], ['two_match_later']])
-        self.assertEqual(self.kinds(['--no-solvable=w', '--avoid-clear=g'], animated=((0, 0),)), ['no_entry_sign', 'lock_glow', 'sticky'])
-        self.assertEqual(first_live.label(['no_entry_sign', 'sticky']), 'no_entry_sign+sticky')
-        self.assertEqual(self.kinds(overlay=tb.seam.spin_one.grid_board.PLANNED), ['grid'])   # work order 164: a board under the green grid (bridge/test_grid.py plays it)
+        self.assertEqual(self.signs(['--no-solvable=w', '--avoid-clear=g'], animated=((0, 0),)), ['no_entry_sign', 'lock_glow', 'sticky'])
+        self.assertEqual(first_live.label(['lock_glow', 'sticky']), 'lock_glow+sticky')
+        self.assertEqual(self.signs(overlay=tb.seam.spin_one.grid_board.PLANNED), ['grid'])   # work order 164: a board under the green grid (bridge/test_grid.py plays it)
+
+    def test_a_kind_with_a_live_proof_takes_no_other_kind_with_it(self):
+        """Work order 174: each kind of PROVEN beside each one of HELD holds as that one alone, and all kinds of PROVEN together hold nothing."""
+        shields = '[TOS] SHIELD_CELLS=0,0 (a glass shield)\n'
+        proven = {'no_entry_sign': (['--no-solvable=w'], {}), 'glass_under_go_end': (['--start=0,0', '--end=5,4'], {}), 'l_shield': (['--l-groups=3'], {}), 'grid': ([], dict(overlay='grid'))}
+        held = {'lock_glow': (['--avoid-clear=g'], {}), 'sticky': ([], dict(animated=((2, 3),))), 'shocked_cell': ([], dict(animated=((4, 4),), shocked=((4, 4),))),
+                'shocked_series': ([], dict(animated=((4, 4),), shocked=((4, 4),), shocked_series=('frame',) * 6)), 'two_match': (['--2-match=h'], {}),
+                'two_match_first': (['--2-match=h', '--2-match-when=first'], {}), 'two_match_later': (['--2-match=h', '--2-match-when=later'], {}), 'owner_cells': ([], dict(owner_cells={(1, 1): ('w', False)})),
+                'turned_runes': (['--convert=start:10'], {}), 'turned_number': (['--convert=start:6'], {}), 'turned_start': (['--convert=start:10'], {})}   # work order 173: the last two come with the first one
+        self.assertEqual((tuple(proven), set(held)), (GONE, set(NAMES)))
+        for name, (options, call) in proven.items():
+            self.assertEqual((self.signs(options, shields, **call), self.kinds(options, shields, **call)), ([name], []))
+            for other, (more, with_it) in held.items():
+                log = shields + f"[TOS] CONVERT_RESULT=start:10 {'Fire' if other == 'turned_start' else 'Wood'} from 0,0: ok\n" * other.startswith('turned_')
+                self.assertEqual(self.kinds([*options, *more], log, **call, **with_it), [*['turned_runes'] * (other in ('turned_number', 'turned_start')), other], (name, other))
+        self.assertEqual(self.kinds([o for options, _ in proven.values() for o in options], shields, overlay='grid'), [])
 
     def test_the_texts_for_the_phone_name_no_option(self):
         for name in first_live.HELD:
@@ -309,6 +377,153 @@ class Kinds(unittest.TestCase):
             self.assertEqual(core.named(text).answer()['text'], text)
         read = core.named('read_defender: run `status.py --capture --run DIR --defender NAME`').answer()['text']   # the read of a defender keeps its command and its own part for the app
         self.assertTrue('status.py --capture' in read and read.endswith(core.READ_HINT), read)
+
+
+def lines_of(cells, never=None):
+    """The cells of BOARD ({(x, y): letter}) that stand in a line of three or more of one type. '?': a rune that nobody can know."""
+    threes = [[(x + i * dx, y + i * dy) for i in range(3)] for x, y in cells for dx, dy in ((1, 0), (0, 1))]
+    return {c for three in threes if len(found := {cells.get(c, '?') for c in three}) == 1 and not found & {'?', never} for c in three}
+
+
+def groups_of(cells, gone):
+    """The cells GONE as groups: runes of one type that touch each other are one combo."""
+    left, out = set(gone), []
+    while left:
+        group, todo = set(), [left.pop()]
+        while todo:
+            x, y = todo.pop()
+            group.add((x, y))
+            near = {c for c in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)) if c in left and cells[c] == cells[x, y]}
+            left -= near
+            todo += near
+        out.append(group)
+    return out
+
+
+def is_l(group):
+    """An L of five: two arms of three with one corner, in one of the four directions."""
+    return any(group == {(x, y), (x + dx, y), (x + 2 * dx, y), (x, y + dy), (x, y + 2 * dy)} for x, y in group for dx in (1, -1) for dy in (1, -1))
+
+
+class Move:
+    """One move of golden/live-proofs.json, played by the rules of the game alone: the finger changes the rune it holds with the rune of the next cell, lines of three clear, runes fall. No code of the tools."""
+
+    def __init__(self, row, lost=None):
+        self.row = row
+        self.start = {(x, y): c for y, line in enumerate(row['start'].split()) for x, c in enumerate(line)}
+        self.after = {(x, y): c for y, line in enumerate(row['after'].split()) for x, c in enumerate(line)} if row['after'] else {}
+        self.route = [tuple(map(int, c.split(','))) for c in row['route'].split()]
+        self.released = dict(self.start)
+        for a, b in itertools.pairwise(c for i, c in enumerate(self.route) if i != lost):
+            assert max(abs(a[0] - b[0]), abs(a[1] - b[1])) == 1, (a, b)
+            self.released[a], self.released[b] = self.released[b], self.released[a]
+
+    def play(self, never=None, first_only=False, fell=()):
+        """(the groups of each batch, the settled board). FELL: for each column the runes that fell in, the first one first."""
+        cells, batches, new = dict(self.released), [], [iter(column) for column in fell or [''] * 6]
+        while (gone := lines_of(cells, never)) and not (first_only and batches):
+            batches.append(groups_of(cells, gone))
+            for x in range(6):
+                kept = [cells[x, y] for y in range(4, -1, -1) if (x, y) not in gone]
+                kept += [next(new[x], '?') for _ in range(5 - len(kept))]
+                cells.update({(x, 4 - n): c for n, c in enumerate(kept)})
+        return batches, cells
+
+    def right(self, settled):
+        """(the cells of SETTLED that can be known, those of them that the picture shows as they are)"""
+        known = {c for c, letter in settled.items() if letter != '?'}
+        return len(known), sum(settled[c] == self.after[c] for c in known)
+
+    def rules(self):
+        return dict(never=self.row.get('never'), first_only='grid' in self.row['kinds'], fell=self.row.get('fell', '').split())
+
+
+class Proofs(unittest.TestCase):
+    """Work order 174 (issue #171): what stands behind each row of first_live.PROVEN."""
+    MOVES = json.loads((HERE / 'golden' / 'live-proofs.json').read_text(encoding='utf-8'))['moves']
+
+    def played(self, kind):
+        return {name: Move(self.MOVES[name], self.MOVES[name].get('lost')) for name in first_live.PROVEN[kind].moves}
+
+    def test_every_kind_is_held_or_has_its_proof(self):
+        """This test fails when an entry leaves HELD without a proof, and when a row of PROVEN has no moves behind it."""
+        names = list(first_live.signs({}, [], ''))
+        self.assertEqual(sorted([*first_live.HELD, *first_live.PROVEN]), sorted(names))   # one of the two for each name, never both
+        for kind, proof in first_live.PROVEN.items():
+            with self.subTest(kind):
+                self.assertRegex(proof.day, r'^20\d\d-\d\d-\d\d$')
+                self.assertGreaterEqual(len(proof.moves), 2)
+                self.assertEqual({self.MOVES[name]['run'] for name in proof.moves}, set(proof.runs))
+                self.assertEqual({name for name, row in self.MOVES.items() if kind in row['kinds']}, set(proof.moves))
+                self.assertTrue(len(proof.found) > 30 and len(proof.shows) > 60, proof)
+        self.assertEqual({k for row in self.MOVES.values() for k in row['kinds']}, set(first_live.PROVEN))
+
+    def test_each_move_landed_as_planned(self):
+        """Each cell of the settled board that can be known is right, and the banner of the game counts the first batch of the plan."""
+        known = {}
+        for name, row in self.MOVES.items():
+            with self.subTest(name):
+                move = Move(row, row.get('lost'))
+                batches, settled = move.play(**move.rules())
+                self.assertEqual(len(batches[0]), row.get('batch', len(batches[0])))
+                if move.after:
+                    known[name], right = move.right(settled)
+                    self.assertEqual(right, known[name])
+                    self.assertNotEqual(settled, move.start)
+                else:   # the enemy died: the runes that stood after the first batch
+                    gone = set().union(*batches[0])
+                    self.assertEqual(''.join('.' if (x, y) in gone else move.released[x, y] for y in range(5) for x in range(6)), row['left'].replace(' ', ''))
+                    known[name] = 30 - len(gone)
+                if 'lost' in row:   # the finger lost one corner of the route: with it two cells of L1 and one of o1 are wrong. The groups of L1 are the same with and without it
+                    before, _, after = move.route[row['lost'] - 1:row['lost'] + 2]
+                    self.assertEqual((abs(before[0] - after[0]), abs(before[1] - after[1])), (1, 1))
+                    whole = Move(row)
+                    first, board_of_it = whole.play(**whole.rules())
+                    known_then, right_then = whole.right(board_of_it)
+                    self.assertEqual((name, known_then, right_then), {'L1': ('L1', 15, 13), 'o1': ('o1', 9, 8)}[name])
+                    self.assertEqual(sorted(map(sorted, first[0])) == sorted(map(sorted, batches[0])), name == 'L1')
+        self.assertEqual(known, dict(n2=12, m2=11, h2=30, h4=10, L1=15, L2=15, L3=9, L4=9, L5=5, L6=6, L7=6, L8=6, L9=9, L10=6, o1=16))
+
+    def test_the_runes_with_the_no_entry_sign_stayed(self):
+        lines = {}
+        for name, move in self.played('no_entry_sign').items():
+            settled = move.play(never='w')[1]
+            water = [c for c, letter in settled.items() if letter == 'w']
+            self.assertEqual((sum(c == 'w' for c in move.start.values()), len(water), sum(move.after[c] == 'w' for c in water)), (6, 6, 6), name)   # the six signed runes, each one at its place in the picture
+            lines[name] = sorted(c for c in lines_of(move.released) - lines_of(move.released, 'w'))
+            if lines[name]:   # without the rule these three had cleared, and new runes stood in their cells
+                self.assertEqual((move.right(move.play()[1])[0], move.right(settled)), (9, (12, 12)), name)
+        self.assertEqual(lines, dict(n2=[(2, 0), (3, 0), (4, 0)], m2=[]))   # n2: a line of three signed Water runes stood at the release
+
+    def test_go_and_end_stood_on_glass_runes(self):
+        glass = {name: [cell in self.MOVES[name]['glass'].split() for cell in (self.MOVES[name]['route'].split()[0], self.MOVES[name]['route'].split()[-1])] for name in self.played('glass_under_go_end')}
+        self.assertEqual(glass, {'h2': [True, False], 'h4': [False, True]})
+        self.assertTrue(all(int(self.MOVES[name]['damage'].replace(',', '')) > 10**11 for name in glass))   # 起結有序: a move that breaks the rule does nothing
+
+    def test_three_l_shapes_in_each_first_batch(self):
+        for name, move in self.played('l_shield').items():
+            first = move.play(first_only=True)[0][0]
+            self.assertEqual((sum(map(is_l, first)), len(first)), (3, self.MOVES[name]['batch']), name)
+            self.assertGreater(int(re.match('[0-9,]+', self.MOVES[name]['damage'])[0].replace(',', '')), 1, name)   # the shield makes it 1 when the shapes are not there
+        self.assertFalse(is_l({(0, 0), (1, 0), (2, 0), (1, 1), (1, 2)}))   # a T
+        self.assertFalse(is_l({(0, 0), (1, 0), (2, 0), (0, 1), (0, 2), (0, 3)}))   # six runes
+
+    def test_only_the_first_batch_cleared_under_the_grid(self):
+        played = self.played('grid')
+        self.assertTrue(all(self.MOVES[name]['combos'] == self.MOVES[name]['batch'] for name in played))   # the counter of the game stopped at the first batch
+        stood = [name for name, move in played.items() if move.after and lines_of(move.after)]
+        self.assertEqual(stood, ['L1', 'L3', 'L9'])   # a line of three on the settled board, and the enemy lives: without the grid it would have cleared
+        batches, settled = played['L1'].play()   # power: with cascades the replay of this move is another board
+        self.assertGreater(len(batches), 1)
+        known, right = played['L1'].right(settled)
+        self.assertLess(right, known)
+
+    @unittest.skipUnless((SHOTS / 'op-20261227').is_dir(), 'the recordings of the main folder are not on this machine')
+    def test_the_file_has_what_the_plan_logs_have(self):
+        for name, row in self.MOVES.items():
+            text = (SHOTS / row['run'] / row['log']).read_text(encoding='utf-8')
+            board = [''.join(LETTER[re.match('[A-Za-z]+', cell)[0]] for cell in line.split(',')) for line in re.findall(r'^\[TOS\] BOARD_ROW[0-4]=(.*)$', text, re.M)]
+            self.assertEqual((' '.join(board), re.search(r'^\[TOS\] PATH=(.*)$', text, re.M)[1].strip()), (row['start'], row['route']), name)
 
 
 if __name__ == '__main__':

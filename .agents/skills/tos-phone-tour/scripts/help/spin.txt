@@ -277,7 +277,7 @@ CELLS THE ROUTE KEEPS OUT OF, AND THE GATE DECISIONS OF 2026-12-22 (work order 1
   `--avoid-clear-penalty=99` and stops with `plan_handoff:locked_runes_cleared:N` when the plan still clears one; the gate refuses the same plan. The rule is for the COLOUR: a plain rune of a colour that has
   a locked rune stays too. A board that cannot be played without clearing one is a hand-off: `plan_handoff:locked_runes_cleared:` with no number says that no other colour has runes enough for a group (the
   first board of 弱化圍城: all 30 are locked) or that the best plan clears nothing. The route may move a locked rune. The glow moves, so the capture before the touch is never equal to the planning capture: each
-  rune is read again (the same locked runes, the same colours), and no pixel may have changed that the glow does not reach (`lock_board.py`); else `The locked board changed after planning: ...`. The route of an arena wave has no `max-path` (`plans/arena.json` has had none since work order 70): its cap is
+  rune is read again (the same locked runes, the same colours), and no pixel may have changed that the glow does not reach (`glow_board.py`); else `The locked board changed after planning: ...`. The route of an arena wave has no `max-path` (`plans/arena.json` has had none since work order 70): its cap is
   the move time with the touch profile (`route_limit.max_moves`), then the route limit of the team profile (team 1-28: 32 cells), then a typed `--max-moves` (owner decision 3 named a `max-path 16`
   that no longer exists; nothing was changed).
 - **A glass rune under GO or END** keeps its shield mark in the plan (`SHIELD_CELLS` lists the mark cell, so `--shield-rule` counts it). The shield reader and the mark reader must name one colour,

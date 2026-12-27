@@ -21,7 +21,7 @@ import numpy as np
 
 import scratch
 import fake_device
-import lock_board
+import glow_board
 import marks
 import special_cells
 import spin_one
@@ -48,8 +48,8 @@ def swapped(picture, one, other):
 
 
 def check(planning, live, letters=WOOD6_BOARD):
-    """The answer of lock_board.check for two frames, with the locked runes of the first one."""
-    return lock_board.check(planning, live, marks.find_locked(planning), names(letters))
+    """The answer of glow_board.check for two frames, with the locked runes of the first one."""
+    return glow_board.check(planning, live, marks.find_locked(planning), names(letters))
 
 
 class Accepted(unittest.TestCase):
@@ -132,7 +132,7 @@ class Refused(unittest.TestCase):
 
     def test_the_limits_beside_a_locked_rune_are_the_recorded_ones(self):
         """From 48 px on nothing may change, from 27 px on 4 levels; nearer 147 pixels of a cell by more than 60 levels and 352 by more than 16."""
-        self.assertEqual((lock_board.QUIET, lock_board.STILL, lock_board.FAINT, lock_board.SPARKLES), (48, 27, 4, {16: 352, 60: 147}))
+        self.assertEqual((glow_board.QUIET, glow_board.STILL, glow_board.FAINT, glow_board.SPARKLES), (48, 27, 4, {16: 352, 60: 147}))
         base = self.planning
         board = marks.board(base)
 
@@ -155,20 +155,20 @@ class Refused(unittest.TestCase):
         self.assertRegex(check(base, with_light(slice(110, 155), slice(180 - 8, 180), 20)), 'the cell 1,1 beside a locked rune changed too much: 360 pixels by more than 16 levels')
 
     def test_the_distance_counts_from_the_edge_of_the_nearest_locked_cell(self):
-        far = lock_board._distance({(2, 1), (5, 4)})
+        far = glow_board.distance({(2, 1), (5, 4)})
         self.assertEqual((far[90, 180], far[179, 269], far[89, 180], far[90, 179], far[80, 170], far[90, 270], far[400, 449], far[0, 0]), (0, 0, 1, 1, 10, 1, 1, 180))
 
 
 class Only(unittest.TestCase):
     def test_only_a_board_with_locked_runes_and_nothing_else_special(self):
         marked = turn.mark_info(frame('seven'))
-        self.assertEqual(lock_board.only(marked), SEVEN)
-        self.assertIsNone(lock_board.only(None))
-        self.assertIsNone(lock_board.only(dict(marked, locked=[])))
+        self.assertEqual(glow_board.only(marked), SEVEN)
+        self.assertIsNone(glow_board.only(None))
+        self.assertIsNone(glow_board.only(dict(marked, locked=[])))
         for key, value in (('route', ((0, 0), (5, 4))), ('blocked', ['Water']), ('plain', {(0, 0): 'Light'}), ('soft', {(0, 0): 'iced'}), ('exempt', {**marked['exempt'], (0, 0): 'Light'})):
-            self.assertIsNone(lock_board.only(dict(marked, **{key: value})), key)
+            self.assertIsNone(glow_board.only(dict(marked, **{key: value})), key)
         for others in ([(0, 0)], {(0, 0): 'w#'}, {(1, 1): 'd@'}):   # sticky or shocked, frozen, shielded cells
-            self.assertIsNone(lock_board.only(marked, others))
+            self.assertIsNone(glow_board.only(marked, others))
 
 
 class Planning(unittest.TestCase):

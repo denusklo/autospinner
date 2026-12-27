@@ -18,8 +18,8 @@ import numpy as np
 import defender
 import drag
 import enemy
+import glow_board
 import helptext
-import lock_board
 import marked_board
 import marks
 import mechanics
@@ -763,7 +763,7 @@ def atlas():
 @lru_cache(maxsize=1)
 def today_atlas():
     """{(colour name, place 0 to 29): 90x90 picture}: the six plain runes at each of the 30 places of the board, as the game draws them today (issue #95): fixtures/turn-today.png, six boards one below the
-    other, made by make_today_atlas.py. ordinary() uses them for one more LOOK only (stands_out): nothing passes because of them."""
+    other, made by make_today_atlas.py. ordinary() uses them for one more look (stands_out), and in the place of the edge look with the exemplars of other places (neighbours_light, issue #175)."""
     image = screen.read_frame(HERE / 'fixtures/turn-today.png')
     if image.shape != (2700, 540, 3):
         raise ValueError('Invalid reference of the runes of today.')
@@ -921,9 +921,9 @@ def as_today(cell, name, place):
     return example is not None and np.array_equal(cell[1:end], example[1:end])
 
 
-def stands_out(cell, name, place, mask=None, middle=True):
-    """What stands out on CELL against the plain rune NAME at PLACE as the game draws it today: words for the stop, or '' (issue #95). MASK: the pixels that rule a leaves out for this cell. MIDDLE False: the
-    middle of the rune is not asked."""
+def unlike_today(cell, name, place, mask=None):
+    """(boolean 90x90: the pixels of CELL that differ from the plain rune NAME at PLACE as the game draws it today, boolean 90x90: the ones of them that are darker there). MASK: the pixels that rule a leaves
+    out for this cell; the top row and, in the bottom row of the board, the band are left out too (as_today)."""
     example = today_atlas()[name, place]
     seen = channel_max(cv2.absdiff(cell, example)) > CELL_WEAK
     seen[0] = False
@@ -932,11 +932,43 @@ def stands_out(cell, name, place, mask=None, middle=True):
     own = resolve_mask(mask, cell, example)
     if own is not None:
         seen[own] = False
+    return seen, seen & (channel_max(cv2.subtract(example, cell)) > CELL_WEAK)
+
+
+def stands_out(cell, name, place, mask=None, middle=True, glow=None):
+    """What stands out on CELL against the plain rune NAME at PLACE as the game draws it today: words for the stop, or '' (issue #95). MASK: the pixels that rule a leaves out for this cell. MIDDLE False: the
+    middle of the rune is not asked. GLOW (work order 175): boolean 90x90, the pixels that the light of a locked rune beside the cell reaches: in the middle the ones of them that are only brighter say nothing."""
+    seen, darker = unlike_today(cell, name, place, mask)
     for line in [seen[n] for n in EDGE_LINES] + [seen[:, n] for n in EDGE_LINES]:
         if int(line.sum()) > CELL_EDGE_LINE and int(line.reshape(9, 10).any(1).sum()) >= LINE_PARTS:
             return f'a line along an edge of the rune ({int(line.sum())} pixels)'
+    if glow is not None:
+        seen = seen & (darker | ~glow)
     count = int(seen[CELL_MIDDLE, CELL_MIDDLE].sum())
     return f'a mark or a crack in the middle of the rune ({count} pixels)' if middle and count > CELL_EDGE_LINE else ''
+
+
+# Issue #175: a cell that the owner set counts on no side, so beside 4 set runes and more fewer than 21 cells differ from the exemplars. Then the old look for a line comes (edge_line_ok), and it compares a plain
+# rune with exemplars of OTHER places: on 1,008 recorded boards it refused a plain rune on 6 percent of the draws with 4 set runes and on 49 percent with 8. Where the pictures of today can be used, the old
+# question is asked against the picture of the same place: a cell that equals it is plain. In any other cell an edge line with more than CELL_EDGE_LINE pixels that differ is a stop as before, but for the light
+# of a neighbour. All 300 recorded edges with such a line lie beside a cell that is no plain rune (the gold ring of an eye badge, a fire hazard, lightning, the glow of a locked rune, the sparks of GO and END).
+# 293 of them have at most 7 darker pixels in the four lines: light adds, and the gold ring covers a few. A line over 8 of the 9 parts of an edge and a mark in the middle are a stop there too (stands_out).
+CELL_EDGE_DARKER = 8
+SIDES = (((0, -1), False, slice(1, 5)), ((0, 1), False, slice(85, 89)), ((-1, 0), True, slice(1, 5)), ((1, 0), True, slice(85, 89)))   # (the step to the neighbour, are its edge lines columns, these lines)
+
+
+def neighbours_light(cells, name, place, mask=None):
+    """Issue #175: True when each edge line of the cell at PLACE of CELLS (the 30 tiles of a board) that differs from the plain rune NAME of today in more than CELL_EDGE_LINE pixels shows the light of a
+    neighbour: on that side of the cell (straight or at a corner) lies a rune that is no plain rune of today, and at most CELL_EDGE_DARKER pixels of the four lines are darker. MASK as in stands_out."""
+    seen, darker = unlike_today(cells[place], name, place, mask)
+    for (dx, dy), columns, lines in SIDES:
+        side, dark = (seen.T[lines], darker.T[lines]) if columns else (seen[lines], darker[lines])
+        if int(side.sum(1).max()) <= CELL_EDGE_LINE:
+            continue
+        beside = [(place % 6 + dx + a * dy, place // 6 + dy + a * dx) for a in (-1, 0, 1)]
+        if int(dark.sum()) > CELL_EDGE_DARKER or not any(0 <= x < 6 and 0 <= y < 5 and not any(as_today(cells[6 * y + x], other, 6 * y + x) for other in NAMES.values()) for x, y in beside):
+            return False
+    return True
 
 
 def within_band(cell, example, mask=None):
@@ -1164,7 +1196,7 @@ def reader_flags(framed, exempt, soft, spill=None, labels=None, notes=None):
     return out
 
 
-def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None, soft=None, spill=None, dead=(), owner=None):
+def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None, soft=None, spill=None, dead=(), owner=None, locked=()):
     """Raise Stop unless every cell is ordinary. Returns one line per accepted inexact cell (the caller logs them).
 
     Exact pixels always pass. Every other cell passes by rule a, b or c (see the comment above CELL_BOTTOM_BAND).
@@ -1184,6 +1216,8 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     cells on no edge line is asked, from CELL_SHIMMER_MIN on a softer one): not as an inexact cell (review 161, M1: 20 set weathered or enhanced runes are always inexact, and then the outline of another
     rune passed), and not as an exempt one, which would lower the number. It is not left out when a saved answer looks for its board, and the flags of the reader for the other cells are read when a set
     cell is the only inexact one (against the label of the reader; without a label, when it is no saved rune of any colour).
+    LOCKED (work order 175): the cells of EXEMPT that lie under the lock glow. They count on no side of these numbers either: a board has up to 30 of them, and with 20 no look at all was left for the other
+    ten runes. Their light reaches into the cells beside them (glow_board.STILL; stands_out: GLOW).
     """
     owner = dict(owner or {})
     soft = dict(soft or {})
@@ -1199,13 +1233,18 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     import special_cells
     framed = embed_board(board)
     others = sum((i % 6, i // 6) not in owner for i in inexact)   # work order 160: the inexact cells that nobody set
-    whole_board = others >= CELL_GLOBAL_MIN - len(set(exempt) - set(owner))   # the render changed everywhere: edge lines cannot tell an outline
+    limit = CELL_GLOBAL_MIN - len(set(exempt) - set(owner) - set(locked))
+    whole_board = others >= limit   # the render changed everywhere: edge lines cannot tell an outline
     # Work order 155 (issue #135): the edge form that rule a asks on THIS board, in words, for the mark guard of rule b (a provisional answer is asked the same form).
     # It is read from the two values that rule a itself reads below (whole_board, and OTHERS: the inexact cells that nobody set, work order 160); rule a is not changed.
     edge = 'none' if whole_board else 'shimmer' if others >= CELL_SHIMMER_MIN else 'strict'
-    # Issue #95: one more look, with the runes of today. TODAY: 10 cells or more equal them (the count of WHOLE_BOARD: an exempt cell lowers the number, a cell that the owner set does not).
+    # Issue #95: one more look, with the runes of today. TODAY: 10 cells or more equal them (the count of WHOLE_BOARD: an exempt cell lowers the number, a cell that the owner set and a locked one do not).
     looks = {i: as_today(cells[i], labels[i], i) for i in range(30) if (i % 6, i // 6) not in exempt and (i % 6, i // 6) not in owner}
-    today = any(looks.values()) and sum(not same for same in looks.values()) < CELL_GLOBAL_MIN - len(set(exempt) - set(owner))
+    today = any(looks.values()) and sum(not same for same in looks.values()) < limit
+    glows = {}   # {place: the pixels that the light of a locked rune beside the cell reaches}
+    if locked:
+        far = glow_board.distance(locked)
+        glows = {i: near for i, near in enumerate(tiles(far < glow_board.STILL)) if near.any()}
     flagged = None   # cells that autospin's reader flags; read once, only when a cell passes the pixel limits
     notes, covered, enhanced_cells = [], set(), None
     skulls = None
@@ -1217,8 +1256,9 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         where, label = f'{col},{row}', labels[i]
         mask = both_masks(masks.get((col, row)), spills.get((col, row)))
         takes = lambda saved: tolerant_cell_match(cells[i], label, saved, bottom=row == 4, mask=mask)   # noqa: E731, B023  (called in this pass of the loop only)
-        fine = takes(gallery) and (whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=others >= CELL_SHIMMER_MIN, mask=mask))
-        odd = stands_out(cells[i], label, i, mask, middle=mask is None) if fine and today and not looks[i] else ''
+        fine = takes(gallery) and (whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=others >= CELL_SHIMMER_MIN, mask=mask)
+                                   or today and (looks[i] or neighbours_light(cells, label, i, mask)))   # issue #175: the same question against the picture of this place
+        odd = stands_out(cells[i], label, i, mask, middle=mask is None, glow=glows.get(i)) if fine and today and not looks[i] else ''
         if odd and takes(atlas()[-6:]):   # a saved rune with a Pandora skull: the skull is no line and no crack
             odd = ''
         if fine:   # (also when the look stops the cell: rule d below must know what the reader says of it)
@@ -2064,7 +2104,8 @@ def inspect_cells(frame, gallery, timeout, more=None, animated=None):
     if len(labels) != 30:
         raise Stop('incomplete_cell_inspection')
     labels = [re.sub(r'#$', '', v) if (i % 6, i // 6) in frozen else re.sub(r'\+$', '', v) if (i % 6, i // 6) in shielded else v for i, v in enumerate(labels)]   # work order 73: the label of a frozen mark is its colour; the cell is not compared with the gallery (work order 74: the same for a glass shield, `Dark+`)
-    ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **extra, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked))
+    ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **extra, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked),
+             locked=marked['locked'])
     return tuple(labels)
 
 
@@ -3131,7 +3172,8 @@ def _run_turns(a, adb, output, profile, session):
                         except special_cells.Refused as e:
                             raise Stop('shield_refused:' + str(e)[:300]) from e
                         record['shield_gate'] = shield_notes
-                    accepted = ordinary(board, labels, gallery, {**marked['exempt'], **animated.colours, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked))
+                    accepted = ordinary(board, labels, gallery, {**marked['exempt'], **animated.colours, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked),
+                                        locked=marked['locked'])
                     if accepted:
                         record['cell_rules'] = accepted
                         with (output/'actions.log').open('a', encoding='utf-8') as f:
@@ -3154,9 +3196,15 @@ def _run_turns(a, adb, output, profile, session):
                     # Use the same reviewed phases before touch. No OCR or disk reads inside this gate.
                     same_scene(frame, live)
                     go_end = marked_board.go_end_only(marked, animated.cells)
-                    locked = None if special_cells.OUTLINE_IGNORED is not None else lock_board.only(marked, animated.cells, frozen, shielded)
-                    if animated.cells:
-                        # work order 127: the shocked and sticky cells flicker: they are left out of the comparison (the tolerant compare of the gate, as spin.sh); the picture test proves each of them again on THIS capture
+                    locked = None if special_cells.OUTLINE_IGNORED is not None else glow_board.only(marked, animated.cells, frozen, shielded)
+                    if animated.sticky:
+                        # work order 175 (issue #169): the slime moves on the sticky runes and a little beside them; every other pixel is equal (as spin.sh); the picture test proves each of them again on THIS capture
+                        problem = glow_board.check_sticky(frame, live, animated.sticky)
+                        if problem:
+                            raise Stop(f'board_did_not_settle:sticky:{problem}')
+                        animated.check_live(live)
+                    elif animated.cells:
+                        # work order 127: the shocked cells flicker: they are left out of the comparison (the tolerant compare of the gate, as spin.sh); the picture test proves each of them again on THIS capture
                         if drag.changed_cells(board, drag.board(live), animated.cells):
                             raise Stop('board_did_not_settle')
                         animated.check_live(live)
@@ -3167,7 +3215,7 @@ def _run_turns(a, adb, output, profile, session):
                             raise Stop(f'board_did_not_settle:go_end:{problem}')
                     elif locked:
                         # work order 175 (issue #168): a board with locked runes: their glow moves. Every rune read again, and no pixel changed that the glow does not reach (as spin.sh).
-                        problem = lock_board.check(frame, live, locked, labels)
+                        problem = glow_board.check(frame, live, locked, labels)
                         if problem:
                             raise Stop(f'board_did_not_settle:locked:{problem}')
                     elif not np.array_equal(board, drag.board(live)):

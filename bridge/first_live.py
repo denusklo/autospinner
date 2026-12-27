@@ -7,10 +7,11 @@ END mark on a glass rune. They were replay-proven only, as the shocked-rune path
   * in auto-wave the service stops for such a turn: `auto.may_continue` is false with the reason `first_live_kind: NAME ...`, and a confirm of that plan is refused (`auto_stopped`).
     The user changes to preview (a wave step), looks at the path and taps Go himself.
 
-HELD is the ONE place that names the kinds. An entry is removed ONLY after its live proof: one supervised live wave of that kind that the tools played without a wrong move, recorded in
+HELD is the ONE place that names the kinds that hold. An entry is removed ONLY after its live proof: one supervised live wave of that kind that the tools played without a wrong move, recorded in
 REPORT.md with its run folder. A replay, a fixture or a test is never a reason to remove an entry. The ordinary board is in no entry: it is not marked.
 
-Work order 174 (issue #171): the kinds that left HELD stand in PROVEN, each with its live proof. That table is the ONLY way out: a kind that stands in neither table holds auto-wave as before.
+Work order 174 (issue #171): the kinds that left HELD stand in PROVEN, each with its live proof. That table is the ONLY way out: a kind that stands in neither table holds auto-wave as before, and so
+does a kind that stands in both (HELD wins: an entry that comes back after a wrong live move holds at once, also when its row is still there).
 golden/live-proofs.json has the boards of these moves, and test_first_live.py plays them again with a replay of its own against the board that the game showed after the move.
 """
 from collections import namedtuple
@@ -41,8 +42,8 @@ PROVEN = {
     'no_entry_sign': Proof(
         'the solver got --no-solvable: every rune of one colour carries the no-entry sign (the slashed-Water path, 消水禁咒; work order 127, issue #6 and decision 1 of 2026-12-22)',
         '2026-12-27', ('op-20261227/4',), ('n2', 'm2'),
-        'both boards after the move are right in each cell that can be known (12 and 11), and no signed Water rune went, also not three side by side. Water only: at the sign on another type the tools'
-        ' stop until the owner has answered it'),
+        'both boards after the move are right in each cell that can be known (12 and 11), and no signed Water rune went, also not three side by side. The tools know the sign on Water only: on another '
+        'type they stop'),
     'glass_under_go_end': Proof(
         'the GO or the END cell of the plan is a glass-shield cell (SHIELD_CELLS; work order 127, issue #79)',
         '2026-12-27', ('op-20261227/7',), ('h2', 'h4'),
@@ -56,9 +57,10 @@ PROVEN = {
         'more combos than the one of today'),
     'grid': Proof(
         'drag.execute_plan got overlay = grid_board.PLANNED: a board under the green grid 結界地型, planned and judged on the picture with the grid taken out (work order 164, issue #145)',
-        '2026-12-26', (*BATTLE, 'gods-night/b'), (*L_AND_GRID, 'm368'),
-        'the same ten moves: each board read right, and only the first batch cleared (lines of three stood after three of them). m368 (2026-12-16, a plan of before order 164) had the grid without an '
-        'L shield: the same rule. No live move yet has a plan of the search for the most first-batch combos'),
+        '2026-12-26', BATTLE, L_AND_GRID,
+        'the same ten moves: each board read right, and only the first batch cleared (lines of three stood after three of them, with a living enemy). They were played by the first form of the reader of '
+        'the grid (order 164, with a patch of that day). The one of today (order 166) reads the recorded pictures of these boards right and has no live move. Nor has a grid without an L shield, or a '
+        'plan of the search for the most first-batch combos'),
 }
 
 
@@ -91,8 +93,9 @@ def signs(call, options, log):
 
 
 def kinds(call, options, log):
-    """The names without a live proof that this plan rests on (`signs`); [] for every other plan. A name counts until PROVEN has it: an entry that only left HELD holds auto-wave as before."""
-    return [name for name, found in signs(call, options, log).items() if found and name not in PROVEN]
+    """The names without a live proof that this plan rests on (`signs`); [] for every other plan. A name counts until PROVEN has it: an entry that only left HELD holds auto-wave as before. A name in both
+    tables counts too."""
+    return [name for name, found in signs(call, options, log).items() if found and (name in HELD or name not in PROVEN)]
 
 
 def _words(names):

@@ -26,6 +26,7 @@ import test_bridge as tb  # noqa: E402  (the service, the app and the frames of 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import core  # noqa: E402
+import phone_texts  # noqa: E402
 import seam  # noqa: E402
 import spin_one  # noqa: E402
 import make_wo164_grid as made  # noqa: E402
@@ -67,6 +68,17 @@ class Grid(tb.Http):
 
     def log(self):
         return (self.session.folder / 'actions.log').read_text(encoding='utf-8')
+
+    def auto_text(self, answer, name, icon):
+        """ANSWER, a refused live picture in auto-wave, says that auto has stopped and names the key Auto, and the tap on it is true: the wave step and the next plan go on."""
+        said = phone_texts.LATER[name]
+        self.assertEqual((answer['refused']['phone'], answer['auto']['phone']), (said, said), answer)
+        self.assertRegex(said, r'Auto has stopped: tap Auto to go on\.$')
+        self.assertNotIn('Go again', said)
+        step = self.app.post('session/wave', dict(step='same', mode='auto-wave', icon_read=icon))
+        self.assertEqual((step['auto']['may_continue'], step['rules_now']['open']), (True, False), step)
+        plan = self.app.plan(picture(0.45))
+        self.assertEqual(plan.get('auto'), dict(may_continue=True, reason=None), plan)
 
 
 class Preview(Grid):
@@ -110,6 +122,8 @@ class Preview(Grid):
                     self.assertEqual('GO given to the app' in self.log(), again is None)
                     if again:
                         self.assertEqual((answer['refused']['code'], answer['auto']['may_continue']), ('board_changed', False), answer)
+                    if again == 'fresh_frame':
+                        self.auto_text(answer, 'grid_go_auto', icon)
 
 
 class Live(Grid):
@@ -236,6 +250,20 @@ class Doubt(Grid):
         ice = cv2.imread(str(KINDS / 'iced-light.png'))   # a real mark on the same cell: refused at once, no other picture
         self.assertEqual(self.planned(0.4, board=put(tb.PLAIN, *self.AT, ice)).get('refused', {}).get('cells'), ['4,1'])
         self.assertIn('refused', self.planned(None, board=self.tinted()))   # without the grid: as before this order
+
+    def test_auto_wave_says_what_to_tap_after_a_rune_that_is_not_clear(self):
+        """Review 174, F1: the text of auto-wave for this reason (the one of the hidden grid: Preview.test_auto_wave_plays_it). An app that takes the other picture of the same plan by itself still gets the GO."""
+        icon = tb.defender.read(seam.decode(picture())[1]).label
+        for live in (None, picture(1.2)):
+            self.app.start(mode='auto-wave', flags=self.QUICK)
+            self.app.post('session/wave', dict(step='same', mode='auto-wave', icon_read=icon))
+            plan = self.app.plan(picture(0.1))
+            answer = self.app.confirm(plan['plan'], lambda: picture(0.9, self.tinted()))
+            self.assertEqual((answer['go'], answer['refused']['again'], answer['again']['code']), (False, 'fresh_frame', 'grid_doubt'), answer)
+            if live:
+                self.assertTrue(self.app.confirm(plan['plan'], lambda: live)['go'])   # noqa: B023  (called at once)
+            else:
+                self.auto_text(answer, 'grid_doubt_auto', icon)
 
     def test_a_live_picture_leaves_the_plan_open_once(self):
         plan = self.planned(0.1)   # the user did not say that the grid is there: the picture shows it

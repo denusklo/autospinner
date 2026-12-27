@@ -48,8 +48,8 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - Text, 希望吞蝕 ‧ 潘朵拉, seen on the phone 2026-12-26: 「【結界地型】 6x5 個位置出現結界地型 / 地型內只能首批消除符石 / 地型內的符石 ⇒ 不能轉化或引爆」. The same grid lay over the board of 二人一體的暴風之舞 bar 2 on 2026-12-16.
 - Look: a green glow on the edge of the board and thin white lines over the runes; it pulses. The icon: a bright green square with a white grid. A Pandora skull and the eye badge lie above it.
 - Move: only the first batch clears, so a cascade is worth nothing: play for first-batch combos. Conversion skills do nothing to the runes under it.
-- **Phone-proven**: only the first batch cleared on the ten moves of 2026-12-26 and on one of 2026-12-16 (without an L shield). A line of three runes stood on the settled board after four of these eleven moves.
-- Tools (work order 164): `spin.sh` and the app take the grid out of the picture and plan for the first batch; the wave rule is `--overlay grid` (`spin.sh --help`, GREEN GRID). The app read and played these ten boards. The search for the most first-batch combos is replay-proven only.
+- **Phone-proven**: only the first batch cleared on the ten moves of 2026-12-26. A line of three runes stood on the settled board after three of them, and the enemy was alive.
+- Tools (work order 164): `spin.sh` and the app take the grid out of the picture and plan for the first batch; the wave rule is `--overlay grid` (`spin.sh --help`, GREEN GRID). The app read and played these ten boards with the first form of the reader. The one of today (work order 166) reads their pictures right, but it has no live move yet. The search for the most first-batch combos is replay-proven only.
 
 ### 指定形狀 with 龍族強化符石
 - Text, 撒達 bar 2: 「以指定形狀消除龍族強化符石 (不可連同形狀旁的符石) 會對敵人造成攻擊傷害。」 (SAT, OCR of the phone text; the wiki text of 3720 says 「才會」)

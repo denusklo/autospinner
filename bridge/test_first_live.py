@@ -289,7 +289,8 @@ class Kinds(unittest.TestCase):
         self.assertIn('ONLY after its live proof', first_live.__doc__)
 
     def test_an_entry_that_only_leaves_the_list_holds_auto_wave_as_before(self):
-        """Work order 174: a kind stops to hold with its row in PROVEN and in no other way. Without its entry the texts have no words for it, but they stand."""
+        """Work order 174: a kind stops to hold with its row in PROVEN and in no other way. Without its entry the texts have no words for it, but they stand. An entry that comes back holds at once, also
+        beside its row (review 174, F3)."""
         with patch.dict(first_live.HELD):
             del first_live.HELD['sticky']
             self.assertEqual(self.kinds(animated=((2, 3),)), ['sticky'])
@@ -299,6 +300,12 @@ class Kinds(unittest.TestCase):
         with patch.dict(first_live.PROVEN):
             del first_live.PROVEN['no_entry_sign']
             self.assertEqual(self.kinds(['--no-solvable=w']), ['no_entry_sign'])
+        for name, options, call in (('no_entry_sign', ['--no-solvable=w'], {}), ('grid', [], dict(overlay='grid'))):
+            with patch.dict(first_live.HELD, {name: ('it went wrong on the phone', 'a board that went wrong')}):
+                self.assertIn(name, first_live.PROVEN)
+                self.assertEqual(self.kinds(options, **call), [name])
+                self.assertIn('this board has a board that went wrong. ', first_live.reason([name]))
+            self.assertEqual(self.kinds(options, **call), [])
 
     def test_an_ordinary_plan_and_what_only_looks_like_a_kind(self):
         self.assertEqual(self.kinds(), [])
@@ -472,7 +479,7 @@ class Proofs(unittest.TestCase):
                     known_then, right_then = whole.right(board_of_it)
                     self.assertEqual((name, known_then, right_then), {'L1': ('L1', 15, 13), 'o1': ('o1', 9, 8)}[name])
                     self.assertEqual(sorted(map(sorted, first[0])) == sorted(map(sorted, batches[0])), name == 'L1')
-        self.assertEqual(known, dict(n2=12, m2=11, h2=30, h4=10, L1=15, L2=15, L3=9, L4=9, L5=5, L6=6, L7=6, L8=6, L9=9, L10=6, m368=11, o1=16))
+        self.assertEqual(known, dict(n2=12, m2=11, h2=30, h4=10, L1=15, L2=15, L3=9, L4=9, L5=5, L6=6, L7=6, L8=6, L9=9, L10=6, o1=16))
 
     def test_the_runes_with_the_no_entry_sign_stayed(self):
         lines = {}
@@ -500,13 +507,13 @@ class Proofs(unittest.TestCase):
 
     def test_only_the_first_batch_cleared_under_the_grid(self):
         played = self.played('grid')
-        self.assertTrue(all(self.MOVES[name].get('combos') == self.MOVES[name].get('batch') for name in played))   # the counter of the game stopped at the first batch
+        self.assertTrue(all(self.MOVES[name]['combos'] == self.MOVES[name]['batch'] for name in played))   # the counter of the game stopped at the first batch
         stood = [name for name, move in played.items() if move.after and lines_of(move.after)]
-        self.assertEqual(stood, ['L1', 'L3', 'L9', 'm368'])   # a line of three on the settled board: without the grid it would have cleared
-        for name in ('L1', 'm368'):   # power: with cascades the replay of these two is another board
-            batches, settled = played[name].play()
-            self.assertGreater(len(batches), 1, name)
-            self.assertNotEqual({c: v for c, v in settled.items() if v != '?'}, {c: v for c, v in played[name].play(first_only=True)[1].items() if v != '?'})
+        self.assertEqual(stood, ['L1', 'L3', 'L9'])   # a line of three on the settled board, and the enemy lives: without the grid it would have cleared
+        batches, settled = played['L1'].play()   # power: with cascades the replay of this move is another board
+        self.assertGreater(len(batches), 1)
+        known, right = played['L1'].right(settled)
+        self.assertLess(right, known)
 
     @unittest.skipUnless((SHOTS / 'op-20261227').is_dir(), 'the recordings of the main folder are not on this machine')
     def test_the_file_has_what_the_plan_logs_have(self):

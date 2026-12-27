@@ -28,10 +28,10 @@ BRIGHT = '--enhanced-cell=0,0+1,0+2,1'   # two Woods and a Heart
 
 
 def solved(rows, *options):
-    """The log of the real solver for the typed board ROWS."""
+    """The log of the real solver for the typed board ROWS (or the text of a board file)."""
     with tempfile.TemporaryDirectory() as tmp:
         board = Path(tmp) / 'board.txt'
-        board.write_text('\n'.join(' '.join(row) for row in rows.split('/')) + '\n', encoding='utf-8')
+        board.write_text(rows if '\n' in rows else '\n'.join(' '.join(row) for row in rows.split('/')) + '\n', encoding='utf-8')
         done = subprocess.run(['node', str(SOLVER), '--board', str(board), '--dry', '--raw-board-log', '--search-ms=0', '--search-states=400000', '--max-moves=57', '--threads=2', *options], capture_output=True, text=True,
                               encoding='utf-8', errors='replace', timeout=120)
     return done.stdout
@@ -106,9 +106,13 @@ class Count(unittest.TestCase):
         self.assertIn('enhanced runes in the first batch: Wood 0, Heart 0', only)
 
     def test_only_the_cells_that_the_tools_name_are_enhanced(self):
-        text = solved('ghddgf/hdgdwg/ghglhh/wwhlhl/lhdggh', '--first-wave-have-enhanced=g', '--enhanced-cell=2,1', '--enhanced-only')
+        """The board says itself that its first rune is enhanced (as the reader of the solver does on a picture), and the tools name another one."""
+        lit = '\n'.join(' '.join(row) for row in BOARD.split('/')).replace('g', 'ge', 1) + '\n'
+        both, options = solved(lit, '--first-wave-have-enhanced=g', '--enhanced-cell=2,1'), ['--first-wave-have-enhanced=g', '--enhanced-cell=2,1', '--enhanced-only']
+        self.assertIn('[TOS] ENHANCED_CELLS=0,0:Wood 2,1:Wood (', both)
+        text = solved(lit, *options)
         self.assertIn('[TOS] ENHANCED_CELLS=2,1:Wood (', text)
-        self.assertIsNone(shield_counts.counted(['--first-wave-have-enhanced=g', '--enhanced-cell=2,1', '--enhanced-only'], text))
+        self.assertIsNone(shield_counts.counted(options, text))
 
     def test_a_plan_that_was_asked_for_something_else(self):
         self.assertEqual(self.refused(self.logs['--most-combos=3']), 'the solver was asked for --most-combos, and the wave is not')

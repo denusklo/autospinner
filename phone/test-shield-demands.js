@@ -251,6 +251,11 @@ test('autospin.js: the lines of a plan, with the combo policy and with a number 
   assert.match(grid, /^\[TOS\] MOST_COMBOS_RESULT=3 of 3 at most ok$/m);
   assert.ok(!/MOST_COMBOS_RISK/.test(grid) && /^\[TOS\] DRY_RUN=1/m.test(grid));
 });
+test('autospin.js: two enhanced types that the beams miss: the ladder asks HaveSearch too', () => {   // (an arena board of 2026-12-15: the beams alone end without a path after 1,000,000 states)
+  const text = autospin('gfwglw/flfhfw/dlwfdl/hfgwhw/hwhhfd', '--first-wave-have-enhanced=l,d', '--enhanced-cell=0,2+1,2+4,0', '--max-moves=120');
+  assert.match(text, /^\[TOS\] FIRST_WAVE_HAVE_ENHANCED_RESULT=Light:1,Dark:1 ok$/m);
+  assert.match(text, /^\[TOS\] SOLVE .* engine=HaveSearch\(/m);
+});
 test('autospin.js: a proof by counting comes before any search, and a rule that cannot go beside it has its words', () => {
   for (const [options, abort, proof] of [
     [['--type-runes=f,6'], 'type-runes-count 6 Fire runes must clear, and 1 can at most', true], [['--equal-groups=f,h'], 'equal-groups-too-few need 3 Fire, board has 1', true],

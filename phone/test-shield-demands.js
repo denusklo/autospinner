@@ -98,7 +98,7 @@ test('demandsOk: at most N combos in the whole move, and a move that clears noth
 test('playFalls: in how many falls the number of combos holds, against a play of its own', () => {
   let seed = 4711;
   const own = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return LETTERS[Math.floor(seed / 65536) % 6]; };
-  for (const [rows, most, options] of [[ARENA.replace('wwhlhl', 'wwhhhl'), 1, {}], ['wfgldw/fgldww/gldwfg/ldwfgl/hhhfgl', 1, {}], ['wwwfff/gldhgl/dhgldh/gldhgl/dhgldh', 3, {}], ['wwffgg/hhlldd/ghldgh/ldghld/ghldgh', 14, { twos: 'wfgldh' }]]) {
+  for (const [rows, most, options] of [['fldgfl/gldhgw/gwwwld/ldwfgl/hfgldh', 1, {}], ['wfgldw/fgldww/gldwfg/ldwfgl/hhhfgl', 1, {}], ['wwwfff/gldhgl/dhgldh/gldhgl/dhgldh', 2, {}], ['wwffgg/hhlldd/ghldgh/ldghld/ghldgh', 14, { twos: 'wfgldh' }]]) {
     const falls = 3000, got = playFalls(board(rows), [], { falls, most, twoMatch: options.twos ? [0, 1, 2, 3, 4, 5] : null });
     let holds = 0;
     for (let n = 0; n < falls; n++) if (played(rows, { ...options, fall: own }).reduce((a, b) => a + b.length, 0) <= most) holds++;
@@ -135,7 +135,7 @@ test('planWorth: a sure number of combos, and runes that need a later batch', ()
 });
 
 const CASES = [
-  ['eight Hearts or more', { runes: { type: HEART, least: 8 } }], ['two types with as many groups', { equal: [WOOD, HEART] }], ['four types with as many groups', { equal: [WATER, WOOD, LIGHT, DARK] }],
+  ['eight Woods or more', { runes: { type: WOOD, least: 8 } }], ['two types with as many groups', { equal: [WOOD, HEART] }], ['four types with as many groups', { equal: [WATER, WOOD, LIGHT, DARK] }],
   ['one combo', { most: { combos: 1 } }], ['two combos at most', { most: { combos: 2 } }], ['all three', { runes: { type: HEART, least: 6 }, equal: [WOOD, HEART], most: { combos: 4 } }],
 ];
 test('DoraSolver: each demand alone and all three together', async () => {

@@ -4420,7 +4420,7 @@ async function mainSolve() {
           console.log('[TOS] NOT_FOUND by count: the planner shows that no board arrangement can meet the demand (reason=no-feasible-target; a wider search cannot change this)');
         } else {
           const plannerApplies = turns === null && minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && (minFirstArg > 0 || minFirstAttr > 0 || plannerClear.length > 0 || firstWaveNoTypes.length > 0 || haveTypes.length > 0);
-          const haveSearchApplies = eachType >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null;
+          const haveSearchApplies = (eachType >= 3 || enhancedOn) && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null;   // (work order 179: for one or two enhanced types too, when the first search missed them)
           const deadline = searchMs > 0 ? t0 + searchMs : Infinity;
           const doraOptions = (beamWidth, maxPath, budget) => ({
             beamWidth, maxPath,

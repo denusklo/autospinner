@@ -177,7 +177,7 @@ function keepOk(sim, types) {
 
 // ---- Work order 179 (issue #183): three demands of an enemy's shield, beside every other rule of the wave ----
 // DEMANDS (BoardSimulator.demands): null, or an object with one or more of
-//   runes: {type, least, first}  「消除 ≥N 粒 X 符石」 (--type-runes): LEAST runes of the type or more clear. All groups and all batches count together, so the words of the game do not say 首批
+//   runes: {type, least, first}  「消除 ≥N 粒 X 符石」 (--type-runes): LEAST runes of the type or more clear. All groups and all batches count together: the words of the game do not say 首批
 //   equal: [types]               「同時首批消除相同組數的 … 符石」 (--equal-groups): the first batch has the same number of groups of each type, one at least
 //   most: {combos, first}        「達成 ≤N 連擊 (Combo)」 (--most-combos): so many combos at most, and a move that clears nothing is no plan
 // FIRST: the green grid, where only the first batch clears.
@@ -334,7 +334,8 @@ function fallSign(after, lines) {
   return 1 - safe;
 }
 
-/** Work order 179: the lines that new runes can complete after the known batches, for overSign: [[need], each a list of cell indexes]. TWOS: the types that clear in twos after the first batch. */
+/** Work order 179: the lines that new runes can complete after the known batches, for overSign: [{chance: for each type the chance that ONE new rune is of it, 0 when the type needs lines of another length, lines:
+ * [[cell index]]}], the lines of three first, and those of two for the types that clear in twos after the first batch. */
 function openLines(board, {sealedColumns = [], flags = null, twoMatch = null, noSolvableTypes = []}) {
   const W = board.width, H = board.height, chances = BoardSimulator.fallChances, sum = chances.reduce((n, c) => n + c, 0), twos = [...(BoardSimulator.twosIn(2, twoMatch) ?? [])];
   const open = i => !sealedColumns.includes(i % W) && (flags === null || (flags[Math.floor(i / W)][i % W] & CELL_FLAGS.NO_DISSOLVE) === 0);
@@ -347,7 +348,7 @@ function openLines(board, {sealedColumns = [], flags = null, twoMatch = null, no
     }
     return out;
   };
-  const chance = need => chances.map((c, t) => noSolvableTypes.includes(t) || twos.includes(t) !== (need === 2) ? 0 : c / sum);   // the chance that ONE new rune is of a type that clears in lines of this length
+  const chance = need => chances.map((c, t) => noSolvableTypes.includes(t) || twos.includes(t) !== (need === 2) ? 0 : c / sum);
   return [3, 2].filter(need => need === 3 || twos.length > 0).map(need => ({chance: chance(need), lines: linesOf(need)}));
 }
 

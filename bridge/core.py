@@ -938,8 +938,11 @@ class Bridge:
                 if s.plan['first_live'] and s.mode == 'auto-wave':   # work order 138, point 5: every stop of auto-wave takes the word about the icon away, this one too (after the icon was judged with it)
                     self._doubt(s, 'auto-wave stopped for a kind of board without a live proof', sign=False)   # (work order 154: no sign for the rules: the stop is about the board of this frame, whose enemy was just judged)
                 text, runes = self._join_text(s), self._rune_lines(answer)
+                # Work order 179: with a shield that counts, the short lines about the runes and the combos stand in FRONT (`<= 4 holds 97%`). The bar cuts the end of a long line, and the sentence of the first live kind
+                # is long: behind it nobody saw the chance. Each other wave has them behind the other lines, as before.
+                counts = bool(shield_counts.asked(s.plan['asked']))
                 answer['warnings'] = (([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + self._grid_lines(s.plan['call'], merged) + board_pane.warning(cells)
-                                      + warnings + about + text + runes)
+                                      + warnings + about + text + ([] if counts else runes))
                 # Review 138 round 2 (R2-M1), a TEXT only: the last judged move read `the same wave` with an HP bar that was full before and after it. A kill in ONE move with a next enemy
                 # behind it (the same bar place, a small picture) reads so too, and this path is then a path for the NEW enemy. One more line, the LAST one (the first line can belong to
                 # another sentence that a client reads by its place), one time: with the first plan after that move, in preview. It changes nothing that is played or asked.
@@ -951,7 +954,7 @@ class Bridge:
                 # it drops `warnings[0]` exactly when `rules_now.open` is true. So nothing stands in front of it, and the line of order 138 round 3 above stays the last one.
                 # Work order 171: then what became of 2消 for one turn: in front of the long sentence of the first live kind, which is cut at the end of the bar.
                 turn_word = s.twos.says(merged)
-                answer['warnings'] = self._rules_warning(s) + ([phone_texts.TURN[turn_word]] if turn_word else []) + self._pairs_left(s, merged, frame) + answer['warnings']
+                answer['warnings'] = self._rules_warning(s) + (runes if counts else []) + ([phone_texts.TURN[turn_word]] if turn_word else []) + self._pairs_left(s, merged, frame) + answer['warnings']
                 if s.mode == 'preview':   # work order 172, the switch "no Go" of the app: which of these lines only inform, and what an earlier plan said that nobody has read
                     answer['infos'] = plan_result.infos(answer['warnings'], runes)
                     unread = self._unread(s, answer['plan'], frame, warnings + text + full)
@@ -1077,7 +1080,7 @@ class Bridge:
     def _rune_lines(answer):
         """Work order 170: the lines of `warnings` about the rune types of the wave: how many runes of the wished types the path clears (`水火 14/16`), and in how many of the falls that the PC played the kept types
         all stay (天降: `火 stays 93%`, a chance and no promise). Behind every other line but the one about a full HP bar: the status line of the app is cut at its end, and the caution and the combos stand in
-        front of `warnings`."""
+        front of `warnings`. In a wave with a shield that counts they stand in front (work order 179: `make_plan`)."""
         wished, kept, most = answer.get('preferred'), answer.get('kept'), answer.get('at_most')   # (work order 179: and in how many of these falls the number of combos holds: `<= 4 holds 97%`)
         return ([f'{options.signs(wished["types"])} {wished["cleared"]}/{wished["of"]}'] if wished else []) + ([f'{options.signs(kept["types"])} stay{"s" if len(kept["types"]) == 1 else ""} {kept["stays"]}%'] if kept else []) + (
             [f'<= {most["combos"]} holds {most["holds"]}%'] if most else [])

@@ -504,7 +504,7 @@ class DragMarksItsMove(unittest.TestCase):
         (self.run_dir / 'ref.raw').write_bytes(raw(reference))
         (self.run_dir / 'typed.plan').write_text(DragAndThePrompt.PLAN, encoding='utf-8')
         dev, out = fake_device.FakeDevice([fake_device.Scene('x', pre=[raw(reference)], gate=raw(live), post=raw(post))], advance_on_drag=False), io.StringIO()
-        with dev.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        with dev.installed(), fake_device.environment('FAKE0001'), patch.object(turn, 'scan', return_value=dict(BATTLE)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):   # (no text is read with OCR: no change seen, and a battle screen)
             code = drag.main([str(self.run_dir), str(self.run_dir / 'ref.raw'), str(self.run_dir / 'typed.plan')])
         return code, any(d.events for d in dev.drags), out.getvalue()
 

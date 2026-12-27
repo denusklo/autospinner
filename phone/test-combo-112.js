@@ -7,6 +7,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const { Board, BoardSimulator, DoraSolver, computeMaxTotalCombosBound } = require('../algorithm.js');
 const { runAutospin } = require('./autospin-cache');
 
@@ -117,6 +118,20 @@ test('b2w4a: --first-combos=6 (the board where the tool said first=3 and a stall
   const { sim, moves } = replay('b2w4a', r.out);
   assert.strictEqual(sim.firstCombos, 6);
   assert.ok(moves <= 32);
+});
+
+test('b2w4a: a wide rung that the time cap cut and that still met the demand says stopped_by=time (issue #78), and the plan is the same', async () => {
+  // Nothing waits for the cap here: the clock of the solver jumps over it when the rung has printed its line.
+  const late = `const log = console.log, now = Date.now; let ahead = 0; Date.now = () => now() + ahead;
+    console.log = (...a) => { log(...a); if (/WIDE_RUNG .*result=met/.test(a[0])) ahead = 36e5; }; require(${JSON.stringify(path.join(__dirname, 'autospin.js'))});`;
+  const args = ['--dry', '--board', FIX('b2w4a'), '--first-combos=6', LIMIT];
+  const cut = spawnSync(process.execPath, ['-e', late, 'autospin', ...args, '--search-ms=600000'], { encoding: 'utf8' });
+  assert.strictEqual(cut.status, 0, cut.stdout + cut.stderr);
+  assert.match(cut.stdout, /\] WIDE_RUNG beam=6000 maxPath=32 result=met first=6 /);
+  assert.match(cut.stdout, /\] WIDE_WORK states=\d+ of 4000000 ms=\d+ stopped_by=time result=found/);
+  const r = await run([...args.slice(1), NOCAP]);
+  assert.match(r.out, /\] WIDE_WORK states=\d+ of 4000000 ms=\d+ result=found/);
+  assert.strictEqual(field(cut.stdout, /\[TOS\] PATH=(.*)/).trim(), field(r.out, /\[TOS\] PATH=(.*)/).trim());
 });
 
 test('b1w4a: --first-combos=6 is found by the first search: no ladder and no wide rung (a plan that exists today is the same)', async () => {

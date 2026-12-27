@@ -74,7 +74,7 @@ RULES = ['locked', 'no_solvable', 'start_end', 'shield']
 SKILL_RULE = obj(dict(pattern=TEXT, rule=dict(type='string', enum=RULES), action=TEXT))
 DEFAULT_RULES = [
     dict(pattern=r'鎖定.*符石|locks? .*runes?|locked rune', rule='locked',
-         action='Lock glow on every rune of the colour (state locked). turn.py and spin.sh read it and set --avoid-clear=COLOUR with the largest penalty and the combo policy off; a plan never clears a locked rune (limit 0, owner decision of 2026-12-22: plan_handoff:locked_runes_cleared:N is a HAND). In the game each locked rune cleared = team attack -20%.'),
+         action='Lock glow on every rune of the colour (state locked). turn.py and spin.sh read it and set --avoid-clear=COLOUR with the largest penalty; a plan never clears a locked rune (limit 0, owner decision of 2026-12-22: plan_handoff:locked_runes_cleared:N is a HAND). In the game each locked rune cleared = team attack -20%.'),
     dict(pattern=r'不能消除|無法消除|cannot be cleared|can.?t be cleared', rule='no_solvable',
          action='Grey no-entry sign on every rune of the colour (state no_solvable), it moves WITH the rune. turn.py reads it and sets --no-solvable=COLOUR (never cleared in any batch). Do not type the board with x tokens (cell based, wrong).'),
     dict(pattern=r'指定起點|始終盾|起點.*終點|start.*end', rule='start_end',
@@ -192,12 +192,13 @@ def check_heart(plan, w, i):
         if m['route'] == 'hand' and not m['hand']: raise ValueError(f'{where}: a hand move names its reason (hand).')
         if m['route'] == 'touch-route':   # work order 94 round 3 (review 94 H): where the steps go IS the main line: the columns of the launch slots, then column 5 (the farm of 十香)
             if not m.get('touch_cols') and 'sheet' in w: raise ValueError(f'{where}: a touch-route move names touch_cols (the --touch-cols candidates, tried in order: the first plan without ABORT, short or ERROR is sent).')
-            allowed = {s - 1 for s in m['launch']} | {5}
+            later = [x for n, v in enumerate(plan['waves'][i - 1:], i) for k, x in enumerate(v.get('heart', {}).get('moves', []), 1) if (n, k) >= (i, j)]
+            allowed = {s - 1 for x in later for s in x['launch']} | {5}   # issue #163: the launch slots of this move, those of a later one (the bank), and the farm
             gain = eng['touch']['gain_per_step']
             for cand in m.get('touch_cols', []):
                 pairs = [(int(c), int(n)) for c, n in (x.split(':') for x in cand.split(','))]
                 if len({c for c, _ in pairs}) != len(pairs) or 5 not in {c for c, _ in pairs} or not {c for c, _ in pairs} <= allowed or sum(n for _, n in pairs) > 100:
-                    raise ValueError(f'{where}: touch_cols {cand!r}: only the columns of the launch slots and column 5, each once, column 5 always (the farm), at most 100 steps.')
+                    raise ValueError(f'{where}: touch_cols {cand!r}: only the columns of the slots that this move or a later one launches and column 5, each once, column 5 always (the farm), at most 100 steps.')
                 ok, slot = play_sheet.launch_columns_ok(m, cand, gain)
                 if not ok:
                     raise ValueError(f'{where}: touch_cols {cand!r}: slot {slot} starts from {m["hearts"]} and cannot reach {m["target"]} hearts with these steps: it would fire no launch (the planner still says ok).')

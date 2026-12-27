@@ -187,6 +187,37 @@ class TheEnd(Moves):
         self.assertIn('read', self.app.read(raw(filled(80, arena=True))))
         self.assertIsNone(self.asked)
 
+    def test_the_rules_that_the_read_of_the_next_defender_keeps(self):
+        """Issue #152, L9: that step is a `same`, so `total most` or a rule about the path of the battle before still counts. The first plan after it says so, one time. The other rules are to check: they have their own line."""
+        most, line = {'--total-combos': 'max'}, phone_texts.OLD_RULES.format('total most')
+        for flags, sign, said in ((most, None, [line]), ({}, None, []), (RULE, None, [phone_texts.OLD_RULES.format('total 5+')]), (RULE, 'made up', [])):
+            with self.subTest((flags, sign)):
+                self.app.start(arena=True, flags=flags)
+                self.session.need_step, self.session.rules_sign = core.Why('battle_over', 'the battle is over'), sign
+                self.assertIn('read', self.app.read(raw(filled(80, arena=True))))
+                plans = [self.app.plan(raw(filled(80 - n, arena=True))) for n in range(2)]
+                self.assertEqual([[text for text in plan['warnings'] if text.startswith('The battle before')] for plan in plans], [said, []], plans)
+                self.assertEqual([plan['rules_now']['open'] for plan in plans], [sign is not None] * 2)
+        self.app.start(arena=True, flags=most)   # a read inside the battle
+        self.app.read(raw(filled(80, arena=True)))
+        self.assertNotIn(line, self.app.plan(raw(filled(80, arena=True)))['warnings'])
+
+    def test_the_team_hp_of_the_battle_before(self):
+        """Issue #152, L2: the first move of a battle is compared with the team HP at the end of the battle before, which can be the one of another team. The stop stays, but it does not say any more that the hit was
+        hard. In the same battle it does."""
+        for ended, words in ((True, phone_texts.HP_BEFORE), (False, phone_texts.STOPS['hard_hit'])):
+            with self.subTest(ended):
+                self.app.start(mode='auto-wave')
+                self.session.last_hp = (900, 1000)
+                self.session.need_step = core.Why('battle_over', 'the battle is over') if ended else None
+                self.app.post('session/wave', dict(step='next', mode='auto-wave', icon_read='unknown'))
+                plan = self.go(shot(80), shot(80))
+                type(self).screen = dict(hp=(450, 1000))
+                refused = self.app.plan(frame=self.judged(plan, shot(60, other()))['frame_ids'][-1])
+                self.assertEqual((refused['refused']['code'], refused['refused']['phone'], refused['auto']['may_continue'], refused['auto']['phone']), ('auto_stopped', words, False, words), refused)
+                self.assertEqual('the battle before' in refused['refused']['text'], ended)
+                self.assertEqual((self.session.last_hp, self.session.hp_before), ((450, 1000), False))   # the next move is compared with this one
+
     def test_the_last_picture_with_a_board_is_read_first(self):
         """The banner of a stage is the last picture with a board (022b of the recorded session; its board is not dark). A reading takes longer than the time between two pictures, so the newest one
         waits and is read when the screen goes dark. Before, the service read every third picture: in the second battle of that day none with the banner."""

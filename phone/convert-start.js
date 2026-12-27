@@ -59,9 +59,10 @@ function checkPath(path, diagonalOk = false) {
 /**
  * The model, on its own (no code of algorithm.js): play ROUTE on TYPES (30 plain runes, row by row) with rules R1 to R4.
  * Returns the board after the drag (before any rune dissolves) and where the touched and the converted runes are on it.
+ * ANY (work order 173, phone/turn-runes.js): a cell may hold another value than a plain rune; the caller has made sure that no converting move enters one.
  */
-function replayRoute(types, path, count = RULE.count) {
-  checkTypes(types);
+function replayRoute(types, path, count = RULE.count, any = false) {
+  if (!any) checkTypes(types);
   checkPath(path);
   const after = types.slice();
   const rune = Array.from({ length: SIZE }, (_, i) => i);   // the identity of a rune: its cell before the drag
@@ -281,9 +282,12 @@ function replayRecorded(move, modelName = 'rule', maxExtra = 3, skipMove = null)
 const VALUE_FLAGS = ['--convert', '--convert-link', '--board', '--max-moves', '--search-states', '--first-runes', '--start', '--end'];
 const PLAIN_FLAGS = ['--dry', '--raw-board-log'];
 
-/** True when the command line asks for the start-type conversion (`--convert start:N`, `--convert=start:N`). The ordinary `--convert TYPE:N` is not this mode. */
+/**
+ * True when the command line asks for THIS planner (team P2, its bonus and its badges): the start-type conversion together with `--convert-link`, how the drag is sent. `--convert=start:N` without the link is an
+ * option of the ordinary solver (work order 173, phone/turn-runes.js), and the ordinary `--convert TYPE:N` is neither.
+ */
 function requested(args) {
-  return args.some((a, i) => /^--convert=start(?::|$)/i.test(a) || (a === '--convert' && /^start(?::|$)/i.test(String(args[i + 1] ?? ''))));
+  return require('./turn-runes').asked(args) && args.some(a => a === '--convert-link' || a.startsWith('--convert-link='));
 }
 
 function parseArgs(args) {
@@ -320,7 +324,6 @@ function run(args, io) {
   if (!spec) return abort('convert-start-count', `use --convert start:${RULE.count} (got "${v.get('--convert')}")`);
   if (Number(spec[1]) !== RULE.count) return abort('convert-start-count', `cannot plan a conversion of the first ${spec[1]} touched runes: only ${RULE.count} (team P2) was recorded`);
   const link = v.get('--convert-link');
-  if (link === undefined) return abort('convert-link', `say how the drag is sent: --convert-link usb. The model is replay-proven for USB drags only (the four recorded settled boards and one screen recording); cannot promise the board for a Wi-Fi drag`);
   if (link !== RULE.provenLink) return abort('convert-link', `cannot plan for --convert-link ${link}: one of the three recorded Wi-Fi moves (sun-play c1, drag exit 3) does not give the board of the model with the planned route. Only usb is replay-proven`);
   const number = (flag, def, min, max) => {
     const raw = v.get(flag);

@@ -14,5 +14,10 @@ class Store(context: Context) {
         )
     }
 
+    /** The switch "no Go" of the panel Strategy (work order 172). OFF until the owner switches it on. It is no part of [Form]: the settings screen writes that one when it leaves, and the overlay changes this one. */
+    fun noGo() = saved.getBoolean("no_go", false)
+
+    fun noGo(on: Boolean) = saved.edit().putBoolean("no_go", on).apply()
+
     fun write(f: Form) = saved.edit().putString("host", f.host).putString("port", f.port).putString("token", f.token).putString("team", f.team).putString("stage", f.stage).putBoolean("fast", f.fast).putBoolean("no_touch", f.noTouch).putBoolean("enemy_read", f.enemyRead).apply()
 }

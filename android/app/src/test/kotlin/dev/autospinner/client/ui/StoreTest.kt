@@ -48,6 +48,18 @@ class StoreTest {
     }
 
     @Test
+    fun `the switch no Go is OFF until he switches it on, it has a place of its own, and the settings screen that writes the other settings does not change it`() {
+        assertFalse("a fresh install, and an app from before the switch", store().noGo())
+        for (on in listOf(true, false, true)) {
+            store().noGo(on)
+            assertEquals(on, store().noGo())
+            store().write(Form("10.0.0.1", "1", "t".repeat(24), noTouch = false)) // MainActivity.onPause, also while the overlay runs
+            assertEquals("the switch stays", on, store().noGo())
+        }
+        assertEquals("one entry, beside the ones of the form", setOf("no_go"), saved.keys - setOf("host", "port", "token", "team", "stage", "fast", "no_touch", "enemy_read"))
+    }
+
+    @Test
     fun `the settings of an app from before the switch - Enemy read is ON`() {
         saved += mapOf("host" to "10.0.0.1", "port" to "1", "token" to "t", "team" to "", "stage" to "", "fast" to true, "no_touch" to false)
         val f = store().read()

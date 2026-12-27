@@ -36,6 +36,7 @@ while (( $# )); do
     --total-combos) pattern="^(0?[1-9]|[1-9][0-9])[+]$|^max$" ;;   # work order 70: combos of ALL waves of the drag, not the first batch
     --combo-policy) pattern='^(auto|off)$' ;;
     --first-wave-no|--first-wave-have|--first-wave-have-enhanced|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;
+    --convert) pattern='^start:[1-9][0-9]?$' ;;   # work order 173: the first N touched runes turn into the type of the START rune (轉化), before the first batch
     --keep) pattern="^($letters|$color(,$color)*)$" ;;   # work order 170: the types that clear in NO batch of the move
     --prefer) pattern="^($letters|$color(,$color)*)$" ;;   # work order 170: a wish: many runes of these types should clear, and still good combos
     --2-match) pattern="^($letters|$color(,$color)*)$" ;;   # work order 168: 2消, the colours that the team clears in twos
@@ -80,7 +81,7 @@ if has --2-match-when && ! has --2-match; then die 'Use --2-match-when with --2-
 mech=0; for k in --l-groups --squares --colour-runes; do if has "$k"; then mech=$((mech+1)); fi; done
 if (( mech > 1 )); then die 'Use one of --l-groups, --squares, --colour-runes.'; fi
 if (( mech == 1 )); then
-  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --keep --prefer --2-match --2-match-when --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky; do
+  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --convert --keep --prefer --2-match --2-match-when --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky; do
     ! has "$k" || die "A mechanic target is solved alone: remove $k."
   done
 fi

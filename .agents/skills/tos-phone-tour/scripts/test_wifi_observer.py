@@ -278,16 +278,16 @@ class WifiTests(unittest.TestCase):
             if cmd[-1] == drag.BOARD_PROBE:
                 clock.sleep(.05); return probe if a.down else header + drag.png_board_digest(png_before)
             if not a.down:
-                self.assertEqual(cmd[-1], drag.RAW_COMMAND); return rgb(before)
+                self.assertEqual(cmd[-1], drag.FRAME_COMMAND); return rgb(before)
             i = len(delivered); raw = frames[min(i,len(frames)-1)]; delivered.append(raw)
             if i == 0:
-                self.assertEqual(cmd[-1], drag.RAW_COMMAND); clock.sleep(.8 if transient else 5.9); return raw
+                self.assertEqual(cmd[-1], drag.FRAME_COMMAND); clock.sleep(.8 if transient else 5.9); return raw
             self.assertIn(drag.RAW_COMMAND, cmd[-1]); h = sha256(raw).hexdigest()
             clock.sleep(.05)
             return b'=' + h.encode() if h in cmd[-1] else b'F' + raw
         with patch.dict(os.environ, TOS_DRAG_OBSERVER='auto', TOS_DRAG_SCHEDULE='host'), patch.object(drag, 'time', clock), \
              patch.object(drag, 'device_ready'), patch.object(drag, 'capture_ready'), \
-             patch.object(drag, 'maatouch_stream', touch), patch.object(drag.sp, 'check_output', read):
+             patch.object(drag, 'maatouch_stream', touch), patch.object(drag.sp, 'check_output', read), patch.object(drag, 'take_frame', read):
             drag.send_once(WIFI, [(0,0),(1,0)], drag.board(before), self.run/'gate.raw', a,
                            log=lambda *_: None, post_sample=post.add)
         self.assertEqual(a.exit_code(), 0); self.assertEqual(post.count, len(delivered))

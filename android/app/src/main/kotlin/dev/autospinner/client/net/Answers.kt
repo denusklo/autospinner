@@ -73,11 +73,14 @@ class Need(val frames: Int, val gapMs: Int, val phone: String? = null)
  * never plays such a plan. [rules]: the line of the rules that this plan was made with, as in [Started].
  * [reading]: how the PC reads the board of this plan, with the runes of the owner that it counts (work order 162); from a service with the feature `board` only. Null: it does not say it, and the
  * plan has no rune of the owner.
+ * [clears]: what the path clears, by batch and rune type (work order 172). Null: the PC does not say it, and there is no line at the top of the screen.
+ * The switch "no Go" (work order 172). [infos]: the lines of [warnings] that only inform: each other line needs the eye of the user. Null: the PC does not say it. [unread]: what an earlier plan said about the last
+ * move, when its answer was lost or cut before anybody could read it.
  */
 class Plan(
     val id: String, val wave: Int, val frame: String, val path: List<Cell>, val events: List<TouchEvent>, val firstCombos: Int, val combos: Int,
     val warnings: List<String>, val enemyHp: String?, val enemyIcon: String?, val auto: Auto?, val firstLiveKind: String? = null, val rules: Rules? = null,
-    val reading: Reading? = null,
+    val reading: Reading? = null, val clears: Clears? = null, val infos: List<String>? = null, val unread: List<String> = emptyList(),
 ) {
     /** The runes of the owner in this plan, as the service counted them. The screen draws these, and never what the owner tapped. */
     val runes: List<SetCell> get() = reading?.cells.orEmpty()
@@ -124,7 +127,7 @@ internal object Answers {
     private val CODE = Regex("[a-z][a-z0-9_]{0,59}")
     private val KINDS = Regex("[a-z][a-z_]{0,39}(\\+[a-z][a-z_]{0,39}){0,7}")
     private const val MAX_PHONE = 120 // the service promises 90 characters; the status line has two lines
-    private const val MAX_LINE = 40 // DESIGN-OPTIONS, section 4.4: the line of the rules has 40 characters at most
+    private const val MAX_LINE = 72 // DESIGN-OPTIONS, section 4.4: the line of the rules has 40 letters at most. Only 2消, 轉化 and the shield rule together make it longer, 65 signs at most (work orders 171 and 173: none of them is hidden behind `+N`)
 
     /**
      * What is no visible sign of a short text: white space, each separator (also the line and the paragraph separator, the blank that does not break), control characters, format characters (zero
@@ -151,13 +154,11 @@ internal object Answers {
      * Which rules count, in the words of the service: the object `rules_now` (`line` and `open`; DESIGN-OPTIONS, section 4.4), or null: the answer does not say it.
      * The name (PROTOCOL-NOTES-154, point 1): `rules_now` is in each answer that says it. The service puts the same object under `rules` too, but not in a plan answer, where `rules` is
      * the long list of the solver options. So the app reads `rules_now` and nothing else, and an object `rules` beside it that says another thing is no answer.
-     * [Rules.line] is one line of visible signs, as [phone]; a longer one than the service promises is cut with a mark.
+     * [Rules.line] is one line of visible signs, as [phone]; a longer one than the service promises is cut with a mark. So is [Rules.ends].
      */
     fun rules(a: Fields): Rules? {
-        fun read(r: Fields): Rules {
-            val line = r.text("line").replace(BLANKS, " ").trim().ifEmpty { throw Broken("the line of the rules is empty") }
-            return Rules(if (line.length <= MAX_LINE) line else line.take(MAX_LINE - 1).dropLastWhile(Char::isHighSurrogate) + "…", r.flag("open"))
-        }
+        fun line(text: String) = word(text, MAX_LINE).ifEmpty { throw Broken("the line of the rules is empty") }
+        fun read(r: Fields) = Rules(line(r.text("line")), r.flag("open"), r.fieldsOrNull("flags")?.all(), r.fieldsOrNull("stays")?.all().orEmpty(), r.textOrNull("ends")?.let(::line))
         val now = a.fieldsOrNull("rules_now")?.let(::read)
         val twin = if (a.has("rules")) try { a.fields("rules") } catch (_: Broken) { null } else null // no object: the long list of a plan answer
         if (now != null && twin != null && read(twin) != now) throw Broken("`rules` and `rules_now` say two things")
@@ -219,11 +220,20 @@ internal object Answers {
         val frame = a.textsOrNull("frame_ids")?.firstOrNull() ?: named ?: throw Broken("the planning frame has no ID")
         val reading = if (boards) reading(a) else null
         if (reading != null && reading.frame != frame) throw Broken("the reading is of another picture than the plan")
+        val first = a.fields("first_batch").int("combos")
+        val unread = if (a.has("unread")) known(a, "unread") else emptyList()
         return Plan(
             id(a, "plan"), a.int("wave"), frame, path, events(a, path),
-            a.fields("first_batch").int("combos"), a.int("combos"), a.textsOrNull("warnings").orEmpty(), a.textOrNull("enemy_hp"), a.textOrNull("enemy_icon"), auto(a),
-            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") }, must(a, listed), reading,
+            first, a.int("combos"), a.textsOrNull("warnings").orEmpty(), a.textOrNull("enemy_hp"), a.textOrNull("enemy_icon"), auto(a),
+            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") }, must(a, listed), reading, Clears.of(a, first, a.int("combos")), known(a, "infos").takeIf { unread != null }, unread.orEmpty(),
         )
+    }
+
+    /** `infos` or `unread` of a plan. Null: it is not there, or it has another form than the one of the protocol. That is no fault of the plan: with the switch "no Go" such a path waits for Go. */
+    private fun known(a: Fields, name: String): List<String>? = try {
+        a.textsOrNull(name)
+    } catch (_: Broken) {
+        null
     }
 
     fun go(a: Fields): Go {

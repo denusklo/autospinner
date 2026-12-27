@@ -17,6 +17,7 @@ import json
 import adb_seam   # work order 69: the one seam that decides which adb is started (the real one, or the fake phone)
 import helptext
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
+import plan_replay   # work order 173: the board that the finger leaves when runes turn on its way
 import layout  # board geometry, HUD regions and anchors of the game version in layouts/CURRENT
 import route_limit   # work order 88: the exact schedule of a touch route against the move time
 import special_cells
@@ -80,6 +81,10 @@ CHANNEL_DELTA = 60
 MAX_CHANGED_PIXELS = PATCH * PATCH // 4
 RAW_COMMAND = (f'screenrecord --size {RAW_WIDTH}x{RAW_HEIGHT} --output-format=raw-frames '
                f'--time-limit 1 - 2>/dev/null | head -c {RAW_BYTES}')
+# Issue #98: the recorder sees only at its next frame that nobody reads any more. On a still screen the line above took 0.5 to 6 s for one picture, and that time counted in the age rule. FRAME_COMMAND
+# gives its reader the process ID of the recorder (`exec` keeps the ID of the shell), and the reader stops exactly that recorder when it has the bytes (SIGINT: what Ctrl+C is for screenrecord).
+# NOT proven on the phone. RAW_COMMAND stays: recorder_sample uses it, and a test of the app reads it here (HelperTest.kt).
+FRAME_COMMAND = "sh -c 'echo $$; exec {}' | {{ read -r recorder; {}; kill -INT $recorder; }} 2>/dev/null".format(*RAW_COMMAND.split(' | '))
 
 
 class GuardRefusal(ValueError):
@@ -137,8 +142,31 @@ def raw_frame(raw):
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 
+def take_frame(command, timeout):
+    """The bytes of one frame from the output of COMMAND, as soon as the last one is there. sp.check_output also waited for the end of the line on the phone (issue #98). The child that was started here
+    (the adb client, by its handle) is ended on every way out; FRAME_COMMAND stops the recorder on the phone. As before: fewer bytes come back as they are (raw_frame refuses them), a line that ends with an
+    error raises CalledProcessError, and TimeoutExpired after TIMEOUT seconds."""
+    with sp.Popen(command, stdout=sp.PIPE) as child:
+        got = []
+        reader = Thread(target=lambda: got.append(child.stdout.read(RAW_BYTES)), daemon=True)
+        reader.start()
+        try:
+            reader.join(timeout)
+            if not got:
+                raise sp.TimeoutExpired(command, timeout)
+            if len(got[0]) < RAW_BYTES and child.wait(timeout):
+                raise sp.CalledProcessError(child.returncode, command, got[0])
+            return got[0]
+        finally:
+            child.kill()
+            reader.join()   # the end of the child ends its output: nothing reads the pipe when it is closed
+
+
 def capture_raw(adb, deadline=None):
-    return sp.check_output(adb + ['exec-out', RAW_COMMAND], timeout=timeout_for(30, deadline))
+    limit = timeout_for(30, deadline)
+    if adb_seam.active():   # the launcher of the fake phone ends by itself, and it writes its state after the frame
+        return sp.check_output(adb + ['exec-out', FRAME_COMMAND], timeout=limit)
+    return take_frame(adb + ['exec-out', FRAME_COMMAND], limit)
 
 
 def post_observer(adb):
@@ -347,7 +375,7 @@ def capture_reference(adb, out, deadline=None):
 
 USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."] [--shocked-series "REF REF ..."] [--overlay frost|burn|grid] [--start-portrait N] [--allow-kind purify_mark --allow-cells C,R+C,R]   one guarded drag, sent at most once
        drag.py --capture-ref OUT.png|OUT.raw                   save the 540x1170 gate reference (no touch)
-       drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
+       drag.py --plan-test PLAN [--animated ...]               check a dry solver log, and that its PATH leads to its BOARD_AFTER_ROW (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
        drag.py --route-timing PLAN [--observed-board ROWS.txt] scheduled delays and release layout (no input)
        drag.py RUN_DIR FAST_REF PLAN --launch-slots 1,2,6 [--tap-delay-ms 60] [--tap-gap-ms 250] [--launch-min-groups 2]   the same drag, then portrait taps in the same stream
@@ -661,16 +689,15 @@ def route(text):
 
 
 def release_rows(text, path):
-    """Predict the layout after swaps, before any matches dissolve or new runes fall."""
+    """Predict the layout that the finger leaves, before any matches dissolve or new runes fall: the swaps of PATH, and the runes that turn on its way when the plan log TEXT says so (work order 173, 轉化)."""
     rows = re.findall(r'^\[TOS\] BOARD_ROW(\d+)=(.*)$', text, re.M)
     colors = dict(Water='w', Fire='f', Wood='g', Light='l', Dark='d', Heart='h')
     if [k for k, _ in rows] != list('01234'):
         return None
     grid = [[colors.get(c) for c in row.strip().split(',')] for _,row in rows]
     if any(len(row) != 6 or not all(row) for row in grid): return None
-    for (x,y),(u,v) in zip(path,path[1:]):
-        grid[y][x], grid[v][u] = grid[v][u], grid[y][x]
-    return [''.join(row) for row in grid]
+    after = plan_replay.moved({(x,y): grid[y][x] for y in range(5) for x in range(6)}, path, plan_replay.turns(text))
+    return [''.join(after[x,y] for x in range(6)) for y in range(5)]
 
 
 def checked_points(path, animated, profile=touch_profile.CONSERVATIVE, lead=()):
@@ -1577,7 +1604,12 @@ def main(args):
     if args[:1] == ["--plan-test"]:
         if len(args) != 2:
             raise ValueError('Usage: drag.py --plan-test PLAN [--animated "c,r ..."]')
-        checked_points(route(Path(args[1]).read_text(encoding="utf-8-sig")), animated)
+        text = Path(args[1]).read_text(encoding='utf-8-sig')
+        path = route(text)
+        problem = plan_replay.leads(text, path)   # issue #163
+        if problem:
+            raise ValueError(f'{problem}. No touch.')
+        checked_points(path, animated)
         print("accept")
         return 0
 
@@ -1592,7 +1624,16 @@ def main(args):
     if series_paths:
         check_series_fresh(run, ref, series_paths)
 
-    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait, shocked_series=load_series(series_paths) if series_paths else (), allow_marks=allow_marks)
+    import wave_change   # issue #83: this move can end the wave too. A run folder with a wave state gets the mark that spin.sh sets for its own moves
+    state = wave_change.load_state(run)
+    if state is not None:
+        wave_change.mark_touch(run)
+    code = execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait, shocked_series=load_series(series_paths) if series_paths else (), allow_marks=allow_marks)
+    if state is not None and code == 1:   # refused before the touch: nothing was played
+        wave_change.undo_touch(run, state)
+    elif state is not None:
+        emit(sys.stderr if code else sys.stdout, f'WAVE_STATE this move is open in the run folder: in the arena spin.sh refuses the next move until `status.py --capture --run {run} --ref {ref}` judged the screen after it.')
+    return code
 
 
 def touch_route_fits_move_time(adb, path, profile=None):

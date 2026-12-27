@@ -10,6 +10,14 @@ Run it again after a change of bridge/PROTOCOL.md: the tests compare every reque
 
 The scenes of the rules of a wave (work order 153, issue #134): `rules` and `rules_open` are conversations of the app, `rules_more` has the other answers of `session/rules`. They need a service with the list
 of options (`features: options` in `health`). `rules` also writes ../resources/bridge/options.json, the whole answer of `GET /v1/options`.
+
+The scenes of the switch "no Go" (work order 172): `no_go`, `no_go_eye`, `no_go_new`, `no_go_again`. They need `infos` in the answer of a plan, and the session of an app that knows how long 2消 counts.
+
+The scenes of 2消 for the battle or for one turn (work order 171): `twos_battle`, `twos_off`, `twos_turn`, `twos_rule`, `twos_end`, `twos_lost`, `twos_end_lost`, `twos_go_lost`, `twos_unseen`, `twos_other`. They need a service with `twos_stay` in `features`. Each of
+them also writes options_twos.json, the answer of `GET /v1/options?twos_stay`.
+
+The scenes of 轉化 (work order 173): `turned_battle`, `turned_turn`, `turned_both`. They need a service with `turned_runes` in `features`. Each of them also writes options_turned.json, the answer of
+`GET /v1/options?twos_stay&turned_runes`.
 """
 import json
 from pathlib import Path
@@ -77,13 +85,13 @@ class Talk:
     def step(self, step, mode='preview', frames=(), **fields):
         return self.say('session/wave', frames, step=step, mode=mode, **fields)
 
-    def confirm(self, plan, live, late=0, age=0):
+    def confirm(self, plan, live, late=0, age=0, **word):
         """LATE: the checks of the service end so many seconds after the ticket. AGE: what the phone says about the age of the picture (ms); the tests of the app do not compare this field."""
         ticket = self.say('ticket', plan=plan['plan'])['ticket']
         if late:   # the clock of the service, as in test_bridge
             name, when = self.bridge.session.plan['ticket']
             self.bridge.session.plan['ticket'] = name, when - late
-        return self.say('confirm', [live], plan=plan['plan'], ticket=ticket, device=DEVICE, captured_ms_ago=age)
+        return self.say('confirm', [live], plan=plan['plan'], ticket=ticket, device=DEVICE, captured_ms_ago=age, **word)
 
     def result(self, plan, *pictures, touch='sent'):
         """Two pictures: the first is never settled; the clock of the second one is moved."""
@@ -96,8 +104,8 @@ class Talk:
             answer = self.say('result', [picture], plan=plan['plan'], touch=touch, **took)
         return answer
 
-    def move(self, plan, live, after, **more):
-        assert self.confirm(plan, live)['go']
+    def move(self, plan, live, after, word=None, **more):
+        assert self.confirm(plan, live, **(word or {}))['go']
         return self.result(plan, after, fixtures.again(after), **more)
 
     def auto(self, flags=None):
@@ -416,9 +424,29 @@ def battle_over(t):
 
 
 def first_live(t):
-    """Order 137 (order 127 round 2): a board of a kind that no live wave has proven (every rune of one colour has the no-entry sign; the board of bridge/test_first_live.py). In auto-wave the plan
+    """Order 137 (order 127 round 2): a board of a kind that no live wave has proven (locked runes; the board of bridge/test_first_live.py). In auto-wave the plan
     comes with `first_live_kind` and without the word to go on (`auto.code`: `first_live_kind`): the app asks for no ticket. The user goes back to preview (Plan: a wave step that says nothing about
     the icon, because the stop took that word away), sees the name beside the path and taps Go: GO. The recording ends there (`not_sent`)."""
+    import test_first_live
+    picture = test_first_live.board('lock_glow')
+    shot = lambda: frame(picture)   # noqa: E731
+    t.start(flags={})
+    icon = t.plan(shot())['enemy_icon']
+    t.step('same', icon_read=icon)
+    t.step('same', 'auto-wave', icon_read=icon)
+    held = t.plan(shot())
+    assert (held['first_live_kind'], held['auto']['may_continue'], held['auto']['code']) == ('lock_glow', False, 'first_live_kind'), held
+    t.step('same')
+    plan = t.plan(shot())
+    assert (plan['first_live_kind'], plan['auto']) == ('lock_glow', None), plan
+    assert t.confirm(plan, shot())['go']
+    t.say('result', plan=plan['plan'], touch='not_sent')
+    t.say('session/stop')
+
+
+def proven_kind(t):
+    """Order 174: a kind of board that HAS its live proof (every rune of one colour has the no-entry sign; bridge/first_live.py, PROVEN). The answers have no `first_live_kind`, and in auto-wave the plan
+    has the word to go on: the app asks for the ticket by itself, and the service gives the GO. The recording ends there (`not_sent`)."""
     import test_first_live
     picture = test_first_live.board('no_entry_sign')
     shot = lambda: frame(picture)   # noqa: E731
@@ -426,11 +454,8 @@ def first_live(t):
     icon = t.plan(shot())['enemy_icon']
     t.step('same', icon_read=icon)
     t.step('same', 'auto-wave', icon_read=icon)
-    held = t.plan(shot())
-    assert (held['first_live_kind'], held['auto']['may_continue'], held['auto']['code']) == ('no_entry_sign', False, 'first_live_kind'), held
-    t.step('same')
     plan = t.plan(shot())
-    assert (plan['first_live_kind'], plan['auto']) == ('no_entry_sign', None), plan
+    assert ('first_live_kind' in plan, plan['auto'], {r['rule']: r['value'] for r in plan['rules']}['--no-solvable']) == (False, dict(may_continue=True, reason=None), 'w'), plan
     assert t.confirm(plan, shot())['go']
     t.say('result', plan=plan['plan'], touch='not_sent')
     t.say('session/stop')
@@ -500,6 +525,121 @@ def another_enemy(t):
     said = t.move(t.plan(third(100, 4)), third(100, 4), second(100, 5))
     assert (said['wave'], said['rules_now']['line']) == ('changed', 'total most'), said
     t.step('next')
+    t.say('session/stop')
+
+
+def clears(t):
+    """Order 172 (issue #165): each plan says what its path clears, by batch and rune type (`clears`). One move, and the next plan says its own."""
+    t.start(flags={})
+    plan = t.plan(raw(filled(80)))
+    groups = {part: sum(len(one['groups']) for one in plan['clears'][part]) for part in ('first', 'later')}
+    assert groups == dict(first=plan['first_batch']['combos'], later=plan['combos'] - plan['first_batch']['combos']) and groups['later'], plan
+    assert sum(sum(one['groups']) for one in plan['clears']['first']) == len(plan['first_batch']['cells']), plan
+    said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
+    assert t.plan(frame=said['frame_ids'][-1])['clears'] not in (None, plan['clears'])
+    t.say('session/stop')
+
+
+ALONE = dict(nobody_looks=True)   # one tap on Plan at rest with the switch "no Go": plan and play, and nobody sees the path
+
+
+def no_go(t):
+    """Order 172 (issue #166), the switch "no Go" of the app: which lines of `warnings` only inform (`infos`). A wish for colours, whose line only informs. Three taps on Plan, one move each: (1) a new picture; (2) and
+    (3) the path that came by itself after the move before."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    use({'--clear-all': 'w,f,most'})
+    said, boards = None, [None, other(), other(2), other(3)]
+    for n in range(3):
+        plan = t.plan(raw(filled(80), boards[0]), **ALONE) if said is None else t.plan(frame=said['frame_ids'][-1])
+        assert len(plan['warnings']) == 1 and plan['infos'] == plan['warnings'] and 'unread' not in plan, plan
+        said = t.move(plan, raw(filled(80 - 10 * n), boards[n]), raw(filled(70 - 10 * n), boards[n + 1]), word=None if n else ALONE)
+        assert (said['wave'], said['sub_wave']) == ('same', 'same'), said
+    assert t.plan(frame=said['frame_ids'][-1])['infos']
+    t.say('session/stop')
+
+
+def no_go_eye(t):
+    """Order 172 (issue #166): the lines that need the eye of the user. A move on a full HP bar, and the bar is still full: maybe a NEW enemy. The next path says it (`warnings`, not in `infos`), its Go plays, and the
+    bar is still full. The user cuts the answer of the next plan with Stop, so nobody reads its line: the plan of his next tap has it in `unread`, and so has the one after a Stop with that path on the screen. After
+    the ticket of a Go it is gone. Then he ends the wave with his own hand and does not tap Next wave: preview has no word about the other enemy in `warnings`, and it has one in `unread`."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    full = fixtures.phone_texts.STILL_FULL
+    said = t.move(t.plan(raw(filled(100)), **ALONE), raw(filled(100)), raw(filled(100), other()), word=ALONE)
+    assert (said['wave'], said['sub_wave']) == ('same', 'unknown'), said
+    plan = t.plan(raw(filled(100), other()))
+    assert (plan['warnings'], plan['infos'], 'unread' in plan) == ([full], [], False), plan
+    said = t.move(plan, raw(filled(100), other()), raw(filled(100), other(2)))
+    assert t.plan(raw(filled(100), other(2)))['warnings'] == [full]   # the answer that nobody reads
+    for _ in range(2):
+        plan = t.plan(raw(filled(100), other(2)), **ALONE)
+        assert (plan['warnings'], plan['infos'], plan['unread']) == ([], [], [full]), plan
+    said = t.move(plan, raw(filled(100), other(2)), raw(filled(60), other(3)))
+    assert (said['wave'], said['sub_wave']) == ('same', 'same'), said
+    plan = t.plan(frame=said['frame_ids'][-1])
+    assert (plan['warnings'], plan['infos'], 'unread' in plan) == ([], [], False), plan
+    plan = t.plan(raw(filled(100, art=200), other(4)), **ALONE)
+    assert (plan['warnings'], plan['infos'], plan['unread']) == ([], [], [fixtures.phone_texts.OTHER_ENEMY]), plan
+    t.say('session/stop')
+
+
+def no_go_new(t):
+    """H1 of the joined version: a wave with a rule about the enemy, and he ends it with his own hand. (1) The plan is one for the old enemy, and the live picture shows the new one: no GO. (2) The next planning picture
+    shows no enemy HP bar, also after three more: the path waits for Go. (3) The new enemy stands there: the path waits, and his Go plays it."""
+    use, new = stay(t, enemy_read=False), lambda percent=100, board=None: raw(filled(percent, art=200), board)
+    if not use:
+        return False
+    texts = fixtures.phone_texts
+    use(TOTAL)
+    plan = t.plan(raw(filled(80)), **ALONE)
+    assert 'unread' not in plan and not plan['rules_now']['open'], plan
+    refused = t.confirm(plan, new(), **ALONE)
+    assert (refused['refused']['code'], refused['refused']['phone'], refused['refused']['again']) == ('wave_not_same', texts.SAME_PLAN, 'look'), refused
+    need = t.plan(frame(bars=None), **ALONE)['need']
+    plan = t.plan(*(frame(bars=None) for _ in range(need['frames'])), **ALONE)
+    assert texts.NO_BAR in plan['unread'], plan
+    plan = t.plan(new(), **ALONE)
+    assert texts.OTHER_ENEMY in plan['unread'], plan
+    said = t.move(plan, new(), new(60, other()))
+    assert (said['wave'], said['sub_wave']) == ('same', 'same'), said
+    t.plan(frame=said['frame_ids'][-1])
+    t.say('session/stop')
+
+
+def no_go_again(t):
+    """One tap on Plan with the switch "no Go" looks again as auto does (TASK-REL5-B). A wave with a rule about the enemy, and the enemy is always the same one. (1) A tap whose pictures are clear. (2) On the planning
+    picture of the next tap his picture moves: three more, and the second one shows him surely. The first live picture has no HP bar, on the second one his picture moves, the third one gets the GO. (3) The live
+    pictures of the third tap have no HP bar: four wishes, and after the fifth one only his Go plays the path."""
+    use, texts = stay(t, enemy_read=False), fixtures.phone_texts
+    if not use:
+        return False
+    use(TOTAL)
+    clear, moves, bare = (lambda n: raw(filled(80 - 20 * n), other(n))), (lambda n: raw(filled(80 - 20 * n, art=200), other(n))), (lambda n: frame(other(n), bars=None))
+
+    def wish(answer, code, n):
+        said, again = answer['refused'], answer['again']
+        assert (said['code'], said['again'], said['phone'], again['code'], again['try'], again['of']) == ('wave_not_same', 'fresh_frame', texts.SAME_GO, code, n, 5) and not answer['rules_now']['open'], answer
+
+    for n in range(3):
+        plan = t.plan(clear(n) if n != 1 else moves(n), **ALONE)
+        if n == 1:
+            assert (plan['need']['code'], plan['need']['frames']) == ('picture_moves', 3), plan
+            plan = t.plan(moves(n), clear(n), moves(n), **ALONE)
+        assert (plan['warnings'], 'unread' in plan, plan['rules_now']['open']) == ([], False, False), plan
+        if n == 1:
+            wish(t.confirm(plan, bare(n), **ALONE), 'bar_hidden', 1)
+            wish(t.confirm(plan, moves(n), **ALONE), 'picture_moves', 2)
+        elif n == 2:
+            for k in range(1, 5):
+                wish(t.confirm(plan, bare(n), **ALONE), 'bar_hidden', k)
+            last = t.confirm(plan, bare(n), **ALONE)
+            assert (last['refused']['phone'], last['refused']['again'], last.get('again'), last['rules_now']['open']) == (texts.SAME_GO, 'fresh_frame', None, True), last
+        said = t.move(plan, clear(n), clear(n + 1), word=ALONE if n < 2 else None)
+        assert (said['wave'], said['sub_wave']) == ('same', 'same'), said
+        t.plan(frame=said['frame_ids'][-1])   # the path that comes by itself: he taps Stop, and then Plan
     t.say('session/stop')
 
 
@@ -589,13 +729,292 @@ def rules_more(t):
     t.say('session/stop')
 
 
+TWO, TOTAL, SAYS = '--2-match', {'--total-combos': '5+'}, getattr(fixtures.phone_texts, 'TURN', {})   # (a service from before work order 171 has no such texts, and its scenes are left out)
+
+
+def stay(t, **asks):
+    """Work order 171: a session of an app that knows 2消 for the battle and for one turn. Returns the call for a set of rules (Use), or None: another service. ASKS: the switch Enemy read (OFF: nothing asks
+    about the icon), which the app says only for OFF."""
+    status, health = t.get('health')
+    if 'twos_stay' not in health.get('features', []):
+        return print('left out, this service has no 2消 that stays (`features` of health)', flush=True)
+    listed = t.get('options?twos_stay')[1]
+    t.start(flags={}, twos_stay=True, **asks)
+    (OUT / 'options_twos.json').write_text(json.dumps(listed, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
+
+    def use(flags):
+        said = t.say('session/rules', options=listed['options']['version'], flags=flags)
+        assert said['flags'] == said['rules_now']['flags'] == flags, said
+        return said['rules_now']
+    return use
+
+
+def twos_battle(t):
+    """2消 for the whole battle over three waves. Next wave takes the other rule away and leaves 2消; in the panel for the next wave 2消 has its mark; the end of the battle takes it away."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    assert use({**TOTAL, TWO: 'h'}) == dict(line='total 5+ \u00b7 2\u6d88: \u5fc3', open=False, flags={**TOTAL, TWO: 'h'}, stays={TWO: 'h'}, ends='total 5+')
+    said = t.move(t.plan(raw(filled(80))), raw(filled(80)), frame(other(), **NEW_WAVE))
+    assert said['wave'] == 'changed' and said['rules_now']['stays'] == {TWO: 'h'}, said
+    assert t.step('next')['flags'] == {TWO: 'h'}
+    second = lambda: frame(other(), **NEW_WAVE)   # noqa: E731
+    said = t.move(t.plan(second()), second(), frame(other(2), bars='one_a100', art=90))
+    assert said['wave'] == 'changed', said
+    assert t.step('next')['flags'] == {TWO: 'h'}   # Use in the panel for the next wave: the step first, then the set
+    use({**TOTAL, TWO: 'h'})
+    third = lambda: frame(other(2), bars='one_a100', art=90)   # noqa: E731
+    plan = t.plan(third())
+    assert t.confirm(plan, third())['go']
+    fixtures.Http.screen = dict(victory=True)
+    dark = np.full((1170, 540, 3), 18, np.uint8)
+    dark[640:700, 40:200] = 42
+    for _ in range(4):
+        fixtures.Http.clock.forward(4)
+        said = t.say('result', [raw(dark)], plan=plan['plan'], touch='sent', down_to_up_ms=plan['touch']['ms'])
+        reading = t.bridge.session.text
+        while reading is not None and not reading.done():
+            time.sleep(0.01)
+        if 'again_ms' not in said:
+            break
+    assert said['battle_over'] and said['rules_now']['stays'] == {} and said['rules_now']['ends'] == 'total 5+ \u00b7 2\u6d88: \u5fc3', said
+    fixtures.Http.screen = {}
+    assert t.step('next')['flags'] == {}
+    t.say('session/stop')
+
+
+def twos_off(t):
+    """In the panel for the next wave he takes the mark of 2消 away: the step leaves the rule there, and the empty set that follows it takes it away."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    use({TWO: 'h'})
+    said = t.move(t.plan(raw(filled(80))), raw(filled(80)), frame(other(), **NEW_WAVE))
+    assert said['wave'] == 'changed' and said['rules_now']['stays'] == {TWO: 'h'}, said
+    assert t.step('next')['flags'] == {TWO: 'h'}
+    assert use({}) == dict(line='plain', open=False, flags={}, stays={}, ends=None)
+    assert TWO not in [r['rule'] for r in t.plan(frame(other(), **NEW_WAVE))['rules']]
+    t.say('session/stop')
+
+
+def twos_rule(t):
+    """`Use rule` of Enemy read after the turn was used up: the app sends the whole set that counts now and the rule of the icon. The turn does not come back, and the 2消 of the battle stays beside the rule."""
+    now, then = (lambda: raw(with_icon(filled(80), 'combo5'))), (lambda: raw(with_icon(filled(60), 'combo5'), other()))
+    use = stay(t)
+    if not use:
+        return False
+    use({TWO: 'w'})
+    use({TWO: 'h,turn'})
+    said = t.move(t.plan(now()), now(), then())
+    assert said['rules_now']['flags'] == {TWO: 'w'}, said
+    plan = t.plan(frame=said['frame_ids'][-1])
+    assert plan['warnings'][0] == SAYS['back'] and any('the enemy icon reads `combo_floor:5`' in text for text in plan['warnings']), plan
+    assert t.step('same', flags={TWO: 'w', **TOTAL})['rules_now'] == dict(line='total 5+ \u00b7 2\u6d88: \u6c34', open=False, flags={TWO: 'w', **TOTAL}, stays={TWO: 'w'}, ends='total 5+')
+    assert t.plan(then())['combos'] >= 5
+    t.say('session/stop')
+
+
+def twos_turn(t):
+    """2消 for one turn above one for the battle: a plan, Re-plan and a Go that the check refuses do not use it up. The move that is played does, and the older one is there again."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    use({TWO: 'w'})
+    one = dict(line='2\u6d88: \u6c34\u5fc3 (1 turn)', open=False, flags={TWO: 'w,h,turn'}, stays={TWO: 'w'}, ends='2\u6d88: \u6c34\u5fc3 (1 turn)')
+    assert use({TWO: 'w,h,turn'}) == one
+    plan = t.plan(raw(filled(80)))
+    again = t.plan(frame=plan['frame_ids'][0], exclude=[plan['plan']])
+    assert plan['rules_now'] == again['rules_now'] == one, again
+    refused = t.confirm(again, raw(filled(80), other(3)))
+    assert refused['refused'] and refused['rules_now']['flags'] == one['flags'], refused
+    plan = t.plan(raw(filled(80)))
+    said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
+    assert said['rules_now'] == dict(line='2\u6d88: \u6c34', open=False, flags={TWO: 'w'}, stays={TWO: 'w'}, ends=None), said
+    plan = t.plan(frame=said['frame_ids'][-1])
+    assert [r['value'] for r in plan['rules'] if r['rule'] == TWO] == ['w'] and plan['warnings'][0] == SAYS['back'], plan
+    t.say('session/stop')
+
+
+def twos_end(t):
+    """The last move of the battle uses the turn up. The pictures say the same wave, and the text reading beside the next plan says the end. Nothing is left that the next step could clear."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    use({TWO: 'h,turn'})
+    plan = t.plan(raw(filled(80)))
+    fixtures.Http.screen = dict(victory=True)
+    said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
+    assert said['wave'] == 'same' and said['rules_now']['flags'] == {}, said
+    ended = t.plan(frame=said['frame_ids'][-1])
+    assert ended['refused']['code'] == 'battle_over' and ended['rules_now']['ends'] is None, ended
+    fixtures.Http.screen = {}
+    assert t.step('next')['flags'] == {}
+    t.say('session/stop')
+
+
+def twos_lost(t):
+    """The answer after the move is lost: the app asks again and gets `plan_gone`, whose rules are the ones of now."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    use({TWO: 'h,turn'})
+    plan = t.plan(raw(filled(80)))
+    said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
+    assert said['rules_now']['flags'] == {}, said
+    gone = t.say('result', [raw(filled(60), other())], plan=plan['plan'], touch='sent', down_to_up_ms=plan['touch']['ms'])
+    assert gone['refused']['code'] == 'plan_gone' and gone['rules_now']['flags'] == {}, gone
+    t.step('same')
+    plan = t.plan(raw(filled(60), other()))
+    assert TWO not in [r['rule'] for r in plan['rules']] and plan['warnings'] == [SAYS['over']], plan
+    t.say('session/stop')
+
+
+def twos_end_lost(t):
+    """The last move uses the turn up and ends the battle, and that answer is lost. After it only refusals come, so only they say which rules count."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    use({TWO: 'h,turn'})
+    plan, then = t.plan(raw(filled(80))), lambda: frame(other(), **NEW_WAVE)
+    fixtures.Http.screen = dict(victory=True)
+    said = t.move(plan, raw(filled(80)), then())
+    assert said['battle_over'] and said['rules_now']['flags'] == {}, said
+    gone = t.say('result', [then()], plan=plan['plan'], touch='sent', down_to_up_ms=plan['touch']['ms'])
+    assert gone['refused']['code'] == 'plan_gone' and gone['rules_now']['flags'] == {}, gone
+    assert t.step('same')['refused']['code'] == 'battle_over'
+    fixtures.Http.screen = {}
+    assert t.step('next')['flags'] == {}
+    t.say('session/stop')
+
+
+def twos_go_lost(t):
+    """The check refuses a Go, and that answer is lost: the app says `not_sent`. The refusal `plan_gone` has the rules, and they are to check since the refused Go."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    use({**TOTAL, TWO: 'h'})
+    plan = t.plan(raw(filled(80)))
+    refused = t.confirm(plan, raw(filled(80), other(3)))
+    assert refused['refused']['code'] == 'board_changed' and refused['rules_now']['open'], refused
+    gone = t.say('result', plan=plan['plan'], touch='not_sent')
+    assert gone['refused']['code'] == 'plan_gone' and gone['rules_now']['open'], gone
+    t.say('session/stop')
+
+
+def twos_unseen(t):
+    """A dialog is on the screen after the touch, and the board is the same: nobody knows if the move was played. 2消 for one turn stays, and the next plan says so. The rule about the enemy beside it is to check then."""
+    use = stay(t, enemy_read=False)
+    if not use:
+        return False
+    both = {**TOTAL, TWO: 'h,turn'}
+    use(both)
+    plan = t.plan(raw(filled(80)))
+    fixtures.Http.screen = dict(dialog=['OK'])
+    said = t.move(plan, raw(filled(80)), raw(filled(80)))
+    fixtures.Http.screen = {}
+    assert said['wave'] == 'unknown' and not said['board_changed'] and said['rules_now']['flags'] == both, said
+    t.step('same')
+    plan = t.plan(raw(filled(80)))
+    assert plan['rules_now']['open'] and plan['warnings'][1] == SAYS['kept'], plan
+    t.say('session/stop')
+
+
+def twos_other(t):
+    """Another battle that the service did not see begin: the coin count of the stage starts again. The next path says it, auto stops with that reason, and Use with the same marks closes it."""
+    use, coins = stay(t, enemy_read=False), lambda number: raw(filled(80, count=(0, number)))
+    if not use:
+        return False
+    use({TWO: 'h'})
+    t.plan(coins(120))
+    plan = t.plan(coins(0))
+    assert plan['rules_now']['open'] and plan['warnings'][0].endswith('another battle has begun: check 2\u6d88'), plan
+    t.step('same', 'auto-wave')
+    refused = t.plan(coins(0))
+    assert refused['refused']['code'] == 'rules_check' and refused['refused']['phone'] == fixtures.phone_texts.OTHER_BATTLE, refused
+    assert not use({TWO: 'h'})['open']
+    t.say('session/stop')
+
+
+CONVERT = '--convert'
+
+
+def turned(t):
+    """Work order 173: a session of an app with the row `First runes turn` (Enemy read OFF: nothing asks about the icon). Returns the call for a set of rules (Use), or None: another service."""
+    _, health = t.get('health')
+    if 'turned_runes' not in health.get('features', []):
+        return print('left out, this service has no row for the runes that turn (`features` of health)', flush=True)
+    listed = t.get('options?twos_stay&turned_runes')[1]
+    t.start(flags={}, twos_stay=True, turned_runes=True, enemy_read=False)
+    (OUT / 'options_turned.json').write_text(json.dumps(listed, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
+
+    def use(flags):
+        said = t.say('session/rules', options=listed['options']['version'], flags=flags)
+        assert said['flags'] == said['rules_now']['flags'] == flags, said
+        return said['rules_now']
+    return use
+
+
+def turned_battle(t):
+    """轉化 for the whole battle: Next wave takes the other rule away and leaves it. Then he takes its mark away, and marks the number again, which is still there."""
+    use = turned(t)
+    if not use:
+        return False
+    assert use({**TOTAL, CONVERT: 'start:6'}) == dict(line='total 5+ \u00b7 \u8f49\u5316 6', open=False, flags={**TOTAL, CONVERT: 'start:6'}, stays={CONVERT: 'start:6'}, ends='total 5+')
+    plan = t.plan(raw(filled(80)))
+    assert [r['value'] for r in plan['rules'] if r['rule'] == CONVERT] == ['start:6'] and plan['first_live_kind'].startswith('turned_runes+turned_number'), plan
+    said = t.move(plan, raw(filled(80)), frame(other(), **NEW_WAVE))
+    assert said['wave'] == 'changed' and said['rules_now']['stays'] == {CONVERT: 'start:6'}, said
+    assert t.step('next')['flags'] == {CONVERT: 'start:6'}
+    assert use({}) == dict(line='plain', open=False, flags={}, stays={}, ends=None)
+    use({CONVERT: 'start:6'})
+    assert t.plan(frame(other(), **NEW_WAVE))['rules_now']['line'] == '\u8f49\u5316 6'
+    t.say('session/stop')
+
+
+def turned_turn(t):
+    """轉化 5 for one turn above 轉化 8 of the battle: a plan, Re-plan and a Go that the check refuses do not use it up. The move that is played does, and the older one is there again."""
+    use = turned(t)
+    if not use:
+        return False
+    use({CONVERT: 'start:8'})
+    one = dict(line='\u8f49\u5316 5 (1 turn)', open=False, flags={CONVERT: 'start:5,turn'}, stays={CONVERT: 'start:8'}, ends='\u8f49\u5316 5 (1 turn)')
+    assert use({CONVERT: 'start:5,turn'}) == one
+    plan = t.plan(raw(filled(80)))
+    again = t.plan(frame=plan['frame_ids'][0], exclude=[plan['plan']])
+    assert plan['rules_now'] == again['rules_now'] == one, again
+    refused = t.confirm(again, raw(filled(80), other(3)))
+    assert refused['refused'] and refused['rules_now']['flags'] == one['flags'], refused
+    said = t.move(t.plan(raw(filled(80))), raw(filled(80)), raw(filled(60), other()))
+    assert said['rules_now'] == dict(line='\u8f49\u5316 8', open=False, flags={CONVERT: 'start:8'}, stays={CONVERT: 'start:8'}, ends=None), said
+    plan = t.plan(frame=said['frame_ids'][-1])
+    assert [r['value'] for r in plan['rules'] if r['rule'] == CONVERT] == ['start:8'] and plan['warnings'][0] == SAYS['+back'], plan
+    t.say('session/stop')
+
+
+def turned_both(t):
+    """2消 and 轉化, both for one turn: one move uses the two up, and one line of the next path says it. Use for another rule after it does not bring them back."""
+    use = turned(t)
+    if not use:
+        return False
+    assert use({TWO: 'h,turn', CONVERT: 'start:5,turn'})['line'] == '2\u6d88: \u5fc3 (1 turn) \u00b7 \u8f49\u5316 5 (1 turn)'
+    said = t.move(t.plan(raw(filled(80))), raw(filled(80)), raw(filled(60), other()))
+    assert said['rules_now']['flags'] == {}, said
+    plan = t.plan(frame=said['frame_ids'][-1])
+    assert plan['warnings'] == [SAYS['over+over']] and 'first_live_kind' not in plan, plan
+    use(TOTAL)
+    t.say('session/stop')
+
+
 SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(filled(99), other())), auto_bar_unreadable=auto_end(lambda: frame(other(), bars=None)),
               auto_board_same=auto_end(lambda: raw(filled(60))), auto_text=auto_text, auto_refused=auto_refused, board_changed=board_changed, too_old=too_old, not_sent=not_sent, uncertain=uncertain,
               full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
               enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
               enemy_bar_ended=enemy_bar(80, 99, 'ended', 'unknown'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
-              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, enemy_off=enemy_off,
-              enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, rules=rules, rules_open=rules_open, rules_more=rules_more)
+              auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, proven_kind=proven_kind, battle_over=battle_over, enemy_off=enemy_off,
+              enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, clears=clears, no_go=no_go, no_go_eye=no_go_eye, no_go_new=no_go_new, no_go_again=no_go_again, rules=rules, rules_open=rules_open, rules_more=rules_more, twos_battle=twos_battle, twos_off=twos_off,
+              twos_turn=twos_turn, twos_rule=twos_rule, twos_end=twos_end, twos_lost=twos_lost, twos_end_lost=twos_end_lost,
+              twos_go_lost=twos_go_lost, twos_unseen=twos_unseen, twos_other=twos_other)
+SCENES |= dict(turned_battle=turned_battle, turned_turn=turned_turn, turned_both=turned_both)
 
 
 def live(folder):

@@ -532,12 +532,14 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
     lines.push(t('accent', '─'.repeat(w)));
     const heading = question || `Which rune is this? (column ${prepared.col ?? '?'}, row ${prepared.row ?? '?'} of the board)`;
     add(bold(heading));
-    if (!fb) add(t('muted', `frame: ${prepared.frame || '(unknown)'}`));
+    const fit = (value, room) => { const file = String(value || '(none)'); return file.length > room ? '…' + file.slice(-(room - 1)) : file; };   // the end of a long path: it must not push the form over the pane
+    if (!fb) add(t('muted', `frame: ${fit(prepared.frame || '(unknown)', Math.max(8, (w < 80 ? 1 : 2) * w - 7))}`));
     if (fb) {                                              // one short line: the pane has few rows
-      const room = Math.max(8, w - 36 - 18);
-      const file = String(prepared.crop || '(none)');
-      add(t('muted', `crop:  ${file.length > room ? '…' + file.slice(-(room - 1)) : file}   [o] open   [pictures: ${mode}, ${terminalRows()} rows]`));
-    } else add(t('muted', `crop:  ${prepared.crop || '(none)'}   [o] open in the default viewer   [pictures: ${mode}, ${terminalRows()} rows]`));
+      add(t('muted', `crop:  ${fit(prepared.crop, Math.max(8, w - 36 - 18))}   [o] open   [pictures: ${mode}, ${terminalRows()} rows]`));
+    } else {                                               // issue #72: a path of 92 characters or more took a fifth line of a 40-column pane
+      const rest = `   [o] open in the default viewer   [pictures: ${mode}, ${terminalRows()} rows]`;
+      add(t('muted', `crop:  ${fit(prepared.crop, Math.max(8, 3 * w - 7 - rest.length))}${rest}`));
+    }
     let drawn = false;
     if (fb) {
       if (lay.crop >= 4 && cropBuffer) {

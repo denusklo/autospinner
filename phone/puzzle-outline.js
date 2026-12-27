@@ -26,6 +26,20 @@ function isOutlineGold(rgb) {
     && r + g - 2 * b >= 45;
 }
 
+// Issue #132: the GOLD border at the size of the recorder (540x1170, the size that the app sends). There 1 to 4 of its 10 to 14 edges have one or two points that are too light or too dark for isOutlineGold
+// (blue 99 to 131, the limit is 85), and the whole border read as uncertain. Such an edge is WEAK: GOLD_WEAK of its 8 points or more are gold (recorded borders: 6 or 7; every edge beside them at most 5)
+// and the others are the same warm light (isNearGold). A point that is dark is a gap of the border, as before.
+// Like the weak edge of the silver rail below, it proves nothing and starts nothing: it only closes the gaps between the loose ends of strong edges (all points gold). So a board without a strong edge reads
+// as before (no new stop), and a border that is complete without a weak edge keeps its cells. At most GOLD_GAPS weak edges, GOLD_STRONG strong ones or more, no position bracket on the board, and only when every
+// way to close the border gives the same cells; else the refusal of before stands. The answer then has the number of weak edges in `gaps` (not enumerable), for a caller that wants a border without one.
+const GOLD_WEAK = 6;
+const GOLD_GAPS = 4;
+const GOLD_STRONG = 7;
+
+function isNearGold([r, g, b]) {   // recorded: r 62 to 178, g 45 to 146, b 23 to 132
+  return r >= 60 && r <= 185 && g >= 45 && g <= 150 && b <= 135 && b < r;
+}
+
 // Work order 77 (user, 2026-12-12): yellow corner brackets around a cell mark a position of the wave (符石轉光); they are information only and no
 // puzzle outline. Their olive glow lines pass the gold test (emulator tour 2, p01.png: two bracket cells made two lone gold edges and the
 // outline became "ambiguous"). `brackets` is a Set of cell indexes (row * 6 + column, from detectBrackets): an edge on the border of such a
@@ -49,17 +63,12 @@ function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
     return cache.get(key);
   }
 
-  function allGold(points) {
-    let result = true;
-    for (const [x, y] of points) {
-      if (!goldAt(x, y)) result = false;
-    }
-    return result;
-  }
-
   const edges = [];
-  function addEdge(ax, ay, bx, by, isOwned) {
-    edges.push({ a: `${ax},${ay}`, b: `${bx},${by}`, owned: !!isOwned });
+  const weak = [];   // issue #132
+  function addEdge(points, ax, ay, bx, by, isOwned) {
+    const rest = points.filter(([x, y]) => !goldAt(x, y));
+    if (rest.length === 0) edges.push({ a: `${ax},${ay}`, b: `${bx},${by}`, owned: !!isOwned });
+    else if (points.length - rest.length >= GOLD_WEAK && rest.every(([x, y]) => isNearGold(pixel(x, y)))) weak.push({ a: `${ax},${ay}`, b: `${bx},${by}` });
   }
 
   for (let rowEdge = 0; rowEdge <= BOARD_ROWS; rowEdge++) {
@@ -71,7 +80,7 @@ function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
         points.push([x + anchor, y - 6]);
         if (rowEdge < BOARD_ROWS) points.push([x + anchor, y + 10]);
       }
-      if (allGold(points)) addEdge(column, rowEdge, column + 1, rowEdge, (rowEdge > 0 && owned(column, rowEdge - 1)) || (rowEdge < BOARD_ROWS && owned(column, rowEdge)));
+      addEdge(points, column, rowEdge, column + 1, rowEdge, (rowEdge > 0 && owned(column, rowEdge - 1)) || (rowEdge < BOARD_ROWS && owned(column, rowEdge)));
     }
   }
 
@@ -84,7 +93,7 @@ function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
       for (const anchor of EDGE_ANCHORS) {
         for (const offset of offsets) points.push([x + offset, y + anchor]);
       }
-      if (allGold(points)) addEdge(columnEdge, row, columnEdge, row + 1, (columnEdge > 0 && owned(columnEdge - 1, row)) || (columnEdge < BOARD_COLUMNS && owned(columnEdge, row)));
+      addEdge(points, columnEdge, row, columnEdge, row + 1, (columnEdge > 0 && owned(columnEdge - 1, row)) || (columnEdge < BOARD_COLUMNS && owned(columnEdge, row)));
     }
   }
 
@@ -116,9 +125,32 @@ function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
   try {
     return outlineOf(plain);
   } catch (e) {
-    if (plain.length === edges.length) throw e;
-    return outlineOf(edges);   // the owned edges may complete the loop of a real outline next to a bracket cell; otherwise this throws too
+    if (plain.length !== edges.length) return outlineOf(edges);   // the owned edges may complete the loop of a real outline next to a bracket cell; otherwise this throws too
+    const closed = plain.length >= GOLD_STRONG && owners.size === 0 ? closeGold(plain, weak) : null;
+    if (closed) return closed;
+    throw e;
   }
+}
+
+// Issue #132: the cells of the border of the STRONG gold edges when WEAK ones close its gaps, or null (it stays open, or two ways give other cells).
+function closeGold(strong, weak) {
+  const found = new Map();
+  (function close(list, gaps) {
+    const degrees = new Map();
+    for (const edge of list) for (const vertex of [edge.a, edge.b]) degrees.set(vertex, (degrees.get(vertex) || 0) + 1);
+    const loose = [...degrees].find(([, degree]) => degree % 2 === 1);
+    if (loose === undefined) {
+      try {
+        const cells = outlineOf(list);
+        found.set(cells.join(), Object.defineProperty(cells, 'gaps', { value: gaps }));
+      } catch (e) {
+        // two loops, or a loop with a branch: no border
+      }
+    } else if (gaps < GOLD_GAPS) {
+      for (const edge of weak) if ((edge.a === loose[0] || edge.b === loose[0]) && !list.includes(edge)) close([...list, edge], gaps + 1);
+    }
+  })(strong, 0);
+  return found.size === 1 ? [...found.values()][0] : null;
 }
 
 // Work order 80 (the arena of 2026-12-12/13): the outline of an ARENA puzzle plate is a SILVER rail (thin, with a dark core and purple gems at the joints), not the

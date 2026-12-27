@@ -324,13 +324,17 @@ def letters(value):
     return out
 
 
-def first_batch(rows, path, twos=''):
-    """The board after the swaps of PATH, the cells of the first batch, and its combo count (replay_session.simulate_first_batch). TWOS: the colours that clear in twos in the first batch (work order 168)."""
+def first_batch(rows, path, twos='', turns=0):
+    """The board after the swaps of PATH, the cells of the first batch, and its combo count (replay_session.simulate_first_batch). TWOS: the colours that clear in twos in the first batch (work order 168). TURNS: so many
+    moves turn the entered rune into the type of the start rune (work order 173)."""
     import replay_session as rs
     grid = [[rs.LETTER.get(c) for c in row] for row in rows]
-    for (x, y), (u, v) in zip(path, path[1:]):
+    start = grid[path[0][1]][path[0][0]]
+    for step, ((x, y), (u, v)) in enumerate(zip(path, path[1:]), 1):
+        if step <= turns:
+            grid[v][u] = start
         grid[y][x], grid[v][u] = grid[v][u], grid[y][x]
-    sim = rs.simulate_first_batch(dict(rows=rows, path=path, twos=twos))
+    sim = rs.simulate_first_batch(dict(rows=rows, path=path, twos=twos, turns=turns))
     return grid, sim
 
 
@@ -348,7 +352,7 @@ def needs_check(options, facts, cells):
     sim = grid = None
     if rows:
         try:
-            grid, sim = first_batch(rows, cells, plan_replay.twos_in(1, plan_replay.letters(flags.get('2-match')), flags.get('2-match-when', 'all')))
+            grid, sim = first_batch(rows, cells, plan_replay.twos_in(1, plan_replay.letters(flags.get('2-match')), flags.get('2-match-when', 'all')), int(flags.get('convert', 'start:0').partition(':')[2]))
         except (KeyError, IndexError, TypeError):
             sim = None
     if sim is None:

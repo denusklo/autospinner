@@ -118,6 +118,8 @@ class PanesTest {
             "200 ms" to { clock.pass(200) }, "half a second" to { clock.pass(KeyRest.DEAD_MS) },
             // work order 153: the panel of the rules comes and goes with a view. Its keys are set after it came, as `Overlay.show` does it
             "rules on" to { panes.rules(true).also { marks.set(listOf(Key("a value", Tap.Mark("a row", "a value")))) } }, "rules off" to { panes.rules(false) },
+            // work order 172: the line at the top of the screen comes and goes with a view
+            "line on" to { panes.result(true) }, "line off" to { panes.result(false) },
         )
         // The rules: the watcher from open to close; never two windows that take a tap for the app; folded, no path and no bar but the shield; only the watcher after `away`; no handle
         // on a picture; a shield draws nothing (the bar) and takes no tap; and review 150, H1, for the finger.
@@ -144,7 +146,16 @@ class PanesTest {
                 assertFalse("$way: two windows that take a tap for the app", Pane.BAR in now - shields && Pane.HANDLE in now - shields)
                 if (panes.folded) assertFalse(way, Pane.BAR in now - shields || Pane.PATH in now || Pane.HANDLE in shields)
                 if (!panes.folded) assertFalse(way, Pane.HANDLE in now - shields || Pane.BAR in shields)
-                assertEquals("$way: the shield of the bar draws nothing, and nothing else is blank", shields - Pane.HANDLE, glass.blank)
+                assertEquals("$way: the shield of the bar draws nothing, and nothing else is blank", shields - Pane.HANDLE, glass.blank - Pane.RESULT)
+                // Work order 172: the line at the top. Never while the bar is folded; it draws nothing from a picture on until the bar is back, a move begins or the next view comes; it is no shield, and it is the
+                // ONE window beside the watcher that is there after `away`
+                if (panes.folded) assertFalse("$way: a line beside the handle", Pane.RESULT in now)
+                assertTrue("$way: the line is on the screen", Pane.RESULT in now || Pane.RESULT !in glass.blank)
+                assertFalse("$way: the line is no shield", Pane.RESULT in shields)
+                if (calls[i].first == "picture" && said == true) assertEquals("$way: no line on a picture", Pane.RESULT in now, Pane.RESULT in glass.blank)
+                if (calls[i].first in setOf("back", "away", "line on")) assertFalse("$way: the line draws", Pane.RESULT in glass.blank)
+                if (calls[i].first == "line on") assertEquals(way, !panes.folded, Pane.RESULT in now)
+                if (calls[i].first == "line off") assertFalse(way, Pane.RESULT in now)
                 if (Pane.BAR in shields) assertEquals("$way: no key of the shield of the bar takes a tap, also not Stop", listOf(false, false), listOf(keys.takes(0), keys.takes(1)))
                 if (Pane.HANDLE in shields) assertFalse("$way: the shield of the handle takes no tap", grip.takes(0))
                 // Work order 153: the panel of the rules. Never while the bar is folded; as a shield it takes no tap; after the call that brings it, it is there, and after the call that
@@ -154,10 +165,10 @@ class PanesTest {
                 if (calls[i].first == "rules on") assertEquals(way, !panes.folded, Pane.RULES in now - shields)
                 if (calls[i].first == "rules off") assertFalse(way, Pane.RULES in now - shields)
                 when (calls[i].first) {
-                    "away" -> assertEquals(way, setOf(Pane.WATCHER), now)
+                    "away" -> assertEquals(way, setOf(Pane.WATCHER), now - Pane.RESULT)
                     "fold" -> assertTrue(way, now - Pane.BAR == setOf(Pane.WATCHER, Pane.HANDLE))
                     "back", "bar" -> assertTrue(way, (if (panes.folded) Pane.HANDLE else Pane.BAR) in now - shields)
-                    "picture" -> if (said == true) assertEquals("$way: for a picture the bar and the watcher, a path that `Overlay` then takes away, and no handle", setOf(Pane.WATCHER, Pane.BAR), now - Pane.PATH) else assertTrue(way, panes.folded)
+                    "picture" -> if (said == true) assertEquals("$way: for a picture the bar and the watcher, a path that `Overlay` then takes away, and no handle", setOf(Pane.WATCHER, Pane.BAR), now - Pane.PATH - Pane.RESULT) else assertTrue(way, panes.folded)
                 }
                 // Review 150, H1: the finger on the bar is forgotten when the window of the bar has left the screen, and at no other moment
                 assertEquals("$way: the finger that is down on the bar is known (the bar left the screen: ${"-BAR" in log})", "-BAR" !in log, fingerIsDown())
@@ -166,7 +177,7 @@ class PanesTest {
             }
         }
         walk(4, emptyList())
-        assertEquals(11 + 121 + 1331 + 14641, walked)
+        assertEquals(13 + 169 + 2197 + 28561, walked)
     }
 
     // ---- a real finger and the windows (review 150, H1)
@@ -465,11 +476,11 @@ class PanesTest {
         assertEquals(listOf(0, 2145, 1080, 195), Pane.BAR.let { listOf(it.left, it.top, it.width, it.height) })
         assertEquals(listOf(0, 1240, 1080, 900), Pane.PATH.let { listOf(it.left, it.top, it.width, it.height) })
         assertEquals("the first column outside the right edge", listOf(1080, 0, 1, 1), Pane.WATCHER.let { listOf(it.left, it.top, it.width, it.height) })
-        assertEquals(listOf("autospinner watcher", "autospinner bar", "autospinner path", "autospinner handle", "autospinner rules", "autospinner board"), Pane.entries.map { it.title })
+        assertEquals(listOf("autospinner watcher", "autospinner bar", "autospinner path", "autospinner handle", "autospinner rules", "autospinner board", "autospinner result"), Pane.entries.map { it.title })
         // what takes a touch: the bar, the handle and the panel of the rules, inside their frames. The path and the watcher take none. The path and the panel do not ask for the touches of other windows
-        // (the last one is the pane "Board" of work order 162: as the panel of the rules)
-        assertEquals(listOf(false, true, false, true, true, true), Pane.entries.map { it.touch })
-        assertEquals(listOf(true, true, false, true, false, false), Pane.entries.map { it.watch })
+        // (then the pane "Board" of work order 162, as the panel of the rules, and the line at the top of work order 172, as the path)
+        assertEquals(listOf(false, true, false, true, true, true, false), Pane.entries.map { it.touch })
+        assertEquals(listOf(true, true, false, true, false, false, false), Pane.entries.map { it.watch })
         val screen = Box(0, 0, 1080, 2340)
         for (pane in Pane.entries - Pane.WATCHER) box(pane).let { assertTrue("$pane", it.left >= 0 && it.top >= 0 && it.right <= screen.right && it.bottom <= screen.bottom) }
         assertFalse(box(Pane.WATCHER).meets(screen))
@@ -717,6 +728,14 @@ class PanesTest {
             ),
             under,
         )
+    }
+
+    @Test
+    fun `the line at the top of the screen covers no key of the battle - outside of a battle it covers the header, so it goes with the fold`() {
+        // Work order 172. In a battle nothing of the game is under it (`ResultLineTest` has the rows). It takes no touch: a tap on the header reaches the game all the same
+        val line = box(Pane.RESULT)
+        assertEquals(emptyList<String>(), gameKeys.filter { it.screen == "battle" && it.box.meets(line) }.map { it.name })
+        assertEquals(setOf("city", "venue", "creator", "prepare", "ally"), gameKeys.filter { it.box.meets(line) }.map { it.screen }.toSet())
     }
 
     @Test

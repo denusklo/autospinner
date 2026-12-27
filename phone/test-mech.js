@@ -401,7 +401,7 @@ test('autospin --l-groups: the log has the lines turn.py reads (PATH, SOLVE, BOA
 });
 
 test('autospin --l-groups=3 on a board of the first L shield of the phone: the three groups and more combos beside them; the lines name each step and the work', () => {
-  const { code, out } = cli(HARD_L, '--l-groups=3', '--max-moves=120', '--search-states=300000');
+  const { code, out } = cli(HARD_L, '--l-groups=3', '--max-moves=120', '--search-states=300000', '--search-ms=0');   // (issue #155, L9: no time limit, so a pause of the machine does not end it)
   assert.strictEqual(code, 0, out);
   const steps = [...out.matchAll(/^\[TOS\] L_GROUPS_STEP=(\d+) .*: groups=(\d) first=(\d+) combos=(\d+) moves=(\d+) states=(\d+)$/gm)].map(m => m.slice(1).map(Number)), last = steps[steps.length - 1];
   assert.deepStrictEqual(steps[0], [1, 3, 4, 4, 20, 4538]);
@@ -454,9 +454,17 @@ test('the first phase lies inside the time limit and has half of it: a board of 
   // no time at all: no plan, no search, and the words say that it is no proof
   const none = mode(types, ['--l-groups=3', '--max-moves=120'], { started: 0, now: () => 1e6 });
   assert.match(lineOf(none, 'L_GROUPS_WORK'), /^L_GROUPS_WORK states=0 of 12000000 ms=0 stopped_by=time /);
-  assert.match(lineOf(none, 'ABORT'), /^ABORT=mech-not-found no exact route within 120 moves and 0 states \(the time limit cut the search; NOT a proof\) \(no touch sent\)$/);
+  assert.match(lineOf(none, 'ABORT'), /^ABORT=mech-not-found no exact route within 120 moves and 0 states \(the time limit cut the search; NOT a proof\), and then 0 states of the search that also counts the combos \(cut by the time limit\) \(no touch sent\)$/);
   const twelve = HARD_L.map((t, i) => (i % 5 < 2 ? W : t === W ? F : t)), squares = mode(twelve, ['--squares=3,w', '--max-moves=20', '--search-states=3000'], { started: 0, now: () => 1e6 });   // twelve Water: the search begins
   assert.match(lineOf(squares, 'ESCALATE'), /^ESCALATE beam=100 maxPath=20 result=(?:met|short) states=[1-9]\d*(?:$|\n)/, '--squares has no time limit, as before');
+});
+
+test('a miss of --l-groups names the work of both phases, and if more time can change it (issue #155, L3)', () => {
+  const said = (...options) => { const lines = mode(HARD_L, ['--l-groups=3', ...options]), work = /^L_GROUPS_WORK states=(\d+) /.exec(lineOf(lines, 'L_GROUPS_WORK'))[1]; return [work, lineOf(lines, 'ABORT')]; };
+  const [all, ended] = said('--max-moves=6', '--search-ms=0'), [few, used] = said('--max-moves=6', '--search-ms=0', '--search-states=3000');
+  assert.match(ended, new RegExp(`^ABORT=mech-not-found no exact route within 6 moves and 360000 states \\(\\d+ configurations tried; NOT a proof\\), and then ${all} states of the search that also counts the combos \\(all its rungs ended: more time changes nothing\\) \\(no touch sent\\)$`));
+  assert.match(used, new RegExp(`, and then ${few} states of the search that also counts the combos \\(its work budget is used\\) `));
+  assert.ok(+all > +few && +few >= 3000, `${all} ${few}`);
 });
 
 test('the time limits fit the callers: the app waits for two searches in one plan call, turn.py for one', () => {

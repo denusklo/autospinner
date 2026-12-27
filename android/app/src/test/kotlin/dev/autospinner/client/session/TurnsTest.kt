@@ -545,8 +545,8 @@ class TurnsTest {
             Phase.OVER to setOf(Button.START, Button.WAVE, Button.FOLD, Button.RULES, Button.END), // work order 157: the battle is over. No key that plans or plays: no Plan, no Go, no Re-plan, no Auto, no Enemy read
             Phase.READY to setOf(Button.GO, Button.REPLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.STOP, Button.RULES, Button.END), Phase.ASKING to setOf(Button.YES, Button.NO, Button.STOP, Button.END), Phase.CLOSED to emptySet(),
             Phase.STARTING to busy, Phase.PLANNING to busy, Phase.CHECKING to busy, Phase.MOVING to busy, Phase.WATCHING to busy, Phase.STEPPING to busy,
-            // work order 153: the panel of the rules has its own taps and no other one (no Stop, no Fold, no Auto, no Plan), and the call of `session/rules` is a busy phase
-            Phase.RULES to setOf(Button.MARK, Button.USE, Button.CLEAR, Button.BACK, Button.END), Phase.SENDING to busy,
+            // work order 153: the panel of the rules has its own taps and no other one (no Stop, no Fold, no Auto, no Plan), and the call of `session/rules` is a busy phase. NO_GO: the switch in its head (work order 172)
+            Phase.RULES to setOf(Button.MARK, Button.USE, Button.CLEAR, Button.BACK, Button.NO_GO, Button.END), Phase.SENDING to busy,
             // work order 162: the pane "Board" has its own taps too. The key that opens it is in no list: it counts by the view (`BoardTurnsTest`)
             Phase.BOARD to setOf(Button.CELL, Button.TYPE, Button.HOLD, Button.REMOVE, Button.USE_RUNES, Button.CLEAR, Button.BACK, Button.END),
         )
@@ -1463,13 +1463,13 @@ class TurnsTest {
 
     @Test
     fun `a kind without a live proof with the real service - auto holds the turn, the user goes to preview, sees the name and taps Go`() {
-        // record_answers.py, `first_live`: a board with the no-entry sign (bridge/test_first_live.py)
+        // record_answers.py, `first_live`: a board with locked runes (bridge/test_first_live.py)
         val rig = play("first_live", start(emptyMap()), plan, *auto, { v ->
             assertEquals(listOf(Phase.IDLE, "first_live_kind", "A rare kind of board. Look at the path and tap Go yourself.", true), listOf(v.phase, v.code, v.said, v.dropped))
             Tap.Plan // the way back to preview is a wave step
         }, { v ->
             assertEquals(Phase.READY, v.phase)
-            assertTrue(v.text, v.text.startsWith("First live use (no_entry_sign): look at the path before Go. "))
+            assertTrue(v.text, v.text.startsWith("First live use (lock_glow): look at the path before Go. "))
             Tap.Go(v.plan!!.id)
         }) {
             played = { Played.NotSent("x") } // the recording ends at the GO
@@ -1477,6 +1477,17 @@ class TurnsTest {
         assertEquals("the GO of the user came, and the finger of this test injected nothing", listOf("not_sent"), rig.touches())
         assertEquals("one ticket: the one of the user's Go", 1, rig.service.calls.count { it == "ticket" })
         assertEquals("the stop took the word away, so the step back to preview does not say it", listOf("unknown", "unknown", null), rig.said())
+    }
+
+    @Test
+    fun `a kind that has its live proof with the real service - the answer names no kind, and auto plays the board`() {
+        // record_answers.py, `proven_kind` (work order 174): a board with the no-entry sign, in auto. Nobody taps Go
+        val rig = play("proven_kind", start(emptyMap()), plan, *auto) {
+            played = { Played.NotSent("x") } // the recording ends at the GO
+        }
+        assertEquals("the app asked for the ticket by itself, and the GO came", listOf("ticket", "confirm", "result"), rig.service.calls.filter { it in setOf("ticket", "confirm", "result") })
+        assertEquals(listOf("not_sent"), rig.touches())
+        assertTrue("no text about a first live use", rig.views.none { it.code == "first_live_kind" || "irst live use" in it.text })
     }
 
     @Test

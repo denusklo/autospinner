@@ -136,6 +136,18 @@ def heart(covered=True, board=PLAIN, **look):
     return raw(out, board)
 
 
+def shape(cells):
+    """Raw bytes of a frame with the gold border of a shape round CELLS, drawn over the plain board (issue #132). The solver asks eight points of each edge, none near a corner: gold corners are the mark of a position."""
+    out = filled(80)
+    for x, y in cells:
+        left, top = 90 * x, 620 + 90 * y
+        across, down = (left + 15, left + 75), (top + 15, top + 75)
+        for beside, rows, columns in (((x, y - 1), (top - 4, top + 7), across), ((x, y + 1), (top + 86, top + 97), across), ((x - 1, y), down, (max(0, left - 4), left + 5)), ((x + 1, y), down, (left + 86, left + 95))):
+            if beside not in cells:
+                out[slice(*rows), slice(*columns)] = (45, 115, 140)
+    return raw(out)
+
+
 def with_icon(picture, name, side=None):
     """PICTURE (540x1170) with the skill icon NAME of the tracked examples of defender.py under a `CD` label, and with the timed mark SIDE at the left edge: the service names it as on a recorded
     frame (the way of the recorder of the app, android/app/src/test/record/record_answers.py)."""
@@ -383,6 +395,16 @@ class Frames(Http):
         refusal = self.refused(frame(board))
         self.assertIn('2,1', refusal['cells'], refusal)
 
+    def test_a_board_with_a_shape_is_refused_with_the_cells_of_the_shape(self):
+        """Issue #132: the solver names them by their numbers, row by row, and `cells=2,3,4,9,15` was read as ONE rune, 2,3. The phone marked it, and it is not in the shape. Shapes of recorded boards."""
+        for numbers in ((0, 1, 2, 7, 13), (2, 3, 4, 8, 14), (2, 3, 4, 9, 15), (1, 2, 3, 6, 7, 8), (15, 19, 20, 21, 27)):
+            with self.subTest(numbers):
+                cells = [(n % 6, n // 6) for n in numbers]
+                refusal = self.refused(shape(cells))
+                self.assertIn('ABORT=puzzle_outline cells=' + ','.join(map(str, numbers)), refusal['text'])
+                self.assertEqual((refusal['code'], refusal['phone'], refusal['cells']), ('shape_outline', 'The board shows a shape. Play this turn by hand.', [f'{x},{y}' for x, y in cells]))
+        self.assertEqual(core.named('solver_refused:[TOS] ABORT=puzzle_outline_uncertain: Puzzle outline border is partial or ambiguous').cells, [])   # no list: no rune is marked
+
 
 class Gate(Http):
     def test_plan_then_confirm(self):
@@ -564,6 +586,27 @@ class Gate(Http):
         self.assertEqual((answer['refused']['code'], answer['search']['ran']), ('no_plan', 'full after fast'))
         self.assertTrue((self.session.folder / 't002.log').is_file())
         self.assertIn('--search-states=2', self.bridge.seam.pool.last_search)
+
+    def test_no_second_search_for_l_shapes_when_the_first_one_looked_at_all(self):
+        """Issue #155, L2: no route of two steps makes an L here. The first search ends by itself (`finished=all_rungs`), so the second one is the same search: the owner waited 4.5 to 7.1 s for the two. A search that its
+        budget ended is followed by the second one, as before."""
+        flags = {'--l-groups': '1', '--max-moves': '2'}
+        for first, ran, logs in ((('--search-ms=0',), 'fast', ['t001.log']), (('--search-ms=0', '--search-states=50'), 'full after fast', ['t001.log', 't002.log'])):
+            with self.subTest(first), patch.dict(self.bridge.speeds, fast=(first, ('--search-ms=0', '--search-states=60'))):
+                self.app.start(flags=flags, speed='fast')
+                answer = self.app.plan(frame())
+                self.assertEqual((answer['refused']['code'], answer['search']['ran'], sorted(p.name for p in self.session.folder.glob('t*.log'))), ('no_plan', ran, logs), answer)
+                self.assertIn('finished=all_rungs' if ran == 'fast' else 'stopped_by=states', (self.session.folder / 't001.log').read_text(encoding='utf-8'))
+
+    def test_the_words_when_the_time_ended_the_search(self):
+        """Issue #151 (review 168B, L2): `No path meets the rules of this wave.` also came when the time ended the search, and that says nothing about the rules."""
+        for search, phone in ((('--search-ms=1',), 'No path found in the time. Tap Plan again.'), (('--search-ms=0', '--search-states=1'), core.PHONE['no_plan'])):
+            with self.subTest(search), patch.dict(self.bridge.speeds, full=(search, None)):
+                self.app.start(flags={'--first-combos': '8+'})   # as many as the runes of the gallery board allow: 9 is refused by count
+                refused = self.app.plan(frame())['refused']
+                self.assertEqual((refused['code'], refused['phone'], refused['again']), ('no_plan', phone, 'look'), refused)
+        proven = 'solver_refused:[TOS] ABORT=total-combos-infeasible at most 8 combo(s) on this board, required >=9 (no touch sent)'   # a reason that the solver has proven keeps its own words
+        self.assertIn('8 at most', core.Refusal('no_plan', proven, why=core.Why('no_plan_time', proven)).answer()['phone'])
 
     def test_a_search_that_its_time_ended(self):
         cut = lambda text, ms, seconds: core.Bridge._cut(text, [f'--search-ms={ms}'] if ms is not None else [], seconds)['cut_by_time']   # noqa: E731
@@ -1089,7 +1132,7 @@ class Looks(Http):
     def test_an_enemy_behind_a_shield_ring(self):
         """117 of 793 recorded moves had no readable bar before the touch, most of them because a translucent ring stands in front of it for the whole wave: auto-wave never played such an enemy."""
         ring = lambda percent, board=PLAIN, **look: raw(veil(filled(percent, **look)), board)   # noqa: E731
-        self.assertIsNone(enemy.hp_text(veil(filled(80))))
+        self.assertEqual(enemy.hp_stack(veil(filled(80))), [])   # the wave signal of the tools
         self.auto(ring(80))
         plan = self.app.plan(ring(80))
         self.assertEqual(plan['enemy_hp'], '80%')
@@ -1273,7 +1316,7 @@ class WaveRules(Http):
 
     def test_the_list_and_the_feature(self):
         health = self.app.get('health')
-        self.assertEqual(health, dict(service='bridge', protocol=1, features=['options', 'board']))
+        self.assertEqual(health, dict(service='bridge', protocol=1, features=['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks']))
         self.assertLess(len(json.dumps(health)), 1000)   # the limit of `Test connection` in the app
         found = self.app.get('options')
         self.assertEqual((found['service'], found['protocol'], found['options']), ('bridge', 1, options.listing('full')))
@@ -1581,7 +1624,8 @@ class WaveRules(Http):
 
     def test_l_shapes_of_the_panel(self):
         """Work order 158, for the owner's enemy of 2026-12-26 (at least 3 L shapes in the first batch): the plan has them (counted again by the check of turn.py on the route that the app would play),
-        preview says that it is a first live use, auto-wave holds, and the search `fast` plans at its first try (work order 163: the L search takes `--search-ms`)."""
+        and the search `fast` plans at its first try (work order 163: the L search takes `--search-ms`). Work order 174: the kind has its live proof (first_live.PROVEN), so preview says nothing about
+        a first live use and auto-wave plays it. After a sign that the enemy can be another one the rule is to check as before."""
         import mechanics
         self.enterContext(patch.dict(self.service.bridge.speeds, full=(('--search-states=600000',), None), fast=(('--search-ms=2000',), ('--search-states=600000',))))
         for speed, flags in (('full', {'--l-groups': '2'}), ('fast', {'--l-groups': '1', '--move-time-ms': '4500'})):
@@ -1589,8 +1633,8 @@ class WaveRules(Http):
                 self.app.start(speed=speed)
                 self.assertEqual(self.app.rules(flags)['flags'], flags)
                 plan = self.app.plan(self.shot())
-                self.assertEqual((plan.get('first_live_kind'), plan['results'].get('L_GROUPS_RESULT', '')[-3:], plan['search']['ran']), ('l_shield', ' ok', speed), plan)
-                self.assertIn('first live use (l_shield)', plan['warnings'][0])
+                self.assertEqual((plan.get('first_live_kind'), plan['results'].get('L_GROUPS_RESULT', '')[-3:], plan['search']['ran']), (None, ' ok', speed), plan)
+                self.assertFalse([w for w in plan['warnings'] if 'first live use' in w], plan['warnings'])
                 runes, route = ['wfgldh'.index(c) for row in plan['board'] for c in row], [int(p[0]) + 6 * int(p[2]) for p in plan['path']]
                 for a, b in zip(route, route[1:]):
                     runes[a], runes[b] = runes[b], runes[a]
@@ -1598,8 +1642,12 @@ class WaveRules(Http):
                 self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])   # preview: the user looked at the path and tapped Go
         self.ruled({'--l-groups': '1'})
         plan = self.app.plan(self.shot())
-        self.assertEqual((plan['first_live_kind'], plan['auto']['may_continue'], plan['auto']['code']), ('l_shield', False, 'first_live_kind'), plan)
-        self.assertEqual(self.app.confirm(plan['plan'], self.shot)['refused']['code'], 'auto_stopped')
+        self.assertEqual((plan.get('first_live_kind'), plan['auto'], plan['results']['L_GROUPS_RESULT'][-3:]), (None, dict(may_continue=True, reason=None), ' ok'), plan)
+        self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
+        judged = self.judged(plan['plan'], frame(other_board(), bars='one_a100', art=200))   # another enemy: the wave step first, then the rule
+        self.assertEqual((judged['wave'], judged['auto']['may_continue'], judged['rules_now']), ('changed', False, dict(line='L x1', open=True)), judged)
+        self.word()
+        self.check(self.app.plan(self.shot(60, other_board())))
 
     def test_runes_that_clear_in_twos(self):
         """Work order 168 (2\u6d88, the owner's battle of 2026-12-26): `session/rules` brings the colours, the solver gets them, and the first batch and the whole move of the plan are the count of
@@ -2833,6 +2881,10 @@ class NotSeen(Http):
         answer = self.held('preview', lambda: three(other_board()), ('unknown', 'unknown'), 'an enemy HP bar cannot be read before the move', first=three)
         self.assertIn('the service cannot see if a bar ended', answer['why'][0])
         self.assertIn('plan', self.app.plan(three(other_board()), wave_step=dict(step='same')))
+        veiled = filled(80).copy()   # issue #137, R2-L2: a sign over the end of the fill, BEFORE the move only
+        veiled[438:460, 270:413] = (205, 190, 255)
+        self.assertEqual([rules.readable(rules.bars(picture)) for picture in (veiled, filled(60))], [False, True])
+        self.held('preview', lambda: raw(filled(60), other_board()), ('unknown', 'unknown'), 'an enemy HP bar cannot be read before the move', first=lambda: raw(veiled))
 
     def test_a_picture_between_the_limits(self):
         """(Work order 167: with a bar that did not fall. A lower bar is the bar of the same enemy: test_same_enemy.py.)"""
@@ -2859,6 +2911,10 @@ class NotSeen(Http):
                 for _ in range(2):
                     self.assertIn(why, self.refused(self.app.plan(after()))['text'])
                 self.assertIn('plan', self.app.plan(after(), wave_step=dict(step='same')))
+        self.app.start()   # issue #137, R2-L2: the same picture, and a bar that cannot be read: nobody can see if it ended
+        self.go(raw(three_bars()), raw(three_bars()))
+        for _ in range(2):
+            self.assertIn('(wave no: the same bars and the same picture; HP bar unknown', self.refused(self.app.plan(raw(three_bars(), other_board())))['text'])
 
     def test_a_frame_that_reads_the_same_wave_needs_no_step(self):
         """As before: the same wave with readable bars. A lower bar goes on by the frame ID; a bar that is full before and after is `unknown` for the HP bars and stops auto-wave, and preview
@@ -2928,6 +2984,18 @@ class StillFull(Http):
         first = self.app.plan(self.shot(100, other_board()))
         second = self.app.plan(self.shot(100, other_board()))
         self.assertEqual((first['warnings'][-1], second['warnings']), (self.LINE, [self.ICON]), second)
+
+    def test_the_bar_of_the_planning_picture_is_lower(self):
+        """Issue #137, R3-L1: he played by hand after that move, so the bar is not full any more. The line said `is still full`. It stays, because a NEW enemy can stand there too, and its words are true."""
+        was, moved = phone_texts.WAS_FULL, (lambda percent: self.shot(percent, other_board()))
+        self.moved()
+        self.assertEqual(self.app.plan(moved(60), wave_step=dict(step='same'))['warnings'], [self.ICON, was])
+        self.assertEqual(self.app.plan(moved(60))['warnings'], [self.ICON])   # one time
+        self.moved()
+        plan = self.app.plan(raw(three_bars(), other_board()), wave_step=dict(step='same'))   # a bar that nobody can read is not surely lower
+        self.assertEqual(plan['warnings'][-1], self.LINE)
+        self.assertLessEqual(len(was), 90)
+        self.assertRegex(was, r'^The HP bar was full after the last move: no damage, or a NEW enemy\. New: tap Next wave\.$')
 
     def test_it_is_the_only_new_line(self):
         """With rules that leave no other sentence (the icon is covered by the flags of the wave) only the sentence about the rules stands beside the line; a plan that is refused first does not use it up. When he has

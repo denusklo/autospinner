@@ -23,7 +23,7 @@ the recorded ones (the nearest recorded drag for a dry turn); the observer is fo
 not saved).
 
 WHAT IS FAKED (everything else is today's real code)
-  - the adb command seam (`subprocess.check_output` of `adb -s SERIAL ...`): dumpsys power, focus, displays, battery and the raw capture;
+  - the adb command seam (`subprocess.check_output` of `adb -s SERIAL ...`: dumpsys power, focus, displays, battery) and the raw capture (`drag.take_frame`);
     any other adb command stops the run; a real adb process cannot start.
   - the MaaTouch stream: it records the packets and never reports a protocol warning, a closed stream or a short write (`poll`,
     `check_status`, `wait` always succeed), so those refusal paths are not exercised.

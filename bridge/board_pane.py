@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 
 if __name__ == '__main__':   # the table: the service sets the import path of the tools before it loads this file
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -90,18 +91,25 @@ def warning(cells):
 # ---- the square of the pane ------------------------------------------------------------------------------------------------------------
 # Lamp.RULES, Lamp.SIZE, Lamp.COLOR and Lamp.NEAR of android/.../ui/HiddenFrames.kt, in pixels of the screen (1080x2340). test_board_pane.py reads the Kotlin file and compares.
 SQUARE, SIZE, NEAR = (8, 1204), 24, 60
-POINTS = tuple((y // 2, x // 2) for y in (SQUARE[1] + SIZE // 4, SQUARE[1] + 3 * SIZE // 4) for x in (SQUARE[0] + SIZE // 4, SQUARE[0] + 3 * SIZE // 4))   # (row, column) of Lamp.points on the frame
 
 
-def square(frame):
+def points(corner):
+    """The four points of Lamp.points, as (row, column) on the frame, for a square with its upper left CORNER there on the screen."""
+    return tuple((y // 2, x // 2) for y in (corner[1] + SIZE // 4, corner[1] + 3 * SIZE // 4) for x in (corner[0] + SIZE // 4, corner[0] + 3 * SIZE // 4))
+
+
+POINTS = points(SQUARE)
+
+
+def square(frame, where=POINTS):
     """True when the 540x1170 FRAME (BGR) shows the square of the pane (or of the panel of the rules, which has the same one): all four points of Lamp.points inside NEAR levels of FF00FF in each channel.
-    The game stays visible below the marks of the pane, so a picture of it would read as a board."""
-    return all(blue > 255 - NEAR and green < NEAR and red > 255 - NEAR for blue, green, red in (frame[at].tolist() for at in POINTS))
+    The game stays visible below the marks of the pane, so a picture of it would read as a board. WHERE: the points of another square (plan_result.py)."""
+    return all(blue > 255 - NEAR and green < NEAR and red > 255 - NEAR for blue, green, red in (frame[at].tolist() for at in where))
 
 
-def distances(frame):
+def distances(frame, where=POINTS):
     """How far each of the four points is from the colour of the square, in its worst channel: 0 is the square itself, and `square` is true when each one is below NEAR."""
-    return tuple(max(255 - blue, green, 255 - red) for blue, green, red in (frame[at].tolist() for at in POINTS))
+    return tuple(max(255 - blue, green, 255 - red) for blue, green, red in (frame[at].tolist() for at in where))
 
 
 # ---- the reading: what the tools said about the frame ----------------------------------------------------------------------------------
@@ -263,6 +271,7 @@ def field(frame_id, seen, cells, known):
 
 
 # ---- the records: what the owner said, for the confirm on the PC -----------------------------------------------------------------------
+LOCK = 'labels.lock'      # review_queue.change makes it while it writes the sheet of the answers
 PICTURES = 'app-frames'   # the folder of the review data with the picture of each planning frame that a record names. README.md: do not delete it
 
 
@@ -285,13 +294,22 @@ def picture(review, frame):
     return path
 
 
+def locked(review):
+    """True while a tool of the PC writes the sheet of the answers (review_queue.change)."""
+    return (Path(review) / LOCK).exists()
+
+
 def write(review, session, frame_id, frame, new):
     """One provisional record of the source `app` for each cell of NEW ({cell: letter}): state normal, handling normal, with the picture of FRAME. SESSION: the name of the run folder; FRAME_ID: the frame
-    as this session names it. The item is made as the pane of the PC makes it (ask_user.ask). Returns [(cell, letter, why the store refused it or '')]; it raises only when no item can be made at all."""
+    as this session names it. The item is made as the pane of the PC makes it (ask_user.ask). Returns [(cell, letter, why the store refused it or '')]; it raises only when no item can be made at all:
+    FileExistsError when the PC saves its answers just now (`locked`). Then nothing is stored, and the same call can come again.
+    A record that the store refuses leaves no row in the sheet of the answers (issue #159, L5): an empty row there is an open question for the owner. A row that was there before stays."""
     import ask_user   # not above: the review tools take a moment to load, and only a service that takes records needs them
     import judge_store
     import review_queue
-    path = picture(review_queue.store(review), frame)
+    if locked(review):
+        raise FileExistsError(LOCK)
+    path, before = picture(review_queue.store(review), frame), set(review_queue.sheet(review_queue.store(review)))
     with contextlib.redirect_stdout(io.StringIO()):
         _, keys = ask_user.ask(path.parent, [text_of(cell) for cell in new], image=path.name, review=Path(review), reask=True)
     out = []
@@ -301,6 +319,19 @@ def write(review, session, frame_id, frame, new):
             out.append((cell, letter, ''))
         except (ValueError, OSError, KeyError) as error:
             out.append((cell, letter, f'{type(error).__name__}: {error}'))
+    fresh = [key for (*_, why), key in zip(out, keys, strict=True) if why and key not in before]
+    if fresh:
+        def take_out(rows):
+            for key in fresh:
+                if key in rows and not any(value for name, value in rows[key].items() if name != 'id'):
+                    del rows[key]
+        for _ in range(20):
+            try:
+                review_queue.change(review, take_out)
+                return out
+            except FileExistsError:   # the PC saves: it holds the lock for some milliseconds
+                time.sleep(0.05)
+        out = [(cell, letter, f'{why} (its empty row stays: {LOCK})' if key in fresh else why) for (cell, letter, why), key in zip(out, keys, strict=True)]
     return out
 
 

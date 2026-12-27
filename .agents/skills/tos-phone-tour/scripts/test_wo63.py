@@ -64,7 +64,7 @@ class Bars(unittest.TestCase):
         self.assertEqual(enemy.hp_bars(bar(base, 100, 440, 40)), [(100, 440, 40)])
         self.assertEqual(enemy.hp_bars(bar(base, 100, 440, 0)), [(100, 440, 0)])
         two = bar(bar(base, 70, 250, 100), 285, 460, 55)
-        self.assertEqual(enemy.hp_text(two), '100%,55%')
+        self.assertEqual(enemy.text_of(enemy.hp_stack(two)), '100%,55%')
         self.assertIsNone(enemy.hp_text(base))
         self.assertEqual(enemy.hp_bars(cv2.resize(bar(base, 100, 440, 40), (1080, 2340))), [(100, 440, 40)])   # a native frame
 
@@ -105,8 +105,8 @@ class Bars(unittest.TestCase):
         self.assertEqual(enemy.changed(frame(ARENA/'c2a.ref.raw'), frame(ARENA/'c2b.ref.raw')), 'same')
         self.assertEqual(enemy.changed(frame(ARENA/'c2b.ref.raw'), frame(ARENA/'c2bafter.png')), 'new')
         self.assertEqual(enemy.changed(frame(ARENA/'c3a.ref.raw'), frame(ARENA/'c3c.ref.raw')), 'same')
-        # the glowing defender of wave 4: the bar is hidden, so nothing is claimed
-        self.assertIsNone(enemy.hp_text(frame(ARENA/'c4a.ref.raw')))
+        # the glowing defender of wave 4: a ring stands in front of the bar, so the wave signal claims nothing. A person sees the full bar, and so does the text (issue #80)
+        self.assertEqual((enemy.hp_stack(frame(ARENA/'c4a.ref.raw')), enemy.hp_text(frame(ARENA/'c4a.ref.raw'))), ([], '100%'))
 
 
 def pair(folder, stamp):

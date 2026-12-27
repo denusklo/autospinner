@@ -230,6 +230,7 @@ class PlanRules(unittest.TestCase):
     def test_arena_template_carries_the_rules_and_old_plans_stay_valid(self):
         import stage_plan
         arena = stage_plan.load(stage_plan.PLANS / 'arena.json')
+        self.assertEqual(arena['skill_rules'], stage_plan.DEFAULT_RULES)   # the template carries them (the header of stage_plan.py)
         self.assertEqual([r['rule'] for r in arena['skill_rules']], ['locked', 'no_solvable', 'start_end', 'shield'])   # work order 74: the glass shield (加護) rule
         self.assertNotIn('skill_rules', stage_plan.load(stage_plan.PLANS / 'penance.json'))
         for flag in ('no-solvable', 'avoid-clear', 'avoid-clear-penalty'):

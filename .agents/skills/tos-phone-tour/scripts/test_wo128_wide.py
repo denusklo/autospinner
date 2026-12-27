@@ -61,6 +61,15 @@ class PlanFacts(unittest.TestCase):
         self.assertEqual(rs.unstable_note(['LADDER_WORK']),
                          'unstable: the solver stopped at its time cap (LADDER_WORK stopped_by=time); the result depends on the machine')   # the text of before
 
+    def test_the_time_limit_of_the_l_groups_and_of_the_shape_is_read_too(self):
+        """Issue #155, L6: the lines of phone/mech-mode.js and phone/shape-mode.js. A replay of such a move can show another plan, and then the row says why."""
+        for name, cut in (('L_GROUPS_WORK', 'the search for more combos'), ('SHAPE_WORK', 'the search')):
+            line = f'[TOS] {name} states=900 of 6000000 ms=9990 stopped_by=time (the time limit of 10000 ms from the start of the program cut {cut}: another run can find another plan)'
+            self.assertEqual(rs.plan_facts(line + chr(10))['cut_by_time'], [name])
+            self.assertIn(f'{name} stopped_by=time', rs.unstable_note([name]))
+            for end in ('stopped_by=states', 'finished=all_rungs'):
+                self.assertEqual(rs.plan_facts(f'[TOS] {name} states=900 of 6000000 ms=9990 {end} (the same plan on every machine)' + chr(10))['cut_by_time'], [])
+
     def test_the_work_of_the_wide_rungs_adds_to_the_ladder(self):
         self.assertEqual(rs.search_work(rs.plan_facts(CUT_STATES)), dict(states=317739 + 694667, budget=1000000, ms=5379 + 5705, stopped_by='states'))
         self.assertEqual(rs.search_work(rs.plan_facts(FOUND))['stopped_by'], None)

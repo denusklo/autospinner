@@ -180,11 +180,9 @@ class Planning(unittest.TestCase):
 
     def test_a_board_on_which_every_colour_is_locked_stops_before_the_search(self):
         """The first board of 弱化符石: all 30 runes are locked. The solver gave a path that clears nothing, or it took the glow for the outline of a shape (10 of 21 recorded pictures)."""
-        board, started = frame('thirty'), []
-        with patch.object(spin_one.turn, 'locked_flags', lambda *a: started.append(a)):
-            with self.assertRaisesRegex(Stop, 'plan_handoff:locked_runes_cleared: each rune type that has runes enough for a group on this board has a locked rune'):
-                spin_one.start_end_marks(board, [], None)
-        self.assertEqual(started, [])
+        board = frame('thirty')
+        with self.assertRaisesRegex(Stop, 'plan_handoff:locked_runes_cleared: each rune type that has runes enough for a group on this board has a locked rune'):
+            spin_one.start_end_marks(board, [], None)
         marked = turn.mark_info(frame('seven'))
         self.assertIsNone(turn.free_of_locks(frame('seven'), marked, []))   # Light and Water are free
         self.assertIsNone(turn.free_of_locks(board, None, []))

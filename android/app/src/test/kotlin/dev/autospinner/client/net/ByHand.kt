@@ -88,6 +88,15 @@ object ByHand {
     /** The calls without a body of the service of today: the words of its `health`, and [RECORDED]. */
     val TODAY: (String) -> Act = { name -> if (name == "health") Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options"]}""") else Act.Answer(200, RECORDED) }
 
+    /** As [TODAY], for an app that knows how long 2消 counts (work order 171): the list with the key `1 turn`, recorded with the scenes `twos_*` and `no_go*`. */
+    val STAYS: (String) -> Act = { name ->
+        when (name) {
+            "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "twos_stay", "nobody_looks"]}""")
+            "options?twos_stay" -> Act.Answer(200, ByHand::class.java.getResourceAsStream("/bridge/options_twos.json")!!.reader().readText())
+            else -> Act.Answer(404, """{"error": "no such call"}""")
+        }
+    }
+
     /** The first warning of a preview plan of that service while the rules [line] are to check (`_rules_warning` in bridge/core.py, the short words of issue #138). `OptionsTest` compares it with the recorded one. */
     fun warning(line: String) = "rules to check ($line): the enemy may have changed"
 
@@ -97,4 +106,16 @@ object ByHand {
     const val REFUSED = "The PC does not take this rule: Shielded runes. The rules did not change."
     const val CHANGED = "The list of rules on the PC is new. Tap Rules again."
     const val CHECK = "The enemy may have changed. Check the rules of this wave, then tap Auto."
+
+    /** The calls without a body of the service of work order 173, for an app that has the room for the row with the number: recorded with the scenes `turned_*`. */
+    val TURNED: (String) -> Act = { name ->
+        when (name) {
+            "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "twos_stay", "turned_runes"]}""")
+            "options?twos_stay&turned_runes" -> Act.Answer(200, NUMBER)
+            else -> Act.Answer(404, """{"error": "no such call"}""")
+        }
+    }
+
+    /** The whole answer of `GET /v1/options?twos_stay&turned_runes`: the list with the row that has a number. */
+    val NUMBER: String get() = ByHand::class.java.getResourceAsStream("/bridge/options_turned.json")!!.reader().readText()
 }

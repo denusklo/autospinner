@@ -365,7 +365,7 @@ class Unsettled(ArenaCase):
 
     def test_a_real_special_cell_still_stops_on_the_settled_planning_frame(self):
         """The same two frames as a planning frame: the cell gate stops on the board of defender 3 (labels: the node reader's ORDINARY_CELLS)."""
-        cases = ((gate('1796815005983921800')[1], 'Dark,Heart,Heart,Water,Light,Dark,Heart,Wood,Light,Wood,Water,Wood,Fire,Water,Fire,Water,Dark,Fire,Wood,Water,Light,Water,Light,Heart,Light,Wood,Fire,Fire,Dark,Fire', 'unknown_or_special_cell:2,1'),
+        cases = ((gate('1796815005983921800')[1], 'Dark,Heart,Heart,Water,Light,Dark,Heart,Wood,Light,Wood,Water,Wood,Fire,Water,Fire,Water,Dark,Fire,Wood,Water,Light,Water,Light,Heart,Light,Wood,Fire,Fire,Dark,Fire', 'unknown_or_special_cell:3,0: a line along an edge of the rune (50 pixels)'),   # issue #95: the border of the shape under 3,0 (before: 2,1)
                  (gate('1796816017724000600')[1], 'Fire,Heart,Wood,Wood,Light,Dark,Wood,Dark,Fire,Dark,Dark,Light,Light,Wood,Light,Light,Wood,Dark,Wood,Fire,Wood,Fire,Water,Heart,Wood,Water,Dark,Wood,Heart,Wood', 'unknown_or_special_cell:1,0'))
         for path, labels, stop in cases:
             with self.assertRaises(turn.Stop) as raised:

@@ -1,6 +1,7 @@
 package dev.autospinner.client.ui
 
 import dev.autospinner.client.net.Cell
+import dev.autospinner.client.net.Clears
 import dev.autospinner.client.net.Draft
 import dev.autospinner.client.net.SetCell
 import dev.autospinner.client.net.WaveStep
@@ -33,10 +34,11 @@ class Key(val label: String, val tap: Tap?, val restMs: Long = KeyRest.DEAD_MS, 
  * [fold]: the key at the end of the status line that folds the bar to its handle (work order 150); null: this bar has no such key (the test screen).
  * [folded]: the bar is NOT on the screen. Only its handle is, and nothing of the app is above the board ([Handle], `Panes`).
  * [panel]: the panel of the rules, above the team and the board; null in each phase but RULES. [pad]: the pane "Board" at the same place; null in each phase but BOARD.
+ * [result]: what the path clears, for the line at the top of the screen (work order 172, [ResultLine]); null: there is no such line. It is no part of the bar: it has a window of its own.
  */
 class Bar(
     val status: String, val tone: Tone, val keys: List<Key>, val enemy: Key? = null, val fold: Key? = null, val folded: Boolean = false,
-    val rules: Key? = null, val panel: Panel? = null, val board: Key? = null, val pad: Pad? = null,
+    val rules: Key? = null, val panel: Panel? = null, val board: Key? = null, val pad: Pad? = null, val result: Clears? = null,
 ) {
     /**
      * The eight places of the row of keys, in their order: the six [keys], Strategy, Enemy read (or Board). A place without a key is a dead key without a label, so each key keeps its place and its
@@ -61,16 +63,17 @@ class PanelRow(val title: String, val lines: List<PanelLine>)
 /**
  * The panel of the rules as the overlay draws it (work order 153): one row for each entry of the list of the service, in its order, with the texts of the service. [head]: whose rules
  * these are and which rules count now (the line of the service). [note]: what the user must know before Use, or null.
+ * [noGo]: the switch at the right end of the head (work order 172). It is no rule: the one tap changes it at once.
  */
-class Panel(val head: String, val note: String?, val rows: List<PanelRow>) {
+class Panel(val head: String, val note: String?, val rows: List<PanelRow>, val noGo: Boolean = false) {
     /** Each key in the order of the panel: the place of a key in this list is its number for the half second (`KeyRest`). */
     val keys: List<PanelKey> get() = rows.flatMap { row -> row.lines.flatMap { it.keys } }
 
     /**
      * [keys] for the half second: the name of a key says if it has a mark, so a value waits its half second after each tap that changed its mark, and each other value takes the next tap at once. The second
-     * tap of a double tap would take away the mark that the first one made (issue #134; review 153, L5).
+     * tap of a double tap would take away the mark that the first one made (issue #134; review 153, L5). The switch "no Go" is the last one, in the same way, so no other key changes its number.
      */
-    val rests: List<Key> get() = keys.map { Key("${it.label} ${it.on}", it.tap) }
+    val rests: List<Key> get() = keys.map { Key("${it.label} ${it.on}", it.tap) } + Key("${Presenter.NO_GO} $noGo", Tap.NoGo)
 }
 
 /** What is above the board: the route that waits for Go, the cells that a refusal names, and the runes of the owner that the plan of this route counts (never those that he only tapped). */
@@ -93,11 +96,12 @@ class Presenter(private val clock: Clock) {
         }
         // Brown also while the rules of the wave are to check or not known: the user looks at them before the next tap (DESIGN-OPTIONS, section 3.4). Not in the panel for the next wave: it has none yet.
         val tone = if (view.phase == Phase.MOVING) Tone.MOVING else if (view.look || (view.listed && !view.ahead && (view.unknown || view.rules?.open == true))) Tone.LOOK else Tone.NORMAL
-        // The key Fold is alive only when the state machine takes its tap: while the app rests without a path and without a question. Folded, no key of the bar is alive ([View.takes]).
-        val fold = Key(FOLD, Tap.Fold.takeIf { view.takes(it.button) })
+        // The key Fold is alive only when the state machine takes its tap: while the app rests without a path and without a question, and as a Stop between a tap on Plan and its move without Go (work order
+        // 172). Folded, no key of the bar is alive ([View.takes]).
+        val fold = Key(FOLD, Tap.Fold.takeIf { view.phase != Phase.MOVING && view.takes(it.button) })
         // The key Strategy exists only with a list of the service, and it is alive only when the state machine takes its tap: in each phase of a session at rest (work order 157).
         val rules = if (view.listed) Key(STRATEGY, Tap.Rules.takeIf { view.phase != Phase.MOVING && view.takes(it.button) }) else null
-        return Bar(status(view, doubt, form), tone, keys(view, form), enemy = enemy(view), fold = fold, folded = view.folded, rules = rules, panel = panel(view, form), board = Runes.key(view), pad = Runes.pad(view))
+        return Bar(status(view, doubt, form), tone, keys(view, form), enemy = enemy(view), fold = fold, folded = view.folded, rules = rules, panel = panel(view, form), board = Runes.key(view), pad = Runes.pad(view), result = view.clears)
     }
 
     /** The eighth place has this key while the app can answer, else the key Board (`Runes.key`) or nothing. In the question about the enemy it is gone again: a second tap there answers nothing. */
@@ -105,34 +109,36 @@ class Presenter(private val clock: Clock) {
 
     /**
      * The panel, in RULES only: each entry of the list in its order, each choice with the label of the service. No name of an option is in this code. A value that cannot go with a
-     * marked one has no tap. The head names the rules that COUNT (the line of the service); the marks are only marks until Use. A panel for the next wave says so: that wave starts with none.
+     * marked one has no tap. The head names the rules that COUNT (the line of the service); the marks are only marks until Use. A panel for the next wave says so: that wave starts with none, or with the
+     * rules that stay, and only these have a mark (work order 171).
      */
     private fun panel(v: View, form: Form): Panel? {
         val draft = v.panel?.takeIf { v.phase == Phase.RULES && !v.folded } ?: return null
         val rows = draft.options.wave.map { entry ->
+            entry.count?.let { PanelRow(entry.title, listOf(NumberRow.line(entry, it, draft))) } ?:
             PanelRow(entry.title, entry.lines.map { line -> PanelLine(line.first().part, line.map { c -> PanelKey(c.label, Tap.Mark(entry.id, c.value).takeIf { draft.takes(entry.id, c.value) }, draft.marked(entry.id, c.value)) }) })
         }
         val counts = v.rules?.let { (if (it.open) "$CHECK " else "") + it.line } ?: "?"
-        val whose = if (v.ahead) "$STRATEGY for the next wave (${v.wave + 1}): it starts with none" else "$STRATEGY of wave ${v.wave} | counts now: $counts"
+        val whose = if (v.ahead) "$STRATEGY for the next wave (${v.wave + 1}): " + (if (v.rules?.stays.isNullOrEmpty()) "it starts with none" else "what stays is marked") else "$STRATEGY of wave ${v.wave} | counts now: $counts"
         val head = "$whose | search: ${if (form.fast) "Fast" else "Full"}" + if (form.team.isEmpty()) "" else ", team ${form.team}"
         val note = draft.conflict?.let { it.phone ?: APART } ?: draft.unlisted.size.takeIf { it > 0 }?.let { "$it of the rules that count ${if (it == 1) "is" else "are"} not in this list: Use takes ${if (it == 1) "it" else "them"} away." } ?: v.news.takeIf { v.ahead }
-        return Panel(head, note, rows)
+        return Panel(head, note, rows, v.go.on)
     }
 
     /**
      * The status line: the wave, then the rules of the wave as the LAST answer of the service said them ([View.rules]; never a mark of the panel), then the text of the view.
      * Without a list of the service the line is the one of before work order 153. The whole line has [STATUS_MOST] letters at most ([letters]): a longer one first loses words in front of its text that
      * say nothing new ([fronted]), then the end of its text, with a mark, and never its front, the word about the touch or the plan time.
-     * The two switches of the settings screen that change what a tap does stand in front of each line: NO TOUCH, and [NO_ER] while Enemy read is OFF (work order 159).
+     * The switches that change what a tap does stand in front of each line: NO TOUCH, [NO_ER] while Enemy read is OFF (work order 159), and [NO_GO] while the switch of the panel Strategy is ON (work order 172).
      */
     private fun status(v: View, doubt: String?, form: Form): String {
-        val no = (if (form.noTouch) "NO TOUCH | " else "") + if (form.enemyRead) "" else "$NO_ER | "
+        val no = (if (form.noTouch) "NO TOUCH | " else "") + (if (form.enemyRead) "" else "$NO_ER | ") + if (v.go.on) "$NO_GO | " else ""
         if (v.phase == Phase.MOVING) return no + "MOVING: hands off"
         // The short text that the answer of the service had (`refused.phone`, `auto.phone`, `again.phone`). The table of the app is only for a code that came without one (an older service).
-        val short = (NAMED[v.code]?.takeIf { v.listed } ?: v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }?.let { if (v.listed) it.replace(OLD_NAME, "ap $STRATEGY") else it }
+        val short = (NAMED[v.code]?.takeIf { v.listed && v.said?.startsWith(OTHER_BATTLE) != true } ?: v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }?.let { if (v.listed) it.replace(OLD_NAME, "ap $STRATEGY") else it }
         var text = when {
             v.phase == Phase.STARTING -> "Starting. Allow root when the phone asks"
-            short != null && v.phase == Phase.READY -> listOfNotNull(v.plan!!.caution?.plus("."), short, v.plan.brief).joinToString(" ")
+            short != null && v.phase == Phase.READY -> listOfNotNull(v.plan!!.caution?.plus("."), v.go.why?.text?.plus("."), short, v.plan.brief).joinToString(" ")
             // The ONE code with a text of the app in the place of the text of the answer. The short text of `enemy_rule` says "has a rule" also when the PC only cannot name the icon. Then the answer
             // of the app is "No rule", and the bar must not say the opposite.
             v.code == "enemy_rule" && v.read?.iconRead != null -> "$UNNAMED $THEN_TAP"
@@ -150,12 +156,13 @@ class Presenter(private val clock: Clock) {
             v.wave > 0 && v.phase != Phase.OFF && !text.startsWith("Wave ") -> "W${v.wave} | "
             else -> ""
         }
-        // With both switches in front (NO TOUCH, no ER) some lines of the test need a third line at this length: their capitals are wide. Two letters less, only there
-        val most = STATUS_MOST - (if (form.noTouch && !form.enemyRead) 2 else 0) - letters(tail)
-        val all = fronted(v, way(v, text))
+        // With NO TOUCH and another switch in front some lines of the test need a third line at this length: their capitals are wide. Two letters less for each of the others, only there
+        val most = STATUS_MOST - (if (form.noTouch) 2 * listOf(!form.enemyRead, v.go.on).count { it } else 0) - letters(tail)
+        val all = fronted(v, way(v, text)).let { if (v.go.on) it + it.last().replace(AT_THE_PATH, "") else it }
         text = all.firstOrNull { letters(front(it)) + letters(it) <= most } ?: all.last()
         val front = front(text)
         val room = most - letters(front)
+        text = unnamed(v, text, room)
         text = Runes.first(v, text, room) // the runes of the owner that this plan counts come first of all
         return front + (if (letters(text) <= room) text else cut(text, room - 1) + "\u2026") + tail
     }
@@ -167,6 +174,26 @@ class Presenter(private val clock: Clock) {
     private fun fronted(v: View, said: String): List<String> {
         val look = if (v.look && v.code != NO_LIST && !said.contains("look at the game", ignoreCase = true)) "Look at the game. " else ""
         return (if (v.dropped) listOf("$look$UNREAD ", "$UNREAD ", "$GONE ") else listOf(look, "")).map { (it + said).trim() }
+    }
+
+    /**
+     * Work order 173: a path can rest on four kinds that nobody has played ("First live use (two_match_first+turned_runes+turned_number+turned_start): look at the path before Go"). The bar breaks no word, so such a long
+     * one left a hole in its two lines, and the combos were lost behind them. More than [MOST_NAMES] letters of names: the first one, and how many more. When what he must do, the combos and the word about a rule for
+     * one turn behind them ([ONE_TURN]; review 173P, L2) are still not whole in [room], no name: the line of the rules in front has the rules themselves. With NO TOUCH it is the same (L3).
+     */
+    private fun unnamed(v: View, text: String, room: Int): String {
+        val plan = v.plan?.takeIf { v.phase == Phase.READY } ?: return text
+        val names = KINDS.find(text)?.groupValues?.get(1) ?: return text
+        val kinds = names.split('+')
+        val some = if (names.length <= MOST_NAMES || kinds.size == 1) text else text.replaceFirst("($names)", "(${kinds[0]} + ${kinds.size - 1} more)")
+        val caution = KINDS.find(some)!!.range
+        val combos = some.indexOf(plan.brief)
+        val turn = if (combos < 0) -1 else some.indexOf(ONE_TURN, combos) // "轉化 (1 turn) is over", "Was the last move played? 2消 (1 turn) still counts"
+        val end = if (combos < 0) caution.last + 1 else if (turn < 0) combos + plan.brief.length else some.indexOfAny(charArrayOf('.', ':'), turn).let { if (it < 0) some.length else it }
+        val needs = letters(some.take(end)) + (if (some.length > end) 1 else 0) + if (plan.runes.isEmpty()) 0 else RUNES // what stands behind it is cut with a mark, and the line about his runes comes in front
+        if (needs <= room) return some
+        val short = "First live use: look before Go"
+        return some.replaceRange(caution, if (needs - letters(some.substring(caution)) + letters(short) <= room) short else "Look before Go") // the last one: with "no Go" and "no ER" in front, runes of the owner, and the longest line
     }
 
     /**
@@ -237,6 +264,7 @@ class Presenter(private val clock: Clock) {
      * A key is alive only when the state machine takes its tap with this view ([View.takes]). While the finger moves, no key is. At rest (IDLE) Stop is alive only while the user has a "no rule" that
      * counts: one tap takes it away (review 137, M1).
      * NO TOUCH stays as the user left it, also on the next day. While it is off, the two keys that lead to a touch say so ([Key.live]): before, a live overlay was only one without the words NO TOUCH.
+     * With the switch "no Go" on Plan is a third one (work order 172).
      */
     private fun keys(v: View, form: Form): List<Key> {
         val asking = v.phase == Phase.ASKING
@@ -249,8 +277,11 @@ class Presenter(private val clock: Clock) {
             val draft = v.panel
             return listOf(Key("", null), key(USE, draft?.takeIf { it.conflict == null }?.let { Tap.Use(it.flags()) }), key(CLEAR, Tap.Clear.takeIf { draft?.empty == false }), Key("", null), Key("", null), key(BACK, Tap.Back))
         }
+        // Work order 172: with "no Go" on, a tap on Plan is one move. While a path waits on the screen (the one that came by itself after a move, or after Yes or Re-plan) it plays THAT path, and the tap names it. A
+        // path that needs the eye of the user leaves this key dead: Go is the way, and the bar says why.
+        val plan = if (v.path == null) Tap.Plan else Tap.Go(v.plan!!.id, byPlan = true).takeIf { v.go.plays }
         return listOf(
-            if (v.phase == Phase.OFF) key("Start", Tap.Start(form.settings())) else key("Plan", Tap.Plan),
+            if (v.phase == Phase.OFF) key("Start", Tap.Start(form.settings())) else key("Plan", plan, live = v.go.on && !form.noTouch),
             // Yes and No are not in the places of Plan, Auto and Next wave: a second tap there must not answer the question.
             // In the question about the enemy they have other names, so that nobody answers it as one of the usual questions.
             // Go waits longer when the path is the answer to Use of the pane "Board" or to Yes: both have the same place, and a second tap for them ("did it count?") must never be a Go (review 162, L6; R2-L1)
@@ -287,6 +318,11 @@ class Presenter(private val clock: Clock) {
         const val WHICH = "Same enemy: tap Plan or $STRATEGY. New enemy: tap Next wave."
         const val WHICH_PLAN = "Same enemy: tap Plan. New enemy: tap Next wave." // behind [UNKNOWN], which names the key Strategy already: with the longer text the longest line needs a third line
 
+        /** The caution of a plan with the names of its kinds (`Plan.caution`), the most letters of names, and the shortest line about the runes of the owner ("Runes: 30. "): [unnamed]. */
+        private val KINDS = Regex("First live use \\(([^)]*)\\): look(?: at the path)?(?: before Go)?")
+        private const val MOST_NAMES = 20
+        private const val RUNES = 11
+
         /** The code of the end of a battle (bridge/PROTOCOL.md): the stop of auto after a move, and the refusal of a plan. */
         private const val ENDED = "battle_over"
 
@@ -299,6 +335,9 @@ class Presenter(private val clock: Clock) {
             "shield_decision" to "Shielded runes: tap $STRATEGY and choose the shield rule.",
         )
 
+        /** How the text of the service for `rules_check` begins when another battle has begun and 2消 was set for the one before: it names its reason and the key itself (review 171, L1). */
+        private const val OTHER_BATTLE = "Another battle"
+
         /**
          * How a text of the service names the key of the panel ("Tap Rules.", `TAP_RULES` in bridge/phone_texts.py): the name of before work order 157. Only the app knows the name of its key, so the
          * bar has the name of today in the place of this one.
@@ -310,6 +349,15 @@ class Presenter(private val clock: Clock) {
 
         /** In front of the status line while Enemy read is OFF: the PC does not ask about the enemy icon, and the user sets the rules. */
         const val NO_ER = "no ER"
+
+        /** In front of the status line, and on the switch in the head of the panel (work order 172): a tap on Plan plays its path at once. */
+        const val NO_GO = "no Go"
+
+        /** With [NO_GO] in front a long line has no room for all words of a caution ("look at the path before Go"): then these go ("look before Go"). The combos behind it stay whole, and more of a warning. */
+        private const val AT_THE_PATH = " at the path"
+
+        /** In the word about a rule for one turn, which `Turns.ready` puts directly behind the combos. */
+        private const val ONE_TURN = "(1 turn)"
 
         /** So long takes the key Go no tap after a path came that is the answer to Use of the pane "Board" or to Yes ([View.used]), and the key Auto after the question "Another enemy?" came. */
         const val AFTER_USE_MS = 1_500L
@@ -336,7 +384,7 @@ class Presenter(private val clock: Clock) {
          * The longest status line, in letters (a Chinese sign counts as two: [letters]). The line has 905 pixels (1080 less the lamp and the key Fold) and two lines of text at 20 pixels or more.
          * With an upper bound for the width of each class of character (a model of the usual font of Android: the font of the phone is not measured), each text of the table of the service and of
          * this order fits in two lines at this length, with each front, each line of the rules and each end that the bar can add (`PresenterTest`, `the status line with the longest texts ...`:
-         * 28,160 lines, the widest one has 1,771 of the 1,810 pixels of two lines).
+         * 56,320 lines, the widest one has 1,771 of the 1,810 pixels of two lines).
          */
         const val STATUS_MOST = 170
 

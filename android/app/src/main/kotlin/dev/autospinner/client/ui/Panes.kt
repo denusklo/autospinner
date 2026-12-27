@@ -25,6 +25,12 @@ enum class Pane(val title: String, val left: Int, val top: Int, val width: Int, 
      * each rule of the panel holds for it.
      */
     BOARD("autospinner board", 0, Place.RULES_TOP, Place.WIDTH, Place.RULES_HEIGHT, touch = true, watch = false),
+
+    /**
+     * The line of what the path clears, at the top of the screen (work order 172; [ResultLine]). It never takes a touch: each finger goes through it to the game. It is the ONE window of the app that stays on
+     * the screen while the finger moves. The owner decided that (issue #165) after he knew the effect: Android marks each touch of the move as "partly covered" (0x2), as a finger of his own while the bar is on.
+     */
+    RESULT("autospinner result", ResultPlace.LEFT, ResultPlace.TOP, ResultPlace.WIDTH, ResultPlace.HEIGHT, touch = false, watch = false),
 }
 
 /** The window manager and the main thread, as [Panes] needs them. [add], [remove] and [blank] are done when they return. */
@@ -50,9 +56,9 @@ interface Glass {
  *   the bar draws nothing. The shield of the handle keeps its picture, because the square of the handle is what the check of a picture looks for.
  * - So for half a second after a fold or an unfold the bar and the handle are both on the screen, and one of them is a shield. Never two of them that take a tap for the app.
  * - A shield is never on a picture and never there during a move. The shield of the bar exists only while the bar is folded, and then [picture] is refused. The shield of the handle exists
- *   only while the bar is not folded, and [picture] removes it before it says yes. [away] removes every window but the watcher, shields too.
+ *   only while the bar is not folded, and [picture] removes it before it says yes. [away] removes every window but those of [DURING], shields too.
  * - A picture ([picture]) and a move ([away]) are refused while the bar is folded. This is the second lock: the state machine takes no tap but Unfold then, so nothing asks for them.
- * - For a move every window but the watcher leaves the screen, whatever the state is, also when the move is then refused.
+ * - For a move every window but those of [DURING] leaves the screen, whatever the state is, also when the move is then refused.
  * - The half second ([KeyRest]): the handle takes no tap in the first half second after it came on the screen, and no key of the bar does in the first half second after an unfold.
  * - A real finger (review 150, H1): [Fingers.gone] is called at ONE place, [take], and only when a window that was on the screen has been removed. A call that removes nothing (each view of
  *   the bar asks for [bar]) changes nothing for a finger that is down on the bar. A shield that becomes its window again did not leave the screen: a finger on it stays known.
@@ -64,6 +70,9 @@ interface Glass {
  *   remove it too. The keys of the panel begin their half second when the panel comes ([marks]).
  * - **The pane "Board" (work order 162)** is a second window of the same rules ([Pane.BOARD], [board]), with keys of its own ([signs]): [PANELS] names the two, and no rule here has one of them alone.
  *   They have one frame. When one comes from the other (the key Board while the panel is open), the one that leaves is the shield of its place, and of the two only the one that came takes a tap.
+ * - **The line at the top of the screen (work order 172, [Pane.RESULT], [result]) is the ONE exception of the rule for a move, by the word of the owner (issue #165).** [away] leaves it on the screen, and [DURING]
+ *   names it: with any other window that is there after [away] no move follows. It takes no touch, so it needs no shield, no half second and no word to [Fingers]. It is never on a picture: from [picture]
+ *   on it draws nothing, until [back], [away] or the next view. A fold and the end of the overlay remove it.
  */
 class Panes(private val glass: Glass, private val fingers: Fingers, private val keys: KeyRest, private val grip: KeyRest, private val marks: KeyRest, private val signs: KeyRest) {
     private val there = LinkedHashSet<Pane>()
@@ -93,7 +102,7 @@ class Panes(private val glass: Glass, private val fingers: Fingers, private val 
     fun close() {
         if (!open) return
         open = false
-        for (pane in PANELS + listOf(Pane.PATH, Pane.BAR, Pane.HANDLE, Pane.WATCHER)) take(pane)
+        for (pane in PANELS + listOf(Pane.PATH, Pane.BAR, Pane.HANDLE, Pane.RESULT, Pane.WATCHER)) take(pane)
     }
 
     /** Only the handle (and the watcher); and for its half second the window of the bar, as the shield of its place. */
@@ -101,6 +110,7 @@ class Panes(private val glass: Glass, private val fingers: Fingers, private val 
         if (!open) return
         folded = true
         take(Pane.PATH)
+        take(Pane.RESULT)
         PANELS.forEach(::take) // the state machine folds no panel: if one is there all the same, it leaves at once
         leave(Pane.BAR)
         come(Pane.HANDLE)
@@ -129,6 +139,18 @@ class Panes(private val glass: Glass, private val fingers: Fingers, private val 
     /** The pane "Board": as [rules]. */
     fun board(on: Boolean) = panel(Pane.BOARD, on)
 
+    /** The line at the top of the screen: there exactly while a view has one ([on]), never while the bar is folded. It takes no touch, so it leaves at once. */
+    fun result(on: Boolean) {
+        if (!on || !open || folded) return take(Pane.RESULT)
+        put(Pane.RESULT)
+        draws(true)
+    }
+
+    /** The line at the top draws ([on]), or it is on the screen and draws nothing: only for a picture. */
+    private fun draws(on: Boolean) {
+        if (Pane.RESULT in there) glass.blank(Pane.RESULT, !on)
+    }
+
     private fun panel(pane: Pane, on: Boolean) {
         if (on && open && !folded) come(pane) else leave(pane)
     }
@@ -136,30 +158,33 @@ class Panes(private val glass: Glass, private val fingers: Fingers, private val 
     /**
      * Before a picture. False: the bar is folded, the handle stays on the screen, and there is no picture. True: the bar is on the screen (it comes back here after a move), and no window of the
      * handle is: a shield of the handle whose half second is not over leaves now. The panel of the rules, the pane "Board" and their shields leave first: a panel that cannot be removed ends this
-     * call with an exception, and no other window has changed then. (Folded, no panel is on the screen: [fold] removed it.)
+     * call with an exception, and no other window has changed then. (Folded, no panel is on the screen: [fold] removed it.) The line at the top draws nothing from here on.
      */
     fun picture(): Boolean {
         if (!open || folded) return false
         PANELS.forEach(::take)
         take(Pane.HANDLE)
         put(Pane.BAR)
+        draws(false)
         return true
     }
 
     /**
-     * For a move: no window of the app but the watcher is on the screen after this call, also no shield, no panel of the rules and no pane "Board". False: the bar was folded, and no move may follow.
-     * The two panels leave first: when one cannot be removed, the exception comes before any other window changes.
+     * For a move: no window of the app but those of [DURING] is on the screen after this call, also no shield, no panel of the rules and no pane "Board". False: the bar was folded, or another window is there
+     * all the same: no move may follow. The two panels leave first: when one cannot be removed, the exception comes before any other window changes.
      */
     fun away(): Boolean {
         val was = folded
         for (pane in PANELS + listOf(Pane.PATH, Pane.BAR, Pane.HANDLE)) take(pane)
-        return open && !was
+        draws(true)
+        return open && !was && DURING.containsAll(there)
     }
 
     /** After a picture or a move: the bar again, or the handle while the bar is folded. */
     fun back() {
         if (!open) return
         if (folded) put(Pane.HANDLE) else put(Pane.BAR)
+        draws(true)
     }
 
     private fun rest(pane: Pane) = when (pane) {
@@ -219,10 +244,14 @@ class Panes(private val glass: Glass, private val fingers: Fingers, private val 
             rest(pane).forget()
         }
         if (pane.touch) fingers.gone(pane) // a finger that is on it has no window any more, and its UP never comes
+        if (pane == Pane.RESULT) glass.blank(pane, false) // when it comes again, it draws
     }
 
     private companion object {
         /** The windows above the team and the board that take a tap: one of them shows something at a time. */
         val PANELS = listOf(Pane.RULES, Pane.BOARD)
+
+        /** The windows that can be on the screen while the finger moves: the watcher, which is outside of it, and the ONE exception of the owner, the line at the top (issue #165). */
+        val DURING = setOf(Pane.WATCHER, Pane.RESULT)
     }
 }

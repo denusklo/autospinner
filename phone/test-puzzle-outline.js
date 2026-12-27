@@ -163,6 +163,50 @@ for (const name of ['negative-wave2-start', 'negative-wave1', 'negative-victory'
   checks++;
 }
 
+// ---- issue #132: weak gold edges (the recorder size) ---------------------------------------------------------------------------------------------------------
+// A weak edge has two points of the lighter gold that the recorder size gives (recorded: 171,137,111). It closes a gap of a border, and it starts none.
+{
+  const { samples } = loadFixture('negative-victory');
+  const LIGHT = [171, 137, 111];
+  const mask = [15, 19, 20, 21, 27], border = [['H', 3, 2], ['H', 1, 3], ['H', 2, 3], ['H', 1, 4], ['H', 2, 4], ['H', 3, 5], ['V', 3, 2], ['V', 4, 2], ['V', 1, 3], ['V', 4, 3], ['V', 3, 4], ['V', 4, 4]];
+  const weaken = (overrides, [side, a, b], rgb = LIGHT, points = 2) => setPoints(overrides, (side === 'H' ? horizontalPoints(a, b) : verticalPoints(a, b)).slice(0, points), rgb);
+  const read = (weak, options = {}, more = () => {}, rgb = LIGHT, points = 2) => {
+    const overrides = new Map();
+    paintCells(overrides, mask);
+    for (const edge of weak) weaken(overrides, edge, rgb, points);
+    more(overrides);
+    return detectOutline(makePixel(samples, overrides), options);
+  };
+  for (const [weak, gaps] of [[[], undefined], [[4], 1], [[0, 3], 2], [[0, 2, 4, 9], 4]]) {   // up to four gaps: the cells of the whole border, and the number of the gaps for a caller that wants none
+    const cells = read(weak.map(i => border[i]));
+    assert.deepStrictEqual([[...cells], cells.gaps], [mask, gaps]);
+    checks++;
+  }
+  // what stays refused: a fifth gap, a point that is dark, a third point that is not gold, a position bracket on the board, a stray gold edge beside the border
+  assert.throws(() => read([0, 2, 4, 6, 9].map(i => border[i])), /partial|ambiguous/);
+  assert.throws(() => read([border[4]], {}, () => {}, [40, 30, 20], 1), /partial|ambiguous/);
+  assert.throws(() => read([border[4]], {}, () => {}, LIGHT, 3), /partial|ambiguous/);
+  assert.throws(() => read([border[4]], { brackets: new Set([0]) }), /partial|ambiguous/);
+  assert.throws(() => read([border[4]], {}, overrides => setEdge(overrides, 'H', 5, 0)), /ambiguous/);
+  // no new stop: a board with weak edges only has no border, also when they would close one
+  const whole = new Map();
+  paintCells(whole, mask);
+  border.forEach(edge => weaken(whole, edge, LIGHT, edge[0] === 'H' && edge[2] === 5 ? 1 : 2));
+  assert.strictEqual(detectOutline(makePixel(samples, whole), { allowMissing: true }), null);
+  // a few strong edges are no border: here six of the twelve, the others weak
+  const half = new Map();
+  paintCells(half, [7]);
+  for (const edge of [['H', 1, 1], ['H', 1, 2], ['V', 1, 1]]) weaken(half, edge);
+  assert.throws(() => detectOutline(makePixel(samples, half)), /partial|ambiguous/);
+  // two ways to close the border: refused
+  const two = new Map();
+  paintCells(two, mask);
+  weaken(two, ['V', 4, 3]);
+  for (const edge of [['H', 4, 3], ['H', 4, 4], ['V', 5, 3]]) { setEdge(two, ...edge); weaken(two, edge); }   // the cell 4,3 could belong to the shape too
+  assert.throws(() => detectOutline(makePixel(samples, two)), /partial|ambiguous/);
+  checks += 8;
+}
+
 // Representative C and T outlines. Rotations change the required mask, not the rune rules.
 for (const shape of [['###', '#..', '###'], ['###', '.#.', '.#.']]) {
   const { samples } = loadFixture('negative-victory');

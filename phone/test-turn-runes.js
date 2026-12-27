@@ -327,6 +327,10 @@ test('autospin.js: "as many as possible" in the first batch (--first-combos=max)
     const works = [...text.matchAll(/MOST_RUNG .* states=(\d+)$/gm)].map(m => Number(m[1])), work = Number(/MOST_WORK states=(\d+) /.exec(text)[1]);
     assert(works.length >= 2 && work >= works.reduce((a, b) => a + b, 0) && work - works.at(-1) < 250000, `the work of the rungs counts, and no rung starts behind the budget: ${works} in ${work}`);
   }
+  // review 173, L3: a plan that breaks a rule of the wave is no step up, whatever its combos are. The first rung finds none that clears each Dark and each Heart, and the second one does
+  const hard = autospin(ONE, '--convert=start:5', '--first-combos=max', '--clear-all=d,h', '--search-states=350000'), after = dragged(ONE, route(hard), 5), cleared = played(after)[0].letters;
+  assert.match(hard, /MOST_RUNG beam=600 maxPath=40 aim=1\+ first=[1-9]\d* .* result=short /);
+  assert.deepStrictEqual([count(cleared, 'd'), count(cleared, 'h')], [count(after, 'd'), count(after, 'h')]);
   const room = autospin(ONE, '--convert=start:1', '--no-solvable=w,f,g,l,d', '--first-combos=max');   // only Heart can clear: seven at most, so two combos. The short search has them, and no rung asks for a third
   assert.match(room, /CONVERT_ROOM=first:2 /);
   assert.match(room, /MOST_WORK states=0 of 60000 .* first=2 start_first=2$/m);

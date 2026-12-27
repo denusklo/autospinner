@@ -9,7 +9,7 @@ import android.widget.TextView
 
 /**
  * The switch "no Go" at the right end of the head of the panel (work order 172, issue #166). Its label says its state, and while it is ON it is bright, as a marked key. It takes no line of the list.
- * [RulesView] asks for its half second, and the state machine changes it (`session/NoGo.kt`).
+ * It only draws: [RulesView] takes the tap on its place (`PanelPlace.NO_GO`) and asks for its half second, and the state machine changes it (`session/NoGo.kt`).
  */
 class NoGoKey(context: Context) : TextView(context) {
     init {
@@ -20,12 +20,11 @@ class NoGoKey(context: Context) : TextView(context) {
         setAutoSizeTextTypeUniformWithConfiguration(20, 32, 1, TypedValue.COMPLEX_UNIT_PX)
     }
 
-    fun set(on: Boolean, click: () -> Unit) {
+    fun set(on: Boolean) {
         text = label(on)
         setTextColor(if (on) Color.BLACK else Color.WHITE)
         setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
         setBackgroundColor(if (on) 0xFFFFD54F.toInt() else 0xFF1565C0.toInt())
-        setOnClickListener { click() }
     }
 
     companion object {

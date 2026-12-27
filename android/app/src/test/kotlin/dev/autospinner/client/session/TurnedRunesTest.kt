@@ -191,6 +191,10 @@ class TurnedRunesTest {
                 Tap.Clear
             }, { v ->
                 panel(v, 6, emptyMap())
+                Tap.NoGo // the switch in the head shows the same panel again: a number without a mark stays there (review REL5, L7)
+            }, { v ->
+                assertTrue(v.go.on)
+                panel(v, 6, emptyMap())
                 step(-1)(v)
             }, { v ->
                 panel(v, 5, mapOf(convert to "start:5"))

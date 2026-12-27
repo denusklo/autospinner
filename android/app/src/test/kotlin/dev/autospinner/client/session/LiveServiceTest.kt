@@ -45,7 +45,7 @@ class LiveServiceTest {
                 val taken = clock.now()
                 val bytes = screens[plays].clone()
                 captures++
-                bytes[0] = captures.toByte() // two captures are never the same bytes
+                bytes[0] = captures.toByte() // each capture has other bytes, as on a screen on which something moves. (Equal pixels with a newer time stamp are a new capture too, since order 176)
                 bytes[1] = 77
                 return Frame(bytes, taken, device, Format.RECORDER)
             }
@@ -83,7 +83,7 @@ class LiveServiceTest {
      * search and its real text reader) as ONE auto-wave session of the app, with the keys of the bar only: Start, Auto, the question about the enemy icon, "No rule", Auto.
      * The screen is the recorded one. Before the first touch: the planning frame for each plan, and for each live picture the capture before the touch, then the planning frame again, and so on.
      * After the touch: the captures of the still screen after the move, one after the other. A capture that is used again gets another first pixel (a corner of the HUD that no reader uses), as in
-     * bridge/auto_stops.py: the service takes no picture twice. The touch itself is not played: the finger waits the time of the list. A second GO ends the turn, and its touch is "not sent": no
+     * bridge/auto_stops.py. (Before order 176 the service refused equal pixels with each time stamp. Since then a newer time stamp makes them a new capture.) The touch itself is not played: the finger waits the time of the list. A second GO ends the turn, and its touch is "not sent": no
      * recording shows what that path would do.
      * One row for each move goes to the output and to DIR/table.txt: how many live pictures the first turn took, where auto ended, with which code, and what the bar says there.
      */

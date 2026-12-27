@@ -102,6 +102,7 @@ class Overlay(context: Context, private val fingers: Fingers, onTap: (Tap) -> Un
     override fun show(bar: Bar, drawing: Drawing?) = onMain { done ->
         if (bar.folded) {
             path.set(null)
+            rules.set(null) // no panel is there (the state machine folds none), and its list does not run on
             panes.fold() // the path leaves, the handle comes, and the bar is the shield of its place for half a second: then it leaves too
             attached(handle) { committed(listOf(handle)) { afterFrames(FRAMES) { done(true) } } }
         } else {

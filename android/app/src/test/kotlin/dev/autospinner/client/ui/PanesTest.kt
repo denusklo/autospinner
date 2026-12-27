@@ -647,7 +647,11 @@ class PanesTest {
         panes.rules(false)
         assertTrue("the shield is the same window: the finger stays known", fingerIsDown())
         clock.pass(KeyRest.DEAD_MS)
-        assertFalse("the window left: the UP of that finger never comes", fingerIsDown())
+        assertTrue("the window left, and the UP of that finger never comes: it can still be on the glass (work order 178)", fingerIsDown() && fingers.rests())
+        fingers.down() // the next touch of a real finger, here on the bar: Android tells a window of the app this DOWN only when no other finger is on the glass
+        fingers.up()
+        clock.pass(Fingers.QUIET_MS)
+        assertFalse("then it is up", fingerIsDown() || fingers.rests())
         // a window that the window manager cannot remove: no picture and no move. The exception comes before anything else has changed
         panes.rules(true)
         panes.path(true)

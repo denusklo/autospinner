@@ -99,7 +99,10 @@ class BoardPanesTest {
         panes.board(false)
         assertEquals("the shield is the same window", null, fingers.quiet(0))
         clock.pass(KeyRest.DEAD_MS)
-        assertTrue("the window left", fingers.quiet(0) != null)
+        assertTrue("the window left, and nobody hears the UP: it counts as down until the next touch, as on the panel of the rules (work order 178)", fingers.quiet(0) == null && fingers.rests())
+        fingers.outside(4)
+        clock.pass(Fingers.QUIET_MS)
+        assertTrue("a touch of the game says that it is up", fingers.quiet(0) != null)
         // the window manager cannot remove it: no picture and no move
         panes.board(true)
         panes.path(true)

@@ -12,6 +12,10 @@ import dev.autospinner.client.session.Tap
  * handle are counted apart: for half a second after a fold or an unfold both windows are on the screen (the one that left is a shield of its place, `Panes`), and the end of one of them says
  * nothing about a finger on the other.
  *
+ * **A finger that is on a panel when its window leaves (work order 178).** The list of a panel is dragged, so a finger stays there longer than for a tap, and it can still be down when Use, Back or an answer takes the
+ * panel away. Android gives the rest of that touch to nobody, not to the game and not to the app, so its UP never comes. But the finger can still be on the glass, above the board. So it counts as down ([rests]) until the
+ * next touch of a real finger: Android tells a window of this app a DOWN only when no other finger is on the glass (none of these windows takes a part of a touch: no FLAG_SPLIT_TOUCH). Until then no move begins.
+ *
  * During a move the bar is away, and the small window outside the screen (`Overlay`) still gets these events. The finger of the root helper is device [HELPER_DEVICE], which no touch screen has:
  * its own DOWN is counted apart ([own]), and each other DOWN in that time is a real finger.
  *
@@ -25,10 +29,12 @@ class Fingers(private val clock: Clock) {
     private var game = 0L
     private var moving = false
     private var own = 0
+    private var rests = false // see above: the window of a panel left under a finger, and no real finger has touched anything since then
 
     /** A touch began on the window [pane] (the bar, or the handle of a folded bar). */
     @Synchronized
     fun down(pane: Pane = Pane.BAR) {
+        rests = false
         on += pane
         note()
     }
@@ -44,6 +50,7 @@ class Fingers(private val clock: Clock) {
     @Synchronized
     fun outside(device: Int) {
         if (moving && device == HELPER_DEVICE) own++ else {
+            rests = false
             game++
             note()
         }
@@ -66,12 +73,16 @@ class Fingers(private val clock: Clock) {
 
     /**
      * The window [pane] was removed from the screen: a finger that is on it has no window any more, and its UP never comes. Only `Panes` calls this, and only at the moment at which it has
-     * removed a window that was on the screen. A view that is shown again, a picture, and a call for a window that is not there change nothing here.
+     * removed a window that was on the screen. A view that is shown again, a picture, and a call for a window that is not there change nothing here. A finger on a panel is not forgotten: it [rests].
      */
     @Synchronized
     fun gone(pane: Pane) {
-        on -= pane
+        if (on.remove(pane) && pane in Pane.PANELS) rests = true
     }
+
+    /** The window of a panel left under a finger, and nobody knows if that finger is up. */
+    @Synchronized
+    fun rests() = rests
 
     private fun note() {
         lastMs = clock.now()
@@ -83,7 +94,7 @@ class Fingers(private val clock: Clock) {
     fun seen() = count
 
     /**
-     * Waits until no finger is on a window of the app (the bar, the handle) and the last touch that was seen is [QUIET_MS] old: then it returns [seen] of that moment.
+     * Waits until no finger is on a window of the app (the bar, the handle, a panel; also one that [rests]) and the last touch that was seen is [QUIET_MS] old: then it returns [seen] of that moment.
      * Null: that did not come in [limitMs], or cannot come in it.
      */
     fun quiet(limitMs: Long): Long? {
@@ -93,7 +104,7 @@ class Fingers(private val clock: Clock) {
                 val now = clock.now()
                 val rest = lastMs?.let { it + QUIET_MS - now } ?: 0
                 when {
-                    on.isNotEmpty() -> if (now >= until) return null else STEP_MS
+                    on.isNotEmpty() || rests -> if (now >= until) return null else STEP_MS
                     rest <= 0 -> return count
                     now + rest > until -> return null
                     else -> minOf(rest, STEP_MS)

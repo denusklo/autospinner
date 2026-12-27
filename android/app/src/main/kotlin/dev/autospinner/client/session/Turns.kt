@@ -117,7 +117,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var draft: Draft? = null // the marks of the panel, in RULES only
     private var numbers = emptyMap<String, Int>() // the numbers that the rows of the panel showed last (work order 173): the next panel begins with them. They are no rules, and no answer changes them
     private val board = BoardMemory() // the reading of the board of this wave, and the runes that the owner set on it
-    private var shut: String? = null // the plan whose confirm was refused in the move of a tap on Plan ([WhyGo.REFUSED])
+    private var shut: String? = null // the plan whose confirm was refused in the move of a tap on Plan, or the path of Re-plan in its place ([WhyGo.REFUSED])
     private val outcome = Outcome() // the line at the top of the screen: what the path clears (work order 172)
     private var enemy: Enemy? = null // the open question of the service about the enemy of this wave
     private var textRead = false // the arena: the service has the read of this enemy, or perhaps has it. It then takes each icon, so [named] looks at it
@@ -744,8 +744,11 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val warnings = if (why == WhyGo.WARNING) lines.sortedBy { it in p.infos.orEmpty() } else lines // the end of the line of the bar can be cut: what Go is necessary for stands first
         // Directly behind the combos (review 171, M1): the path can count on that rule, and the bar cuts the end of a long text. With a warning as the reason for Go the order above says it already.
         val turn = if (why == WhyGo.WARNING) emptyList() else warnings.filter { ONE_TURN in it }
-        val check = said.firstOrNull { OTHER_BATTLE in it }?.let { "Another battle" + it.substringAfter(OTHER_BATTLE) } ?: CHECK_RULES // ": check 2消": the PC names the rules that were set for the battle before
-        val texts = listOfNotNull(note?.text, p.caution, why?.text, p.brief) + turn + listOfNotNull(check.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + (warnings - turn.toSet())
+        // Another battle: its name stands in front of the caution of a first live use. Behind it, it was rarely whole on the bar (review REL5, L2). Behind the combos, "Check 2消": the PC names the rules that were set for the
+        // battle before
+        val other = said.firstOrNull { open && OTHER_BATTLE in it }?.substringAfter(OTHER_BATTLE)
+        val check = other?.substringAfter(": ")?.replaceFirstChar(Char::uppercase) ?: CHECK_RULES
+        val texts = listOfNotNull(note?.text, "Another battle".takeIf { other != null }, p.caution, why?.text, p.brief) + turn + listOfNotNull(check.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + (warnings - turn.toSet())
         show(Phase.READY, texts.reduce { a, b -> a + (if (a.endsWith(".")) " " else ". ") + b }, note, used = used)
     }
 
@@ -770,6 +773,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             return ready(f)
         }
         plan = checked(found ?: throw broken("it asks for more frames"), asked)
+        if (old.id == shut) shut = plan!!.id // another path is no answer to the question of that check (review 172, B-L2): a Go is, or a step, or new pictures
         refused = excluded
         ready()
     }

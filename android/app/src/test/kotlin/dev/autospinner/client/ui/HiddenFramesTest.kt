@@ -164,10 +164,11 @@ class HiddenFramesTest {
         assertEquals("the points of the fixture `lamp/panel.txt`", listOf(7 to 605, 13 to 605, 7 to 611, 13 to 611), Lamp.points(mark))
         // the view of the panel draws the square where the check looks, above its rows, and no row is under it
         val view = PaneRig.source("RulesView.kt")
-        val square = "addView(View(context).apply { setBackgroundColor(Lamp.COLOR) }, LayoutParams(Lamp.SIZE, Lamp.SIZE).apply { leftMargin = Lamp.RULES.x; topMargin = Lamp.RULES.y - Place.RULES_TOP })"
+        val square = "addView(View(context).apply { setBackgroundColor(Lamp.COLOR) }, at(Lamp.RULES.x, Lamp.RULES.y - Place.RULES_TOP, Lamp.SIZE, Lamp.SIZE))"
         assertTrue("the panel has the square of the lamp colour at the place of `Lamp.RULES`", square in view)
-        assertTrue("the square is added after the rows: it is drawn above them", view.indexOf("addView(content") in 0 until view.indexOf(square))
-        assertTrue("the rows keep clear of the column of the square", "leftMargin = Lamp.X + Lamp.SIZE + 12" in view && mark.x == Lamp.X)
+        assertTrue("a place in the view: from the left and from the top of its window", "private fun at(left: Int, top: Int, width: Int, height: Int) = LayoutParams(width, height).apply { leftMargin = left; topMargin = top }" in view)
+        assertEquals("the square is the last part of the panel: it is drawn above the rows, which move, and above the signs", 1, view.substringAfter(square).split(" addView(").size)
+        assertTrue("the rows keep clear of the column of the square", PanelPlace.LEFT >= mark.x + Lamp.SIZE + 12 && "addView(window, at(PanelPlace.LEFT, " in view)
         // and the check itself is the last thing before a picture leaves `HiddenFrames`
         assertTrue("if (Lamp.isOn(frame, Lamp.RULES)) throw IOException(\"the panel of the rules is still on it\")" in PaneRig.source("HiddenFrames.kt"))
     }

@@ -128,6 +128,12 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
 
     /** With [stays]: the service has a row with a number too (work order 173; `features` has `turned_runes`). This client has the lines for it and can draw it, and it says so in the same two places. */
     @Volatile private var turned = false
+
+    /**
+     * With [turned]: the service has a list for a panel that scrolls (work order 178; `features` has `long_list`): up to [Options.MOST_LINES] lines of keys, and rows of the kind `picks`. This client can show both, and it says
+     * so in the same two places. A service without the word gives the list of before.
+     */
+    @Volatile private var long = false
     private val packing = Packing()
 
     /**
@@ -146,11 +152,12 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             unshown = false
             stays = false
             turned = false
+            long = false
             board = BOARD in features
             strict = false
             return null
         }
-        val knows = listOf(STAYS, TURNED).takeWhile { it in features } // a service with the second word has the first one
+        val knows = listOf(STAYS, TURNED, LONG).takeWhile { it in features } // a service with one of these words has each one in front of it
         return get("options" + if (knows.isEmpty()) "" else "?" + knows.joinToString("&"), stopped) { a ->
             Options.ours(a)
             try {
@@ -163,6 +170,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             unshown = it == null
             stays = listed && STAYS in knows
             turned = listed && TURNED in knows
+            long = listed && LONG in knows
             board = BOARD in features
             strict = UNSEEN in features
         }
@@ -192,6 +200,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         if (!s.enemyRead) fields["enemy_read"] = false // only OFF is said. ON is what each service does by itself, also one from before the switch, which would refuse the field
         if (stays) fields[STAYS] = true
         if (turned) fields[TURNED] = true
+        if (long) fields[LONG] = true
         val started = try {
             post("session/start", fields, limits.session, stopped) { a -> Answers.started(a, listed, s.enemyRead).also { whole(it.rules) } }
         } catch (f: Fault) {
@@ -434,6 +443,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         const val BOARD = "board" // the same list (PROTOCOL-NOTES-BOARD, section 1)
         const val STAYS = "twos_stay" // the same list, the query of `options` and the field of `session/start` (bridge/PROTOCOL.md, "2消 for the battle or for one turn")
         const val TURNED = "turned_runes" // the same three places (bridge/PROTOCOL.md, "轉化 in the panel")
+        const val LONG = "long_list" // the same three places (work order 178)
         const val UNSEEN = "nobody_looks" // the same list, and the field of `plan` and `confirm` (bridge/PROTOCOL.md, 'The switch "no Go" of the app')
         const val OLD_SERVICE = "unknown field: enemy_read" // bridge/server.py, `parse`: the 400 of a service from before the switch Enemy read (work order 159)
 

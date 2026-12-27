@@ -29,6 +29,7 @@ LIST = 'options?twos_stay&turned_runes&long_list'
 VALUES = [','.join((shape, number, *kind)) for shape in 'LT+' for number in '123' for kind in ('', *'wfgldh')]   # each value that the keys can make: 63
 ALONE = 'A shape goes alone: clear the other rules first.'
 GOES_WITH = {'--overlay': 'grid', '--move-time-ms': '2500'}
+LATER = ('--first-runes', '--first-wave-have-enhanced', '--type-runes', '--equal-groups', '--most-combos')   # the rows of work order 179, below those of this order
 # The shapes as a person draws them. No code of the tools.
 DRAWN = {'L': ('XXX/X../X..', 'XXX/..X/..X', 'X../X../XXX', '..X/..X/XXX'), 'T': ('XXX/.X./.X.', '.X./.X./XXX', 'X../XXX/X..', '..X/XXX/..X'), '+': ('.X./XXX/.X.',)}
 DRAWN = {shape: {frozenset((x, y) for y, row in enumerate(text.split('/')) for x, c in enumerate(row) if c == 'X') for text in texts} for shape, texts in DRAWN.items()}
@@ -91,9 +92,10 @@ class Lists(unittest.TestCase):
                            *({'value': v, 'label': sign, 'pick': 'type', 'part': 'rune type'} for v, sign in types)]}
         at = [r['id'] for r in old['wave']].index(L)
         self.assertEqual(json.loads(json.dumps(new['wave'][at])), row)
-        self.assertEqual([r for r in new['wave'] if r['id'] != ROW], [r for r in old['wave'] if r['id'] != L])
+        self.assertEqual([r['id'] for r in new['wave'][-len(LATER):]], list(LATER))   # work order 179: below the rows of before (test_shield_rows.py)
+        self.assertEqual([r for r in new['wave'] if r['id'] not in (ROW, *LATER)], [r for r in old['wave'] if r['id'] != L])
         swap = lambda pair: {**pair, 'ids': [ROW if name == L else name for name in pair['ids']], 'phone': ALONE if L in pair['ids'] else pair['phone']}   # noqa: E731
-        self.assertEqual(sorted(json.dumps(p) for p in new['not_together']), sorted(json.dumps(swap(p)) for p in old['not_together']))
+        self.assertEqual(sorted(json.dumps(p) for p in new['not_together'] if not set(LATER) & set(p['ids'])), sorted(json.dumps(swap(p)) for p in old['not_together']))
         self.assertEqual((new['session'], new['presets']), (old['session'], old['presets']))
         self.assertEqual(len({old['version'], new['version']}), 2)
 
@@ -145,7 +147,7 @@ class Sets(unittest.TestCase):
         for r in options.wave_rows(**KNOWS):
             if r['id'] == ROW:
                 continue
-            value = 'start:5' if r['kind'] == 'number' else GOES_WITH.get(r['id'], r['choices'][0]['value'])
+            value = f'{r["before"]}{r["begin"]}' if r['kind'] == 'number' else {'--type-runes': 'w,6', '--equal-groups': 'w,f'}.get(r['id']) or GOES_WITH.get(r['id'], r['choices'][0]['value'])
             for mine in ('L,2', 'T,1,h', '+,3'):
                 self.assertEqual(refusal({ROW: mine, r['id']: value}, **KNOWS), None if r['id'] in GOES_WITH else (ROW, ALONE), r['id'])
         for flags in ({ROW: 'T,1', '--first-combos': '5+'}, {ROW: 'T,1', L: '1'}, {ROW: '+,1', '--squares': '3,w'}):

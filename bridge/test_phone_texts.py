@@ -181,12 +181,16 @@ class Texts(unittest.TestCase):
 
     def test_the_words_when_auto_wave_holds_for_a_rule_of_the_owner(self):
         """Review 173P, L5: 2消 and 轉化 come from his own panel, so the words name the rule. Each other kind keeps the text of the code. Each name of the two rules in first_live.HELD is one of them."""
-        for kinds, rule in ((['two_match'], '2\u6d88'), (['two_match_first'], '2\u6d88'), (['turned_runes', 'turned_number'], '\u8f49\u5316'), (['sticky', 'two_match_later', 'turned_start'], '2\u6d88 and \u8f49\u5316'), (['t_shape'], 'T shapes'), (['plus_shape'], '+ shapes')):
+        for kinds, rule in ((['two_match'], '2\u6d88'), (['two_match_first'], '2\u6d88'), (['turned_runes', 'turned_number'], '\u8f49\u5316'), (['sticky', 'two_match_later', 'turned_start'], '2\u6d88 and \u8f49\u5316'), (['t_shape'], 'T shapes'), (['plus_shape'], '+ shapes'),
+                            (['rune_count'], 'a rune number'), (['enhanced_runes'], 'enhanced runes'), (['type_runes'], 'many of a colour'), (['equal_groups'], 'equal groups'), (['most_combos'], 'few combos'),   # work order 179
+                            (['two_match', 'most_combos'], '2\u6d88 and few combos'), (['type_runes', 'equal_groups'], 'these rules'), (['turned_runes', 'rune_count', 'equal_groups', 'most_combos'], 'these rules')):   # more than the line has room for
             text = phone_texts.not_yet(kinds)
             self.assertEqual(text, f'Auto does not play with {rule} yet. Tap Plan, look at the path, then tap Go.')
             self.assertLessEqual(len(text), 90)
         own = [kind for kind in first_live.HELD if phone_texts.not_yet([kind])]
-        self.assertEqual(own, [kind for kind in first_live.HELD if 'two_match' in kind or 'turned' in kind or kind.endswith('_shape')])   # (work order 177: T and + come from the row of the shapes)
+        self.assertEqual(own, [kind for kind in first_live.HELD if 'two_match' in kind or 'turned' in kind or kind.endswith('_shape') or kind in ('rune_count', 'enhanced_runes', 'type_runes', 'equal_groups', 'most_combos')])   # (work order 177: T and + come from the row of the shapes)
+        for n in range(1, len(own) + 1):   # whatever he sets together: one line
+            self.assertLessEqual(max(len(phone_texts.not_yet(some)) for some in itertools.islice(itertools.combinations(own, n), 400)), 90)
         self.assertIsNone(phone_texts.not_yet([kind for kind in first_live.HELD if kind not in own]))
 
     def test_the_text_of_a_bar_that_still_falls(self):
@@ -249,6 +253,20 @@ class Texts(unittest.TestCase):
             'Shielded Light runes must clear, and you keep them. Tap Rules.': (['--keep=l', '--shield-rule=clear_all'], one.replace('l l/h g', 'l+ l+/h g')),
             'Light cannot stay and clear in one move. Tap Rules.': (['--keep=l,f', '--clear-all=l'], one),
             'So many non-Heart combos are not possible: with these rules 4 at most. Tap Rules.': (['--first-attr-combos=5+', '--keep=l'], one),
+            # work order 179: the shields that count runes, groups or combos
+            'Water >= 6 is not possible: the board has 3 Water runes. Tap Rules.': (['--type-runes=w,6'], one),
+            'Dark >= 5 is not possible: the board has 1 Dark rune. Tap Rules.': (['--type-runes=d,5', '--combo-policy=auto'], one),
+            'Water >= 9 is not possible: 5 can clear at most with 2 turned runes. Tap Rules.': (['--type-runes=w,9', '--convert=start:2'], one),
+            'Same number of groups: the board has only 1 Dark rune. Tap Rules.': (['--equal-groups=w,d'], one),
+            'Same number of groups: the board has only 2 Fire, 2 Dark. Tap Rules.': (['--equal-groups=w,f,d'], two),
+            '4 combos at most, and another rule asks for 5. Tap Rules.': (['--first-combos=5+', '--most-combos=4'], one),
+            '1 combo at most, and another rule asks for 3. Tap Rules.': (['--total-combos=3+', '--most-combos=1'], one),
+            '3 colours must clear: that is 3 combos at least, and 2 may come. Tap Rules.': (['--equal-groups=w,g,l', '--most-combos=2'], one),
+            'As many combos as possible, and few combos: both are not possible. Tap Rules.': (['--total-combos=max', '--most-combos=4'], one),
+            'No-entry sign: Water cannot clear now, and a rule wants it. Tap Rules.': (['--type-runes=w,5', '--no-solvable=w'], one),
+            'Light cannot stay and clear in one move. Tap Rules. ': (['--keep=l,f', '--type-runes=l,5'], one),
+            'So many runes are not possible: 29 can clear in the 1st batch at most. Tap Rules.': (['--first-runes=30'], one),
+            'So few runes are not possible: a combo needs 3. Tap Rules.': (['--first-runes=2'], one),
         }
         for phone, (flags, rows) in cases.items():
             with self.subTest(phone):
@@ -294,7 +312,10 @@ class Texts(unittest.TestCase):
 
     def test_every_proof_of_the_solver_has_its_words(self):
         """A new line `X_INFEASIBLE=` or `ABORT=x-infeasible`, `-impossible`, `-too-few` in autospin.js fails here until phone_texts.PROOFS has a text for it, or this list says why it needs none."""
-        source = (seam.ROOT / 'phone' / 'autospin.js').read_text(encoding='utf-8')
+        source = ''.join((seam.ROOT / 'phone' / name).read_text(encoding='utf-8') for name in ('autospin.js', 'shield-demands.js'))
+        names = set(re.findall(r'(?:abort: `|return \{ abort: `)([a-z-]+-(?:count|conflict|too-few))\b', source))   # work order 179: phone/shield-demands.js gives the text behind ABORT=
+        self.assertEqual(names, {'type-runes-count', 'equal-groups-too-few', 'most-combos-count', 'demand-conflict'})
+        self.assertEqual({name for name in names if not any(name in pattern for pattern, _ in phone_texts.PROOFS)}, set())
         found = set(re.findall(r'\b([A-Z_]+_INFEASIBLE)=', source)) | set(re.findall(r'ABORT=([a-z-]+-(?:infeasible|impossible|too-few))\b', source))
         said = {'CLEAR_ALL_INFEASIBLE', 'FIRST_WAVE_HAVE_INFEASIBLE', 'first-wave-have-too-few', 'first-wave-have-enhanced-impossible', 'first-attr-combos-infeasible', 'total-combos-infeasible', 'shield-rule-keep-impossible', 'keep-too-few'}   # (the L shapes are in mech-search.js: `mech-not-found`)
         self.assertEqual({name for name in said if not any(name in pattern for pattern, _ in phone_texts.PROOFS)}, set())
@@ -309,6 +330,11 @@ class Texts(unittest.TestCase):
                     phone = phone_texts.no_path('no_plan', f'solver_refused:[TOS] {text}')
                     self.assertLessEqual(len(phone), 90, phone)
                     self.assertTrue(phone.endswith(' Tap Rules.') and (n > 3 or all(c in phone for c in some)), phone)
+            for some in itertools.combinations(colours, n):   # work order 179
+                few = phone_texts.no_path('no_plan', 'solver_refused:[TOS] ABORT=equal-groups-too-few ' + '; '.join(f'need 3 {c}, board has 2' for c in some))
+                self.assertTrue(len(few) <= 90 and few.endswith(' Tap Rules.') and all(c in few for c in some), few)
+            for told in ('--equal-groups and --keep', '--type-runes and --no-solvable'):
+                self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=demand-conflict {",".join(colours[:min(n, 5)])} cannot be both {told} (no touch sent)')), 90)
             self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=no-solvable-conflict {",".join(colours[:n])} cannot be both --2-match and --no-solvable (no touch sent)')), 90)
             for option in ('--clear-all', '--shield-rule=clear_all (every shielded rune must clear)'):   # (work order 170: six kept types have an answer of their own)
                 self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=keep-conflict {",".join(colours[:min(n, 5)])} cannot be both --keep and {option} (no touch sent)')), 90)

@@ -643,6 +643,13 @@ class PresenterTest {
         }
         assertEquals("the lines with the names: of the 32 of every day with each of the two words", 28 + 2, named)
         assertTrue("two short names stay whole", "First live use (sticky+lock_glow): look at the path before Go. " in bar(view(Phase.READY, "First live use (sticky+lock_glow): look at the path before Go. ${plan.brief}", wave = 12, listed = true, rules = plain)).status)
+        // Review REL5, L1: two names with 19 or 20 letters are one word that the bar does not break, and with some lines of the rules it left such a hole that the line needed a third row
+        for (kind in listOf("lock_glow+two_match", "lock_glow+shape_cells", "sticky+lock_glow")) for (n in 1..40) for (open in listOf(true, false)) for (enemyRead in listOf(true, false)) for (noGo in listOf(true, false)) for (word in listOf("", ". " + "x yz ".repeat(30))) {
+            val v = view(Phase.READY, "First live use ($kind): look at the path before Go. ${plan.brief}$word", wave = 12, listed = true, rules = Rules("a".repeat(n), open), go = GoNow(noGo, why = WhyGo.FIRST_LIVE.takeIf { noGo }))
+            val status = presenter.bar(v, Form(noTouch = false, enemyRead = enemyRead)).status
+            assertTrue("${lines(status)} lines: $status", lines(status) <= 2)
+            assertTrue(status, plan.brief in status)
+        }
         // another text of READY, and another phase: nothing is taken away
         val other = "Look at the path before Go. ${plan.brief}. " + "x".repeat(200)
         assertTrue("Look at the path before Go. ${plan.brief}" in bar(view(Phase.READY, other, wave = 12, listed = true, rules = Rules(long, true))).status)

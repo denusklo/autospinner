@@ -338,7 +338,7 @@ class Presenter(private val clock: Clock) {
 
         /** The caution of a plan with the names of its kinds (`Plan.caution`), the most letters of names, and the shortest line about the runes of the owner ("Runes: 30. "): [unnamed]. */
         private val KINDS = Regex("First live use \\(([^)]*)\\): look(?: at the path)?(?: before Go)?")
-        private const val MOST_NAMES = 20
+        private const val MOST_NAMES = 18 // 19 and 20 letters ("lock_glow+two_match") are one long word too: some lines then had three rows (review REL5, L1)
         private const val RUNES = 11
 
         /** The code of the end of a battle (bridge/PROTOCOL.md): the stop of auto after a move, and the refusal of a plan. */

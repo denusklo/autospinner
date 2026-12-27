@@ -20,6 +20,7 @@ import options  # noqa: E402
 import phone_texts  # noqa: E402
 import rules  # noqa: E402
 import seam  # noqa: E402
+import shape_groups  # noqa: E402
 import turn  # noqa: E402
 
 RUNES, BRIGHT, TYPE, EQUAL, MOST = ROWS = ('--first-runes', '--first-wave-have-enhanced', '--type-runes', '--equal-groups', '--most-combos')
@@ -56,6 +57,35 @@ def batches(board, path):
             for y in range(5):
                 cells.pop((x, y), None)
             cells.update({(x, 4 - n): c for n, c in enumerate(stay)})
+
+
+def rested(plan, most=99):
+    """The board (five texts) that the path of PLAN leaves, with a new rune in each empty cell that makes no line. MOST: so many batches clear (the green grid: 1)."""
+    cells = {(x, y): c for y, row in enumerate(plan['board']) for x, c in enumerate(row)}
+    route = [tuple(map(int, c.split(','))) for c in plan['path']]
+    for a, b in itertools.pairwise(route):
+        cells[a], cells[b] = cells[b], cells[a]
+    for batch in batches(plan['board'], plan['path'])[:most]:
+        gone = {cell for _, some in batch for cell in some}
+        for x in range(6):
+            stay = [cells[x, y] for y in range(4, -1, -1) if (x, y) in cells and (x, y) not in gone]
+            for y in range(5):
+                cells.pop((x, y), None)
+            cells.update({(x, 4 - n): c for n, c in enumerate(stay)})
+    for x, y in itertools.product(range(6), range(5)):
+        if (x, y) not in cells:
+            near = [{cells.get((x + i * dx, y + i * dy)) for i in some} for dx, dy in ((1, 0), (0, 1)) for some in ((-2, -1), (-1, 1), (1, 2))]
+            cells[x, y] = next(c for c in 'wfgldh' if {c} not in near)
+    return [''.join(cells[x, y] for x in range(6)) for y in range(5)]
+
+
+def drawn(rows):
+    """The picture of the board ROWS (five texts), made of the runes of the board of the frames."""
+    out = base.PLAIN.copy()
+    for (x, y), c in {(x, y): c for y, row in enumerate(rows) for x, c in enumerate(row)}.items():
+        i, j = turn.PLAIN.index(c) % 6, turn.PLAIN.index(c) // 6
+        out[90 * y:90 * y + 90, 90 * x:90 * x + 90] = base.PLAIN[90 * j:90 * j + 90, 90 * i:90 * i + 90]
+    return out
 
 
 def refusal(flags, **knows):
@@ -274,22 +304,44 @@ class Plans(Http):
                 else:
                     self.assertRegex(refused['phone'], r'^So many runes are not possible: \d+ can clear in the 1st batch at most\. Tap Rules\.$')
 
+    def line(self, plan, picture):
+        """The lines of the log about the shield after the move of PLAN, whose board at rest is PICTURE."""
+        self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
+        self.judged(plan['plan'], picture)
+        self.app.post('session/rules', {})   # (the line is written when the answer has left: the next call on this connection waits for it)
+        return [line.partition(' | ')[2] for line in self.log().splitlines() if ' | shield | ' in line]
+
     def test_the_line_of_the_log_after_the_move(self):
         """ONE line decides if a live move proves the rule: the numbers of the plan, the board, the HP bars."""
+        met = r'^t\d+ \| shield \| \d+ Light runes, \d+ of them in the first batch \(at least 6 asked for\): met by the plan; \d combos \(at most 4 asked for\): met by the plan'
+        for board, words in ((base.other_board(), r'; how many combos the new runes made is not on the picture \| NOT all runes that stay are where the plan has them: \d+ of \d+ \(.*\)'),
+                             (None, r' \| the board did not change')):   # issue #195, L1
+            line, = self.line(self.planned({TYPE: 'l,6', MOST: '4'}), self.shot(40, board))
+            self.assertRegex(line, met + words + r' \| enemy HP \d+% -> \d+% \(wave same\)$')
         plan = self.planned({TYPE: 'l,6', MOST: '4'})
-        self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
-        self.judged(plan['plan'], self.shot(40, base.other_board()))
-        self.app.post('session/rules', {})   # (the line is written when the answer has left: the next call on this connection waits for it)
-        lines = [line.partition(' | ')[2] for line in self.log().splitlines() if ' | shield | ' in line]
-        self.assertEqual(len(lines), 1)
-        self.assertRegex(lines[0], r'^t\d+ \| shield \| \d+ Light runes, \d+ of them in the first batch \(at least 6 asked for\): met by the plan; \d combos \(at most 4 asked for\): met by the plan; .* \| .*(went as planned|not decided).* \| '
-                                   r'enemy HP \d+% -> \d+% \(wave same\)$')
+        line, = self.line(plan, self.shot(40, drawn(rested(plan))))   # the board that the plan leaves
+        self.assertRegex(line, met + r'; no new rune cleared, so these are all the combos \| the runes that stay are where the plan has them: (\d+) of \1 \| enemy HP')
         self.app.start(**KNOWS)   # a move without such a rule: no line
-        plan = self.app.plan(self.shot())
-        self.app.confirm(plan['plan'], self.shot)
-        self.judged(plan['plan'], self.shot(40, base.other_board()))
+        self.assertEqual(self.line(self.app.plan(self.shot()), self.shot(40, base.other_board())), [])
+
+    def test_the_line_when_the_app_is_not_sure_of_its_touch(self):
+        plan = self.planned({MOST: '4'})
+        self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
+        for _ in range(2):
+            answer = self.app.result(plan['plan'], self.shot(40, base.other_board()), touch='uncertain')
+            self.clock.forward(1.5)
+        self.assertTrue(answer['settled'], answer)
         self.app.post('session/rules', {})
-        self.assertNotIn('| shield |', self.log())
+        self.assertRegex(self.log(), r' \| shield \| \d combos \(at most 4 asked for\): met by the plan \| the app is not sure of its touch \| enemy HP ')
+
+    def test_a_kind_with_its_live_proof_needs_no_line(self):
+        """Issue #195, L2: the look at the board comes before the next search, and takes up to a second."""
+        held = {name: words for name, words in first_live.HELD.items() if name != KIND[TYPE]}
+        with patch.object(first_live, 'HELD', held), patch.object(first_live, 'PROVEN', {**first_live.PROVEN, KIND[TYPE]: 'a live proof'}):
+            for flags, lines in (({TYPE: 'l,6'}, 0), ({TYPE: 'l,6', MOST: '4'}, 1)):
+                with self.subTest(flags), patch.object(shape_groups, 'landing', return_value=('the words about the board', None)) as looked:
+                    found = self.line(self.planned(flags), self.shot(40, base.other_board()))
+                    self.assertEqual((len(found), looked.call_count), (lines, lines), found)
 
 
 class Calls(Http):
@@ -326,6 +378,19 @@ class Grid(grid.Grid):
                 self.assertTrue(sum(len(cells) for _, cells in first) == 13 if name == RUNES else sum(len(cells) for c, cells in first if c == 'l') >= 6 if name == TYPE else
                                 sum(c == 'w' for c, _ in first) == sum(c == 'l' for c, _ in first) > 0 if name == EQUAL else len(first) == 3, (flags, first))   # (three at most, and the most that the climb finds)
                 self.assertEqual((plan['first_live_kind'], grid.FIRST in plan['warnings'], 'at_most' in plan), (KIND[name], True, False), plan)
+
+    def test_the_line_after_a_move_under_the_grid(self):
+        """Issue #195, L1: only the first batch clears there. The pictures show no grid, and the plan knows it by the word of the owner."""
+        self.service.bridge.speeds['full'] = (('--search-ms=0', '--search-states=300000'), None)
+        self.app.start(flags={MOST: '3', '--overlay': 'grid'}, **KNOWS)
+        self.assertIn('need', self.app.plan(grid.picture(None)))
+        plan = self.app.plan(base.again(grid.picture(None), 2), base.again(grid.picture(None), 3))
+        self.assertIn('plan', plan, plan)
+        self.assertGreater(len(batches(plan['board'], plan['path'])), 1)   # without the grid a later batch clears
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: grid.picture(None))['go'])
+        self.judged(plan['plan'], grid.picture(None, drawn(rested(plan, 1))))
+        self.app.post('session/rules', {})
+        self.assertRegex(self.log(), r' \| shield \| 3 combos in the first batch \(at most 3 asked for\): met by the plan \| the runes that stay are where the plan has them: (\d+) of \1 \| enemy HP ')
 
 
 if __name__ == '__main__':

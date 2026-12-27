@@ -21,6 +21,7 @@ import phone_texts  # noqa: E402
 import rules  # noqa: E402
 import seam  # noqa: E402
 import server  # noqa: E402
+import shape_groups  # noqa: E402
 import turn  # noqa: E402
 
 ROW, L = '--shape-groups', '--l-groups'
@@ -280,9 +281,10 @@ class Plans(Http):
             return plan, answer, [line.partition(' | ')[2] for line in self.log().splitlines() if ' | shapes | ' in line]
         plan, _, lines = moved('T,1', self.shot(40, base.other_board()))
         self.assertEqual(len(lines), 1)
-        self.assertRegex(lines[0], r'^t\d+ \| shapes \| the first batch of the plan has \d T \(1 asked for\): (Water|Fire|Wood|Light|Dark|Heart) (upright|upside down|on its side) at \d,\d .* \| .*(went as planned|not decided).* \| enemy HP \d+% -> \d+% \(wave same\)$')
-        _, _, lines = moved('L,1', self.shot(40, base.other_board()))   # an L has it too
-        self.assertIn('the first batch of the plan has 1 L (1 asked for): ', lines[0])
+        self.assertRegex(lines[0], r'^t\d+ \| shapes \| the first batch of the plan has \d T \(1 asked for\): (Water|Fire|Wood|Light|Dark|Heart) (upright|upside down|on its side) at \d,\d .* \| NOT all runes that stay are where the plan has them: \d+ of \d+ \(.*\) \| enemy HP \d+% -> \d+% \(wave same\)$')
+        with patch.object(shape_groups, 'landing') as looked:   # issue #195, L2: an L has its live proof. No line, and no look at the board before the next search
+            _, _, lines = moved('L,1', self.shot(40, base.other_board()))
+        self.assertEqual((lines, looked.called), ([], False))
         self.app.start(**KNOWS)   # a move without a shape: no line
         plan = self.app.plan(self.shot())
         self.app.confirm(plan['plan'], self.shot)

@@ -36,14 +36,14 @@ HELD = {
     'turned_number': ('the same with another N than 10: no recording has one', 'a number of runes that turn that was never seen'),
     'turned_start': ('the same with a route that starts on Water, Fire or Heart (the line CONVERT_RESULT of the plan log): no recording has one', 'a start rune of a type that was never seen'),
     # work order 177 (issue #180): the shapes T and + beside the L (PROVEN: `l_shield`). Two entries: a live move of one shape proves nothing about the other. What proves one: ONE move of the app whose line `shapes` in
-    # actions.log says `the move went as planned`, at an enemy with that shield whose HP bar fell or who died by it (a shield that holds makes the damage 1). For the T one of its T must be `on its side`, of a type that a
+    # actions.log says `the runes that stay are where the plan has them`, at an enemy with that shield whose HP bar fell or who died by it (a shield that holds makes the damage 1). For the T one of its T must be `on its side`, of a type that a
     # card of the team attacks with: every T that was ever played stood upright (by hand, story-1217: a T of Light at a T shield, 100% to 69%; two of them where two are asked for; and a + of Light killed at a + shield).
     # The only T on its side was of Wood runes, and the team was one Light card: it says nothing about the direction
     't_shape': ('the solver got --shape-groups=T,N: the first batch must make T shapes (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for T shapes'),
     'plus_shape': ('the solver got --shape-groups=+,N: the first batch must make + shapes (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for + shapes'),
     # work order 179 (issue #183): the shields that count runes, groups or combos. Five entries: a live move of one of them proves nothing about the others. What proves one: ONE move of the app at an enemy with that
-    # shield, whose line `shield` in actions.log says `met by the plan` and `the move went as planned`, and the HP bar of the enemy fell, or he died by it (a shield that holds makes the damage 1). For `most_combos` the
-    # line must also say `no new rune cleared`, or the number that came was read on the screen: the runes that fall in count too
+    # shield, whose line `shield` in actions.log says `met by the plan` and `the runes that stay are where the plan has them`, and the HP bar of the enemy fell, or he died by it (a shield that holds makes the damage 1). For
+    # `most_combos` the line must also say `no new rune cleared`, or the number that came was read on the screen: the runes that fall in count too
     'rune_count': ('the solver got --first-runes: exactly N runes in the first batch, or N at least (replay-proven only; the owner sets it with the rule of the panel. An operator of the PC played such a count by hand)',
                    'a rule for the number of runes'),
     'enhanced_runes': ('the solver got --first-wave-have-enhanced: the first batch clears an enhanced rune of each of these types (replay-proven only)', 'a rule for enhanced runes'),
@@ -52,6 +52,10 @@ HELD = {
     'most_combos': ('the solver got --most-combos: N combos at most in the whole move (replay-proven only)', 'a rule for few combos'),
     'owner_cells': ('the owner set the colour of a rune in the app for this plan (work order 161, issue #144; preview only: the service takes no set cell in auto-wave)', 'runes that you set'),
 }
+
+# The kinds whose live proof stands in a line of actions.log after the move (core.Bridge._demands_after), by the word of that line. Only for a kind that still needs its proof: the look at the board comes before the next
+# search and takes up to a second there (issue #195, L2)
+AFTER = {'shapes': ('t_shape', 'plus_shape'), 'shield': ('rune_count', 'enhanced_runes', 'type_runes', 'equal_groups', 'most_combos')}
 
 # name -> its live proof (work order 174). `found`: how the kind is found in a plan. `day`, `runs` (below phone/screenshots of the main folder) and `moves` (their names in golden/live-proofs.json): where the
 # proof is. `shows`: what the moves show, and what no live move showed yet. A new row needs all of it; a row goes only with a live move that a plan of this kind got wrong, and its entry is back in HELD then.

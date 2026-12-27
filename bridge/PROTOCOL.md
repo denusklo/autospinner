@@ -666,7 +666,7 @@ A list for an app whose panel scrolls. It has room for more rows, and for a row 
 - **Without a type each group can have another one, and Heart comes last** (issue #155): when the plan needs a Heart group, the solver looks a second time, inside the same time limit, for as many groups with fewer Heart ones. With the type Heart it has Heart groups.
 - **Auto-wave plays L and holds at T and +** (`first_live_kind`: `t_shape`, `plus_shape`): "Auto does not play with T shapes yet. Tap Plan, look at the path, then tap Go." Each of the two needs its own live proof (`first_live.py`).
 - The shapes of each finished plan are counted again by code that is not the solver. A difference is the refusal `shape_count`.
-- After a played move with such a rule the service writes ONE line into `actions.log`: the shapes of the first batch with their types and the direction of each T, if the board of the game is the one of the plan, and the HP bars before and after. It changes no answer.
+- After a move with T or + the service writes ONE line into `actions.log`: the shapes of the first batch with their types and the direction of each T, if the runes that stay are where the plan has them, and the HP bars before and after. Not for L: a kind with its live proof needs no line, and the look at the board comes before the next search (issue #195). It changes no answer.
 - It goes alone (`both`): only `--overlay` and `--move-time-ms` can stand beside it. "A shape goes alone: clear the other rules first."
 - No path: "The PC found no path with so many T shapes. ..." is no proof. "This board has Water runes for 1 T shape at most." is one: the PC counted the runes.
 
@@ -682,7 +682,7 @@ A list for an app whose panel scrolls. It has room for more rows, and for a row 
 
 - What the list says in `not_together`: `Runes, 1st batch` not beside a number of combos in the first batch; `Enhanced runes` not beside `First runes turn`; one colour not in `Enhanced runes`, `Equal groups` or `Many runes` and in `Never clear`; not in the first two and in `Not in 1st batch`; `Shape alone` beside none of the five. What the list cannot say (`rules_refused`, with the words): `Combos, at most` below a number that another row of combos asks for, or beside `try most` and `most`.
 - **Auto-wave holds at each of the five** until one live move has proven it (`first_live_kind`: `rune_count`, `enhanced_runes`, `type_runes`, `equal_groups`, `most_combos`). At most eight names come in `first_live_kind`: an app takes no more.
-- Each finished plan is counted again by code that is not the solver. A difference is the refusal `shield_count`. After a move ONE line `shield` in `actions.log` has the numbers of the plan, the board and the HP bars.
+- Each finished plan is counted again by code that is not the solver. A difference is the refusal `shield_count`. After a move ONE line `shield` in `actions.log` has the numbers of the plan, if the runes that stay are where the plan has them, and the HP bars: as long as one of the kinds has no live proof.
 - Under the green grid the runes and the combos of the first batch count, and `at_most` is not there: nothing falls in.
 - A `no_plan` that counting proves says why: `Water >= 6 is not possible: the board has 3 Water runes. Tap Rules.`
 

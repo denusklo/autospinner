@@ -1833,12 +1833,15 @@ class Bridge:
         self._stage('judge', began)
         self._exit_line(s, 0 if settled and changed and touch == 'sent' else 3, f'The app reports: {touch}. settled={settled} board_changed={changed} down_to_up_ms={took}')
         s.move, s.last = None, frame
-        self._rests(s, m, frame, settled and changed and touch == 'sent' and facts.get('screen', 'battle') == 'battle' and not self._bare(frame))
+        board = settled and facts.get('screen', 'battle') == 'battle' and not self._bare(frame)   # a still board of a battle is on the picture
+        played = board and changed and touch == 'sent'
+        self._rests(s, m, frame, played)
         self._turn_used(s, changed if facts.get('screen', 'battle') == 'battle' else None)   # (a dialog covers runes: they are other pixels, and no proof that the move was played. No `screen`: another board that is still)
         self._another_battle(s, frame)
-        if settled and changed and touch == 'sent' and facts.get('screen', 'battle') == 'battle' and not self._bare(frame):
+        if played:
             self._turned_after(s, m['name'], frame)
-        self._demands_after(s, m, frame if settled and changed and touch == 'sent' and facts.get('screen', 'battle') == 'battle' and not self._bare(frame) else None, seen, 'the battle is over' if facts.get('battle_over') else f'wave {wave}')
+        why = None if played or not board else 'the board did not change' if not changed else 'the app is not sure of its touch'   # issue #195, L1
+        self._demands_after(s, m, frame if played else None, why, seen, 'the battle is over' if facts.get('battle_over') else f'wave {wave}')
         s.kept = {self.ids[-1]: ([shot], received)} if settled and stop is None else {}
         s.still_full = full and wave == 'same'   # (a frame that is no battle screen is `unknown` and has its own question)
         if wave == 'same' and (not self._unruled(s) or s.met is plan.get('frame')):   # (work order 162: a move on an enemy that is not surely the one of this wave does not make it that one: `_other_enemy`)
@@ -1879,18 +1882,22 @@ class Bridge:
             self._log(s, f'{name} | turned runes | {said or "not decided: the board after the move could not be read"}')
         self.later.append((s, look))
 
-    def _demands_after(self, s, m, frame, seen, end):
-        """Work orders 177 and 179: after a played move for the shapes L, T or +, or for a shield that counts runes, groups or combos: ONE line in actions.log with what a live proof needs (first_live.HELD): the shapes of
-        the first batch with their types and directions, or the numbers of the plan, if the board FRAME is the one of the plan (None: no still board of a battle is on the picture), and the HP bars of the enemies before
-        the move and now (SEEN). A bar that fell, or an enemy that died, says that his shield took them. END: what became of the wave. It waits until the answer has left, and it changes no answer."""
+    def _demands_after(self, s, m, frame, why, seen, end):
+        """Work orders 177 and 179: after a move for the shapes T or +, or for a shield that counts runes, groups or combos: ONE line in actions.log with what a live proof needs (first_live.HELD): the shapes of the first
+        batch with their types and directions, or the numbers of the plan; if the runes that stay are where the plan has them on FRAME (None: there is no such picture, WHY: the words for it, see shape_groups.landing); and
+        the HP bars of the enemies before the move and now (SEEN). A bar that fell, or an enemy that died, says that his shield took them. END: what became of the wave. Only for a kind that still needs its proof
+        (`first_live.AFTER`). It waits until the answer has left, and it changes no answer."""
+        plan = m['plan']
+        needed = [word for word, kinds in first_live.AFTER.items() if set(kinds) & set(plan['first_live'])]
+        if not needed:
+            return
         text, before, after = self._log_text(s, m['name']), rules.hp_text(m['bars']) or '?', rules.hp_text(seen) or '?'
-        asked = m['plan']['asked']
-        for word, there, after_move in (('shapes', re.search(r'^\[TOS\] (?:L|SHAPE)_GROUPS_RESULT=', text, re.M), shape_groups.after_move),
-                                        ('shield', shield_counts.asked(asked), lambda text, frame: shield_counts.after_move(asked, text, frame))):
-            if there:
-                def look(word=word, after_move=after_move):
-                    self._log(s, f'{m["name"]} | {word} | {after_move(text, frame) or "the plan cannot be read again"} | enemy HP {before} -> {after} ({end})')
-                self.later.append((s, look))
+        grid = plan['grid_said'] or plan['call'].get('overlay') == 'grid'   # issue #195, L1: only the first batch clears, also when the picture after the move does not show the grid
+        lines = dict(shapes=lambda: shape_groups.after_move(text, frame, why, grid), shield=lambda: shield_counts.after_move(plan['asked'], text, frame, why, grid))
+        for word in needed:
+            def look(word=word):
+                self._log(s, f'{m["name"]} | {word} | {lines[word]() or "the plan cannot be read again"} | enemy HP {before} -> {after} ({end})')
+            self.later.append((s, look))
 
     # ---- work order 157: the end of a battle ------------------------------------------------------------------------------------------
     @staticmethod

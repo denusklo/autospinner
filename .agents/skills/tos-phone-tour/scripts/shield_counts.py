@@ -11,8 +11,8 @@
   first_batch(options)       the options of a wave in which only the first batch clears
   bright(options, frame)     the enhanced runes of the planning picture for --first-wave-have-enhanced. The reader of the solver has no look for an enhanced Wood rune, and it stops at an enhanced Dark one. The reader
                              of the tools knows both (the one that accepts such a rune in each plan: turn.enhanced_letters), so it alone says it: `--enhanced-only`
-  after_move(text, frame)    after the move: which of the demands the plan met, with its numbers, and if the board that the game shows is the one of the plan. The line of actions.log that decides if a live move
-                             proves such a rule (bridge/first_live.py)
+  after_move(text, frame)    after the move: which of the demands the plan met, with its numbers, and if the runes that stay are where the plan has them (shape_groups.landing). The line of actions.log that decides if a
+                             live move proves such a rule (bridge/first_live.py)
 """
 import re
 
@@ -118,17 +118,17 @@ def counted(options, text):
         raise turn.Stop(f'shield_count: the demand of the shield is counted in two ways, and they differ: {problem}')
 
 
-def after_move(options, text, frame):
-    """After a move with one of these demands (OPTIONS): the line for the log, from the plan log TEXT and FRAME, the picture of the board at rest (None: there is none). None without a demand, or when the plan cannot be
-    read again. What the runes that fell in did is not on the picture: when every rune that stays is in place, none of them cleared, and then the combos of the plan are all that there were."""
+def after_move(options, text, frame, why=None, grid=False):
+    """After a move with one of these demands (OPTIONS): the line for the log, from the plan log TEXT and FRAME, the picture of the board at rest (WHY, GRID: shape_groups.landing). None without a demand, or when the plan
+    cannot be read again. What the runes that fell in did is not on the picture: when every rune that stays is in place, none of them cleared, and then the combos of the plan are all that there were."""
     import shape_groups   # (it imports spin_one when it is asked, and spin_one imports this module)
     problem, found = judged(options, text)
     if problem or not found:
         return None
-    landed, fell = shape_groups.landing(text, frame)
+    landed, fell = shape_groups.landing(text, frame, why, grid)
     words = '; '.join(f'{words}: {"met" if met else "NOT met"} by the plan' for met, words, _ in found)
     most = asked(options).get('--most-combos', FIRST)
-    if not most.endswith(FIRST):
+    if not most.endswith(FIRST) and not why:
         n = sum(map(len, plan_replay.groups(text)[1]))
         words += ('; no new rune cleared, so these are all the combos' if fell == 0 else f'; one new rune cleared on its way, so {n} or {n + 1} combos came' if fell == 1 else '; how many combos the new runes made is not on the picture')
     return f'{words} | {landed}'

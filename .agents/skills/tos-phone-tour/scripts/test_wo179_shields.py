@@ -164,9 +164,9 @@ class Bright(unittest.TestCase):
 
 class After(unittest.TestCase):
     """The one line that says after a live move if the demand was met."""
-    def line(self, options, text, seen, grid=None):
-        with patch.object(spin_one, 'take_grid', lambda frame: (frame, grid)), patch.object(turned_runes, 'read', lambda frame: seen):
-            return shield_counts.after_move(options, text, 'a picture')
+    def line(self, options, text, seen, frame='a picture', shown=None, **more):
+        with patch.object(spin_one, 'take_grid', lambda frame: (frame, shown)), patch.object(turned_runes, 'read', lambda frame: seen):
+            return shield_counts.after_move(options, text, frame, **more)
 
     def test_the_line(self):
         options, text = ['--most-combos=3'], solved(BOARD, '--most-combos=3')
@@ -174,13 +174,31 @@ class After(unittest.TestCase):
         before, path, still, dead = plan_replay.played(text)
         rest = turned_runes._settled(plan_replay.moved(before, path), '', 'all', still, dead, lambda x, k: f'?{x}{k}')
         quiet = {cell: rune if rune in 'wfgldh' else None for cell, rune in rest.items()}   # the runes that stay (a new rune that was not read says nothing)
-        self.assertRegex(self.line(options, text, quiet), rf'^{n} combos \(at most 3 asked for\): met by the plan; no new rune cleared, so these are all the combos \| the move went as planned: (\d+) of \1 runes')
-        self.assertRegex(self.line(options, text, dict(before)), rf'^{n} combos \(at most 3 asked for\): met by the plan; how many combos the new runes made is not on the picture \| NOT proven that the move went as planned')
+        self.assertRegex(self.line(options, text, quiet), rf'^{n} combos \(at most 3 asked for\): met by the plan; no new rune cleared, so these are all the combos \| the runes that stay are where the plan has them: (\d+) of \1$')
+        self.assertRegex(self.line(options, text, dict(before)), rf'^{n} combos \(at most 3 asked for\): met by the plan; how many combos the new runes made is not on the picture \| NOT all runes that stay are where the plan has them: ')
         self.assertIsNone(self.line([], text, quiet))
         self.assertIsNone(self.line(options, '', quiet))
         both = solved(BOARD, '--type-runes=h,6', '--equal-groups=g,h')
         self.assertRegex(self.line(['--type-runes=h,6', '--equal-groups=g,h'], both, dict(plan_replay.played(both)[0])), r'^\d+ Heart runes, \d+ of them in the first batch \(at least 6 asked for\): met by the plan; groups in the first batch: '
                          r'Wood (\d), Heart \1: met by the plan \| ')
+
+    def test_a_picture_that_decides_nothing(self):
+        """Issue #195, L1: the words say why, and nothing is said about new runes."""
+        options, text = ['--most-combos=3'], solved(BOARD, '--most-combos=3')
+        for more, words in (({}, '; how many combos the new runes made is not on the picture | no still board of a battle is on the picture after the move'), (dict(why='the board did not change'), ' | the board did not change')):
+            said = self.line(options, text, None, None, **more)
+            self.assertTrue(said.endswith(' combos (at most 3 asked for): met by the plan' + words), said)
+
+    def test_the_green_grid_that_the_picture_does_not_show(self):
+        """Issue #195, L1: only the first batch clears there. The plan knows the grid (its picture, or the word of the owner), and the picture after the move does not show it."""
+        options = ['--type-runes=h,6,first']
+        text = solved(BOARD, *options)
+        before, path, still, dead = plan_replay.played(text)
+        rest = turned_runes._settled(plan_replay.moved(before, path), '', 'all', still, dead, lambda x, n: 'wfgldh'[(x * 5 + n * 7) % 6], last=1)
+        self.assertNotEqual(rest, turned_runes._settled(plan_replay.moved(before, path), '', 'all', still, dead, lambda x, n: 'wfgldh'[(x * 5 + n * 7) % 6]))   # without the grid a later batch clears
+        self.assertRegex(self.line(options, text, rest, grid=True), r' \| the runes that stay are where the plan has them: (\d+) of \1$')
+        self.assertRegex(self.line(options, text, rest, shown='the grid'), r' \| the runes that stay are where the plan has them: (\d+) of \1$')
+        self.assertIn(' | NOT all runes that stay are where the plan has them: ', self.line(options, text, rest))
 
 
 class Places(unittest.TestCase):

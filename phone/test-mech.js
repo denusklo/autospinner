@@ -330,6 +330,22 @@ test('T and +: both phases find 1, 2 and 3 groups, of any type and of one type; 
   assert.deepStrictEqual([...directions].sort(), [0, 1, 2, 3]);
 });
 
+test('the + has few places: each set of them is tried with more than one colouring, and L and T with one as before', () => {
+  const tried = shape => Number(/\((\d+) configurations tried/.exec(M.planShapes(FIRST_L, { shape, count: 3, colour: null, maxMoves: 1, beam: 20, states: 5000 }).why)[1]);
+  assert.deepStrictEqual([tried('+') > 8, tried('L'), tried('T')], [true, 60, 60]);   // 8 sets of three + that do not overlap
+  const sets = M.configurations(FIRST_L, M.SHAPES['+'], 3, null, 60, Infinity, 12), key = c => c.placements.map(p => p.key).join('/') + ' ' + c.colours.join();
+  assert.ok(new Set(sets.map(key)).size === sets.length && sets.every((c, i) => i === 0 || c.cost >= sets[i - 1].cost));
+  assert.deepStrictEqual(M.configurations(FIRST_L, M.SHAPES.L, 2, null, 60), M.configurations(FIRST_L, M.SHAPES.L, 2, null, 60, Infinity, 1));
+});
+
+test('a board holds the shapes with at most so many Heart ones: a Heart shape does not stand for one of another type', () => {
+  const heart = put(filler([F, G, D]), L_CELLS.a(1, 1), H), water = put(filler([F, G, D]), L_CELLS.a(1, 1), W), both = put(put(filler([F, G]), L_CELLS.a(0, 0), W), L_CELLS.d(3, 2), H);
+  const holds = (flat, count, hearts, colour = null) => M.holds(flat, { shape: 'L', count, colour, hearts });
+  assert.deepStrictEqual([holds(heart, 1, 0), holds(heart, 1, 1), holds(heart, 1, Infinity), holds(water, 1, 0)], [false, true, true, true]);
+  assert.deepStrictEqual([holds(both, 1, 0), holds(both, 2, 0), holds(both, 2, 1), holds(both, 3, Infinity)], [true, false, true, false]);
+  assert.strictEqual(holds(heart, 1, Infinity, H), true);   // the type that he marked
+});
+
 // The plans of --l-groups=N before Heart came last (05d340b3): random boards, 60 steps, 60,000 states, no time limit. [seed, N, combos of the first batch, all combos, steps, hash of the route]
 const BEFORE_HEART = [
   [1,1,'4 4 14 d6c7abcc37'], [1,2,'5 5 54 19a0283d15'], [1,3,'4 4 45 4f4585f122'], [3,1,'5 5 24 3c41e9d2bb'], [3,2,'4 4 32 795ef46cdf'], [4,1,'6 6 22 ff67889d08'],

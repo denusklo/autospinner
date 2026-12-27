@@ -478,4 +478,4 @@ function planColourRuns(types, opt) {
   return { path, matched: firstCount(after, colour), cap, states: used, after };
 }
 
-module.exports = { SHAPES, HEART, heartsNeeded, placements, firstGroups, shapeGroups, firstCount, planShapes, moreCombos, configurations, beamBeside, COMBO_POINTS, planColourRuns, replay, colourCounts, LETTERS, NAMES, WIDTH, HEIGHT, SIZE };
+module.exports = { SHAPES, HEART, heartsNeeded, holds, placements, firstGroups, shapeGroups, firstCount, planShapes, moreCombos, configurations, beamBeside, COMBO_POINTS, planColourRuns, replay, colourCounts, LETTERS, NAMES, WIDTH, HEIGHT, SIZE };

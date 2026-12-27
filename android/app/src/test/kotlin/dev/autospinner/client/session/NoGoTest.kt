@@ -181,14 +181,16 @@ class NoGoTest {
     fun `a check that refuses takes the word of the tap too - the path waits, and only a new tap plays it`() {
         val old = recorded("too_old").first { it.call == "confirm" }.answer.replaceFirst("{", "{${AnyOrder.PLAIN}, ")
         for (open in listOf(false, true)) {
+            lateinit var here: Rig
             val rig = play(switch(true), AnyOrder(confirm = { n, a -> if (n == 1) old.replace("\"line\": \"plain\", \"open\": false", "\"line\": \"plain\", \"open\": $open") else a }), start, press("Plan"), { v ->
-                assertEquals(listOf(Phase.READY, "capture_too_old", if (open) WhyGo.STRATEGY else null), listOf(v.phase, v.code, v.go.why))
+                assertEquals(listOf(Phase.READY, "capture_too_old", if (open) WhyGo.STRATEGY else WhyGo.REFUSED), listOf(v.phase, v.code, v.go.why))
                 val words = "The picture was too old. Tap Go again. 6 combos, first 5"
-                // the refusal can be the sign that opens the rules (`rules_now` of a refused confirm): then Plan plays nothing
-                assertEquals("no Go | W1 \u00B7 " + if (open) "strategy? plain | Check the strategy before Go. $words" else "plain | $words", bar(v).status)
-                assertEquals(!open, key(v, "Plan") != null)
-                press(if (open) "Go" else "Plan")(v)
-            }, { Tap.End })
+                // nobody has seen this path yet: Plan is dead in front of it, whatever the reason of the refusal is, and only Go plays it
+                assertEquals("no Go | W1 \u00B7 " + if (open) "strategy? plain | Check the strategy before Go. $words" else "plain | Look, then tap Go. $words", bar(v).status)
+                assertNull(key(v, "Plan"))
+                assertFalse("and its tap counts for nothing", here.turns.tap(Tap.Go(v.plan!!.id, byPlan = true)))
+                press("Go")(v)
+            }, { Tap.End }) { here = this }
             assertEquals(listOf(1, 2), listOf(rig.plays.size, rig.service.calls.count { it == "ticket" }))
         }
         // each other refusal: at rest, and nothing follows by itself

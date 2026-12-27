@@ -117,6 +117,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var draft: Draft? = null // the marks of the panel, in RULES only
     private var numbers = emptyMap<String, Int>() // the numbers that the rows of the panel showed last (work order 173): the next panel begins with them. They are no rules, and no answer changes them
     private val board = BoardMemory() // the reading of the board of this wave, and the runes that the owner set on it
+    private var shut: String? = null // the plan whose confirm was refused in the move of a tap on Plan ([WhyGo.REFUSED])
     private val outcome = Outcome() // the line at the top of the screen: what the path clears (work order 172)
     private var enemy: Enemy? = null // the open question of the service about the enemy of this wave
     private var textRead = false // the arena: the service has the read of this enemy, or perhaps has it. It then takes each icon, so [named] looks at it
@@ -661,6 +662,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         p.firstLiveKind != null -> WhyGo.FIRST_LIVE
         p.rules?.open == true || rules?.open == true -> WhyGo.STRATEGY
         enemy != null || named(p) != null -> WhyGo.ENEMY
+        p.id == shut -> WhyGo.REFUSED
         p.infos == null || !bridge.strict -> WhyGo.OLD_PC
         (p.unread + p.warnings).any { it !in p.infos } -> WhyGo.WARNING
         else -> null
@@ -810,6 +812,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
                 if (auto || f.again != FRESH) throw f
                 weigh(f)
                 if (options != null) f.rules?.let(::counts) // as in [replan]
+                if (noGo.unseen) shut = p.id // nobody has seen this path yet: from here on only Go plays it
                 plan = p // the service keeps it open for another picture: that needs another Go of the user
                 ready(f)
                 return null

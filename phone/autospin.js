@@ -2463,6 +2463,9 @@ const COMBO_POLICY = {
   'dissolve-later': {start: 'base', baseShare: 1, climb: false, total: false},
   // work order 179 (--most-combos): no climb: more combos are what the shield forbids. The rules of the wave give a plan at once, and then the worth rungs look for a smaller risk (AGAIN: as for `keep`).
   'most': {start: 'base', again: 1, baseShare: 0.4, climb: false, total: false},
+  // work order 179 (--type-runes, --equal-groups, and an enhanced rune of three types or more): as `colour-shield`, but the first step can use nearly the whole budget. An easy board needs a small part of it all the
+  // same, and on a hard one a path is worth more than what is left for the climb. (60 boards, five enhanced types, 1,000,000 states: with 0.4 the policy found 23 of the 31 paths that one search finds, with 0.9 all.)
+  'demand': {start: 'base', baseShare: 0.9, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
 };
 // The highest first-batch floor the climb tries for a route limit in cells (benchmark: with 23 cells 7+ in 6 of 24 boards at 1.7 million states for each miss and 8+ never;
 // with 120 cells 8+ in 15 of 28 plain boards).
@@ -2482,7 +2485,8 @@ function policyKind(args) {
   if (has('--clear-all')) return 'clear-all';
   if (has('--start') || has('--end')) return 'start-end';
   if (has('--avoid-clear')) return 'locked';
-  if (has('--first-wave-have') || has('--first-wave-no') || has('--first-wave-have-enhanced') || has('--shield-rule') || has('--type-runes') || has('--equal-groups')) return 'colour-shield';
+  if (has('--type-runes') || has('--equal-groups') || args.some(a => /^--first-wave-have-enhanced=\w+,\w+,/.test(a))) return 'demand';
+  if (has('--first-wave-have') || has('--first-wave-no') || has('--first-wave-have-enhanced') || has('--shield-rule')) return 'colour-shield';
   return 'plain';
 }
 const WORTH_LEFT = 0.25;   // work order 170: no further step when the counts say that a plan can be worth at most this much more, in combos
@@ -4281,7 +4285,8 @@ async function mainSolve() {
     // Work order 170: beside --keep a number of combos goes to the ladder at once: its beams come first there and the planner after them. (30 boards, 400,000 states, one to three kept types: with the planner
     // here 5.7, 4.7 and 3.5 combos, without it 6.0, 5.0 and 3.8, for 70 percent of the work.) A clear-all or a must-clear needs the lines of the planner, so there it stays.
     // Work order 173: so does every wave with turned runes: the lines of the planner are laid with the runes of now, and the turned ones are not there yet.
-    const beamsFirst = turns !== null || (keepTypes.length > 0 || demands !== null) && clearTypes.length === 0 && haveTypes.length === 0;   // (work order 179: so does a wave with a demand of a shield for which the planner lays no line)
+    // Work order 179: and so does a wave with a demand of a shield. Its lines of three for equal groups come after the beams too: on boards with five such types they used up the work that the wide beams need.
+    const beamsFirst = turns !== null || (keepTypes.length > 0 || demands !== null) && clearTypes.length === 0 && firstWaveHaveTypes.length === 0;
     if (!beamsFirst && !rungsOnly && !rearrangeMode && !maxMode && dissolveLaterCells.length === 0 && minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && ((minFirstArg > 0 && missesTarget()) || attrMissesTarget() || clearAllMissed() || firstWaveNoMissed() || firstWaveHaveMissed() || demandsMissed(sol).includes('equal-groups'))) {
       // plannerBeam is a CEILING: solveClearAllParallel escalates internally
       // (300 -> 2000 -> 8000 -> ... up to this value), so it stays fast on

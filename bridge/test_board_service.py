@@ -700,6 +700,19 @@ class Records(Pane):
         judge_store.mark_wrong(self.review, key)   # the verdict of the owner on the PC
         self.assertEqual(self.asked(WEATHERED)['reading']['known'], [])
 
+    def test_two_plays_on_a_still_screen_leave_one_record(self):
+        """Work order 176: the second Go is for a new capture with equal pixels (the first one was not played). The picture is stored one time, and the last word of the owner about the rune is the record."""
+        before, pictures = set(judge_store.load(self.review)), lambda: set((self.review / board_pane.PICTURES).glob('*'))
+        still, there = tb.frame(SPOT), pictures()
+        self.app.start()
+        for letter in 'wf':
+            plan = self.set(self.app.plan(still), cell('2,2', letter))
+            self.assertTrue(self.app.confirm(plan['plan'], lambda: still)['go'])
+            self.app.result(plan['plan'], None, touch='not_sent')
+        new = [record for key, record in judge_store.load(self.review).items() if key not in before]
+        self.assertEqual([(record['cell'], record['base'], record['session_frame']) for record in new], [('2,2', 'fire', 'f3')])
+        self.assertEqual(len(pictures() - there), 1)
+
     def test_a_skull_leaves_no_record(self):
         """A record says `normal`. For a rune with a mark that the tools name that is not true, so a set skull (it can be set with "Don't touch") is not stored."""
         before = set(judge_store.load(self.review))

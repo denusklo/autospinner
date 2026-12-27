@@ -223,11 +223,12 @@ class NoGo(tb.Http):
         warnings, infos, _ = self.said(self.app.plan(self.shot()))
         self.assertEqual((['the enemy icon reads' in line for line in warnings], infos), ([True], []))
         shown = spin_one.grid_board.lay(drag.raw_frame(self.shot()), 0.1)
-        self.app.start(**self.OFF)
-        plan = self.app.plan(tb.raw(shown))
-        plan = self.app.plan(*(tb.raw(shown) for _ in range(plan['need']['frames']))) if 'need' in plan else plan
-        warnings, infos, _ = self.said(plan)
-        self.assertEqual((len(warnings), 'first live use (grid)' in warnings[0], infos), (2, True, [spin_one.FIRST_BATCH_LINE]))   # the line of the grid informs, and the first live use beside it does not
+        for flags, caution in (({}, None), ({'--2-match': 'h'}, 'first live use (two_match)')):   # the line of the grid informs (work order 174: the grid has its live proof), and a first live use beside it does not
+            self.app.start(flags=flags, **self.OFF)
+            plan = self.app.plan(tb.raw(shown))
+            plan = self.app.plan(*(tb.raw(shown) for _ in range(plan['need']['frames']))) if 'need' in plan else plan
+            warnings, infos, _ = self.said(plan)
+            self.assertEqual(([caution in line for line in warnings if line not in infos], infos), ([True] if caution else [], [spin_one.FIRST_BATCH_LINE]), warnings)
 
     def moved(self, before=100, after=100):
         """A session without a rule, and one judged move from a bar at BEFORE to a bar at AFTER."""

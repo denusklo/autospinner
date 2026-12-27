@@ -36,7 +36,7 @@ LETTER = dict(Light='l', Wood='g', Heart='h', Fire='f', Water='w', Dark='d')
 DATA = Path(os.environ.get('TOS_CELLS_DATA') or enhanced.DATA)
 model = unittest.skipUnless((DATA / 'models/ACTIVE').is_file() or (DATA / 'model.npz').is_file(), 'no cell model (set TOS_CELLS_DATA)')
 NAMES = ('lock_glow', 'sticky', 'shocked_series', 'shocked_cell', 'two_match', 'two_match_first', 'two_match_later', 'turned_runes', 'turned_number', 'turned_start',
-         'owner_cells')   # HELD. The last one: work order 161, test_board_service.py; the three `turned_`: work order 173, test_turned.py
+         't_shape', 'plus_shape', 'owner_cells')   # HELD. `t_shape`, `plus_shape`: work order 177, test_shape_row.py. The last one: work order 161, test_board_service.py; the three `turned_`: work order 173, test_turned.py
 GONE = ('no_entry_sign', 'glass_under_go_end', 'l_shield', 'grid')   # PROVEN (work order 174). The two rules L shapes and green grid play in auto-wave in test_bridge.py and test_grid.py
 LOCKED = [(0, 0), (3, 0), (0, 1), (3, 1), (1, 2), (4, 2), (5, 3), (4, 4)]   # the eight locked Wood runes of fixtures/marks/v2
 # kind -> (the recorded board, the flags of the wave, the special cells of the recorded board). The glass board needs the shield decision of its wave, as in spin.sh; the sticky cells in the
@@ -326,6 +326,8 @@ class Kinds(unittest.TestCase):
         self.assertEqual(self.kinds(animated=((4, 4),), shocked=((4, 4),)), ['shocked_cell'])                                   # a shocked cell is no sticky cell
         self.assertEqual(self.kinds(animated=((4, 4),), shocked=((4, 4),), shocked_series=('frame',) * 6), ['shocked_series'])   # the series path: never over HTTP today
         self.assertEqual(self.signs(['--l-groups=3']), ['l_shield'])   # work order 158: a rule of the panel
+        self.assertEqual([self.kinds([f'--shape-groups={value}']) for value in ('T,1', 'T,3,w', '+,2', '+,1,h')], [['t_shape'], ['t_shape'], ['plus_shape'], ['plus_shape']])   # work order 177: a live move of one shape proves nothing about the other
+        self.assertEqual(self.kinds(['--l-groups=2,w']), [])   # an L of one type is the same shape
         self.assertEqual(self.kinds(['--2-match=h']), ['two_match'])   # work order 168: 2消, a rule of the panel, in three kinds: a live wave of one proves nothing about the others
         self.assertEqual([self.kinds(['--2-match=h', f'--2-match-when={when}']) for when in ('all', 'first', 'later')], [['two_match'], ['two_match_first'], ['two_match_later']])
         self.assertEqual(self.signs(['--no-solvable=w', '--avoid-clear=g'], animated=((0, 0),)), ['no_entry_sign', 'lock_glow', 'sticky'])
@@ -339,7 +341,8 @@ class Kinds(unittest.TestCase):
         held = {'lock_glow': (['--avoid-clear=g'], {}), 'sticky': ([], dict(animated=((2, 3),))), 'shocked_cell': ([], dict(animated=((4, 4),), shocked=((4, 4),))),
                 'shocked_series': ([], dict(animated=((4, 4),), shocked=((4, 4),), shocked_series=('frame',) * 6)), 'two_match': (['--2-match=h'], {}),
                 'two_match_first': (['--2-match=h', '--2-match-when=first'], {}), 'two_match_later': (['--2-match=h', '--2-match-when=later'], {}), 'owner_cells': ([], dict(owner_cells={(1, 1): ('w', False)})),
-                'turned_runes': (['--convert=start:10'], {}), 'turned_number': (['--convert=start:6'], {}), 'turned_start': (['--convert=start:10'], {})}   # work order 173: the last two come with the first one
+                'turned_runes': (['--convert=start:10'], {}), 'turned_number': (['--convert=start:6'], {}), 'turned_start': (['--convert=start:10'], {}),   # work order 173: the last two come with the first one
+                't_shape': (['--shape-groups=T,2'], {}), 'plus_shape': (['--shape-groups=+,1'], {})}
         self.assertEqual((tuple(proven), set(held)), (GONE, set(NAMES)))
         for name, (options, call) in proven.items():
             self.assertEqual((self.signs(options, shields, **call), self.kinds(options, shields, **call)), ([name], []))

@@ -1693,7 +1693,7 @@ def sticky_plan_check(cells, labels, path):
             raise Stop(f'plan_sticky_cell:{cell[0]},{cell[1]}')
 
 
-POLICY_PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--combo-policy', '--l-groups', '--squares', '--colour-runes')   # work order 75 adds the last three
+POLICY_PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--combo-policy', '--l-groups', '--shape-groups', '--squares', '--colour-runes')   # work orders 75 and 177 add the last four
 
 
 def policy_flags(flags, ladder, min_total_combos=None):

@@ -64,10 +64,10 @@ class Classes(unittest.TestCase):
 
     def test_what_is_never_a_choice(self):
         """The design, section 6: no option that names cells, no mechanic, no search internal, nothing that the service decides or does not take, and no field that loosens a demand of the enemy."""
-        never = {*rules.ONE_BOARD, *rules.MECHANIC, *rules.NOT_HERE, *rules.ALWAYS, '--beam', '--max-path', '--shock-bases'} - {'--l-groups'}   # L shapes: the owner's enemy of 2026-12-26 asks for them. Auto plays such a plan (work order 174: first_live.PROVEN)
+        never = {*rules.ONE_BOARD, *rules.MECHANIC, *rules.NOT_HERE, *rules.ALWAYS, '--beam', '--max-path', '--shock-bases'} - {'--l-groups', '--shape-groups'}   # L shapes: the owner's enemy of 2026-12-26 asks for them. Auto plays such a plan (work order 174: first_live.PROVEN). T and +: he asked for them (issue #180), and Auto holds
         self.assertEqual({name: options.cls(name) for name in never if options.cls(name) != 'C'}, {})
         self.assertEqual({name for name in (*rules.FLAGS, *server.FIELDS['session/start']) if options.cls(name) == 'A'},
-                         {'--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--first-wave-no', '--clear-all', '--2-match', '--convert', '--shield-rule', '--l-groups', '--overlay',
+                         {'--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--first-wave-no', '--clear-all', '--2-match', '--convert', '--shield-rule', '--l-groups', '--shape-groups', '--overlay',
                           '--move-time-ms', 'team', 'speed', 'hp_floor'})
         self.assertEqual(options.cls('use_team_ignores'), 'B')
         self.assertEqual([(r['id'], r['group']) for r in options.wave_rows(turned_runes=True) if r['group'] != 'enemy'], [('--2-match', 'team'), ('--convert', 'team'), ('--move-time-ms', 'path')])   # the rules that are not about the enemy: what the team can do, and the one that only makes the path shorter (`PathRows`)
@@ -78,7 +78,7 @@ class Classes(unittest.TestCase):
             with self.subTest(row['id']):
                 self.assertRegex(row['does'], r'^[A-Z`].*[.)]$')
                 self.assertRegex(row['why'], r'^[A-Z`].*[^.]$')   # the page writes the full stop
-                self.assertEqual('comes' in row, row['id'] not in [r['id'] for r in options.wave_rows(**KNOWS)])
+                self.assertEqual('comes' in row, row['id'] not in [r['id'] for r in options.wave_rows(**SAYS_LONG)])
                 if 'comes' in row:
                     self.assertIn(row['comes'], options.COMES)
                     self.assertFalse(row['cls'] == 'B' and row['comes'] == 'never', row)   # B is `later`
@@ -169,8 +169,10 @@ class Broken(Exception):
     """The app takes an answer for no list of the service: no session starts."""
 
 
-KNOWS = dict(twos_stay=True, turned_runes=True)   # what the app of this tree says (Bridge.kt)
 BEFORE = dict(MOST_LINES=12, MOST_KEYS=8, MOST_TITLE=60, MOST_LABEL=40), ['one', 'set'], ['same_value', 'both']   # `reader` of each app from before work order 173
+TURNED = dict(BEFORE[0], MOST_LINES=14, MOST_NUMBER=99), ['one', 'set', 'number'], ['same_value', 'both']   # of the installed app of 2026-12-27 (186c26f2)
+LONG = dict(TURNED[0], MOST_LINES=40), ['one', 'set', 'number', 'picks'], ['same_value', 'both']   # of the app whose panel scrolls (work order 178)
+SAYS_TURNED, SAYS_LONG = dict(twos_stay=True, turned_runes=True), dict(twos_stay=True, turned_runes=True, long_list=True)   # what the two say at `options?...` and at the session start (Bridge.kt)
 
 
 def reader():
@@ -179,6 +181,11 @@ def reader():
     numbers = {name: int(value) for name, value in re.findall(r'const val (MOST_[A-Z]+) = (\d+)', source)}
     words = [re.findall(r'"(\w+)" -> (?:true|false)', part) for part in re.findall(r'when \((?:e|p)\.text\("(?:kind|rule)"\)\) \{(.*?)\}', source, re.S)]
     return numbers, words[0], words[1]
+
+
+def knows():
+    """What the app of this tree says: the word `long_list` when its Options.kt knows the kind `picks`. So the tests hold before and after the join with the app of work order 178."""
+    return SAYS_LONG if 'picks' in reader()[1] else SAYS_TURNED
 
 
 def read_as_the_app(answer, app=None):
@@ -217,6 +224,14 @@ def read_as_the_app(answer, app=None):
             if not lines or lines[-1][0] != part:
                 lines.append((part, []))
             lines[-1][1].append(label)
+        if entry['kind'] == 'picks':   # `picks` of Options.kt: the first group is the head, each other one begins with a value of its own or is free, and the choices stand in the order of the groups
+            picks = entry.get('picks')
+            need(isinstance(picks, list) and picks and len({text(p, 'id') for p in picks}) == len(picks), 'the groups of a row')
+            for n, p in enumerate(picks):
+                begin, free, mine = p.get('begin'), p.get('free') is True, [c['value'] for c in entry['choices'] if text(c, 'pick') == p['id']]
+                need((begin is None and not free) if n == 0 else (begin is not None) != free, 'a group of choices must be the head, begin with a value or be free')
+                need(mine and (begin is None or begin in mine), 'a group has no choice, or it begins with a value that it does not have')
+            need([c['value'] for p in picks for c in entry['choices'] if c['pick'] == p['id']] == values, 'the choices of a row do not stand in the order of its groups')
         if numbers:   # one line: NumberRow.kt
             lines = [(None, ['\u2212', str(entry['begin']), '+', *(label for _, labels in lines for label in labels)])]
         need((values or numbers) and len(set(values + numbers)) == len(values + numbers) and all(values) and not (join and any(join in v for v in values)), 'the choices of a row are not distinct values')
@@ -235,33 +250,35 @@ def read_as_the_app(answer, app=None):
 class App(unittest.TestCase):
     """Work order 158: the app on the phone of the owner ends EACH start with a list that breaks one of its bounds or that has a form it does not know."""
 
-    def answer(self, change=lambda found: None, knows=KNOWS):
-        found = json.loads(json.dumps(options.listing(**knows)))
+    def answer(self, change=lambda found: None, says=SAYS_LONG):
+        found = json.loads(json.dumps(options.listing(**says)))
         change(found)
         return dict(service='bridge', protocol=1, options=found)
 
     def test_the_app_of_this_tree_takes_the_list(self):
-        most, kinds, pair_rules = reader()
-        self.assertEqual((most, kinds, pair_rules), (dict(BEFORE[0], MOST_LINES=14, MOST_NUMBER=99), ['one', 'set', 'number'], ['same_value', 'both']))   # the app of work order 173. Another number: look at the list and at the words of the page
-        rows = read_as_the_app(self.answer())
-        self.assertEqual([(name, title, lines) for name, title, lines in rows], [(r['id'], r['title'], options.keys(r)) for r in options.wave_rows(**KNOWS)])   # `keys`, the lines of the page, are the lines of the panel
-        self.assertEqual(sum(len(lines) for *_, lines in rows), 14)   # of 14 (the last two are the number of order 173 and `Not in 1st batch` of order 177): no line is free
-        self.assertLessEqual(max(len(labels) for *_, lines in rows for _, labels in lines), 8)
+        self.assertIn(reader(), (TURNED, LONG))   # the app of work order 173, or the one of 178. Another number: look at the list and at the words of the page
+        for app, says, lines_ in ((None, knows(), None), (TURNED, SAYS_TURNED, 14), (LONG, SAYS_LONG, 15)):
+            rows = read_as_the_app(self.answer(says=says), app)
+            self.assertEqual([(name, title, lines) for name, title, lines in rows], [(r['id'], r['title'], options.keys(r)) for r in options.wave_rows(**says)])   # `keys`, the lines of the page, are the lines of the panel
+            self.assertIn(sum(len(lines) for *_, lines in rows), (lines_,) if lines_ else (14, 15))   # 14 of 14: no line was free in the list of the installed app. 15 of 40: the shapes have a line for the rune type
+            self.assertLessEqual(max(len(labels) for *_, lines in rows for _, labels in lines), 8)
 
     def test_an_app_of_before_takes_its_list_and_not_the_new_one(self):
-        """Work order 173: the installed app has 12 lines and knows no number. It asks for `options` or `options?twos_stay`, and each of these lists fits."""
-        for knows in ({}, dict(twos_stay=True)):
-            for app in (BEFORE, None):   # (and the app of this tree takes them, from a service of before)
-                rows = read_as_the_app(self.answer(knows=knows), app)
-                self.assertEqual([(name, title, lines) for name, title, lines in rows], [(r['id'], r['title'], options.keys(r)) for r in options.wave_rows(**knows)])
+        """Each app asks for the list that it can show. An app from before work order 173 has 12 lines and knows no number, the installed one of 2026-12-27 has 14 and knows no groups of keys."""
+        for says in ({}, dict(twos_stay=True)):
+            for app in (BEFORE, TURNED, LONG):   # (and a newer app takes them, from a service of before)
+                rows = read_as_the_app(self.answer(says=says), app)
+                self.assertEqual([(name, title, lines) for name, title, lines in rows], [(r['id'], r['title'], options.keys(r)) for r in options.wave_rows(**says)])
                 self.assertEqual(sum(len(lines) for *_, lines in rows), 12)
-        with self.assertRaises(Broken):
-            read_as_the_app(self.answer(), BEFORE)
+        read_as_the_app(self.answer(says=SAYS_TURNED), LONG)
+        for app, says in ((BEFORE, SAYS_TURNED), (BEFORE, SAYS_LONG), (TURNED, SAYS_LONG)):
+            with self.assertRaises(Broken):
+                read_as_the_app(self.answer(says=says), app)
 
     def test_each_label_fits_its_key(self):
         """RulesView.kt: a line has 800 pixels for its keys (1080 less the lamp and a title of 230), a key loses 20 of them to margins, and its text has two lines of 20 pixels or more: about 11 pixels
         for a sign. A longer label would lose its end."""
-        for name, _, lines in read_as_the_app(self.answer()):
+        for name, _, lines in read_as_the_app(self.answer(), LONG):
             for _, labels in lines:
                 room = (800 // len(labels) - 20) // 11
                 for label in labels:
@@ -277,10 +294,24 @@ class App(unittest.TestCase):
 
         def number(found):
             return next(row for row in found['wave'] if row['kind'] == 'number')
+
+        def picks(found, at=None, **more):
+            row = next(row for row in found['wave'] if row['kind'] == 'picks')
+            (row if at is None else row['picks'][at]).update(more)
+            return row
         cases = {
-            'a line too many': lambda found: found['wave'].append(dict(found['wave'][3], id='--one-more')),
+            'a line too many': lambda found: found['wave'].extend([dict(found['wave'][3], id=f'--one-more-{n}') for n in range(26)]),
+            'groups without a list': lambda found: picks(found).pop('picks'),
+            'a head that is free': lambda found: picks(found, 0, free=True),
+            'a head that begins with a value': lambda found: picks(found, 0, begin='L'),
+            'a group that is free and begins': lambda found: picks(found, 1, free=True),
+            'a group that is neither': lambda found: picks(found, 2, free=False),
+            'a group that begins with a value of another one': lambda found: picks(found, 1, begin='w'),
+            'a choice of no group': lambda found: picks(found)['choices'][0].update(pick='colour'),
+            'a choice without its group': lambda found: picks(found)['choices'][0].pop('pick'),
+            'the choices of a group not together': lambda found: picks(found)['choices'].reverse(),
+            'groups without their join': lambda found: picks(found).pop('join'),
             'a ninth key in a line': lambda found: found['wave'][-1]['choices'].append(dict(value='4900', label='4.9 s', short='time 4.9 s')),
-            'a part between two lines of another one': lambda found: found['wave'][2]['choices'].insert(3, dict(value='77+', label='77', part='between', short='x')),
             'a kind that the app does not know': lambda found: last(found, kind='stepper'),
             'a number without its range': lambda found: number(found).pop('most'),
             'a number that begins outside of its range': lambda found: number(found).update(begin=31),
@@ -303,7 +334,10 @@ class App(unittest.TestCase):
         for name, change in cases.items():
             with self.subTest(name):
                 with self.assertRaises(Broken):
-                    read_as_the_app(self.answer(change))
+                    read_as_the_app(self.answer(change), LONG)
+        read_as_the_app(self.answer(lambda found: found['wave'].extend([dict(found['wave'][3], id=f'--one-more-{n}') for n in range(25)])), LONG)   # 40 lines: the control
+        with self.assertRaises(Broken):   # a part between two lines of another one makes two lines more: 16 in the panel of 14
+            read_as_the_app(self.answer(lambda found: found['wave'][2]['choices'].insert(3, dict(value='77+', label='77', part='between', short='x')), SAYS_TURNED), TURNED)
 
 
 class Choices(unittest.TestCase):
@@ -344,7 +378,8 @@ class Choices(unittest.TestCase):
         self.assertEqual(unsaid, {('max', '--total-combos', value) for value in values(WAVE['--total-combos'])})   # the panel lets the user mark these, and the service refuses them
         for pair in options.NOT_TOGETHER:
             self.assertTrue(pair['rule'] == 'both' or all(options.row(name)['kind'] == 'set' for name in pair['ids']))
-        self.assertEqual([pair['ids'][1] for pair in options.NOT_TOGETHER if '--l-groups' in pair['ids']], [r['id'] for r in options.wave_rows(**KNOWS) if r['id'] not in ('--l-groups', '--overlay', '--move-time-ms')])   # L shapes: each row but two
+        self.assertEqual([pair['ids'][1] for pair in options.NOT_TOGETHER if '--l-groups' in pair['ids']], [r['id'] for r in options.wave_rows(**SAYS_LONG) if r['id'] not in ('--shape-groups', '--overlay', '--move-time-ms')])   # L shapes: each row but two
+        self.assertEqual([pair['ids'][1] for pair in options.NOT_TOGETHER if '--shape-groups' in pair['ids']], [pair['ids'][1] for pair in options.NOT_TOGETHER if '--l-groups' in pair['ids']])   # and so for the row of the three shapes (test_shape_row.py)
         for pair in (*options.NOT_TOGETHER, *options.ALONE):
             self.assertLessEqual(len(pair['phone']), 90)
 
@@ -374,7 +409,7 @@ class Choices(unittest.TestCase):
                 one, two = pair['ids']
                 with self.subTest(pair['ids']):
                     if pair['rule'] == 'both':
-                        self.assertEqual(solver({one: '1', two: 'start:5' if two == '--convert' else values(options.row(two))[0]}), 'mech-combined')
+                        self.assertEqual(solver({one: 'T,1' if one == '--shape-groups' else '1', two: 'start:5' if two == '--convert' else values(options.row(two))[0]}), 'mech-combined')
                     elif pair['ids'] == options.ONE_PLACE:   # the one pair that the solver plays (work order 177): only the panel has one place for a colour
                         self.assertEqual((solver({one: 'w', two: 'w'}), solver({one: 'w', two: 'h'})), ('a plan', 'a plan'))
                     else:
@@ -550,6 +585,7 @@ class Line(unittest.TestCase):
         self.assertEqual(options.line({'--first-attr-combos': '6', '--move-time-ms': '1500'}), 'first =6 non-Heart \u00b7 time 1.5 s')
         self.assertEqual(options.line({'--l-groups': '3', '--move-time-ms': '4000'}), 'L x3 \u00b7 time 4 s')
         self.assertEqual(options.line({'--first-combos': 'max', '--move-time-ms': '4000'}), 'first try most \u00b7 time 4 s')
+        self.assertEqual(options.line({'--shape-groups': '+,1,h', '--move-time-ms': '2500'}), '+ x1 \u5fc3 \u00b7 time 2.5 s')   # work order 177 (each value: test_shape_row.py)
 
     def test_each_colour_has_one_sign(self):
         """Work order 169, the owner: the words did not fit on a key. The sign is only the text of a key and of the line: the value that goes to the solver is the letter, as before."""
@@ -714,7 +750,7 @@ class Page(unittest.TestCase):
         rows = [line.split(' | ') for line in options.PAGE.read_text(encoding='utf-8').splitlines() if line.startswith('| `')]
         self.assertEqual(sorted(re.match(r'\| `([^`]+)`', cells[0])[1] for cells in rows), sorted(r['id'] for r in options.TABLE))
         self.assertEqual({len(cells) for cells in rows}, {5})
-        shown = [r['id'] for r in options.wave_rows(**KNOWS)]
+        shown = [r['id'] for r in options.wave_rows(**SAYS_LONG)]
         for cells in rows:
             r = options.row(re.match(r'\| `([^`]+)`', cells[0])[1])
             self.assertEqual(cells[1], r['does'])
@@ -736,7 +772,7 @@ class Page(unittest.TestCase):
         self.assertEqual(made, dict(all=715, typed=517, read=547, search=593))   # (17 fewer than before work order 168: 15 commands with --max-moves=32 and 2 with --first-combos=3+)
         text = options.PAGE.read_text(encoding='utf-8')
         self.assertIn('The app can make 517 of them as they were typed. It can make 547 when the PC reads the arena', text)
-        self.assertIn(f'in 14 lines of keys. The panel has room for {reader()[0]["MOST_LINES"]} lines.', text)
+        self.assertIn(f'in 15 lines of keys. The panel scrolls and has room for {LONG[0]["MOST_LINES"]} lines.', text)
 
     def test_nothing_private_in_the_kept_options(self):
         """The file is in a public repository: the options only, no folder, no name of a move, no path."""

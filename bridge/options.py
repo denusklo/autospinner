@@ -13,7 +13,7 @@ of combos asks for as many as the search finds. It is no demand that another ene
 
 Work order 158 (issue #143): each row says in plain words what the option does (`does`) and, when the Rules panel does not have it, why not (`why`) and what brings it (`comes`). `--page` makes
 OPTIONS-TABLE.md, the page for the owner, from this table and from golden/typed-options.json (the recorded commands). THE PANEL OF THE APP HAS A FIXED ROOM: at most 14 lines of keys and 8 keys in
-a line (Options.kt: MOST_LINES, MOST_KEYS), and an app from before work order 173 has 12 lines and does not know the kind `number`. A list above it, or a `kind` or a rule of a pair that the app does not know, takes
+a line (Options.kt: MOST_LINES, MOST_KEYS), and an app from before work order 173 has 12 lines and does not know the kind `number`. An app that says `long_list` (work orders 177 and 178) has a panel that scrolls: 40 lines, and the kind `picks`. A list above the room of an app, or a `kind` or a rule of a pair that the app does not know, takes
 the panel away from the app (before issue #134 it ended each start): test_options.py holds the list against the numbers of Options.kt. So a row that needs a newer app has `room`: the word with which an app says that
 it has the room (`wave_rows`). Each other app gets the list of before, with its 12 lines. What a row has otherwise for an app that says a word stands in its `forms` (work order 177).
 
@@ -82,6 +82,11 @@ def _colours():
     return [dict(value=value, label=label) for value, label in COLOURS]
 
 
+def _pick(pick, *choices, part=None):
+    """The CHOICES [(value, label)] of one group of keys (PICK) of a row of the kind `picks`. PART: the word in front of a line of their own."""
+    return [dict(value=value, label=label, pick=pick, **({'part': part} if part else {})) for value, label in choices]
+
+
 def _seconds(ms):
     return f'{ms / 1000:g} s'
 
@@ -92,7 +97,12 @@ def _seconds(ms):
 # `teams`), a class A rule of a wave also `group`, `kind` (`one`: one value of the choices or not set; `set`: one or more values, joined with `join` in the order of the list) and its words for
 # `rules.line`: `short` of each choice (kind `one`) or of the row (kind `set`), and `word` for a value that another call set and that is no choice. Choices of one `part` stand in one line of keys.
 # `room` (work order 173): only an app that says this word at `options?...` and at the session start has this row (it has the lines for it and knows its kind). `forms` (work orders 171 and 177): {word: what is otherwise in
-# this row for an app that says it}. `kind` `number`: ONE number from `least` to `most`; its value is
+# this row for an app that says it}. `gone` (work order 177): an app that says this word does NOT have the row, because another row says the same; a call in the form of before is taken from it all the same (`check`).
+# `kind` `picks` (work order 177, only with the room `long_list`): groups of keys, `picks`, one marked choice of each. Its value is these choices in the order of the groups, joined with `join`: `T,2,w`. The FIRST group is the
+# head of the row: without a mark there the row counts nothing. Each other group has `begin` (this value gets the mark together with the first mark of the head, and one value is always marked then) or `free` (it can stay
+# without a mark), and never both. Each choice names its group (`pick`), all choices of one group stand together in the order of the groups, and all values of a row are distinct: else the app takes the list for none (Options.kt).
+# `say`: the words of the row for `rules.line`, with the label of the marked choice in the place of each group.
+# `kind` `number`: ONE number from `least` to `most`; its value is
 # `before` and the number, and then the marked `choices`, joined with `join` in the order of the list. `begin`: the number that the row shows before the user has set one. The app has the keys for less and more.
 # `batch` (work orders 168 and 170): the choices of a set that are no colour: they say in which batches (or how strictly) the colours count, each with its own words in front of the colours. At most one of them, never alone
 # (`alone`: the words of the refusal). `place` (work order 170): a rule without a row that a call of before can still set has the `kind` and the `short` (or the `word`) of a row, and its text stands at the place of that row.
@@ -153,10 +163,18 @@ TABLE = (
                   dict(value='clear_none', label='clear none', short='shield: clear none')],
          does='What the path does with the shielded runes (\u52a0\u8b77): all of them clear in the first batch, none clears in the whole move, or at least N are still there after the move.',
          why='The enemy text says which. It is never set by itself, and it is never carried to the next wave. Keep 7, 8 or 9 has no key: the line has room for 8 keys, and nobody typed it'),
-    dict(id='--l-groups', cls=A, where='wave', title='L shapes alone, 1st batch', group='enemy', kind='one', word='L', choices=[dict(value=str(n), label=str(n), part='at least', short=f'L x{n}') for n in (1, 2, 3)],
+    dict(id='--l-groups', cls=A, where='wave', gone='long_list', title='L shapes alone, 1st batch', group='enemy', kind='one', word='L', choices=[dict(value=str(n), label=str(n), part='at least', short=f'L x{n}') for n in (1, 2, 3)],
          does='The first batch makes at least N groups that are each exactly an L of five runes (enemy text: L \u5b57\u9650\u76fe).',
          why='It goes alone: beside any other rule about the enemy or the team its keys are grey (clear the others first). Only `Green grid` and `Move time` can stand beside it. It needs a board without marks, '
-             'also without shielded runes. `Move time` 2.5 s or more finds it about as often as no limit. When the PC finds none, try 2.5 s. 2 s finds it less often, 1.5 s much less often'),
+             'also without shielded runes. `Move time` 2.5 s or more finds it about as often as no limit. When the PC finds none, try 2.5 s. 2 s finds it less often, 1.5 s much less often', comes='row'),
+    dict(id='--shape-groups', cls=A, where='wave', room='long_list', title='Shape alone, 1st batch', group='enemy', kind='picks', join=',', word='shape', say='{shape} x{number} {type}',
+         picks=[dict(id='shape'), dict(id='number', begin='1'), dict(id='type', free=True)],
+         choices=[*_pick('shape', *((s, s) for s in 'LT+')), *_pick('number', *((n, n) for n in '123')), *_pick('type', *COLOURS, part='rune type')],
+         does='The first batch makes at least N groups that are each exactly this shape of five runes: L, T or + (enemy text: L\u5b57\u9650\u76fe, T\u5b57\u9650\u76fe, \u5341\u5b57\u9650\u76fe), in any direction. With a rune type each of them has this type (\u6c34T\u5b57\u9650\u76fe).',
+         why='One shape at a time. Without a rune type each group can have another one, and Heart comes last: only when the other types do not make the shapes. It goes alone: beside any other rule about the enemy or the team its '
+             'keys are grey (clear the others first). Only `Green grid` and `Move time` can stand beside it. It needs a board without marks, also without shielded runes. One or two groups are found with each `Move time` '
+             'from 1.5 s. Three need a longer path: with 2.5 s they are found nearly always, with 2 s three + on 3 of 4 boards, with 1.5 s three T on about half of the boards and three + on 1 of 5. L is proven on the '
+             'phone. T and + are not: Auto holds, and you look at the path and tap Go. An app from before 2026-12-29 has the row `L shapes alone, 1st batch` in its place'),
     dict(id='--overlay', cls=A, where='wave', title='Green grid \u7d50\u754c\u5730\u578b', group='enemy', kind='one', word='overlay', choices=[dict(value='grid', label='only 1st batch clears', short='grid')],
          does='Only the first batch clears: the path is made for the most combos of the first batch, and a number for the whole move counts for the first batch (enemy text: \u7d50\u754c\u5730\u578b).',
          why='The PC sees the green grid on the picture by itself and does the same without this rule. Set it when the enemy text names the grid and the PC does not see it. It goes with every other rule'),
@@ -206,6 +224,7 @@ TABLE = (
     dict(id='enemy_read', cls=C, where='session', does='The PC asks about the enemy icon, or it does not.', why='It is the box Enemy read on the settings screen', comes='never'),   # work order 159
     dict(id='twos_stay', cls=C, where='session', does='The app knows 2\u6d88 for the battle and for one turn (`1 turn`).', why='The app says it by itself. One from before 2026-12-28 does not: there 2\u6d88 counts for one wave', comes='never'),   # work order 171
     dict(id='turned_runes', cls=C, where='session', does='The app has the room for the row `First runes turn` and knows how long it counts.', why='The app says it by itself', comes='never'),   # work order 173
+    dict(id='long_list', cls=C, where='session', does='The app has a panel that scrolls (40 lines of keys) and knows a row with groups of keys, as `Shape alone`.', why='The app says it by itself', comes='never'),   # work order 177
     # ---- what the service decides itself (rules.ALWAYS) or does not take (rules.NOT_HERE) ---------------------------------------------
     dict(id='--dry', cls=C, where='service', does='Plans and does not touch.', why='The box NO TOUCH on the settings screen does it', comes='never'),
     dict(id='--no-final', cls=C, where='service', does='Takes no picture after the move.', why='The app always looks at the board after a move', comes='never'),
@@ -217,6 +236,7 @@ TABLE = (
 # that would break a pair grey. The solver refuses each of these pairs on each board (ABORT=keep-conflict, first-wave-have-conflict, first-wave-no-conflict, mech-combined); `session/rules` refuses it at once,
 # with the words of `phone`, and so does a wave step (work order 166: `Enemy read` of the app adds the rule of the enemy icon to the rules of the wave). `session/start` and the flags of one plan are as before.
 _L_ALONE = 'L shapes go alone: clear the other rules first.'   # work order 158: phone/mech-mode.js solves them with a path cap only (and counts lines of three: no 2\u6d88, work order 168). rules.WITH_MECHANIC and spin.sh let --shield-rule through too, and the solver then refuses it
+_SHAPE_ALONE = 'A shape goes alone: clear the other rules first.'   # work order 177: the same for the row with the shapes L, T and +
 _ONE_BATCH = "Take '1st only' or 'not 1st', not both."   # work order 168: the list cannot say it (its pairs are pairs of rows), so the panel lets the user mark the two, and `session/rules` refuses
 NOT_TOGETHER = (
     dict(ids=['--first-wave-have', '--keep'], rule='same_value', phone="One colour cannot be 'must clear' and 'never' in the first batch."),
@@ -224,7 +244,7 @@ NOT_TOGETHER = (
     dict(ids=['--first-wave-have', '--first-wave-no'], rule='same_value', phone="One colour cannot be in 'Must clear, 1st batch' and in 'Not in 1st batch'."),   # work order 177
     dict(ids=['--clear-all', '--first-wave-no'], rule='same_value', phone="One colour cannot be in 'Clear a colour' and in 'Not in 1st batch'."),
     dict(ids=['--keep', '--first-wave-no'], rule='same_value', phone="One colour cannot be in 'Never clear' and in 'Not in 1st batch': the first is enough."),
-    *(dict(ids=['--l-groups', name], rule='both', phone=_L_ALONE)
+    *(dict(ids=[shape, name], rule='both', phone=words) for shape, words in (('--l-groups', _L_ALONE), ('--shape-groups', _SHAPE_ALONE))
       for name in ('--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--first-wave-no', '--clear-all', '--2-match', '--convert', '--shield-rule')),
 )
 ONE_PLACE = ['--keep', '--first-wave-no']   # work order 177: the one pair whose two demands hold together for one colour (what never clears does not clear in the first batch). Only the panel has one place for a colour, so only `session/rules` refuses it
@@ -253,17 +273,19 @@ def cls(name):
     return (row(name) or {}).get('cls')
 
 
-def wave_rows(twos_stay=False, turned_runes=False):
+def wave_rows(twos_stay=False, turned_runes=False, long_list=False):
     """The rows of the panel for an app that says these words. TWOS_STAY (work order 171): it knows 2\u6d88 for the battle and for one turn; else the row of 2\u6d88 is the one of before. TURNED_RUNES (work order 173): it has
-    the room for more lines and knows the kind `number`; else the list has the 12 lines of before. (`room` and `forms` of the table say what a word brings.)"""
-    said = [word for word, yes in (('twos_stay', twos_stay), ('turned_runes', turned_runes)) if yes]
-    rows = [r for r in TABLE if r['cls'] == A and r['where'] == 'wave' and r.get('room') in (None, *said)]
+    the room for more lines and knows the kind `number`; else the list has the 12 lines of before. LONG_LIST (work order 177): its panel scrolls, and it knows the kind `picks`. (`room`, `gone` and `forms` of the table say
+    what a word brings and what it takes away.)"""
+    said = [word for word, yes in (('twos_stay', twos_stay), ('turned_runes', turned_runes), ('long_list', long_list)) if yes]
+    rows = [r for r in TABLE if r['cls'] == A and r['where'] == 'wave' and r.get('room') in (None, *said) and r.get('gone') not in said]
     return [dict(r, **{k: v for word in said for k, v in r.get('forms', {}).get(word, {}).items()}) for r in rows]
 
 
 def own_rows(**knows):
-    """The options of rules.KEYS that have a row of their own in the panel of an app that says KNOWS (`wave_rows`): work order 177."""
-    return tuple(r['id'] for r in wave_rows(**knows) if r['id'] in rules.KEYS)
+    """The options of rules.KEYS that have a row of their own in the panel of an app that says KNOWS (`wave_rows`), and the row of the shapes, when it has that one: work order 177. The FORM of a rule depends on them
+    (rules.form)."""
+    return tuple(r['id'] for r in wave_rows(**knows) if r['id'] in (*rules.KEYS, rules.SHAPES))
 
 
 def shown(flags, **knows):
@@ -279,7 +301,7 @@ def shown(flags, **knows):
 def title(name, app=None):
     """The title of the row NAME, or None. APP (the words of an app, as in `wave_rows`): None too for a row that this app does not have. Its panel does not show it, so the title says nothing to him."""
     r = row(name) or {}
-    return None if app is not None and 'room' in r and name not in [mine['id'] for mine in wave_rows(**app)] else r.get('title')
+    return None if app is not None and ('room' in r or 'gone' in r) and name not in [mine['id'] for mine in wave_rows(**app)] else r.get('title')
 
 
 def teams():
@@ -306,7 +328,7 @@ def listing(speed='full', team_ids=None, **knows):
         else:
             choices, default = [dict(c) for c in r['choices']], r.get('default', speed)
         session.append(dict(id=r['id'], title=r['title'], choices=choices, default=default))
-    wave = [dict({k: r[k] for k in ('id', 'title', 'group', 'kind', 'before', 'least', 'most', 'begin', 'join', 'short') if k in r}, choices=[dict(c) for c in r['choices']]) for r in wave_rows(**knows)]
+    wave = [dict({k: r[k] for k in ('id', 'title', 'group', 'kind', 'before', 'least', 'most', 'begin', 'join', 'short', 'picks') if k in r}, choices=[dict(c) for c in r['choices']]) for r in wave_rows(**knows)]
     mine = {r['id'] for r in wave}   # (a pair with a row that this app does not have is not for it: its list, and the version of it, are those of before)
     out = dict(session=session, wave=wave, not_together=[dict(pair, ids=list(pair['ids'])) for pair in NOT_TOGETHER if mine >= set(pair['ids'])], presets=[])
     return dict(version=sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()[:12], **out)
@@ -335,6 +357,16 @@ def number(r, value):
     return (int(digits), others) if good else None
 
 
+def picked(r, value):
+    """The choices that VALUE names in a row R of the kind `picks`, or None: it is no value of this row. One choice of each group, in the order of the groups; only a `free` group can be missing. (The rule of the app:
+    `picked` in Options.kt. It is not trusted: the service judges each value again.)"""
+    said = [next((c for c in r['choices'] if c['value'] == one), None) for one in value.split(r['join'])]
+    if None in said:
+        return None
+    named = [c['pick'] for c in said]
+    return said if named == [p['id'] for p in r['picks'] if p['id'] in named or not p.get('free')] else None
+
+
 def check(flags, **knows):
     """FLAGS of `session/rules` as the service takes them, or NotTaken: only class A rules of a wave, each value a choice of its row (a set: one or more choices, each one time, in the order of
     the list), no pair of NOT_TOGETHER, no pair of ALONE, and nothing that rules.check_flags refuses. A ValueError is a request that is not valid (status 400). KNOWS: as in `listing`. (Work order 177: a rule that a key
@@ -342,12 +374,13 @@ def check(flags, **knows):
     valid(flags)
     mine, own = {r['id']: r for r in wave_rows(**knows)}, own_rows(**knows)
     for name, value in flags.items():
-        r = row(name) if any(rules.KEYS[option] == (name, rules.twos(value)[1]) for option in own) else mine.get(name)
+        before = any(rules.KEYS.get(option) == (name, rules.twos(value)[1]) for option in own) or knows.get((row(name) or {}).get('gone'))   # the form of a call of before
+        r = row(name) if before else mine.get(name)
         if r is None:
             r = row(name) or {}
             raise NotTaken(name, f'{name} is no rule of a wave that the app can choose' + (' (this app does not have its row)' if 'room' in r else f' (class {r["cls"]}: {r["why"]})' if r else ''))
         allowed = [c['value'] for c in r['choices']]
-        if (r['kind'] == 'one' and value not in allowed) or (r['kind'] == 'number' and number(r, value) is None):
+        if (r['kind'] == 'one' and value not in allowed) or (r['kind'] == 'number' and number(r, value) is None) or (r['kind'] == 'picks' and picked(r, value) is None):
             raise NotTaken(name, f'the value of {name} is no choice of the list')
         if r['kind'] == 'set' and value.split(r['join']) != [v for v in allowed if v in value.split(r['join'])]:
             raise NotTaken(name, f'the value of {name} is not one or more choices of the list, each one time, in the order of the list')
@@ -424,6 +457,9 @@ def parts(flags):
         if r['kind'] == 'number':
             said, turn = rules.one_turn(value)
             out.append(f'{r["short"]} {said.removeprefix(r["before"])[:12]}' + ' (1 turn)' * turn)
+        elif r['kind'] == 'picks' and picked(r, value):
+            labels = {c['pick']: c['label'] for c in picked(r, value)}
+            out.append(r['say'].format(**{p['id']: labels.get(p['id'], '') for p in r['picks']}).strip())
         elif r['kind'] == 'set':
             colours, when = rules.twos(value) if 'batch' in r else (value, 'all')
             out.append(f'{r["batch"][when] if when != "all" else r["short"]}: {_set_text(colours)}' + ' (1 turn)' * rules.one_turn(value)[1])
@@ -438,13 +474,13 @@ def _room(text):
     return len(text) + sum(ord(c) > 0x2e80 for c in text)
 
 
-def line(flags, twos_stay=False, turned_runes=False):
+def line(flags, twos_stay=False, turned_runes=False, long_list=False):
     """`rules.line`: the rules of a wave for the status line of the app; `plain` for no rule. At most LINE letters of room (a sign counts as two). More rules than fit: the first ones and `+N` for the rest.
 
     The shield rule is never one of the rest: a wrong one hurts the most, and the owner must read it at each plan. It stands before the `+N`. TWOS_STAY (an app that knows how long 2\u6d88 counts, work order 171):
     2\u6d88 neither (ALWAYS), because the path counts on its combos and `+N` could hide it (issue #151); each other rule gives way first. When the two alone need more room, the line is longer: 54 letters at most,
     with ` +N` behind it. Then the END of the text behind the line gives way on the bar (Presenter.kt), and the caution of a first live use and the combos are still whole there while Go can touch. An app from
-    before that order cuts a line at LINE characters, so it gets the line of before. TURNED_RUNES (an app with the row, work order 173): \u8f49\u5316 neither, for the same reason: 73 letters at most with all three."""
+    before that order cuts a line at LINE characters, so it gets the line of before. TURNED_RUNES (an app with the row, work order 173): \u8f49\u5316 neither, for the same reason: 73 letters at most with all three. LONG_LIST says nothing more here: a shape goes alone, so its words are never cut."""
     texts = parts(flags)
     if not texts:
         return PLAIN
@@ -503,7 +539,7 @@ def page():
     """The text of OPTIONS-TABLE.md: every option of the table, what it does, if the Rules panel has it, and for each other one why not and what brings it, with the number of recorded commands
     that have it. Made from TABLE and golden/typed-options.json only, so that a test can make it again without the recordings."""
     kept = json.loads(TYPED.read_text(encoding='utf-8'))
-    times, made, shown = used(kept['sets']), counts(kept['sets']), wave_rows(twos_stay=True, turned_runes=True)
+    times, made, shown = used(kept['sets']), counts(kept['sets']), wave_rows(twos_stay=True, turned_runes=True, long_list=True)
     lines = [(r['title'] if n == 0 else '', part or '', labels) for r in shown for n, (part, labels) in enumerate(keys(r))]
     wide = [max(len(line[i]) for line in lines) + 2 for i in (0, 1)]
     typed = lambda r: times[r.get('flag', r['id'])] if r['where'] != 'session' or 'flag' in r else None   # noqa: E731
@@ -518,7 +554,7 @@ def page():
         '# The options of the PC tools, and where they are in the app', '',
         'This page is made from the one table in `options.py`. Do not change it by hand: `python bridge/options.py --page` writes it, and a test compares it with the table (`test_options.py`).', '',
         '**In short**', '',
-        f'- The PC tools and the PC service have {len(TABLE)} options. The Rules panel of the app has {len(shown)} of them, in {len(lines)} lines of keys. The panel has room for 14 lines.',
+        f'- The PC tools and the PC service have {len(TABLE)} options. The Rules panel of the app has {len(shown)} of them, in {len(lines)} lines of keys. The panel scrolls and has room for 40 lines.',
         f'- {made["all"]} commands were typed with the PC tools until {kept["counted"]}. The app can make {made["typed"]} of them as they were typed. It can make {made["read"]} when the PC reads the arena '
         'and the GO and END marks on the picture by itself, as it does today.',
         f'- With the wider searches of the PC in the place of `--beam` and `--max-path` it is {made["search"]}. The path is then not always the same one.',
@@ -529,6 +565,8 @@ def page():
         'keys goes without a colour. A mark counts only after the key Use.', '',
         'The row `First runes turn` has a number and no keyboard. A tap on the number marks the row, or takes the mark away. `\u2212` and `+` change the number and mark the row. The number stays there when the row '
         'has no mark, and then it counts nothing.', '',
+        'The row `Shape alone` has three groups of keys: the shape, the number and the rune type. Mark the shape first: the other keys are grey before that. The number begins with 1. The rune type can stay without a mark: '
+        'then each type counts, and Heart comes last. A second tap on the shape takes the whole row away.', '',
         'The signs: ' + ', '.join(f'{sign} {word.capitalize()}' for (_, sign), word in zip(COLOURS, _NAMES)) + '.', '',
         '## Every option', '',
         'The last column says how many of the recorded commands have the option. A `-` is a setting that the tools have in no command.', '',
@@ -545,8 +583,8 @@ def offered(name, value):
         return value in teams()
     if r['where'] != 'wave':
         return False
-    if r['kind'] == 'number':
-        return number(r, value) is not None
+    if r['kind'] in ('number', 'picks'):
+        return (number if r['kind'] == 'number' else picked)(r, value) is not None
     allowed = [c['value'] for c in r['choices']]
     return value in allowed if r['kind'] == 'one' else bool(value) and set(_members(value)) <= set(allowed)
 
@@ -568,7 +606,7 @@ def panel(options, leave=()):
         return None
     fields, _ = fields_of(rest)
     try:
-        newest = dict(turned_runes=True)   # (not `twos_stay`: the key `not 1st` of an app of before counts too)
+        newest = dict(turned_runes=True, long_list=True)   # (not `twos_stay`: the key `not 1st` of an app of before counts too)
         flags = check(in_order(rules.form(rules.check_flags(fields.pop('flags')), own_rows(**newest))), **newest)
     except (NotTaken, ValueError):
         return None

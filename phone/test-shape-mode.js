@@ -442,7 +442,7 @@ test('without the option nothing of this file is loaded, and the border stops th
   assert.equal(run.text.trim(), `[TOS] ABORT=puzzle_outline cells=${B3W2.mask.join(',')}`);
   const source = fs.readFileSync(path.join(__dirname, 'autospin.js'), 'utf8');
   assert.equal((source.match(/require\('\.\/shape-mode'\)/g) || []).length, 1);
-  assert.match(source, /if \(args\.some\(a => \/\^--shape\/i\.test\(a\)\)\) return require\('\.\/shape-mode'\)\.run\(/);
+  assert.match(source, /if \(args\.some\(a => \/\^--shape\(\?!-groups=\)\/i\.test\(a\)\)\) return require\('\.\/shape-mode'\)\.run\(/);   // (--shape-groups=T,2 is a target of mech-mode.js, work order 177)
 });
 
 (async () => {

@@ -25,7 +25,7 @@ FLAGS = {
     '--shield-rule': r'(clear_all|keep_one|keep:[1-9]|clear_none)', '--stop-rows': r'[0-4](,[0-4]){0,4}', '--stop-cell': rf'{CELL}(\+{CELL}){{0,29}}',
     '--enhanced-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--no-end-cell': rf'{CELL}(\+{CELL}){{0,29}}', '--dissolve-later': rf'{CELL}(\+{CELL}){{0,5}}',
     '--start': CELL, '--end': CELL, '--beam': r'[0-9]{2,4}', '--move-time-ms': r'[1-9][0-9]{3,4}', '--max-path': r'[0-9]{1,2}',
-    '--max-moves': r'([1-9]|[1-9][0-9]|1[0-2][0-9])', '--shock-bases': LETTERS, '--l-groups': r'[1-3](,[wfgldh])?', '--squares': r'[34],[wfgldha]',
+    '--max-moves': r'([1-9]|[1-9][0-9]|1[0-2][0-9])', '--shock-bases': LETTERS, '--l-groups': r'[1-3](,[wfgldh])?', '--shape-groups': r'[LT+],[1-3](,[wfgldh])?', '--squares': r'[34],[wfgldha]',
     '--colour-runes': r'[wfgldh],([1-9]|[12][0-9]|30)',
     '--overlay': r'grid'}   # work order 164: the enemy text names 結界地型, so only the first batch clears (spin_one.take_overlay; no option of the solver)
 # (Work order 168: `--2-match` can end with `first` or `later` here, and spin.sh does not take that: the panel has the two as keys of the row of the colours, and a row has ONE value. `check_flags`
@@ -36,9 +36,12 @@ FLAGS = {
 # the whole move: that is the wish `--prefer` of spin.sh.
 # Work order 177 (issue #181): one type that never clears AND another one that only does not clear in the first batch, together in the panel. So `--first-wave-no` has a row of its own for an app with the room, and
 # `Never clear` has no key `1st only` there. The FORM of a rule then depends on the list of the app: OWN in the functions below names the options of KEYS that have a row of their own there (options.own_rows).)
+# Work order 177 (issue #180): `--shape-groups` is a row with the shape, the number and the type (`T,2,w`), for an app whose panel scrolls. Its L is `--l-groups` of spin.sh, the proven kind (`typed`), and spin.sh does not
+# take an L there. So a wave with L shapes has two forms, the row of each kind of app (`form`): `--l-groups=2` for each app of before, `--shape-groups=L,2` for the new one.
 KEYS = {'--first-wave-no': ('--keep', 'first'), '--prefer': ('--clear-all', 'most')}   # an option of spin.sh -> the row and the key of it that say the same
 ONE_BOARD = ('--stop-cell', '--enhanced-cell', '--no-end-cell', '--dissolve-later', '--start', '--end')   # they name cells: true for one board only
-MECHANIC = ('--l-groups', '--squares', '--colour-runes')
+L_SHAPES, SHAPES = '--l-groups', '--shape-groups'
+MECHANIC = (L_SHAPES, SHAPES, '--squares', '--colour-runes')
 PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--beam', '--max-path', *MECHANIC)
 WITH_MECHANIC = ('--move-time-ms', '--max-moves', '--shield-rule', '--overlay')
 SESSION = ('--team', '--arena', '--defender', '--use-team-ignores')   # options of spin.sh that are fields of a session here
@@ -111,9 +114,12 @@ def _together(*values):
 def typed(flags):
     """FLAGS (as `check_flags` gives them) as options of spin.sh: `--2-match=w,h,first` is `--2-match=w,h` and `--2-match-when=first` there, and `--keep=f,first` is `--first-wave-no=f` (work order 170; with
     a `--first-wave-no` beside it: the colours of both). `--clear-all=w,f,most` is `--prefer=w,f`. ALL SIX colours that stay out of the first batch are `--keep`: without a first batch no batch comes after it, so
-    no rune clears in the whole move, and the solver says that at once. Work order 177: also when the two rows name the six TOGETHER (two that never clear, and the other four not in the first batch)."""
+    no rune clears in the whole move, and the solver says that at once. Work order 177: also when the two rows name the six TOGETHER (two that never clear, and the other four not in the first batch). An L of the
+    row of the shapes is `--l-groups`: `--shape-groups=L,2,w` is `--l-groups=2,w`."""
     out = {}
     for name, value in flags.items():
+        if name == SHAPES and value.startswith('L,'):
+            name, value = L_SHAPES, value[2:]
         colours, when = twos(value) if name in ('--2-match', '--keep', '--clear-all') else (one_turn(value)[0], 'all')   # (work order 173: `--convert=start:5,turn` is `--convert=start:5`)
         name = next((option for option, key in KEYS.items() if key == (name, when)), name)
         out[name] = _together(out[name], colours) if name in KEYS and name in out else colours
@@ -135,8 +141,8 @@ def demands(flags):
 def form(flags, own=()):
     """The rules FLAGS of a wave in the form of the rows of a panel: what a call of before says with a key that this panel does not have, or with an option that is a key there (KEYS). `--keep=d,first` is
     `--first-wave-no=d` for a panel with that row (OWN), beside the colours that it has already. For each other panel `--first-wave-no=d` is `--keep=d,first`, but only while the row is free: a row has ONE value,
-    and no demand is lost. The colours of a changed rule are letters in the order of the list."""
-    out = dict(flags)
+    and no demand is lost. The colours of a changed rule are letters in the order of the list. L shapes have the name and the value of the row of this panel (`_l_shapes`)."""
+    out = dict(_l_shapes(name, value, own) for name, value in flags.items())
     ordered = lambda value: ','.join(letter for letter in _LETTER.values() if letter in members(value))   # noqa: E731
     for option, (row, key) in KEYS.items():
         colours, said = twos(out.get(row, ''))
@@ -148,6 +154,15 @@ def form(flags, own=()):
     return out
 
 
+def _l_shapes(name, value, own):
+    """(NAME, VALUE) of a rule, and for L shapes the ones of the row of a panel: `--shape-groups=L,2` with the row of the shapes (OWN), `--l-groups=2` without it."""
+    if SHAPES in own and name == L_SHAPES:
+        return SHAPES, f'L,{value}'
+    if SHAPES not in own and name == SHAPES and value.startswith('L,'):
+        return L_SHAPES, value[2:]
+    return name, value
+
+
 def offer(flags, merged=None, own=()):
     """FLAGS ({name: text}) as the service offers them to a client: the form of the rows of its panel (`--first-wave-no=d` is `--keep=d,first` there, `--prefer=w` is `--clear-all=w,most`; OWN: the options that have a
     row of their own in it), so that the panel can show a rule that the client took over. A row has ONE value: when FLAGS have the option of the row too, the other one keeps its own name, and no demand is lost.
@@ -155,7 +170,7 @@ def offer(flags, merged=None, own=()):
     `--keep=f`, had no key for the crest of Dark, `--keep=d,first`). So of the two names of a rule it gets the one of its panel, and the other one when that is taken: the service takes both, and it gives the
     rules back in the form of the panel (`form`)."""
     have, out = merged or {}, {}
-    for name, value in flags.items():
+    for name, value in (_l_shapes(name, value, own) for name, value in flags.items()):
         row, key = KEYS.get(name, (None, None))
         free = row is not None and row not in flags and have.get(row) in (None, f'{value},{key}')
         if free and (name not in own or have.get(name) not in (None, value)):

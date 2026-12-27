@@ -16,6 +16,7 @@ import owner_cells as owner_rules
 import route_limit
 import outline_play
 import plan_replay
+import shape_groups
 import special_cells
 import team_profile
 import turn
@@ -491,7 +492,7 @@ def first_batch_options(options):
     first-batch combos are searched (`first_batch_search`), and the combo policy, which ranks the whole move, goes. FLOOR: None = search the options as they are (an exact or a typed first-batch target, a
     mechanic target: --l-groups and the others speak of the first batch already); a number = climb from this floor of the user (0: no floor of the user)."""
     typed = {o.partition('=')[0]: o.partition('=')[2] for o in options}
-    if {'--l-groups', '--squares', '--colour-runes'} & set(typed):
+    if {'--l-groups', '--shape-groups', '--squares', '--colour-runes'} & set(typed):
         return options, None, [FIRST_BATCH_LINE]
     total, first = typed.get('--total-combos'), typed.get('--first-combos')
     rest = [o for o in options if o.partition('=')[0] not in ('--total-combos', '--combo-policy', '--first-combos')]
@@ -760,6 +761,7 @@ def _run(folder, name, flags):
     keep_counted(keep, options, plan.read_text(encoding='utf-8-sig'), only_first)   # work order 170: so is a plan of a wave that keeps rune types
     prefer_counted(options, plan.read_text(encoding='utf-8-sig'))   # and one of a wave that wants many runes of some types
     turned_runes.counted(options, plan.read_text(encoding='utf-8-sig'), unturned, keep)   # work order 173: and one in which runes turn
+    shape_groups.counted(options, plan.read_text(encoding='utf-8-sig'))   # work order 177: and one for the shapes L, T and +
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:

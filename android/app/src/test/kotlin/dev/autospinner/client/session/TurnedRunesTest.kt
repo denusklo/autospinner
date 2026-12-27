@@ -80,7 +80,7 @@ class TurnedRunesTest {
             Tap.Plan
         }, { v ->
             val status = bar(v).status
-            assertTrue("nobody has played it yet, and the bar says so in front of Go: $status", status.startsWith("W1 \u00B7 total 5+ \u00B7 $sign 6 | First live use (turned_runes+turned_number): look at the path before Go. ${v.plan!!.brief}. "))
+            assertTrue("nobody has played it yet, and the bar says so in front of Go: $status", status.startsWith("W1 \u00B7 total 5+ \u00B7 $sign 6 | First live use (turned_runes + 1 more): look at the path before Go. ${v.plan!!.brief}. "))
             go(v)
         }, next, yes, { v ->
             assertEquals("W2 \u00B7 $sign 6 | New wave. Cleared: total 5+.", bar(v).status)
@@ -121,7 +121,7 @@ class TurnedRunesTest {
         }, go, { v ->
             assertEquals(listOf(Phase.READY, "$sign 8"), listOf(v.phase, v.rules!!.line))
             val status = bar(v).status
-            assertTrue(status, status.startsWith("W1 \u00B7 $sign 8 | First live use (turned_runes+turned_number+turned_start): look at the path before Go. ${v.plan!!.brief}. $sign (1 turn) is over"))
+            assertTrue(status, status.startsWith("W1 \u00B7 $sign 8 | First live use (turned_runes + 2 more): look at the path before Go. ${v.plan!!.brief}. $sign (1 turn) is over"))
             Tap.Rules
         }, { v ->
             panel(v, 8, mapOf(convert to "start:8")) // what counts now, not what he set last

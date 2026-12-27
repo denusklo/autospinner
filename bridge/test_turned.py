@@ -14,6 +14,7 @@ import test_board_service as boards  # noqa: E402  (boards with a mark, and the 
 import first_live  # noqa: E402
 import numpy as np  # noqa: E402
 import plan_replay  # noqa: E402
+import session_look  # noqa: E402
 import test_editor_table as te  # noqa: E402
 import turn  # noqa: E402
 import turned_runes  # noqa: E402
@@ -220,6 +221,42 @@ class After(Turned):
         self.judged(plan, tb.raw(tb.filled(60, board=tb.other_board())))
         self.app.post('session/rules', dict(options='a request'))
         self.assertNotIn('turned runes', self.log())
+
+
+class Ordinary(Turned):
+    """Point 6 of the order: the board after such a move is an ordinary board. Each reader takes the runes from the picture that it has, and what a plan says about its turned runes is a label for nothing."""
+    def test_the_next_plan_reads_the_board_of_the_game(self):
+        """Also when the card turned another number than the owner set."""
+        dice, shot = random.Random(6), tb.raw(tb.filled(80, board=picture(ONE)))
+        for true in (5, 3):
+            self.app.start(flags={CONVERT: 'start:5'})
+            plan = self.app.plan(shot)
+            self.assertEqual(plan['board'], ONE.split('/'))   # the runes of the picture, and not the ones that will turn
+            self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.again(shot)).get('go'))
+            seen = game(cells(ONE), route(plan), true, dice)
+            answer = self.judged(plan['plan'], tb.raw(tb.filled(60, board=picture(seen))))
+            self.assertTrue(answer['board_changed'], answer)
+            after = self.app.plan(frame=answer['frame_ids'][-1])
+            self.assertEqual(after['board'], [''.join(seen[x, y] for x in range(6)) for y in range(5)], after)
+            self.assertEqual(after['reading']['board'] if 'board' in after['reading'] else after['board'], after['board'])
+
+    def test_what_the_review_tools_take_from_such_a_plan(self):
+        """The log of a plan is no label for a picture (shadow_board.independent_detected). Its first board is the one of the planning picture, its second one has the turned runes, and the two tools that compare the second
+        one with a later picture (feedback.outcome, session_look) count with them and label nothing."""
+        sys.path.insert(0, str(tb.seam.ROOT / 'phone' / 'tools'))
+        import feedback
+        import shadow_board
+        plan = self.planned(number=5)
+        text, names = self.text(), {letter: name.lower() for name, letter in plan_replay.LETTER.items()}
+        with self.assertRaisesRegex(ValueError, 'not an independent recognizer reading'):
+            shadow_board.independent_detected(text)
+        self.assertEqual([base for _, base, _ in shadow_board.detected(text)], [names[c] for c in ONE.replace('/', '')])
+        turned = plan_replay.moved(cells(ONE), route(plan), 5)
+        self.assertNotEqual(turned, plan_replay.moved(cells(ONE), route(plan)))
+        self.assertEqual([[rune.lower() for rune in row] for row in session_look.release_board(text)], [[names[turned[x, y]] for x in range(6)] for y in range(5)])
+        found = feedback.outcome(text, [], [names[turned[x, y]] for y in range(5) for x in range(6)])
+        self.assertNotIn('post-layout-uncomparable', found['flags'])
+        self.assertEqual(found['post_base_differences'], [])   # the board at the release, as the plan has it
 
 
 if __name__ == '__main__':

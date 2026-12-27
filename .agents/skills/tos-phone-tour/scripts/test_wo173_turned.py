@@ -134,6 +134,14 @@ class Check(unittest.TestCase):
         self.assertIsNone(self.says(log(BOARD, whole, 2), 2, every='h'))
         self.assertIsNone(self.says(log(BOARD, whole, 0), 0, every='g'))   # without turned runes this look says nothing: the solver and the gate have their own
 
+    def test_too_few_runes_on_the_board_is_no_proof_when_runes_turn(self):
+        """Under the green grid a path that clears nothing is no path, and `too few` is a proof by the runes of the board. Two turned runes make three Hearts of the one on this board: then nobody has proven it."""
+        keep = 'wflgd'
+        for number, says in ((0, 'ABORT=keep-too-few '), (2, 'ABORT=keep nothing clears in this move')):
+            with self.assertRaises(turn.Stop) as stop:
+                spin_one.keep_counted(keep, [], log(BOARD, PATH, number, 'FIRST_WAVE_NO=' + ','.join(NAME[c] for c in keep)), only_first=True)
+            self.assertIn(says, str(stop.exception))
+
     def test_the_stop_before_a_touch(self):
         wave = ['--convert=start:3', '--max-moves=40']
         turned_runes.counted(wave, log(BOARD, PATH, 3), [(5, 0)])

@@ -602,7 +602,7 @@ def keep_counted(keep, options, text, only_first=False):
     problem = plan_replay.keeps(text, keep, two, when, first_only=only_first)
     if problem == plan_replay.NOTHING:   # only under the grid: the solver was asked for a first batch without these colours, and a path that clears nothing is such a one. The solver's own words for it
         no = plan_replay.letters(','.join(o.partition('=')[2] for o in options if o.startswith(('--first-wave-no=', '--no-solvable='))))
-        proven = not plan_replay.left_to_clear(text, keep + no, two, when)
+        proven = not plan_replay.turns(text) and not plan_replay.left_to_clear(text, keep + no, two, when)   # (work order 173: a turned rune makes more of a type, so the runes of the board prove nothing then)
         raise turn.Stop('solver_refused:[TOS] ABORT=keep' + ('-too-few beside the kept runes no type has runes enough for a combo of the first batch' if proven else ' nothing clears in this move') + ' (no touch sent)')
     if problem:
         raise turn.Stop(f'keep_count: the wave keeps {",".join(keep) or "no colour"}, and the second count of the plan does not: {problem}')

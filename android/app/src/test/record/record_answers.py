@@ -829,8 +829,8 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               enemy_bar_ended=enemy_bar(80, 99, 'ended', 'unknown'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
               auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, enemy_off=enemy_off,
               enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, rules=rules, rules_open=rules_open, rules_more=rules_more, twos_battle=twos_battle, twos_off=twos_off,
-              twos_turn=twos_turn, twos_rule=twos_rule, twos_end=twos_end, twos_lost=twos_lost, twos_unseen=twos_unseen,
-              turned_battle=turned_battle, turned_turn=turned_turn, turned_both=turned_both)
+              twos_turn=twos_turn, twos_rule=twos_rule, twos_end=twos_end, twos_lost=twos_lost, twos_unseen=twos_unseen)
+SCENES |= dict(turned_battle=turned_battle, turned_turn=turned_turn, turned_both=turned_both)
 
 
 def live(folder):

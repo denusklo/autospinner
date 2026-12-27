@@ -218,7 +218,9 @@ class TwosStayTest {
             val text = "First live use (two_match): look at the path before Go. ${v.plan!!.brief}. Was the last move played? 2\u6D88 (1 turn) still counts. Check it: tap Strategy. first live use"
             assertTrue("one full stop between two sentences: ${v.text}", v.text.startsWith(text))
             val status = bar(v, Form(noTouch = false, enemyRead = false)).status
-            assertTrue(status, status.startsWith("no ER | W1 \u00B7 strategy? total 5+ \u00B7 $heart (1 turn) | ${text.substringBefore(" 2\u6D88 (1 turn) still")}"))
+            // review 173P, L2: with these words in front the name of the kind goes, so that the question is whole. Before, the bar cut it behind "played?"
+            val whole = text.replace("First live use (two_match): look at the path before Go", "First live use: look before Go").substringBefore(" Check it")
+            assertTrue(status, status.startsWith("no ER | W1 \u00B7 strategy? total 5+ \u00B7 $heart (1 turn) | $whole"))
             Tap.Rules
         }, { v ->
             marks(v, mapOf(total, two to "h,turn"))

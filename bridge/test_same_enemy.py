@@ -419,10 +419,10 @@ class Service(base.Http):
     def test_a_shield_for_shapes_that_holds(self):
         """Issue #173: such a shield makes the damage 1, and a bar below full does not show it. With a rule for L, T or + shapes a move after which no bar is lower stops auto-wave, and the rules are to check. Without
         that rule auto-wave goes on, as before. A full bar before and after a move has its own stop, with every rule."""
-        fell = (shot(80), shot(79)), (shot(80), shot(60)), (shot(100, count=COUNT), turned(shot(97, count=COUNT, sky=230))), (strip('planning'), sign('arc')), (two(97, 80), two(97, 60))
+        fell = (shot(80), shot(79)), (shot(80), shot(60)), (shot(100, count=COUNT), turned(shot(97, count=COUNT, sky=230))), (strip('planning'), sign('arc')), (two(97, 80), two(97, 60)), (shot(80), beside(shot(60), 3))   # (the last one: only its number says that it fell)
         for flags in ({'--l-groups': '3'}, {'--shape-groups': 'T,2'}, {'--total-combos': '5+'}, {}):
             shapes = bool(set(flags) & {'--l-groups', '--shape-groups'})
-            for before, after, code in [(shot(80), shot(80), 'shield_held' if shapes else None), (two(97, 80), two(97, 80), 'shield_held' if shapes else None), (shot(100), shot(100), 'no_damage'), *((*pair, None) for pair in fell[:5 if shapes else 1])]:
+            for before, after, code in [(shot(80), shot(80), 'shield_held' if shapes else None), (two(97, 80), two(97, 80), 'shield_held' if shapes else None), (shot(100), shot(100), 'no_damage'), *((*pair, None) for pair in fell[:6 if shapes else 1])]:
                 answer, _ = self.moved(before, after, mode='auto-wave', flags=flags)
                 self.assertEqual((answer['auto']['may_continue'], answer['auto'].get('code')), (code is None, code), (flags, answer))
                 if code == 'shield_held':

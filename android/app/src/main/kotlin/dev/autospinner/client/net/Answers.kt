@@ -74,11 +74,12 @@ class Need(val frames: Int, val gapMs: Int, val phone: String? = null)
  * [reading]: how the PC reads the board of this plan, with the runes of the owner that it counts (work order 162); from a service with the feature `board` only. Null: it does not say it, and the
  * plan has no rune of the owner.
  * [clears]: what the path clears, by batch and rune type (work order 172). Null: the PC does not say it, and there is no line at the top of the screen.
+ * [infos]: the lines of [warnings] that only inform (work order 172, the switch "no Go"): each other line needs the eye of the user. Null: the PC does not say it.
  */
 class Plan(
     val id: String, val wave: Int, val frame: String, val path: List<Cell>, val events: List<TouchEvent>, val firstCombos: Int, val combos: Int,
     val warnings: List<String>, val enemyHp: String?, val enemyIcon: String?, val auto: Auto?, val firstLiveKind: String? = null, val rules: Rules? = null,
-    val reading: Reading? = null, val clears: Clears? = null,
+    val reading: Reading? = null, val clears: Clears? = null, val infos: List<String>? = null,
 ) {
     /** The runes of the owner in this plan, as the service counted them. The screen draws these, and never what the owner tapped. */
     val runes: List<SetCell> get() = reading?.cells.orEmpty()
@@ -222,8 +223,15 @@ internal object Answers {
         return Plan(
             id(a, "plan"), a.int("wave"), frame, path, events(a, path),
             first, a.int("combos"), a.textsOrNull("warnings").orEmpty(), a.textOrNull("enemy_hp"), a.textOrNull("enemy_icon"), auto(a),
-            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") }, must(a, listed), reading, Clears.of(a, first, a.int("combos")),
+            a.textOrNull("first_live_kind")?.also { if (!KINDS.matches(it)) throw Broken("`first_live_kind` is no name of a kind") }, must(a, listed), reading, Clears.of(a, first, a.int("combos")), infos(a),
         )
+    }
+
+    /** `infos` of a plan. Another form than the one of the protocol is no answer to this question, and no fault of the plan: then the path waits for Go. */
+    private fun infos(a: Fields): List<String>? = try {
+        a.textsOrNull("infos")
+    } catch (_: Broken) {
+        null
     }
 
     fun go(a: Fields): Go {

@@ -31,12 +31,13 @@ class OverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         startForeground(1, notification())
-        val form = Store(this).read()
+        val store = Store(this)
+        val form = store.read()
         if (form.problem() != null || !android.provider.Settings.canDrawOverlays(this)) return stopSelf()
         lateinit var c: Client
         val fingers = Fingers(PhoneClock)
         val o = Overlay(this, fingers, onTap = { c.tap(it) })
-        c = Client(Bridge(form.server()), form, o, Helpers { HelperFactory.open(applicationInfo.sourceDir) }, PhoneClock, fingers) { Log.i("autospinner", it); Moves.keep({ filesDir }, it, PhoneClock) }
+        c = Client(Bridge(form.server()), form, o, Helpers { HelperFactory.open(applicationInfo.sourceDir) }, PhoneClock, fingers, store.noGo(), { store.noGo(it) }) { Log.i("autospinner", it); Moves.keep({ filesDir }, it, PhoneClock) }
         client = c
         overlay = o
         running = true

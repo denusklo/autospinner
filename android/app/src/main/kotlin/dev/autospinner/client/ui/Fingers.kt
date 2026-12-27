@@ -14,11 +14,15 @@ import dev.autospinner.client.session.Tap
  *
  * During a move the bar is away, and the small window outside the screen (`Overlay`) still gets these events. The finger of the root helper is device [HELPER_DEVICE], which no touch screen has:
  * its own DOWN is counted apart ([own]), and each other DOWN in that time is a real finger.
+ *
+ * [game] counts the real touches of the game alone (work order 172): a path is not played without Go when a finger was on the game since the tap on Plan. A touch of the bar is none: the watcher is below the
+ * bar, and Android tells a window only the touches of the windows below it.
  */
 class Fingers(private val clock: Clock) {
     private val on = HashSet<Pane>() // the windows of the app that have a real finger on them
     private var lastMs: Long? = null
     private var count = 0L
+    private var game = 0L
     private var moving = false
     private var own = 0
 
@@ -39,8 +43,15 @@ class Fingers(private val clock: Clock) {
     /** A touch began outside the window that tells it. [device]: `MotionEvent.getDeviceId`. */
     @Synchronized
     fun outside(device: Int) {
-        if (moving && device == HELPER_DEVICE) own++ else note()
+        if (moving && device == HELPER_DEVICE) own++ else {
+            game++
+            note()
+        }
     }
+
+    /** A number that is another one after each real touch outside of the windows of the app. */
+    @Synchronized
+    fun game() = game
 
     /** The helper plays from now on ([on]), or has played. */
     @Synchronized

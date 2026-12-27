@@ -23,17 +23,22 @@ import dev.autospinner.client.session.Tap
  * The window takes each touch of its frame, and this view tells [fingers] each of them, as the bar does: a finger beside a key is a touch of the app, never of a portrait or a rune.
  * A tap on a value is [onTap] with the tap of that key, when the half second of [rest] is over. No tap on the panel closes it: Use and Back are keys of the bar.
  * The square of [Lamp.RULES] is at the left edge, above everything else of the panel: the check of a picture looks for it. Nothing of the rows is drawn under it.
+ * At the right end of the head: the switch "no Go" ([NoGoKey], work order 172). It has the last number of [Panel.rests].
  */
 class RulesView(context: Context, private val fingers: Fingers, private val rest: KeyRest, private val onTap: (Tap) -> Unit) : FrameLayout(context) {
-    private val head = text(0f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_VERTICAL; setAutoSizeTextTypeUniformWithConfiguration(SMALLEST, 30, 1, TypedValue.COMPLEX_UNIT_PX) }
+    private val head = text(0f).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_VERTICAL; setAutoSizeTextTypeUniformWithConfiguration(SMALLEST, 30, 1, TypedValue.COMPLEX_UNIT_PX) }
     private val note = text(28f).apply { maxLines = 2; gravity = Gravity.CENTER_VERTICAL; setTextColor(0xFFFFC107.toInt()) }
     private val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val noGo = NoGoKey(context)
 
     init {
         setBackgroundColor(0xFF101820.toInt()) // not transparent: the board behind it has many colours, and nothing of the game must look like a part of the panel
         isClickable = true // a touch beside a key ends here
         val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(head, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, HEAD_HEIGHT))
+        val top = LinearLayout(context)
+        top.addView(head, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        top.addView(noGo, LinearLayout.LayoutParams(NoGoKey.WIDTH, LayoutParams.MATCH_PARENT).apply { setMargins(8, 5, 4, 5) })
+        content.addView(top, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, HEAD_HEIGHT))
         content.addView(note, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, NOTE_HEIGHT))
         content.addView(rows, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         // The content keeps clear of the column of the lamp, so no text and no key is under the square.
@@ -48,6 +53,7 @@ class RulesView(context: Context, private val fingers: Fingers, private val rest
         note.text = panel.note.orEmpty()
         note.visibility = if (panel.note == null) View.GONE else View.VISIBLE
         rest.set(panel.rests)
+        noGo.set(panel.noGo) { if (rest.takes(panel.keys.size)) onTap(Tap.NoGo) }
         rows.removeAllViews()
         var number = 0
         for (row in panel.rows) for ((n, line) in row.lines.withIndex()) {

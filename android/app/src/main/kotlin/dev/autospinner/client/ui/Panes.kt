@@ -244,6 +244,7 @@ class Panes(private val glass: Glass, private val fingers: Fingers, private val 
             rest(pane).forget()
         }
         if (pane.touch) fingers.gone(pane) // a finger that is on it has no window any more, and its UP never comes
+        if (pane == Pane.RESULT) glass.blank(pane, false) // when it comes again, it draws
     }
 
     private companion object {

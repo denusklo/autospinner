@@ -110,9 +110,11 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String
                 panes.board(bar.pad != null)
                 bar.panel?.let { panel -> marks.set(panel.rests) } // as `RulesView.set`
                 bar.pad?.let { pad -> signs.set(pad.keys.map { Key(it.name, it.tap) }) } // as `BoardView.set`
+                panes.result(bar.result != null)
                 panes.path(drawing != null)
             }
-            log += if (bar.folded) "HANDLE" else bar.status + (if (bar.panel != null) " +panel" else "") + if (bar.pad != null) " +pane" else ""
+            log += if (bar.folded) "HANDLE" else bar.status + (if (bar.panel != null) " +panel" else "") + if (bar.pad != null) " +pane" else "" // and `+line` for the line at the top (work order 172)
+            if (bar.result != null) log += "+line ${ResultLine.text(bar.result)}"
             views++
             user(bar)
         }
@@ -132,6 +134,9 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String
 
     /** Called for each picture, with its number, directly after the helper took it: the windows are still hidden. */
     var onCapture: (Int) -> Unit = {}
+
+    /** Called when the finger of the helper is down: no window that takes a touch is on the screen. */
+    var onPlay: () -> Unit = {}
     private var number = 0
     private val hand = Hand(object : FrameSource {
         override fun capture(): Frame {
@@ -145,6 +150,7 @@ class PaneRig(act: (Int, Request) -> Act, noTouch: Boolean = false, get: (String
         override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played {
             val down = clock.now()
             fingers.outside(Fingers.HELPER_DEVICE) // the watcher sees the DOWN of the helper
+            onPlay()
             clock.pass(events.last().ms.toLong())
             log += "UP"
             return Played.Sent(down, clock.now())

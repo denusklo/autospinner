@@ -192,6 +192,40 @@ class HiddenFramesTest {
         assertTrue(Lamp.isOn(withPanelPoints(List(4) { listOf(255, 0, 255) }.flatten()), Lamp.RULES))
     }
 
+    // ---- work order 172: the line at the top of the screen
+
+    private fun withLinePoints(levels: List<Int>): Frame {
+        val bytes = ByteArray(540 * 1170 * 3) { 40 }
+        Lamp.points(Lamp.RESULT).forEachIndexed { n, (x, y) -> for (i in 0..2) bytes[(y * 540 + x) * 3 + i] = levels[n * 3 + i].toByte() }
+        return Frame(bytes, 1, device, Format.RECORDER)
+    }
+
+    @Test
+    fun `a picture with the line at the top on it is thrown away - its own square, and no recorded frame of the game comes near it`() {
+        val line = picture(lamp = true, mark = Lamp.RESULT)
+        assertEquals("the line at the top is still on it", assertThrows(IOException::class.java) { hidden(Fake(), source { line }).capture() }.message)
+        assertEquals("the windows come back after a picture that is thrown away", listOf("hide", "capture", "unhide"), log)
+        assertEquals("each square is seen for itself", listOf(true, false, false, false), listOf(Lamp.isOn(line, Lamp.RESULT), Lamp.isOn(line), Lamp.isOn(line, Lamp.HANDLE), Lamp.isOn(line, Lamp.RULES)))
+        for (other in listOf(Lamp.BAR, Lamp.HANDLE, Lamp.RULES)) assertFalse(Lamp.isOn(picture(lamp = true, mark = other), Lamp.RESULT))
+        for ((x, y) in Lamp.points(Lamp.RESULT)) { // each of the four points must have the colour: one other point is a thing of the game
+            val one = picture(lamp = true, mark = Lamp.RESULT).also { it.bytes[(y * 540 + x) * 3 + 1] = 100 }
+            assertFalse("$x,$y", Lamp.isOn(one, Lamp.RESULT))
+        }
+        assertEquals("the points of the fixture `lamp/result.txt`", listOf(37 to 15, 43 to 15, 37 to 21, 43 to 21), Lamp.points(Lamp.RESULT))
+        // the values of the four points in each recorded raw frame (3,183 frames, 19 distinct sets): the whole guard takes each of them
+        val rows = javaClass.getResource("/lamp/result.txt")!!.readText().lines().filter { it.isNotBlank() && !it.startsWith("#") }.map { row -> row.trim().split(' ').map { it.toInt() } }
+        assertEquals(19, rows.size)
+        for (row in rows) {
+            assertEquals(12, row.size)
+            assertFalse("$row", Lamp.isOn(withLinePoints(row), Lamp.RESULT))
+            hidden(Fake(), source { withLinePoints(row) }).capture()
+        }
+        fun far(point: List<Int>) = maxOf(255 - point[0], point[1], 255 - point[2])
+        assertEquals("the nearest frame: its worst point, in levels. The check wants all four inside 60", 220, rows.minOf { row -> row.chunked(3).maxOf(::far) })
+        assertEquals("the nearest single point", 148, rows.minOf { row -> row.chunked(3).minOf(::far) })
+        assertTrue(Lamp.isOn(withLinePoints(List(4) { listOf(255, 0, 255) }.flatten()), Lamp.RESULT))
+    }
+
     // ---- the helper process
 
     private inner class Helper(val name: String, var dead: Boolean = false, var played: Played = Played.Sent(1, 2)) {

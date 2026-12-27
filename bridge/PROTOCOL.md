@@ -54,7 +54,7 @@ The ID of an earlier frame (`frame`) does not help: a result frame that is not `
 
 - Each stamp must be larger than every stamp before it in this session, also of refused frames. If not: `old_frame`.
 - After the first stamp, a frame without one is refused (`no_stamp`).
-- Equal pixels with a newer stamp are a new capture of a screen on which nothing moves (work order 176; before it: `old_frame`).
+- Equal pixels with a newer stamp are a new capture of a screen on which nothing moves (work order 176; before it: `old_frame`). A game that hangs looks the same, so ONE move can go into it. The board is the same after that move: auto-wave stops (`board_same`), a tap on Plan with the switch "no Go" waits for Go, and a plan for the same route is `same_move` (issue #186).
 - `confirm`: between the captures of the planning frame and of the live frame, the clock of the phone must count at least the time that the service counted from the arrival of the `plan` request to the ticket. If not, the picture is older than its ticket: `capture_too_old`, whatever `captured_ms_ago` says. The two clocks are never compared, only two durations.
 - `result`: two frames settle the screen only when their captures are 1 s apart, not only their arrivals.
 - **Send the planning frame immediately after its capture.** The rule for `confirm` is weaker by the time between that capture and the arrival of the `plan` request. If this time is 2.5 s, a picture from 2.5 s before the ticket passes, and `age_ms` is too small by that time.

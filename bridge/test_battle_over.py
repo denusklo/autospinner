@@ -100,10 +100,14 @@ class Moves(Started):
         """The answer for one more capture, WAIT seconds later. A reading that can end has ended before the next one."""
         self.clock.forward(wait)
         answer = self.app.result(plan, picture)
+        self.reads()
+        return answer
+
+    def reads(self):
+        """Waits until the reading that runs beside the answers has ended, when it can end. It is a thread of its own: on a busy machine it has not begun when the answer is there (issue #186)."""
         text = self.session.text
         while self.ready.is_set() and text is not None and not text.done():
             time.sleep(0.005)
-        return answer
 
     @property
     def asked(self):
@@ -296,6 +300,7 @@ class TheEnd(Moves):
             type(self).screen = dict(hp=None)
             self.after(plan, first)
             self.assertEqual(self.judged(plan, second)['wave'], wave)
+            self.reads()
             self.assertEqual(len(self.read), 1)
             self.read.clear()
 

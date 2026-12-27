@@ -411,34 +411,38 @@ class NobodyLooks(tb.Http):
 
     def unclear(self, answer, n, code='bar_hidden'):
         """ANSWER, to live picture number N: no GO, and the wish of auto-wave for another one. Nothing is said about the enemy yet."""
+        self.assertFalse(answer['go'], answer)
+        self.assertIn('again', answer, answer)
         said, wish = answer['refused'], answer['again']
         self.assertEqual((answer['go'], said['code'], said['phone'], said['again'], answer['auto'], answer['rules_now']['open'], self.session.move), (False, 'wave_not_same', phone_texts.SAME_GO, 'fresh_frame', None, False, None), answer)
         self.assertEqual(wish, dict(code=code, phone=tb.wave_look.AGAIN[code][2], after_ms=400, of=tb.core.TRIES, **{'try': n}), answer)
 
     def test_the_looks_at_the_plan_are_those_of_auto_wave(self):
         """After a move that was judged. S: the enemy of this wave. M: another picture behind the same damaged bar (his picture moves, or another enemy stands there: not sure). H: no HP bar. N: surely another enemy.
-        The same pictures in auto-wave and for one tap on Plan: the same wish for three more, and a path without a line for his eye exactly where auto-wave has a plan."""
-        board = tb.other_board()
+        The same pictures in auto-wave and for one tap on Plan: the same wish for three more, and a path without a line for his eye exactly where auto-wave has a plan. Where the path must wait, in each of the three kinds
+        of waves: only the last one (Enemy read OFF, no rule) has a second guard, the line about another enemy of order 172."""
+        board, plain = tb.other_board(), ({}, False)
         show = dict(S=lambda: self.old(60, board), M=lambda: self.new(60, board), H=lambda: tb.frame(board, bars=None), N=lambda: self.new(100, board))
-        for first, more, wish, plays in (('N', '', None, False), ('M', 'MSM', 'picture_moves', True), ('M', 'MMM', 'picture_moves', False), ('M', 'MNS', 'picture_moves', False), ('H', 'MHS', 'bar_hidden', True)):
-            for auto in (True, False):
-                with self.subTest(first + more, auto=auto):
-                    if auto:
-                        self.auto()
+        for first, more, wish, plays, waves in (('N', '', None, False, (plain,)), ('M', 'MSM', 'picture_moves', True, self.WAVES[:1]), ('M', 'MMM', 'picture_moves', False, (*self.WAVES, plain)),
+                                                ('M', 'MNS', 'picture_moves', False, self.WAVES), ('H', 'MHS', 'bar_hidden', True, (plain,))):
+            for wave in (None, *waves):   # None: auto-wave
+                with self.subTest(first + more, wave=wave):
+                    if wave:
+                        self.wave(*wave)
                     else:
-                        self.app.start(**self.OFF)
+                        self.auto()
                     self.judged(self.go(self.old(), self.old()), show['S']())
-                    word = {} if auto else dict(nobody_looks=True)
+                    word = dict(nobody_looks=True) if wave else {}
                     answer = self.app.plan(show[first](), **word)
                     need = answer.get('need')
                     self.assertEqual(need and (need['code'], need['frames'], need['gap_ms'], need['phone']), wish and (wish, 3, 400, tb.wave_look.AGAIN[wish][2]), answer)
                     answer = self.app.plan(*(show[kind]() for kind in more), **word) if need else answer
                     self.assertEqual('plan' in answer and 'unread' not in answer, plays, answer)
-                    if not auto and plays:
+                    if wave and plays:
                         self.clean(answer)
                         self.assertEqual(answer['enemy_hp'], '60%')
                         self.assertTrue(self.live(answer, show['S'])['go'])
-                    elif not auto:
+                    elif wave:
                         self.waits(answer, phone_texts.OTHER_ENEMY, show[(more or first)[0]])
 
     def test_each_tap_on_plan_has_its_own_looks(self):
@@ -477,7 +481,8 @@ class NobodyLooks(tb.Http):
                 self.clean(plan)
                 for n, live in enumerate(lives, 1):
                     answer = self.live(plan, live)
-                    self.assertEqual((answer['go'], answer['refused']['code'], self.session.move, 'again' in answer), (False, 'wave_not_same', None, n < len(lives)), answer)
+                    self.assertFalse(answer['go'], 'a GO on another enemy')
+                    self.assertEqual((answer['refused']['code'], self.session.move, 'again' in answer), ('wave_not_same', None, n < len(lives)), answer)
                 self.assertEqual(answer['rules_now']['open'], bool(flags))
                 sure = len(lives) < tb.core.TRIES
                 self.assertEqual((answer['refused']['phone'], answer['refused']['again']), (phone_texts.SAME_PLAN, 'look') if sure else (phone_texts.SAME_GO, 'fresh_frame'), answer)
@@ -499,6 +504,7 @@ class NobodyLooks(tb.Http):
                 for n in range(1, tb.core.TRIES):
                     self.unclear(self.live(plan, self.none), n)
                 last = self.live(plan, self.none)
+                self.assertFalse(last['go'], last)
                 self.assertEqual((last['go'], last['refused']['phone'], last['refused']['again'], last.get('again'), last['rules_now']['open']), (False, phone_texts.SAME_GO, 'fresh_frame', None, bool(flags)), last)
                 self.assertEqual(self.live(plan, self.old)['refused']['code'], 'look_first')   # also in a wave without a rule
                 for n in range(2, tb.core.TRIES):

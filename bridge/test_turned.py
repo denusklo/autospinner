@@ -238,25 +238,13 @@ class Ordinary(Turned):
             self.assertTrue(answer['board_changed'], answer)
             after = self.app.plan(frame=answer['frame_ids'][-1])
             self.assertEqual(after['board'], [''.join(seen[x, y] for x in range(6)) for y in range(5)], after)
-            self.assertEqual(after['reading']['board'] if 'board' in after['reading'] else after['board'], after['board'])
+            self.assertEqual(after['reading']['rows'], after['board'])
 
-    def test_what_the_review_tools_take_from_such_a_plan(self):
-        """The log of a plan is no label for a picture (shadow_board.independent_detected). Its first board is the one of the planning picture, its second one has the turned runes, and the two tools that compare the second
-        one with a later picture (feedback.outcome, session_look) count with them and label nothing."""
-        sys.path.insert(0, str(tb.seam.ROOT / 'phone' / 'tools'))
-        import feedback
-        import shadow_board
-        plan = self.planned(number=5)
-        text, names = self.text(), {letter: name.lower() for name, letter in plan_replay.LETTER.items()}
-        with self.assertRaisesRegex(ValueError, 'not an independent recognizer reading'):
-            shadow_board.independent_detected(text)
-        self.assertEqual([base for _, base, _ in shadow_board.detected(text)], [names[c] for c in ONE.replace('/', '')])
-        turned = plan_replay.moved(cells(ONE), route(plan), 5)
-        self.assertNotEqual(turned, plan_replay.moved(cells(ONE), route(plan)))
-        self.assertEqual([[rune.lower() for rune in row] for row in session_look.release_board(text)], [[names[turned[x, y]] for x in range(6)] for y in range(5)])
-        found = feedback.outcome(text, [], [names[turned[x, y]] for y in range(5) for x in range(6)])
-        self.assertNotIn('post-layout-uncomparable', found['flags'])
-        self.assertEqual(found['post_base_differences'], [])   # the board at the release, as the plan has it
+    def test_the_log_of_the_plan_has_the_two_boards(self):
+        """The runes of the picture, and the board that the finger leaves: with the turned runes. session_look compares the second one with a later picture and labels nothing."""
+        turned = plan_replay.moved(cells(ONE), route(self.planned()), 5)
+        name = {letter: name for name, letter in plan_replay.LETTER.items()}
+        self.assertEqual(session_look.release_board(self.text()), [[name[turned[x, y]] for x in range(6)] for y in range(5)])
 
 
 if __name__ == '__main__':

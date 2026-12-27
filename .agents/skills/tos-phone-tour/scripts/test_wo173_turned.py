@@ -8,8 +8,10 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -259,6 +261,30 @@ class Places(unittest.TestCase):
         rows = [[NAME[c] for c in row] for row in BOARD.split('/')]
         grid, found = fake_session.first_batch(rows, route(PATH), turns=3)
         self.assertEqual((grid[4][:3], found[0]), (['h', 'h', 'h'], 1))
+
+    def test_what_the_review_tools_take_from_such_a_plan(self):
+        """Point 6 of the order: the log of a plan is no label for a picture (shadow_board.independent_detected). Its first board is the one of the planning picture. Its second one has the turned runes, and the tools that
+        compare it with a later picture (feedback.outcome, session_look) count with them and label nothing."""
+        root = HERE.parents[3]
+        sys.path.insert(0, str(root / 'phone' / 'tools'))
+        self.addCleanup(sys.path.remove, str(root / 'phone' / 'tools'))
+        import feedback
+        import session_look
+        import shadow_board
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / 'board.txt').write_text('\n'.join(' '.join(row) for row in BOARD.split('/')) + '\n', encoding='ascii')
+        solved = subprocess.run(['node', str(root / 'phone' / 'autospin.js'), '--board', str(tmp / 'board.txt'), '--dry', '--convert=start:5', '--search-states=20000', '--workers=1'], capture_output=True, encoding='utf-8',
+                                timeout=60).stdout
+        path, flat = route(re.search(r'^\[TOS\] PATH=(.*)$', solved, re.M)[1]), lambda board: [NAME[board[x, y]].lower() for y in range(5) for x in range(6)]
+        turned = plan_replay.moved(cells(BOARD), path, 5)
+        self.assertNotEqual(turned, plan_replay.moved(cells(BOARD), path))
+        with self.assertRaisesRegex(ValueError, 'not an independent recognizer reading'):
+            shadow_board.independent_detected(solved)
+        self.assertEqual([base for _, base, _ in shadow_board.detected(solved.split('[TOS] SOLVE ')[0])], flat(cells(BOARD)))
+        found = feedback.outcome(solved, [], flat(turned))
+        self.assertEqual((found['flags'], found['post_base_differences']), (['combo-unreadable', 'post-layout-review'], []))   # the board at the release is the one with the turned runes
+        self.assertEqual(session_look.release_board(log(BOARD, PATH, 3))[4], ['Heart', 'Heart', 'Heart', 'Water', 'Fire', 'Dark'])
 
     def test_an_outline_beside_it_is_refused(self):
         source = (HERE / 'spin_one.py').read_text(encoding='utf-8')

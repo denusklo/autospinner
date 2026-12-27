@@ -545,8 +545,8 @@ class TurnsTest {
             Phase.OVER to setOf(Button.START, Button.WAVE, Button.FOLD, Button.RULES, Button.END), // work order 157: the battle is over. No key that plans or plays: no Plan, no Go, no Re-plan, no Auto, no Enemy read
             Phase.READY to setOf(Button.GO, Button.REPLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.STOP, Button.RULES, Button.END), Phase.ASKING to setOf(Button.YES, Button.NO, Button.STOP, Button.END), Phase.CLOSED to emptySet(),
             Phase.STARTING to busy, Phase.PLANNING to busy, Phase.CHECKING to busy, Phase.MOVING to busy, Phase.WATCHING to busy, Phase.STEPPING to busy,
-            // work order 153: the panel of the rules has its own taps and no other one (no Stop, no Fold, no Auto, no Plan), and the call of `session/rules` is a busy phase
-            Phase.RULES to setOf(Button.MARK, Button.USE, Button.CLEAR, Button.BACK, Button.END), Phase.SENDING to busy,
+            // work order 153: the panel of the rules has its own taps and no other one (no Stop, no Fold, no Auto, no Plan), and the call of `session/rules` is a busy phase. NO_GO: the switch in its head (work order 172)
+            Phase.RULES to setOf(Button.MARK, Button.USE, Button.CLEAR, Button.BACK, Button.NO_GO, Button.END), Phase.SENDING to busy,
             // work order 162: the pane "Board" has its own taps too. The key that opens it is in no list: it counts by the view (`BoardTurnsTest`)
             Phase.BOARD to setOf(Button.CELL, Button.TYPE, Button.HOLD, Button.REMOVE, Button.USE_RUNES, Button.CLEAR, Button.BACK, Button.END),
         )

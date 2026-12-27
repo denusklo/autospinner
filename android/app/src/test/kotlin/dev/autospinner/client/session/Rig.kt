@@ -17,8 +17,9 @@ import org.junit.Assert.assertTrue
 /**
  * Everything around [Turns], without a phone: a clock that only the test moves, pictures of 8 bytes, a finger that writes down what it plays, a user with a list of taps.
  * [get]: the answers to the calls without a body; without it the service has no list of options, as the service of the recorded conversations.
+ * [noGo]: the switch "no Go" (work order 172), OFF in each test that does not name it.
  */
-class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1, get: (String) -> Act = FakeService.OLD, private val act: (Int, Request) -> Act) : AutoCloseable {
+class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1, get: (String) -> Act = FakeService.OLD, private val noGo: NoGo = NoGo(false, {}, { 0L }), private val act: (Int, Request) -> Act) : AutoCloseable {
     val clock = FakeClock()
 
     /** Review 153, L2: the list of the service is asked at a start, and at the tap on Strategy after `options_changed`. No other phase and no other tap has such a call: not the panel, and not Back. */
@@ -78,6 +79,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     @Volatile private var another = false // the bar has shown the question "Another enemy?" (`another_enemy`), and no step has answered it
     @Volatile private var tapped: Tap? = null // the last tap of the user that the state machine took
     @Volatile private var sent = false // that tap has had its `session/rules`
+    private var moved = false // that tap has had its move
     val views = ArrayList<View>()
     val phases get() = views.map { it.phase }.let { all -> all.filterIndexed { i, p -> i == 0 || p != all[i - 1] } } // a phase that is shown again counts once
     val last get() = views[views.size - 2] // the last one is CLOSED
@@ -121,6 +123,10 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     private val player = object : TouchPlayer {
         override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played {
             if (views.last().phase != Phase.MOVING) wrong += "a touch in ${views.last().phase}"
+            // Work order 172: in preview a move is the word of ONE tap: Go, or Plan with the switch "no Go" on. Nothing else plays, and one tap plays one time at most
+            if (!views.last().auto && !(tapped is Tap.Go || (tapped == Tap.Plan && noGo.on))) wrong += "a touch in preview after a tap on ${tapped?.button}"
+            if (!views.last().auto && moved) wrong += "a second touch for one tap on ${tapped?.button}"
+            moved = true
             return played(Play(events, downBeforeMs, clock.now()).also(plays::add))
         }
     }
@@ -131,7 +137,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     /** Called for each view that waits for the user, directly after the tap of the list for it: that tap still waits for the worker (work order 150). */
     var afterTap: (View) -> Unit = {}
     private var taps = ArrayDeque<(View) -> Tap>()
-    val turns: Turns = Turns(service.bridge(limits), frames, player, clock) { view -> fails { show(view) } }
+    val turns: Turns = Turns(service.bridge(limits), frames, player, clock, noGo) { view -> fails { show(view) } }
 
     private fun show(view: View) {
         if (view.panel != null && view.phase != Phase.RULES) throw AssertionError("a panel of the rules in ${view.phase}")
@@ -168,6 +174,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         asked = tap == Tap.Yes && views.last().read == null
         tapped = tap
         sent = false
+        moved = false
         assertTrue("${tap.button} in ${views.last().phase}: ${views.last().text}", turns.tap(tap))
     }
 

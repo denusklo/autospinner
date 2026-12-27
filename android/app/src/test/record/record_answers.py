@@ -13,6 +13,9 @@ of options (`features: options` in `health`). `rules` also writes ../resources/b
 
 The scenes of 2消 for the battle or for one turn (work order 171): `twos_battle`, `twos_off`, `twos_turn`, `twos_rule`, `twos_end`, `twos_lost`, `twos_unseen`. They need a service with `twos_stay` in `features`. Each of
 them also writes options_twos.json, the answer of `GET /v1/options?twos_stay`.
+
+The scenes of 轉化 (work order 173): `turned_battle`, `turned_turn`, `turned_both`. They need a service with `turned_runes` in `features`. Each of them also writes options_turned.json, the answer of
+`GET /v1/options?twos_stay&turned_runes`.
 """
 import json
 from pathlib import Path
@@ -749,6 +752,76 @@ def twos_unseen(t):
     t.say('session/stop')
 
 
+CONVERT = '--convert'
+
+
+def turned(t):
+    """Work order 173: a session of an app with the row `First runes turn` (Enemy read OFF: nothing asks about the icon). Returns the call for a set of rules (Use), or None: another service."""
+    _, health = t.get('health')
+    if 'turned_runes' not in health.get('features', []):
+        return print('left out, this service has no row for the runes that turn (`features` of health)', flush=True)
+    listed = t.get('options?twos_stay&turned_runes')[1]
+    t.start(flags={}, twos_stay=True, turned_runes=True, enemy_read=False)
+    (OUT / 'options_turned.json').write_text(json.dumps(listed, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
+
+    def use(flags):
+        said = t.say('session/rules', options=listed['options']['version'], flags=flags)
+        assert said['flags'] == said['rules_now']['flags'] == flags, said
+        return said['rules_now']
+    return use
+
+
+def turned_battle(t):
+    """轉化 for the whole battle: Next wave takes the other rule away and leaves it. Then he takes its mark away, and marks the number again, which is still there."""
+    use = turned(t)
+    if not use:
+        return False
+    assert use({**TOTAL, CONVERT: 'start:6'}) == dict(line='total 5+ \u00b7 \u8f49\u5316 6', open=False, flags={**TOTAL, CONVERT: 'start:6'}, stays={CONVERT: 'start:6'}, ends='total 5+')
+    plan = t.plan(raw(filled(80)))
+    assert [r['value'] for r in plan['rules'] if r['rule'] == CONVERT] == ['start:6'] and plan['first_live_kind'].startswith('turned_runes+turned_number'), plan
+    said = t.move(plan, raw(filled(80)), frame(other(), **NEW_WAVE))
+    assert said['wave'] == 'changed' and said['rules_now']['stays'] == {CONVERT: 'start:6'}, said
+    assert t.step('next')['flags'] == {CONVERT: 'start:6'}
+    assert use({}) == dict(line='plain', open=False, flags={}, stays={}, ends=None)
+    use({CONVERT: 'start:6'})
+    assert t.plan(frame(other(), **NEW_WAVE))['rules_now']['line'] == '\u8f49\u5316 6'
+    t.say('session/stop')
+
+
+def turned_turn(t):
+    """轉化 5 for one turn above 轉化 8 of the battle: a plan, Re-plan and a Go that the check refuses do not use it up. The move that is played does, and the older one is there again."""
+    use = turned(t)
+    if not use:
+        return False
+    use({CONVERT: 'start:8'})
+    one = dict(line='\u8f49\u5316 5 (1 turn)', open=False, flags={CONVERT: 'start:5,turn'}, stays={CONVERT: 'start:8'}, ends='\u8f49\u5316 5 (1 turn)')
+    assert use({CONVERT: 'start:5,turn'}) == one
+    plan = t.plan(raw(filled(80)))
+    again = t.plan(frame=plan['frame_ids'][0], exclude=[plan['plan']])
+    assert plan['rules_now'] == again['rules_now'] == one, again
+    refused = t.confirm(again, raw(filled(80), other(3)))
+    assert refused['refused'] and refused['rules_now']['flags'] == one['flags'], refused
+    said = t.move(t.plan(raw(filled(80))), raw(filled(80)), raw(filled(60), other()))
+    assert said['rules_now'] == dict(line='\u8f49\u5316 8', open=False, flags={CONVERT: 'start:8'}, stays={CONVERT: 'start:8'}, ends=None), said
+    plan = t.plan(frame=said['frame_ids'][-1])
+    assert [r['value'] for r in plan['rules'] if r['rule'] == CONVERT] == ['start:8'] and plan['warnings'][0] == SAYS['+back'], plan
+    t.say('session/stop')
+
+
+def turned_both(t):
+    """2消 and 轉化, both for one turn: one move uses the two up, and one line of the next path says it. Use for another rule after it does not bring them back."""
+    use = turned(t)
+    if not use:
+        return False
+    assert use({TWO: 'h,turn', CONVERT: 'start:5,turn'})['line'] == '2\u6d88: \u5fc3 (1 turn) \u00b7 \u8f49\u5316 5 (1 turn)'
+    said = t.move(t.plan(raw(filled(80))), raw(filled(80)), raw(filled(60), other()))
+    assert said['rules_now']['flags'] == {}, said
+    plan = t.plan(frame=said['frame_ids'][-1])
+    assert plan['warnings'] == [SAYS['over+over']] and 'first_live_kind' not in plan, plan
+    use(TOTAL)
+    t.say('session/stop')
+
+
 SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(filled(99), other())), auto_bar_unreadable=auto_end(lambda: frame(other(), bars=None)),
               auto_board_same=auto_end(lambda: raw(filled(60))), auto_text=auto_text, auto_refused=auto_refused, board_changed=board_changed, too_old=too_old, not_sent=not_sent, uncertain=uncertain,
               full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
@@ -756,7 +829,8 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               enemy_bar_ended=enemy_bar(80, 99, 'ended', 'unknown'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept,
               auto_again=auto_again, auto_again_end=auto_again_end, auto_again_slow=auto_again_slow, first_live=first_live, battle_over=battle_over, enemy_off=enemy_off,
               enemy_off_arena=enemy_off_arena, another_enemy=another_enemy, rules=rules, rules_open=rules_open, rules_more=rules_more, twos_battle=twos_battle, twos_off=twos_off,
-              twos_turn=twos_turn, twos_rule=twos_rule, twos_end=twos_end, twos_lost=twos_lost, twos_unseen=twos_unseen)
+              twos_turn=twos_turn, twos_rule=twos_rule, twos_end=twos_end, twos_lost=twos_lost, twos_unseen=twos_unseen,
+              turned_battle=turned_battle, turned_turn=turned_turn, turned_both=turned_both)
 
 
 def live(folder):

@@ -4,24 +4,22 @@ wave [...] for once round (一回合)".
   * without the key `1 turn`: for the BATTLE. It stays after the wave step `next`, where each other rule goes away. It goes away when the battle ends, in a new session, and when the user says another set.
   * with `1 turn` (`w,f,turn`): for ONE played move. A 2消 of the battle that stood there before comes back after it.
 
-This module is the memory of one session for that, beside `Session.flags`, which always holds the 2消 that counts NOW. It reads no picture but the coin count and plans nothing.
+Work order 173 (issue #167): 轉化 (`--convert=start:N`, the first N touched runes turn) is the work of the team or of a card in the same way ("might got other card that is use for 1 回合"), so it has the same key
+and the same memory (`Turned`). Both can be set together, and each one has its own `1 turn`. `Team` holds the two: core.py asks nothing else here.
 
-Only for an app that says at the session start that it knows both (`twos_stay`, PROTOCOL.md "2消 for the battle or for one turn"): the service changes the rules by itself here, so such an app must take the
-set from each answer (`rules_now.flags`). For each other client 2消 is a rule of one wave, as before, and nothing of this module changes an answer.
+This module is the memory of one session for that, beside `Session.flags`, which always holds the rules that count NOW. It reads no picture but the coin count and plans nothing.
+
+Only for an app that says at the session start that it knows both (`twos_stay`, PROTOCOL.md "2消 for the battle or for one turn"; for 轉化 also `turned_runes`): the service changes the rules by itself here, so such
+an app must take the set from each answer (`rules_now.flags`). For each other client the two are rules of one wave, as before, and nothing of this module changes an answer.
 """
 import counter
 import rules
 
-NAME = '--2-match'
-
-
-def _same(one, two):
-    """True when the two values say the same colours in the same batches, for the battle or for one turn."""
-    (a, first), (b, second) = rules.twos(one), rules.twos(two)
-    return first == second and set(rules.members(a)) == set(rules.members(b))
-
 
 class Twos:
+    """The memory for 2消."""
+    name, sign = '--2-match', '2\u6d88'
+
     def __init__(self, on):
         self.on = on          # the app knows the two (`twos_stay`)
         self.older = None     # the 2消 of the battle below one for a turn
@@ -30,22 +28,28 @@ class Twos:
         self.word = ''        # what the next plans say about 2消 for one turn (`says`)
 
     @staticmethod
-    def one_turn(flags):
-        return NAME in flags and rules.one_turn(flags[NAME])[1]
+    def same(one, two):
+        """True when the two values say the same colours in the same batches, for the battle or for one turn."""
+        (a, first), (b, second) = rules.twos(one), rules.twos(two)
+        return first == second and set(rules.members(a)) == set(rules.members(b))
+
+    @classmethod
+    def one_turn(cls, flags):
+        return cls.name in flags and rules.one_turn(flags[cls.name])[1]
 
     def said(self, before, flags):
         """The user said the whole set FLAGS (BEFORE: the rules until now). One for a turn stands above the one of the battle, which comes back; everything else takes its place. The SAME colours and batches
         with `1 turn` do not stand above anything: he makes the 2消 of the battle one of this turn, and nothing comes back. (Else that key would do nothing there.) Nor does one stand above a 2消 that he said in
         another battle (`check`): that one ended with its battle."""
-        battle = None if self.check else self.older if self.one_turn(before) else before.get(NAME)
+        battle = None if self.check else self.older if self.one_turn(before) else before.get(self.name)
         self.check = self.word = ''
-        self.older = battle if self.on and self.one_turn(flags) and battle is not None and not _same(battle, flags[NAME]) else None
+        self.older = battle if self.on and self.one_turn(flags) and battle is not None and not self.same(battle, flags[self.name]) else None
 
     def stays(self, flags, over):
         """The rules of FLAGS that a wave step `next` leaves there: the 2消 of the battle, and never one for a turn (a wave ends with a move). OVER: the battle has ended. Nothing stays either while the frames
         show another battle and the user has not said 2消 for it."""
-        value = self.older if self.one_turn(flags) else flags.get(NAME)
-        return {NAME: value} if self.on and value is not None and not over and not self.check else {}
+        value = self.older if self.one_turn(flags) else flags.get(self.name)
+        return {self.name: value} if self.on and value is not None and not over and not self.check else {}
 
     def next(self, flags, over):
         """The rules with which the next wave begins."""
@@ -62,7 +66,7 @@ class Twos:
             return flags
         older, self.older = self.older, None
         self.word, self.check = 'back' if older else 'over', self.check if older else ''
-        return {name: older if name == NAME else value for name, value in flags.items() if name != NAME or older}
+        return {name: older if name == self.name else value for name, value in flags.items() if name != self.name or older}
 
     def says(self, flags):
         """What a plan with FLAGS says about it, until the next move is judged or the user says another set: the key of a text in phone_texts.TURN, or ''. `kept`: nobody saw if the last move was played, and it
@@ -79,7 +83,61 @@ class Twos:
             self.coins = True
         elif self.coins and counter.begins(frame):
             self.coins = False
-            if NAME in flags:
+            if self.name in flags:
                 self.check = 'the coin count was above 0 in this battle and is 0 now: another battle has begun'
                 return self.check
         return ''
+
+
+class Turned(Twos):
+    """The memory for 轉化 (work order 173): what stands above for 2消 is true for it. ON: the app has the row (`turned_runes`)."""
+    name, sign = '--convert', '\u8f49\u5316'
+
+    @staticmethod
+    def same(one, two):
+        """True when the two values say the same number."""
+        return rules.one_turn(one)[0] == rules.one_turn(two)[0]
+
+
+class Team:
+    """The memory of a session for the two rules about the team. Each one has its own; the coin count is a sign for both. TWOS_STAY, TURNED_RUNES: what the app said at the session start."""
+    def __init__(self, twos_stay=False, turned_runes=False):
+        self.asks = dict(twos_stay=twos_stay, turned_runes=turned_runes)   # as options.listing, options.check and options.line take it
+        self.on = twos_stay
+        self.each = Twos(twos_stay), Turned(turned_runes)
+
+    @property
+    def check(self):
+        return next((one.check for one in self.each if one.check), '')
+
+    def named(self, flags):
+        """The signs of the rules of FLAGS that are to check: '2消', '轉化', or both."""
+        return ' and '.join(one.sign for one in self.each if one.check and one.name in flags)
+
+    def refuses(self, flags):
+        """Why FLAGS cannot count in this session, or None: a rule for one `turn` in a session whose app does not know it. The service could not take it away without a word."""
+        return next((f'flags: {one.name} for one `turn` is only for a session that began with {word}' for one, word in zip(self.each, self.asks) if one.one_turn(flags) and not one.on), None)
+
+    def said(self, before, flags):
+        for one in self.each:
+            one.said(before, flags)
+
+    def stays(self, flags, over):
+        return {name: value for one in self.each for name, value in one.stays(flags, over).items()}
+
+    def next(self, flags, over):
+        return {name: value for one in self.each for name, value in one.next(flags, over).items()}
+
+    def played(self, flags, changed):
+        """The rules after a move, and FLAGS itself when it used nothing up."""
+        for one in self.each:
+            flags = one.played(flags, changed)
+        return flags
+
+    def says(self, flags):
+        """The key of a text in phone_texts.TURN, or '': the word of 2消, and behind a `+` the one of 轉化."""
+        two, turned = (one.says(flags) for one in self.each)
+        return f'{two}+{turned}' if turned else two
+
+    def look(self, frame, flags):
+        return max([one.look(frame, flags) for one in self.each], key=len)   # (each one keeps its own count of the coins, so each one looks)

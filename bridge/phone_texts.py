@@ -147,6 +147,21 @@ TURN = dict(kept='The PC did not see if the last move was played: 2\u6d88 (1 tur
             back='2\u6d88 (1 turn) is over: the 2\u6d88 of the battle counts again.')
 OTHER_BATTLE = 'Another battle has begun. Check 2\u6d88 (tap Strategy, then Use), then tap Auto.'
 
+
+def _both(two, turned):
+    """Work order 173: the line for 2消 and 轉化, which were for ONE turn together. TWO, TURNED: their words (twos.Team.says)."""
+    names, back = '2\u6d88 and \u8f49\u5316', [name for name, word in (('2\u6d88', two), ('\u8f49\u5316', turned)) if word == 'back']
+    if 'kept' not in (two, turned):
+        return f'{names} (1 turn) are over' + ('.' if not back else ': those of the battle count again.' if len(back) == 2 else f': the {back[0]} of the battle counts again.')
+    if two == turned:
+        return f'The PC did not see if the last move was played: {names} (1 turn) still count.'
+    return TURN['kept' if two == 'kept' else '+kept']   # (one move judges both, so no move gives this pair: the word that needs his eye counts)
+
+
+# Work order 173: the same words for 轉化 (`+over`), and one line in the place of two when a move ended both (`over+back`): the room of the bar is small.
+TURN |= {f'+{word}': text.replace('2\u6d88', '\u8f49\u5316') for word, text in TURN.items()}
+TURN |= {f'{two}+{turned}': _both(two, turned) for two in ('kept', 'over', 'back') for turned in ('kept', 'over', 'back')}
+
 # Work order 157: `again.phone` of a `result` while the screen after a move shows no board (dark, or one flat colour). The code of the wish stays `board_moves`; its own text says that the board
 # still moves, which is not true there. test_phone_texts.py holds it to the rules of the short texts.
 NO_BOARD = 'No board is on the screen. Is the battle over? Looking again.'

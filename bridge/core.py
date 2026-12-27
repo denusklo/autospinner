@@ -186,7 +186,7 @@ class Session:
         self.enemy_read = True     # work order 159: the switch Enemy read of the session start. False (OFF): the service asks nothing about the enemy icon (`_icon_open`, the one place that reads it for the icon)
         self.asked = None          # work order 162: the planning frame for which auto-wave asked `another enemy?` with OFF (`_other_enemy`), until the user has said which enemy it is
         self.read_as = None        # work order 161: (frame ID, board_pane.Look) of the last planning frame that the tools read: the field `reading`
-        self.twos = twos.Twos(False)   # work order 171: how long 2消 counts, for an app that knows it (`start`)
+        self.twos = twos.Team()    # work orders 171 and 173: how long 2消 and 轉化 count, for an app that knows it (`start`)
 
 
 class Bridge:
@@ -476,19 +476,19 @@ class Bridge:
 
     # ---- session -------------------------------------------------------------------------------------------------------------------
     @staticmethod
-    def _flags(body, stay, default=None):
-        """The `flags` of a request, else DEFAULT. STAY (work order 171): the session knows 2消 for one turn (`twos_stay`); in another one the service could not take it away without a word."""
+    def _flags(body, team, default=None):
+        """The `flags` of a request, else DEFAULT. TEAM (twos.Team, work order 171): what the app of this session knows; a rule for one turn is refused in another one."""
         flags = rules.check_flags(body.get('flags', default or {}))
-        if twos.Twos.one_turn(flags) and not stay:
-            raise BadRequest('flags: --2-match for one `turn` is only for a session that began with twos_stay')
+        if why := team.refuses(flags):
+            raise BadRequest(why)
         return flags
 
-    def _wave_rules(self, body, old=None, stay=False):
-        """(mode, flags, defender) of a session start or a wave step."""
+    def _wave_rules(self, body, team, old=None):
+        """(mode, flags, defender) of a session start or a wave step. TEAM: as in `_flags`."""
         mode = body.get('mode', old.mode if old else None)
         if mode not in MODES:
             raise BadRequest('mode: preview or auto-wave')
-        flags = self._flags(body, stay, None if not old or body.get('step') != 'same' else old.flags)
+        flags = self._flags(body, team, None if not old or body.get('step') != 'same' else old.flags)
         cells = [f for f in rules.ONE_BOARD if f in flags]
         if mode == 'auto-wave' and cells:
             raise BadRequest(f'flags: {cells[0]} names cells of one board: not a rule of a wave in auto-wave')
@@ -503,10 +503,13 @@ class Bridge:
         return mode, flags, name
 
     def start(self, body):
-        stay = body.get('twos_stay', False)   # work order 171: only an app that takes the set of the rules from each answer says it
+        stay, turned = body.get('twos_stay', False), body.get('turned_runes', False)   # work orders 171 and 173: only an app that takes the set of the rules from each answer says it
         if not isinstance(stay, bool):
             raise BadRequest('twos_stay: true or false')
-        mode, flags, name = self._wave_rules(body, stay=stay)
+        if not isinstance(turned, bool) or (turned and not stay):
+            raise BadRequest('turned_runes: true or false; it needs twos_stay')
+        knows = twos.Team(stay, turned)
+        mode, flags, name = self._wave_rules(body, knows)
         team, stage = body.get('team'), body.get('stage', '')
         if team is not None and not (isinstance(team, str) and re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}', team)):
             raise BadRequest('team: the ID of a team profile')
@@ -534,9 +537,9 @@ class Bridge:
         if self.session:
             self._finish(self.session)
         s = self.session = Session(folder, team, stage, mode, flags, arena, name, floor, ignores, speed)
-        s.enemy_read, s.twos = asks, twos.Twos(stay)
+        s.enemy_read, s.twos = asks, knows
         off = {} if asks else dict(enemy_read=False)   # with ON the answer and the line of the log are those of before work order 159
-        self._log(s, f'bridge | session start | mode={mode} speed={speed} team={team or "-"} arena={arena} {"enemy_read=off " if off else ""}{"twos_stay " if stay else ""}stage={json.dumps(stage, ensure_ascii=False)}')
+        self._log(s, f'bridge | session start | mode={mode} speed={speed} team={team or "-"} arena={arena} {"enemy_read=off " if off else ""}{"twos_stay " if stay else ""}{"turned_runes " if turned else ""}stage={json.dumps(stage, ensure_ascii=False)}')
         return dict(session=s.id, wave=s.wave, mode=mode, speed=speed, **off, auto=self._auto(s), limits=dict(capture_age_ms=int(drag.MAX_CAPTURE_AGE * 1000), settle_ms=int(SETTLE_S * 1000)))
 
     def wave(self, s, body, frames, _received):
@@ -559,7 +562,7 @@ class Bridge:
         self._not_seen_again(s)
         sign = s.rules_sign   # work order 154: a step says nothing about the rules unless it names them (below)
         self._pair_apart(body.get('flags'))
-        mode, flags, name = self._wave_rules(body, s, s.twos.on)
+        mode, flags, name = self._wave_rules(body, s.twos, s)
         named_now = body.get('defender') is not None
         if len(frames) > 1 or (frames and not named_now):
             raise BadRequest('frames: one frame, only with the defender that was read')
@@ -568,7 +571,7 @@ class Bridge:
         read, seen = self._read(s, body, name, frames[0]) if frames else (None, None)   # a read that is not recorded changes nothing below
         if not icon:   # also the empty text
             self._doubt(s, f'a wave step `{step}` that does not say it', sign=False)   # (work order 154: a step is an act of the user, no sign for the rules: below)
-        stays = s.twos.next(s.flags, self._over_now(s)) if step == 'next' else {}   # work order 171: the 2消 of the battle
+        stays = s.twos.next(s.flags, self._over_now(s)) if step == 'next' else {}   # work orders 171 and 173: the 2消 and the 轉化 of the battle
         if 'flags' in body:   # he said the whole set
             s.twos.said(s.flags if step == 'same' else {}, flags)
         elif step == 'next':
@@ -638,14 +641,14 @@ class Bridge:
         return dict(stopped=True, folder=s.folder.name)
 
     # ---- the rules of a wave (work order 154; PROTOCOL.md, "The options") -----------------------------------------------------------
-    def options(self, twos_stay=False):
-        """`options` of `GET /v1/options`: the choices that an app can show, from the one table (options.py). The team list is read at each call. TWOS_STAY: `GET /v1/options?twos_stay` (work order 171)."""
-        return options.listing(self.speed, twos_stay=twos_stay)
+    def options(self, **knows):
+        """`options` of `GET /v1/options`: the choices that an app can show, from the one table (options.py). The team list is read at each call. KNOWS: the words behind the `?` (server.LISTS), as in options.listing."""
+        return options.listing(self.speed, **knows)
 
     @staticmethod
     def _rules_open(s):
         """True when the rules of this wave are to check: a sign came since the user last said them (`_rules_sign`), and the wave has a rule about the enemy (options.enemy). A plain wave and a
-        wave with only rules about the path are never open. Work order 171: so is a wave whose 2消 was said in another battle (twos.Twos.look)."""
+        wave with only rules about the path are never open. Work order 171: so is a wave whose 2消 or 轉化 was said in another battle (twos.Twos.look)."""
         return s.rules_sign is not None and options.enemy(s.flags) or bool(s.twos.check)
 
     @staticmethod
@@ -663,17 +666,17 @@ class Bridge:
     def _rules_check(self, s):
         """auto-wave: no plan and no GO while the rules of this wave are to check. Only an accepted `session/rules` (the same set, or another) or a wave step that names `flags` ends it."""
         if self._rules_open(s):
-            said, why = f'2消 was set for another battle: {s.twos.check}' if s.twos.check else f'and since he said them: {s.rules_sign}', None
+            said, why = f'{s.twos.named(s.flags)} was set for another battle: {s.twos.check}' if s.twos.check else f'and since he said them: {s.rules_sign}', None
             if s.twos.check:
                 why = Why('rules_check', said)
-                why.words = phone_texts.OTHER_BATTLE
-            raise Refusal('rules_check', f'the rules of this wave ({options.line(s.flags, s.twos.on)}) are the word of the user about ONE {"battle" if s.twos.check else "enemy"}, {said}. Auto-wave does not play '
+                why.words = phone_texts.OTHER_BATTLE.replace('2\u6d88', s.twos.named(s.flags))
+            raise Refusal('rules_check', f'the rules of this wave ({options.line(s.flags, **s.twos.asks)}) are the word of the user about ONE {"battle" if s.twos.check else "enemy"}, {said}. Auto-wave does not play '
                           'before he has looked at them: send them again with session/rules (the same set, or another), or make a wave step with flags', cells=[], why=why)
 
     def _rules_warning(self, s):
         """Preview: the first line of `warnings` when the rules of this wave are to check. The user sees the path and taps Go himself."""
         why = 'another battle has begun' if s.twos.check else 'the enemy may have changed'
-        return [f'rules to check ({options.line(s.flags, s.twos.on)}): {why}'] if self._rules_open(s) else []
+        return [f'rules to check ({options.line(s.flags, **s.twos.asks)}): {why}'] if self._rules_open(s) else []
 
     def _with_rules(self, s, name, answer):
         """The rules that count, in the answers of a session start, a wave step, `session/rules`, a plan and a result (also in a refusal): `{line, open}`. LINE: the rules in at most 40
@@ -681,10 +684,10 @@ class Bridge:
         object where no answer of before had that name; a plan answer keeps its long list `rules` of every option that the solver got. A refused confirm has `rules_now` too."""
         if s is None or name not in ('session/start', 'session/wave', 'session/rules', 'plan', 'result') and not (name == 'confirm' and 'refused' in answer):
             return
-        answer['rules_now'] = dict(line=options.line(s.flags, s.twos.on), open=self._rules_open(s))   # (review 153, L11: also in a refused confirm, which can be the sign)
+        answer['rules_now'] = dict(line=options.line(s.flags, **s.twos.asks), open=self._rules_open(s))   # (review 153, L11: also in a refused confirm, which can be the sign)
         if s.twos.on:   # work order 171: the service changes the rules by itself here (a turn is used up, 2消 stays), so each answer has the SET too, and what the next wave step does with it
             stays = s.twos.stays(s.flags, self._over_now(s))
-            ends = options.line({name: value for name, value in s.flags.items() if stays.get(name) != value}, True)
+            ends = options.line({name: value for name, value in s.flags.items() if stays.get(name) != value}, **s.twos.asks)
             answer['rules_now'].update(flags=dict(s.flags), stays=stays, ends=None if ends == options.PLAIN else ends)
         if name not in ('plan', 'confirm'):
             answer['rules'] = dict(answer['rules_now'])
@@ -706,14 +709,14 @@ class Bridge:
             options.valid(flags)
         except ValueError as error:
             raise BadRequest(str(error)) from error
-        if version != self.options(s.twos.on)['version']:
+        if version != self.options(**s.twos.asks)['version']:
             raise Refusal('options_changed', 'options: this is not the version of the list that the service has now (GET /v1/options gives it). Nothing changed', cells=[])
         if s.move:
             raise Refusal('result_missing', 'the last move was sent and no settled frame after it was judged: the rules of the wave cannot change before that. Nothing changed', cells=[])
         if s.need_step:
             raise Refusal('wave_step', f'{s.need_step}. The rules come after the wave step (`next`: the rules of the new wave). Nothing changed', cells=[], why=s.need_step)
         try:
-            flags = options.check(flags, s.twos.on)
+            flags = options.check(flags, **s.twos.asks)
         except options.NotTaken as error:
             why, named_ = Why('rules_refused', error.text), options.title(error.option)
             if named_:
@@ -724,7 +727,7 @@ class Bridge:
         self._doubt(s, 'the rules of this wave were said again (session/rules)', sign=False)
         if s.mode == 'auto-wave':
             s.stop = s.stop or Why('rules_changed', 'the user said the rules of this wave again: a wave step starts auto-wave again')
-        self._log(s, f'bridge | rules | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} line={json.dumps(options.line(s.flags, s.twos.on), ensure_ascii=False)}' + (f' | the plan {void["name"]} is void' if void else ''))
+        self._log(s, f'bridge | rules | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} line={json.dumps(options.line(s.flags, **s.twos.asks), ensure_ascii=False)}' + (f' | the plan {void["name"]} is void' if void else ''))
         return dict(wave=s.wave, mode=s.mode, flags=s.flags, auto=self._auto(s))
 
     # ---- plan ----------------------------------------------------------------------------------------------------------------------
@@ -779,7 +782,7 @@ class Bridge:
             if 'defender' in body['wave_step']:   # as a --defender on a move of spin.sh: an app that always sends it would pass every wave
                 raise BadRequest('wave_step: the read of a defender is a step of its own: session/wave with its frame')
             self.wave(s, body['wave_step'], (), received)
-        flags = self._flags(body, s.twos.on)
+        flags = self._flags(body, s.twos)
         if s.mode == 'auto-wave' and flags:
             raise Refusal('auto_flags', 'auto-wave plays every turn with the flags of the wave: set them with a wave step')
         if s.mode == 'auto-wave' and cells:
@@ -1115,7 +1118,7 @@ class Bridge:
             s.met, s.unclear = frame, None
 
     def _another_battle(self, s, frame):
-        """Work order 171: 2消 stays for the battle, so it must not go into another one in silence when the service did not see the end of this one. The one clean sign is the coin count (twos.Twos.look). Then the
+        """Work order 171: 2消 stays for the battle (and 轉化, work order 173), so it must not go into another one in silence when the service did not see the end of this one. The one clean sign is the coin count (twos.Twos.look). Then the
         rules are to check, as after each other sign: auto-wave refuses with `rules_check`, preview says it first, and `session/rules` (the same set, or another) closes it. In the arena there are no coins."""
         why = '' if not s.twos.on or self._arena(s, frame) or not rules.bars(frame) else s.twos.look(frame, s.flags)
         if why:
@@ -1133,11 +1136,12 @@ class Bridge:
             return None
 
     def _turn_used(self, s, changed):
-        """Work order 171: a move went out (a GO, and the app did not say `not_sent`). 2消 for one turn is used up when the board CHANGED (`_board_moved`); else nobody knows if the move was played, and it stays:
-        the next plan says so (phone_texts.TURN)."""
+        """Work order 171: a move went out (a GO, and the app did not say `not_sent`). 2消 or 轉化 for one turn is used up when the board CHANGED (`_board_moved`); else nobody knows if the move was played, and it
+        stays: the next plan says so (phone_texts.TURN)."""
         before, s.flags = s.flags, s.twos.played(s.flags, changed)
         if before is not s.flags:
-            self._log(s, f'bridge | 2-match for one turn is used up | wave={s.wave} flags={json.dumps(s.flags)}')
+            used = ' and '.join(name[2:] for name, value in before.items() if s.flags.get(name) != value)
+            self._log(s, f'bridge | {used} for one turn is used up | wave={s.wave} flags={json.dumps(s.flags)}')
 
     @staticmethod
     def _unruled(s):

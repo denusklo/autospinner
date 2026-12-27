@@ -109,6 +109,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var rules: Rules? = null // which rules count, in the words of the last answer of the service that said it
     private var known = true // false: an answer of `session/rules` with rules was lost, so the service has the old rules or the new ones
     private var draft: Draft? = null // the marks of the panel, in RULES only
+    private var numbers = emptyMap<String, Int>() // the numbers that the rows of the panel showed last (work order 173): the next panel begins with them. They are no rules, and no answer changes them
     private val board = BoardMemory() // the reading of the board of this wave, and the runes that the owner set on it
     private var enemy: Enemy? = null // the open question of the service about the enemy of this wave
     private var textRead = false // the arena: the service has the read of this enemy, or perhaps has it. It then takes each icon, so [named] looks at it
@@ -148,6 +149,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             (tap is Tap.Wave && (((phase == Phase.CHANGED || phase == Phase.OVER) && !tap.step.next) || tap.step.iconRead != null)) || // "no rule" is said with Enemy read only
             (tap == Tap.Rules && !lists) || // no list of the service, no panel
             (tap is Tap.Mark && marks?.takes(tap.id, tap.value) != true) || // a value that the list does not have, or one that cannot go with a marked value
+            (tap is Tap.Count && marks?.count(tap.id, tap.number) == null) || // a number that is not beside the one that the row shows
             (tap is Tap.Use && marks?.let { it.conflict == null && it.flags() == tap.flags } != true) || // the set that the bar showed, and none that the list itself forbids
             (tap is BoardTap && tap != BoardTap.Open && pane?.takes(tap) != true) // what the pane shows: a type for the selected cell, a Use for its set
         when {
@@ -212,6 +214,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         Tap.Plan -> if (!known) learn() else if (!unsure && !stale && serviceMode == PREVIEW) begin() else thisWave(PREVIEW) // stale: the step makes the service forget the word that the app dropped
         Tap.Auto -> if (!known) learn() else thisWave(AUTO) // the service starts auto only with a wave step
         Tap.Rules -> if (unsure && !ahead) which() else panel()
+        is Tap.Count -> mark(draft!!.count(tap.id, tap.number) ?: draft!!)
         is Tap.Mark -> mark(draft!!.tap(tap.id, tap.value) ?: draft!!) // [tap] took it for these marks
         Tap.Clear -> if (board.draft != null) sketch(board.draft!!.cleared()) else mark(draft!!.cleared())
         is Tap.Use -> use()
@@ -428,7 +431,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             }
         }
         if (!known && !ahead && ruled(null) == null) return
-        draft = Draft.of(options!!, if (ahead) rules?.stays.orEmpty() else flags) // (over: [battleEnds] took the rules away)
+        draft = Draft.of(options!!, if (ahead) rules?.stays.orEmpty() else flags, numbers) // (over: [battleEnds] took the rules away)
         show(Phase.RULES, choose())
     }
 
@@ -437,6 +440,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     /** The panel again, with other marks. Nothing is sent. */
     private fun mark(next: Draft) {
         draft = next
+        numbers = next.numbers
         show(Phase.RULES, choose())
     }
 

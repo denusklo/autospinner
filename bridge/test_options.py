@@ -67,10 +67,10 @@ class Classes(unittest.TestCase):
         never = {*rules.ONE_BOARD, *rules.MECHANIC, *rules.NOT_HERE, *rules.ALWAYS, '--beam', '--max-path', '--shock-bases'} - {'--l-groups'}   # L shapes: the owner's enemy of 2026-12-26 asks for them. Auto holds such a plan (first_live.HELD)
         self.assertEqual({name: options.cls(name) for name in never if options.cls(name) != 'C'}, {})
         self.assertEqual({name for name in (*rules.FLAGS, *server.FIELDS['session/start']) if options.cls(name) == 'A'},
-                         {'--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--clear-all', '--2-match', '--shield-rule', '--l-groups', '--overlay', '--move-time-ms',
+                         {'--first-combos', '--first-attr-combos', '--total-combos', '--first-wave-have', '--keep', '--clear-all', '--2-match', '--convert', '--shield-rule', '--l-groups', '--overlay', '--move-time-ms',
                           'team', 'speed', 'hp_floor'})
         self.assertEqual(options.cls('use_team_ignores'), 'B')
-        self.assertEqual([(r['id'], r['group']) for r in options.wave_rows() if r['group'] != 'enemy'], [('--2-match', 'team'), ('--move-time-ms', 'path')])   # the rules that are not about the enemy: what the team can do, and the one that only makes the path shorter (`PathRows`)
+        self.assertEqual([(r['id'], r['group']) for r in options.wave_rows(turned_runes=True) if r['group'] != 'enemy'], [('--2-match', 'team'), ('--convert', 'team'), ('--move-time-ms', 'path')])   # the rules that are not about the enemy: what the team can do, and the one that only makes the path shorter (`PathRows`)
 
     def test_each_row_says_what_it_does_and_why_the_panel_does_not_have_it(self):
         """Work order 158: the page for the owner. A new option needs its words, and the place that brings it."""
@@ -78,7 +78,7 @@ class Classes(unittest.TestCase):
             with self.subTest(row['id']):
                 self.assertRegex(row['does'], r'^[A-Z`].*[.)]$')
                 self.assertRegex(row['why'], r'^[A-Z`].*[^.]$')   # the page writes the full stop
-                self.assertEqual('comes' in row, row not in options.wave_rows())
+                self.assertEqual('comes' in row, row not in options.wave_rows(turned_runes=True))
                 if 'comes' in row:
                     self.assertIn(row['comes'], options.COMES)
                     self.assertFalse(row['cls'] == 'B' and row['comes'] == 'never', row)   # B is `later`
@@ -683,9 +683,9 @@ class Page(unittest.TestCase):
         for cells in rows:
             r = options.row(re.match(r'\| `([^`]+)`', cells[0])[1])
             self.assertEqual(cells[1], r['does'])
-            self.assertEqual(cells[2], f'**yes**: {r["title"]}' if r in options.wave_rows() else 'no', r['id'])
+            self.assertEqual(cells[2], f'**yes**: {r["title"]}' if r in options.wave_rows(turned_runes=True) else 'no', r['id'])
             self.assertTrue(cells[3].startswith(r['why'] + '.'), cells)
-            self.assertEqual(cells[3].endswith(options.COMES.get(r.get('comes'), '-')[1:] + '**'), r not in options.wave_rows(), cells)   # each `no` says what brings it
+            self.assertEqual(cells[3].endswith(options.COMES.get(r.get('comes'), '-')[1:] + '**'), r not in options.wave_rows(turned_runes=True), cells)   # each `no` says what brings it
             self.assertRegex(cells[4], r'^(\d+|-) \|$')
 
     def test_the_counts_of_the_page(self):
@@ -701,7 +701,7 @@ class Page(unittest.TestCase):
         self.assertEqual(made, dict(all=715, typed=517, read=547, search=593))   # (17 fewer than before work order 168: 15 commands with --max-moves=32 and 2 with --first-combos=3+)
         text = options.PAGE.read_text(encoding='utf-8')
         self.assertIn('The app can make 517 of them as they were typed. It can make 547 when the PC reads the arena', text)
-        self.assertIn(f'in 12 lines of keys. The panel has room for {reader()[0]["MOST_LINES"]} lines.', text)
+        self.assertIn(f'in 13 lines of keys. The panel has room for {reader()[0]["MOST_LINES"]} lines.', text)
 
     def test_nothing_private_in_the_kept_options(self):
         """The file is in a public repository: the options only, no folder, no name of a move, no path."""

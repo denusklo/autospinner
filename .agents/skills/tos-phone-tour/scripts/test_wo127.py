@@ -873,14 +873,18 @@ class Round2(unittest.TestCase):
         turn.apply_wave(b, 2)
         self.assertFalse(hasattr(b, 'sticky_wave'))   # a run without the option is untouched
 
-    def test_a_locked_board_turns_the_combo_policy_off(self):
-        """A mutation that survived review 127: locked_flags that keeps the combo policy (the policy does not count the penalty and cleared 6 locked runes on arena-t1/v2-now)."""
-        marked = turn.mark_info(old('v2'))
-        self.assertEqual(len(marked['locked']), 8)
-        self.assertEqual(turn.locked_flags(['--combo-policy=auto', '--beam=300'], marked), ['--beam=300', '--combo-policy=off'])
-        self.assertEqual(turn.locked_flags(['--beam=300'], marked), ['--beam=300', '--combo-policy=off'])
-        for plain in (None, {}, dict(locked=[]), turn.mark_info(frame('slash-p2a'))):
-            self.assertEqual(turn.locked_flags(['--combo-policy=auto', '--beam=300'], plain), ['--combo-policy=auto', '--beam=300'])
+    def test_a_locked_board_keeps_the_combo_policy(self):
+        """Issue #163: the policy counts the locked runes since issue #96, so the tools do not turn it off any more (before #96 its plan cleared 6 locked runes of this board)."""
+        f = old('v2')
+        got = spin_one.start_end_marks(f, ['--combo-policy=auto', '--max-moves=40'], None)
+        self.assertEqual(got['options'], ['--combo-policy=auto', '--max-moves=40', '--avoid-clear=g', '--avoid-clear-penalty=99'])
+        log = Path(tempfile.mkdtemp()) / 'plan.log'
+        path, labels = turn.dry(f, [*got['options'], '--mark-cells=' + '+'.join(f'{x},{y}:g' for x, y in got['marked']['locked'])], 60, log)
+        text, record = log.read_text(encoding='utf-8-sig'), {}
+        self.assertRegex(text, r'POLICY auto kind=locked ')
+        turn.check_marked_plan(got['marked'], path, labels, text, record)
+        self.assertEqual((record['locked_cleared_predicted'], len(got['marked']['locked'])), (0, 8))
+        gate(f, text, path)
 
     def test_the_loop_itself_refuses_a_series_of_another_board(self):
         """A mutation that survived review 127: the loop without its own call of series_on_this_board (only the gate had the check then)."""

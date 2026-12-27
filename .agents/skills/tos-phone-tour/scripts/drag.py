@@ -375,7 +375,7 @@ def capture_reference(adb, out, deadline=None):
 
 USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."] [--shocked-series "REF REF ..."] [--overlay frost|burn|grid] [--start-portrait N] [--allow-kind purify_mark --allow-cells C,R+C,R]   one guarded drag, sent at most once
        drag.py --capture-ref OUT.png|OUT.raw                   save the 540x1170 gate reference (no touch)
-       drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
+       drag.py --plan-test PLAN [--animated ...]               check a dry solver log, and that its PATH leads to its BOARD_AFTER_ROW (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
        drag.py --route-timing PLAN [--observed-board ROWS.txt] scheduled delays and release layout (no input)
        drag.py RUN_DIR FAST_REF PLAN --launch-slots 1,2,6 [--tap-delay-ms 60] [--tap-gap-ms 250] [--launch-min-groups 2]   the same drag, then portrait taps in the same stream
@@ -1604,7 +1604,12 @@ def main(args):
     if args[:1] == ["--plan-test"]:
         if len(args) != 2:
             raise ValueError('Usage: drag.py --plan-test PLAN [--animated "c,r ..."]')
-        checked_points(route(Path(args[1]).read_text(encoding="utf-8-sig")), animated)
+        text = Path(args[1]).read_text(encoding='utf-8-sig')
+        path = route(text)
+        problem = plan_replay.leads(text, path)   # issue #163
+        if problem:
+            raise ValueError(f'{problem}. No touch.')
+        checked_points(path, animated)
         print("accept")
         return 0
 

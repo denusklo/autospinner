@@ -3,9 +3,12 @@
 Offline. The plan logs come from `node phone/autospin.js --board FILE --dry --raw-board-log --touch-route ...` on constructed boards.
 What the game counts as a touch is NOT tested here (it is not proven): only the log, the swap simulation, the gate checks and the schedule.
 """
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -50,6 +53,26 @@ class TouchPlanGate(unittest.TestCase):
             plan.write_text(self.text, encoding='utf-8')
             done = subprocess.run([sys.executable, str(HERE / 'drag.py'), '--plan-test', str(plan)], capture_output=True, text=True, timeout=60)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, 'accept'), done.stdout + done.stderr)
+
+    def test_plan_test_plays_the_path(self):
+        """Issue #163: `--plan-test` said `accept` to a log whose PATH does not lead to its own BOARD_AFTER_ROW lines (only the check before the touch stopped it)."""
+        path, first, last = (re.search(rf'^\[TOS\] {name}=(.*)$', self.text, re.M)[1] for name in ('PATH', 'BOARD_ROW0', 'BOARD_AFTER_ROW4'))
+        other = ('Fire' if not last.startswith('Fire') else 'Dark') + last[last.index(','):]
+        marked = self.text.replace(f'BOARD_ROW0={first}', 'BOARD_ROW0=' + first.replace('Light', 'Light*', 1)).replace(f'BOARD_AFTER_ROW4={last}', f'BOARD_AFTER_ROW4={last}+')
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text, words in (
+                    ('a path without its last step', self.text.replace(path, path.rpartition(' ')[0]), 'the path leaves another board than the plan says: '),
+                    ('another board after the move', self.text.replace(f'BOARD_AFTER_ROW4={last}', f'BOARD_AFTER_ROW4={other}'), f'the plan says: 0,4:{last.partition(",")[0]}/{other.partition(",")[0]}. No touch.'),
+                    ('a board without a row', re.sub(r'\[TOS\] BOARD_ROW2=.*\n', '', self.text), 'the plan log is not complete'),
+                    ('marks behind the colours', marked, None), ('no board after the move', re.sub(r'\[TOS\] BOARD_AFTER_ROW.*\n', '', self.text), None)):
+                plan = Path(tmp) / 'plan.txt'
+                plan.write_text(text, encoding='utf-8')
+                with self.subTest(name), contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertNotEqual(text, self.text)
+                    if words:
+                        self.assertRaisesRegex(ValueError, re.escape(words), drag.main, ['--plan-test', str(plan)])
+                    else:
+                        self.assertEqual((drag.main(['--plan-test', str(plan)]), out.getvalue().strip()), (0, 'accept'))
 
     def test_release_rows_of_the_gate_equal_the_after_drag_board(self):
         path = drag.route(self.text)

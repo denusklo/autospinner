@@ -109,9 +109,9 @@ def start_end_marks(frame, options, adb, start_end_named=False):
             return dict(options=options, exempt={}, marked=None)   # no mark; typed --start / --end on a board that shows none: the solver decides (as before)
         # Work order 127 (issue #6): a no-entry sign (消水禁咒) or a lock glow without a GO tag: spin.sh passes the marks to the solver as turn.py does (turn.mark_info: --no-solvable for the colour under
         # the sign, only with the user's answer for that colour and only when every rune of the colour carries the sign; --avoid-clear for locked runes). Before, only GO and END boards did.
-        marked = turn.mark_info(frame, [o for o in options if not (o.startswith('--combo-policy=') and marks.find_locked(frame))])
+        marked = turn.mark_info(frame, options)
         flags = [f for f in marked['flags'] if not f.startswith('--mark-cells=')]
-        return dict(options=turn.locked_flags(options, marked) + flags, exempt={c: n for c, n in marked['exempt'].items()}, marked=marked)
+        return dict(options=options + flags, exempt={c: n for c, n in marked['exempt'].items()}, marked=marked)
     typed = {o.partition('=')[0]: o.partition('=')[2] for o in options if o.startswith(('--start=', '--end='))}
     rest = [o for o in options if o not in [f'{k}={v}' for k, v in typed.items()]]
     marked = turn.mark_info(frame, rest, more=lambda: turn.more_frames(adb))
@@ -122,7 +122,7 @@ def start_end_marks(frame, options, adb, start_end_named=False):
         if key in typed and typed[key] != want:
             raise turn.Stop(f'typed_{key[2:]}_differs_from_the_mark:{typed[key]} typed, {want} on the screen')
     flags = [f for f in marked['flags'] if not f.startswith('--mark-cells=')]
-    return dict(options=turn.locked_flags(rest, marked) + flags, exempt={c: n for c, n in marked['exempt'].items()}, marked=marked)
+    return dict(options=rest + flags, exempt={c: n for c, n in marked['exempt'].items()}, marked=marked)
 
 
 def outline_decision(team, arena, frame):

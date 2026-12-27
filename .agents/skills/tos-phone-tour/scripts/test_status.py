@@ -144,7 +144,8 @@ class SavedFrames(unittest.TestCase):
 
 class OwnWords(unittest.TestCase):
     """Issue #94: three screens that are no board at rest had an ordinary word, and a read step counted on two of them. Small crops, no name and no number: fixtures/issue94/buoy-cells.png (free-1218/e_buoy,
-    540x1170: cell 0,0 of s1, s3 and s5, three phases of the buoy, and the dimmed cell 1,0 of s1), fixtures/wo116/dim-rows.png (three rows behind a story dialog), fixtures/wo118 (the corners of an open prompt)."""
+    540x1170: cell 0,0 of s1, s3 and s5, three phases of the buoy, and the dimmed cell 1,0 of s1), fixtures/wo116/dim-rows.png (three rows behind a story dialog), fixtures/wo118 (the corners of an open prompt).
+    Issue #163: fixtures/issue163/badge-cells.png (a Water rune with the badge of the human race, op-20261227/5/g5b; a Dark rune with the badge of the dragon race, story-1217/k6)."""
     FIXTURES = turn.HERE / 'fixtures'
 
     def frame(self, board):
@@ -191,6 +192,20 @@ class OwnWords(unittest.TestCase):
         no_rhombus[90:180, 90:180] = self.plain()[90:180, 90:180]   # one plain rune at full brightness
         for name, board in (('dimmed runes alone', self.buoy(0)), ('two bright runes', self.buoy(0, (0, 0), (3, 2))), ('no rhombus', no_rhombus), ('a plain board', self.plain()), ('a dark board', self.dark())):
             self.assertIsNone(marks.buoy_cell(self.frame(board)), name)
+
+    def test_a_badge_of_a_race_that_has_no_example_is_named(self):
+        human, dragon = np.hsplit(cv2.imread(str(self.FIXTURES / 'issue163' / 'badge-cells.png')), 2)
+        board = self.plain()
+        self.assertIn(' board=ordinary ', self.line(board)[0])
+        board[:90, 270:360], board[180:270, 90:180] = human, dragon
+        self.assertIn(' board=special:badge_other@3,0+badge_other@1,2 screen=battle ', self.line(board)[0])
+        self.assertIn(' board=special:badge_other:30 screen=battle ', self.line(np.vstack([np.hstack([human, dragon] * 3)] * 5))[0])   # one word: 30 cells are no animation (SPECIAL_LIMIT)
+
+    def test_a_badge_with_a_known_emblem_keeps_its_word(self):
+        cells = [status.HERE.parents[3] / 'phone' / 'tools' / 'fixtures' / 'badge-runes' / f'badge-{emblem}-water-01.png' for emblem in ('eye', 'butterfly')]
+        board = self.plain()
+        board[:90, 270:360], board[180:270, 90:180] = map(cv2.imread, map(str, cells))
+        self.assertIn(' board=special:badge@3,0+badge@1,2 screen=battle ', self.line(board)[0])
 
     def test_the_buoy_on_a_portrait_and_the_other_special_cells(self):
         rows = cv2.imread(str(self.FIXTURES / 'wo116' / 'buoy-rows.png'))

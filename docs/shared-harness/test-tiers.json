@@ -74,11 +74,10 @@
     "docs/shared-harness/test-remote-data.js",
     "docs/shared-harness/test-per-test.js",
     "docs/shared-harness/test-py-report-ab.js",
-    "docs/shared-harness/macrun/test_macrun.py"
-  ],
-  "skip": [
+    "docs/shared-harness/macrun/test_macrun.py",
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"
   ],
+  "skip": [],
   "shards": {
     "bridge/test_bridge.py": 6,
     "bridge/test_bridge_replay.py": 2,
@@ -87,6 +86,7 @@
     "bridge/test_grid.py": 3,
     "phone/tools/test_judge.py": 3,
     "phone/tools/test_judge_79_phone.py": 3,
+    ".agents/skills/tos-phone-tour/scripts/test_guards.py": 4,
     ".agents/skills/tos-phone-tour/scripts/test_turn.py": 6,
     ".agents/skills/tos-phone-tour/scripts/test_wo97_stage_info.py": 11,
     ".agents/skills/tos-phone-tour/scripts/test_freeze_live.py": 3,

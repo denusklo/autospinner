@@ -1,7 +1,7 @@
 """One STATUS line per move, read by code from the frame after the move (work order 56).
 
 STATUS wave_changed=<yes|no|unsure> [bar_changed=yes] [sub_wave=<ended|unknown>] [wave_seen=<n>] [wave=<n/total>] hp=<cur>/<max> (<pct>%) enemy_hp=<pct%,..|-|?> enemy_cd=<list or ?>
-       board=ordinary|special:<cells; a frozen rune is frozen@c,r, a partly iced rune iced@c,r, a glass shield shield@c,r, enhanced race runes (eye badge) badge:N or badge@c,r, a badge with an unsure colour badge?@c,r>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
+       board=ordinary|special:<cells; a frozen rune is frozen@c,r, a partly iced rune iced@c,r, a glass shield shield@c,r, enhanced race runes (eye badge) badge:N or badge@c,r, a badge with an unsure colour badge?@c,r, a badge of a race that has no example badge_other:N or badge_other@c,r>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
        [defender=<kind>] [judge_used=<n>]
 
 judge_used=<n> (work order 79, only when n > 0): the turn used n PROVISIONAL judge answers (not confirmed by the user). Each use is also a line in actions.log and in
@@ -57,6 +57,9 @@ Live use (read-only capture, no touch): python status.py --capture [--ref BEFORE
 spin.sh passes the env TOS_WAVE=N[/TOTAL] as --wave.
 """
 import argparse
+import base64
+import functools
+import json
 import re
 import sys
 from pathlib import Path
@@ -72,6 +75,7 @@ SPECIAL_LIMIT = 15    # this many special cells or more: board=? (animation or o
 PROMPT_BOARD = 'special:selection_prompt'
 DARK_BOARD = 'dark'   # issue #94: what read_board says about a board on which every cell is `Dim` (work order 116). `build` makes `screen=other other=board_dark` of it
 CELL_CHANGE = 30.0   # mean colour change (max channel) of a board cell that counts as a changed cell
+BADGE_RING = 25.0     # issue #163: mean RGB difference of a cell from the ring of the race badge: 18 at most on the recorded human and dragon badges; in 3,800 recorded frames each cell below this limit had a badge
 
 
 UNKNOWN = dict(warnings=None, result=False, dialog=[], buttons=[], transition=False, hp=None, enemy_cd=None, cd_complete=False)
@@ -165,6 +169,26 @@ def _shield_cells(frame):
         return set()
 
 
+@functools.lru_cache(maxsize=1)
+def _badge_ring():
+    """(the RGB values of the badge box, the mask of its ring, the top left corner of the box in a cell of 90 pixels) of phone/tools/badge-template.json."""
+    data = json.loads((Path(__file__).resolve().parents[4] / 'phone' / 'tools' / 'badge-template.json').read_text(encoding='utf-8'))
+    box, (cx, cy), (inner, outer) = data['box'], data['centre'], data['ring']
+    y, x = np.mgrid[box['row0']:box['row0'] + box['rows'], box['col0']:box['col0'] + box['cols']]
+    far = np.hypot(x - cx, y - cy)
+    return np.frombuffer(base64.b64decode(data['rgb_base64']), np.uint8).reshape(box['rows'], box['cols'], 3).astype(np.int16), (inner <= far) & (far <= outer), (box['row0'], box['col0'])
+
+
+def _badge_rings(frame):
+    """Issue #163: the cells of a 540x1170 frame with the ring of the race badge, whatever emblem is in it. The badge reader (phone/badge-runes.js) knows the eye and the butterfly. A rune with another emblem
+    (the head of a human, of a dragon) keeps its plain reading there, and STATUS called such a board `ordinary`. For this line only: no check before a touch reads it."""
+    import drag
+    want, ring, (top, left) = _badge_ring()
+    board = cv2.cvtColor(drag.board(frame), cv2.COLOR_BGR2RGB)
+    look = lambda x, y: board[90 * y + top:90 * y + top + want.shape[0], 90 * x + left:90 * x + left + want.shape[1]].astype(np.int16)   # noqa: E731
+    return {(x, y) for y in range(5) for x in range(6) if np.abs(look(x, y) - want)[ring].mean() < BADGE_RING}
+
+
 def read_board(frame):
     """(board text, marks text or None) from a native 540x1170 frame. '?' when a reader refuses. Issue #94: a board with the start buoy has its own word in front of its special cells (`start_buoy@C,R`,
     `start_buoy@slotN`): the cell readers call such a board `ordinary`, or they list the dimmed cells."""
@@ -230,6 +254,8 @@ def _read_cells(frame):
         ('position:' + '+'.join(f'{x},{y}' for x, y in sorted(position, key=order))) if position else '') if part) or None
     other = (set(found.noentry) | set(found.locked) | {c for c in (found.go, found.end) if c}) | cells
     badge_words = badge_kind.status_words(badges)
+    others = sorted(_badge_rings(frame) - other - skulls - frozen - shield - iced - unclear - set(badges.accepted) - set(badges.refused) - set(badges.unsure), key=order)   # issue #163
+    badge_words += [f'badge_other:{len(others)}'] if len(others) > 6 else [f'badge_other@{x},{y}' for x, y in others]
     if other or frozen or shield or iced or unclear or badge_words:
         return 'special:' + '+'.join([f'{x},{y}' for x, y in sorted(other, key=order)] + [f'frozen@{x},{y}' for x, y in sorted(frozen, key=order)]
                                      + [f'iced@{x},{y}' for x, y in sorted(iced, key=order)] + [f'ice?@{x},{y}' for x, y in sorted(unclear, key=order)]

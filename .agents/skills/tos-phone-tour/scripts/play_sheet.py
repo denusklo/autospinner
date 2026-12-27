@@ -198,9 +198,10 @@ def heart_problems(plan, w, ws):
         out.append(f'W{n}: the heart moves cast {", ".join(missing)} but the sheet has no such cast')
     flags = (ws.get('tool_notes') or {}).get('flags', [])
     routes = {m['route'] for m in moves}
-    # the flags of the sheet are the flags of the moves (review 94 round 2 H). An empty list is not a pass (round 4): a touch-route wave names --touch-route, a two-phase wave --touch-two-phase.
-    if 'touch-route' in routes and ('--touch-route' not in flags or '--touch-two-phase' in flags):
-        out.append(f'W{n}: the heart moves are touch-route but the sheet flags are not (--touch-route, never --touch-two-phase)')
+    # the flags of the sheet are the flags of the moves (review 94 round 2 H). An empty list is not a pass (round 4): a touch-route wave names --touch-route, a two-phase wave --touch-two-phase,
+    # a wave with moves of both kinds names both (issue #163: W2 of diva-hell).
+    if 'touch-route' in routes and ('--touch-route' not in flags or '--touch-two-phase' in flags and 'two-phase' not in routes):
+        out.append(f'W{n}: the heart moves are touch-route but the sheet flags are not (--touch-route, and --touch-two-phase only with a two-phase move)')
     if 'two-phase' in routes and '--touch-two-phase' not in flags:
         out.append(f'W{n}: the heart moves are two-phase but the sheet flags lack --touch-two-phase')
     if any(f.startswith('--touch-cols') for f in flags):   # review 94 round 4: ONE flag cannot serve two moves with different banks (W5: 13 steps for 十香 instead of 45; W7: the cap); the columns are named per move

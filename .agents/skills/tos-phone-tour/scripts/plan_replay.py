@@ -156,6 +156,20 @@ def _letter(token):
     return LETTER.get(token.removesuffix('+'))
 
 
+def leads(text, path):
+    """Issue #163: None when PATH, played on the BOARD_ROW lines of the plan log TEXT, leaves the board of its BOARD_AFTER_ROW lines, else one line. It looks at the colours only: the mark behind a colour can
+    belong to the rune (`Dark+`) or to the cell (`Dark*`). A log without BOARD_AFTER_ROW lines (a plan typed by hand) has nothing to compare with."""
+    if not re.search(r'^\[TOS\] BOARD_AFTER_ROW', text, re.M):
+        return None
+    start, after = _rows(text, 'BOARD_ROW'), _rows(text, 'BOARD_AFTER_ROW')
+    if None in (start, after):
+        return 'the plan log is not complete: the board before or after the move is missing'
+    colour = lambda token: 'Frozen' if _letter(token) == FROZEN else re.match(r'\??[A-Za-z]*', token)[0]   # noqa: E731
+    here = moved({cell: colour(token) for cell, token in start.items()}, path, turns(text))
+    wrong = sorted((cell for cell, token in after.items() if here[cell] != colour(token)), key=lambda cell: (cell[1], cell[0]))
+    return None if not wrong else 'the path leaves another board than the plan says: ' + ' '.join(f'{x},{y}:{here[x, y]}/{after[x, y]}' for x, y in wrong)
+
+
 def _name(two, when):
     return (', '.join(name for name, letter in LETTER.items() if letter in two) or 'no colour') + {'all': '', 'first': ' in the first batch only', 'later': ' in each batch but the first'}.get(when, f' ({when})')
 

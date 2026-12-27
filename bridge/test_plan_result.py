@@ -1,5 +1,6 @@
 """Work order 172, issue #165: what a plan clears, by batch and rune type (`clears` of a plan answer), and the square of the line that shows it. The expected groups are written by hand, or counted here by a
-second, slow count that uses no code of plan_replay.py; the plans of the class Service are real ones (the planner, the gate and the pictures of test_bridge.py). No recording, no device."""
+second, slow count that uses no code of plan_replay.py; the plans of the class Service are real ones (the planner, the gate and the pictures of test_bridge.py). No recording, no device.
+Issue #166, the switch "no Go" of the app (class NoGo): which lines of `warnings` only inform (`infos`), and what an earlier plan said that nobody has read (`unread`)."""
 from pathlib import Path
 import re
 import sys
@@ -12,6 +13,7 @@ import test_bridge as tb  # noqa: E402  (first: it sets the import path of the t
 import board_pane  # noqa: E402
 import cv2  # noqa: E402
 import drag  # noqa: E402
+import first_live  # noqa: E402
 import phone_texts  # noqa: E402
 import plan_replay  # noqa: E402
 import plan_result  # noqa: E402
@@ -166,6 +168,109 @@ class Service(tb.Http):
         self.assertNotIn('clears', plan)
         self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
         self.assertIn('no line about what the plan clears: all batches: 6 combos', (self.session.folder / 'actions.log').read_text(encoding='utf-8'))
+
+
+class NoGo(tb.Http):
+    FULL, OFF = phone_texts.STILL_FULL, dict(enemy_read=False)   # maybe a new enemy; OFF: no question about the icon
+
+    def shot(self, percent=80, board=None):
+        return tb.raw(tb.filled(percent), board)
+
+    def said(self, plan):
+        """(`warnings`, `infos`, `unread`) of the answer PLAN; None: the field is not there."""
+        self.assertIn('plan', plan, plan)
+        return plan['warnings'], plan.get('infos'), plan.get('unread')
+
+    def test_each_line_that_the_service_says(self):
+        """The verdict of each line of today. What nobody has put into the list needs the eye of the user, also a line that is not written yet."""
+        runes = ['\u6c34\u706b 10/11', '\u706b stays 93%']
+        informs = [spin_one.FIRST_BATCH_LINE, phone_texts.TURN['over'], phone_texts.TURN['back'], *runes]
+        needs = ['rules to check (total 5+): the enemy may have changed', 'rules to check (2\u6d88: \u6c34): another battle has begun', phone_texts.TURN['kept'], *(first_live.warning([kind]) for kind in first_live.HELD),
+                 spin_one.TWOS_LATER_LINE, spin_one.GRID_UNSEEN_LINE, 'Your runes: 3,1 Heart.', 'wave no: the same bars and the same picture; HP bar unknown: an enemy HP bar was full before and after the move',
+                 'the enemy icon reads `unknown` and the flags of this wave do not cover it: read the enemy text and set the flags', 'after the last move: the team HP is below 35 percent', self.FULL,
+                 'A line of a later order.', spin_one.FIRST_BATCH_LINE + ' ', '\u706b stays 92%', '']
+        self.assertEqual(plan_result.infos(needs + informs, runes), informs)
+        self.assertEqual(plan_result.infos(informs, []), informs[:3])   # the lines about rune types: only those that THIS plan made
+        self.assertEqual(plan_result.infos([], runes), [])
+
+    def test_real_plans(self):
+        self.app.start(**self.OFF)
+        self.assertEqual(self.said(self.app.plan(self.shot())), ([], [], None))
+        for flags, count in (({'--clear-all': 'w,f,most'}, 1), ({'--clear-all': 'w,f,most', '--keep': 'l'}, 2)):
+            self.app.rules(flags)
+            warnings, infos, unread = self.said(self.app.plan(self.shot()))
+            self.assertEqual((len(warnings), infos, unread), (count, warnings, None))   # his own wish and his own chance
+        self.app.rules({'--2-match': 'h'})
+        warnings, infos, _ = self.said(self.app.plan(self.shot()))
+        self.assertEqual((len(warnings), 'first live use (two_match)' in warnings[0], infos), (1, True, []))
+        self.app.start()   # with Enemy read ON the PC asks about the icon
+        warnings, infos, _ = self.said(self.app.plan(self.shot()))
+        self.assertEqual((['the enemy icon reads' in line for line in warnings], infos), ([True], []))
+        shown = spin_one.grid_board.lay(drag.raw_frame(self.shot()), 0.1)
+        self.app.start(**self.OFF)
+        plan = self.app.plan(tb.raw(shown))
+        plan = self.app.plan(*(tb.raw(shown) for _ in range(plan['need']['frames']))) if 'need' in plan else plan
+        warnings, infos, _ = self.said(plan)
+        self.assertEqual((len(warnings), 'first live use (grid)' in warnings[0], infos), (2, True, [spin_one.FIRST_BATCH_LINE]))   # the line of the grid informs, and the first live use beside it does not
+
+    def moved(self, before=100, after=100):
+        """A session without a rule, and one judged move from a bar at BEFORE to a bar at AFTER."""
+        self.app.start(**self.OFF)
+        self.judged(self.go(self.shot(before), self.shot(before)), self.shot(after, tb.other_board()))
+
+    def next(self, percent=100, **more):
+        """A preview plan on a new picture of the board after that move."""
+        return self.app.plan(self.shot(percent, tb.other_board()), **more)
+
+    def test_a_line_that_nobody_has_read_comes_again(self):
+        """The line about the full HP bar comes one time, with the first plan after the move. The user can cut that answer with Stop. Then each later plan has it in `unread`, until the app names a plan that had it."""
+        self.moved()
+        self.assertEqual(self.said(self.next()), ([self.FULL], [], None))
+        self.assertEqual(self.app.plan(frame='f999')['refused']['code'], 'frame_gone')   # a refused plan answers nothing
+        for _ in range(2):
+            plan = self.next()
+            self.assertEqual(self.said(plan), ([], [], [self.FULL]))
+        self.assertEqual(self.said(self.app.plan(frame=plan['frame_ids'][0], exclude=[plan['plan']])), ([], [], None))   # Re-plan: that plan was on the screen
+        self.assertEqual(self.said(self.next()), ([], [], None))
+        self.moved()
+        self.app.post('ticket', dict(plan=self.next()['plan']))   # Go: the same
+        self.assertEqual(self.said(self.next()), ([], [], None))
+        self.moved()
+        self.next()
+        self.app.post('session/wave', dict(step='same'))   # `the same enemy` is no word about this line, as for the first plan
+        self.assertEqual(self.said(self.next()), ([], [], [self.FULL]))
+        self.assertEqual(self.said(self.next(60)), ([], [], None))   # each bar is surely lower: the line is not true any more
+        self.moved()
+        self.next()
+        self.app.post('session/wave', dict(step='next'))
+        self.assertEqual(self.said(self.next()), ([], [], None))
+        self.moved()
+        self.next()
+        self.app.start(**self.OFF)
+        self.assertEqual(self.said(self.next()), ([], [], None))
+
+    def test_the_text_of_the_screen_after_the_last_move(self):
+        """The reading of the text runs beside the next plan, and its word comes one time too."""
+        type(self).screen = dict(hp=(300, 1000))
+        self.moved(80, 60)
+        warnings, infos, unread = self.said(self.next(60))
+        self.assertEqual((len(warnings), 'after the last move: the team HP is below 35 percent' in warnings[0], infos, unread), (1, True, [], None))
+        type(self).screen = {}
+        plan = self.next(60)
+        self.assertEqual(self.said(plan), ([], [], warnings))
+        self.judged(self.go(self.shot(60, tb.other_board()), self.shot(60, tb.other_board())), self.shot(50, tb.other_board(2)))   # he played (its plan had the line too): it is about an older move now
+        self.assertEqual(self.said(self.app.plan(self.shot(50, tb.other_board(2)))), ([], [], None))
+
+    def test_in_auto_wave_nothing_changes(self):
+        self.moved()
+        self.next()   # nobody has read it, and then he starts auto-wave
+        self.app.post('session/wave', dict(step='same', mode='auto-wave'))
+        plan = self.next()
+        self.assertEqual((self.said(plan), plan['auto']['may_continue']), (([], None, None), True))
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: self.shot(100, tb.other_board()))['go'])
+        self.judged(plan['plan'], self.shot(70, tb.other_board(2)))
+        self.app.post('session/wave', dict(step='same', mode='preview'))
+        self.assertEqual(self.said(self.app.plan(self.shot(70, tb.other_board(2)))), ([], [], None))   # auto-wave has played since then
 
 
 class Square(tb.Http):

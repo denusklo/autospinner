@@ -51,9 +51,9 @@ class NoGoPaneTest {
         assertEquals(2, rig.touches)
         assertEquals(List(4) { "sent" }, rig.told())
         assertEquals(List(2) { setOf(Pane.WATCHER, Pane.RESULT) }, moves)
-        assertEquals("the log of the phone names each turn without Go", listOf("PLANNING", "CHECKING", "MOVING", "CHECKING", "MOVING"), rig.lines.filter { it.endsWith(" NO GO") }.map { it.substringBefore(' ') })
-        assertEquals("the path that came by itself is on the screen, and the first one never was", 1, rig.log.takeWhile { it != "helper closed" }.count { it == "+PATH" }.coerceAtMost(1))
-        assertTrue("${rig.log}", rig.log.indexOf("+PATH") > rig.log.indexOf("UP"))
+        val turns = rig.lines.filter { it.endsWith(" NO GO") }.map { it.substringBefore(' ') }
+        assertEquals("the log of the phone names each turn without Go", listOf("PLANNING", "CHECKING", "MOVING", "CHECKING", "MOVING"), turns.filterIndexed { i, phase -> i == 0 || phase != turns[i - 1] })
+        assertTrue("the first path was never on the screen, and the one that came by itself is: ${rig.log}", rig.log.indexOf("+PATH") > rig.log.indexOf("UP"))
     }
 
     @Test

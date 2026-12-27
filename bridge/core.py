@@ -187,7 +187,7 @@ class Session:
         self.asked = None          # work order 162: the planning frame for which auto-wave asked `another enemy?` with OFF (`_other_enemy`), until the user has said which enemy it is
         self.read_as = None        # work order 161: (frame ID, board_pane.Look) of the last planning frame that the tools read: the field `reading`
         self.twos = twos.Twos(False)   # work order 171: how long 2消 counts, for an app that knows it (`start`)
-        self.told = None           # work order 172: (ID, lines) of the last preview plan: what it said about the last move, until the app has named that plan (`_unread`)
+        self.told = None           # work order 172: (ID, lines) of the last preview plan: what it said about the last move, until his Go for that plan (`_unread`)
         self.other, self.news = None, []   # work order 172: the planning frame of preview on which another enemy stood, and the line about it for the next preview plan (`_other_enemy`)
 
 
@@ -893,7 +893,7 @@ class Bridge:
                 answer['warnings'] = self._rules_warning(s) + ([phone_texts.TURN[turn_word]] if turn_word else []) + answer['warnings']
                 if s.mode == 'preview':   # work order 172, the switch "no Go" of the app: which of these lines only inform, and what an earlier plan said that nobody has read
                     answer['infos'] = plan_result.infos(answer['warnings'], runes)
-                    unread = self._unread(s, answer['plan'], body.get('exclude'), frame, warnings + text + [phone_texts.STILL_FULL] * full)
+                    unread = self._unread(s, answer['plan'], frame, warnings + text + [phone_texts.STILL_FULL] * full)
                     answer.update({'unread': unread} if unread else {})
             except Refusal:
                 s.plan = None
@@ -901,16 +901,16 @@ class Bridge:
             answer['enemy_icon'] = s.icon_now
         return answer
 
-    def _unread(self, s, plan, exclude, frame, lines):
+    def _unread(self, s, plan, frame, lines):
         """Work order 172, for the switch "no Go" of the app. LINES, what the preview plan PLAN says about the last move, come one time, with the first plan after it. The app can lose that answer, and the user can cut
         it with Stop: then nobody has read them, and with the switch his next tap on Plan would play. So the later plans have them in `unread` (never in `warnings`: for each other app nothing changes), until the app
-        names a plan that had them (a ticket, or `exclude`): that one was on its screen. The next GO, the step `next`, a read and a new session end them too, and the line about the full HP bar ends when each bar on
-        FRAME, the planning picture, is surely lower."""
-        name, old = s.told or (None, [])
+        asks for a ticket of a plan that had them: that is his Go. Another path for the same board (`exclude`) is no answer: the lines are about the enemy and the screen, not about the path. The next GO, the step
+        `next`, a read and a new session end them too, and the line about the full HP bar ends when each bar on FRAME, the planning picture, is surely lower."""
+        old = s.told[1] if s.told else []
         bars = [enemy.active(lower, upper) for _, _, lower, upper in rules.stack(rules.bars(frame, self._arena(s, frame)))]
         lower = bool(bars) and all(bar != '?' and bar < enemy.FRESH_PCT for bar in bars)
         answered = {phone_texts.STILL_FULL: lower, phone_texts.OTHER_ENEMY: s.other is None}   # by the picture; the second one also by a wave step or a set of rules
-        old = [line for line in old if name not in (exclude or ()) and line not in lines and not answered.get(line)]
+        old = [line for line in old if line not in lines and not answered.get(line)]
         old, s.news = [line for line in old if line not in s.news] + s.news, []   # and what this picture says to such an app alone
         s.told = plan, old + lines
         return old
@@ -1440,7 +1440,7 @@ class Bridge:
     def ticket(self, s, body, _frames, _received):
         """The start of a confirm. The live frame must be captured AFTER this answer: its age is then never more than the time since the ticket, on the clock of the service."""
         p = self._plan_of(s, body)
-        if s.told and s.told[0] == p['id']:   # work order 172: this plan was on the screen of the app
+        if s.told and s.told[0] == p['id']:   # work order 172: the user has tapped Go for this plan
             s.told = None
         self.clock.sleep(max(0.0, p['received'] + SETTLE_S - self.clock.monotonic()))   # the settle time of spin_one between the two captures
         p['ticket'] = (secrets.token_hex(8), self.clock.monotonic())

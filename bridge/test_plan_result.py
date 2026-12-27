@@ -223,17 +223,16 @@ class NoGo(tb.Http):
         return self.app.plan(self.shot(percent, tb.other_board()), **more)
 
     def test_a_line_that_nobody_has_read_comes_again(self):
-        """The line about the full HP bar comes one time, with the first plan after the move. The user can cut that answer with Stop. Then each later plan has it in `unread`, until the app names a plan that had it."""
+        """The line about the full HP bar comes one time, with the first plan after the move. The user can cut that answer with Stop. Then each later plan has it in `unread`, until his Go for a plan that had it."""
         self.moved()
         self.assertEqual(self.said(self.next()), ([self.FULL], [], None))
         self.assertEqual(self.app.plan(frame='f999')['refused']['code'], 'frame_gone')   # a refused plan answers nothing
         for _ in range(2):
             plan = self.next()
             self.assertEqual(self.said(plan), ([], [], [self.FULL]))
-        self.assertEqual(self.said(self.app.plan(frame=plan['frame_ids'][0], exclude=[plan['plan']])), ([], [], None))   # Re-plan: that plan was on the screen
-        self.assertEqual(self.said(self.next()), ([], [], None))
-        self.moved()
-        self.app.post('ticket', dict(plan=self.next()['plan']))   # Go: the same
+        again = self.app.plan(frame=plan['frame_ids'][0], exclude=[plan['plan']])   # Re-plan: another path, and the same enemy
+        self.assertEqual(self.said(again), ([], [], [self.FULL]))
+        self.app.post('ticket', dict(plan=again['plan']))   # Go
         self.assertEqual(self.said(self.next()), ([], [], None))
         self.moved()
         self.next()

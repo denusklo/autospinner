@@ -75,7 +75,7 @@ import kotlin.concurrent.withLock
  *   needs the eye of the user ([why]): the bar says why, and only Go plays it. A touch of the game, a Stop or a Fold between the tap and the move: nothing is played.
  * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
  */
-class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val screen: Screen, private val go: NoGo = NoGo(false, {}, { 0L })) {
+class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val screen: Screen, private val noGo: NoGo = NoGo(false, {}, { 0L })) {
     // shared with tap()
     private val lock = ReentrantLock()
     private val tapped = lock.newCondition()
@@ -166,7 +166,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             pending != null -> return false
             else -> {
                 pending = tap
-                touches = go.touches()
+                touches = noGo.touches()
             }
         }
         tapped.signalAll()
@@ -180,7 +180,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             try {
                 val tap = next()
                 if (tap == Tap.End) break
-                go.taken(tap, seenAt, options != null)
+                noGo.taken(tap, seenAt, options != null)
                 handle(tap)
             } catch (f: Fault) {
                 weigh(f)
@@ -228,8 +228,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         Tap.Rules -> if (unsure && !ahead) which() else panel()
         is Tap.Mark -> mark(draft!!.tap(tap.id, tap.value) ?: draft!!) // [tap] took it for these marks
         Tap.NoGo -> {
-            go.flip()
-            show(Phase.RULES, if (go.on) NO_GO_ON else NO_GO_OFF) // the same marks
+            noGo.flip()
+            show(Phase.RULES, if (noGo.on) NO_GO_ON else NO_GO_OFF) // the same marks
         }
         Tap.Clear -> if (board.draft != null) sketch(board.draft!!.cleared()) else mark(draft!!.cleared())
         is Tap.Use -> use()
@@ -360,7 +360,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val asks = unsure || serviceMode == null
         val q = Question(WaveStep(next = false), mode, turns = true, first = Next(first.frame, first.cells, yes = asks))
         if (!asks) return step(q)
-        go.end() // the path after Yes is not the one of a tap on Plan: it waits
+        noGo.end() // the path after Yes is not the one of a tap on Plan: it waits
         question = q
         show(Phase.ASKING, "Still wave $wave? " + if (mode == AUTO) "Yes starts auto" else "Yes makes a plan", look = true)
     }
@@ -642,8 +642,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             refused = emptyList()
             if (!auto) {
                 val why = why(p)
-                val hand = if (why == null && go.touched()) handCame() else null
-                if (!go.plays(why)) return ready(hand, used = next.cells != null || next.yes)
+                val hand = if (why == null && noGo.touched()) handCame() else null
+                if (!noGo.plays(why)) return ready(hand, used = next.cells != null || next.yes)
             }
             next = move()
         }
@@ -723,9 +723,9 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     /** The path on the screen. [used]: it is the answer to a tap in the place of Go: Use of the pane, or Yes ([View.used]). */
     private fun ready(note: Fault? = null, used: Boolean = false) {
-        go.end() // a path that waits on the screen: only a tap plays it
+        noGo.end() // a path that waits on the screen: only a tap plays it
         val p = plan!!
-        val why = why(p).takeIf { go.on && options != null }
+        val why = why(p).takeIf { noGo.on && options != null }
         // The service says "read the enemy text and set the flags". The bar has a key for that, and little room.
         val hint = reading()?.let { "The enemy icon reads `${enemy!!.label}`. Auto needs Enemy read first" }
         // The rules of the wave are to check, and this is a preview plan. The service says it in a warning (PROTOCOL-NOTES-154, point 6): a sentence of 121 to 150 characters,
@@ -834,7 +834,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         show(Phase.MOVING, "MOVING: hands off")
         if (clock.now() > downBefore) notSent(tooLate())
         if (halted()) notSent(stopped())
-        if (go.touched()) notSent(handCame(" Tap Plan again.")) // a finger that comes later than this look is one that the player sees (`ui/Moves.kt`: from before it until the DOWN)
+        if (noGo.touched()) notSent(handCame(" Tap Plan again.")) // a finger that comes later than this look is one that the player sees (`ui/Moves.kt`: from before it until the DOWN)
         // From here on a Stop waits for the UP.
         owed = Report(p.id, "uncertain")
         unsure = true // until `watch` hears the wave
@@ -848,7 +848,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             unsure = false
             notSent(Fault(Fault.Kind.PHONE, "not_sent", played.why))
         }
-        go.end() // the one move of the tap on Plan
+        noGo.end() // the one move of the tap on Plan
         board.forget() // the finger moved, or can have moved: the board is another one, and no rune of the owner is proposed for it
         outcome.moved()
         val sure = played is Played.Sent && played.downMs in asked..downBefore && played.upMs >= played.downMs
@@ -1025,7 +1025,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     }
 
     private fun rest(text: String, why: Fault? = null, look: Boolean = false) {
-        go.end()
+        noGo.end()
         auto = false
         plan = null
         question = null
@@ -1062,7 +1062,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             open = if (next == Phase.READY) plan?.id else null
             asks = read != null
             keeps = next == Phase.IDLE && icon != null
-            now = (go.on && options != null).let { on -> GoNow(on, on && go.turn && next in TURN, if (on && next == Phase.READY) why(plan!!) else null) }
+            now = (noGo.on && options != null).let { on -> GoNow(on, on && noGo.turn && next in TURN, if (on && next == Phase.READY) why(plan!!) else null) }
             pending = null
             if (still) stop = false
             // [folded] is true here only after a fault in the app while the bar is folded: the handle stays, and the view of the unfold says what happened.

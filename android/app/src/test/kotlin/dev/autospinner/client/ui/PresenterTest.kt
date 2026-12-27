@@ -643,9 +643,17 @@ class PresenterTest {
         }
         assertEquals("the lines with the names: of the 32 of every day with each of the two words", 28 + 2, named)
         assertTrue("two short names stay whole", "First live use (sticky+lock_glow): look at the path before Go. " in bar(view(Phase.READY, "First live use (sticky+lock_glow): look at the path before Go. ${plan.brief}", wave = 12, listed = true, rules = plain)).status)
+        // Review REL5, L2: another battle that the PC did not see begin. `Turns.ready` puts its name in front of the caution (`TwosStayTest`, `another battle that ...`), and it is whole in each line, also in the longest one
+        for (line in listOf("$turned 5", "2\u6D88: \u6C34\u706B \u00B7 $turned 5 (1 turn)", long)) for (kind in names.keys) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (noGo in listOf(true, false)) {
+            val text = "Another battle. First live use ($kind): look at the path before Go. ${plan.brief}. Check 2\u6D88 and $turned. first live use ($kind): this board has runes that turn"
+            val status = presenter.bar(view(Phase.READY, text, wave = 12, listed = true, rules = Rules(line, true), go = GoNow(noGo, why = WhyGo.STRATEGY.takeIf { noGo })), Form(noTouch = noTouch, enemyRead = enemyRead)).status
+            assertTrue(status, " | Another battle. " in status && lines(status) <= 2)
+            if (!noTouch) assertTrue("what he must do, and the combos: $status", listOf("First live use (${names.getValue(kind)}): look at the path before Go", "First live use (${names.getValue(kind)}): look before Go", "First live use: look before Go", "Look before Go").any { "Another battle. $it. ${plan.brief}" in status })
+        }
         // Review REL5, L1: two names with 19 or 20 letters are one word that the bar does not break, and with some lines of the rules it left such a hole that the line needed a third row
-        for (kind in listOf("lock_glow+two_match", "lock_glow+shape_cells", "sticky+lock_glow")) for (n in 1..40) for (open in listOf(true, false)) for (enemyRead in listOf(true, false)) for (noGo in listOf(true, false)) for (word in listOf("", ". " + "x yz ".repeat(30))) {
-            val v = view(Phase.READY, "First live use ($kind): look at the path before Go. ${plan.brief}$word", wave = 12, listed = true, rules = Rules("a".repeat(n), open), go = GoNow(noGo, why = WhyGo.FIRST_LIVE.takeIf { noGo }))
+        for (kind in listOf("sticky+lock_glow", "lock_glow+two_match", "sticky+turned_number", "grid+shocked_series")) for (n in 1..40) for (open in listOf(true, false)) for (enemyRead in listOf(true, false)) for (noGo in listOf(true, false)) for (word in listOf("", ". " + "x yz ".repeat(30))) {
+            val rule = "keep: x \u00B7 total 5+ \u00B7 time 2.5 s \u00B7 path 12".take(n).trim() // words as those of the service, in each length
+            val v = view(Phase.READY, "First live use ($kind): look at the path before Go. ${plan.brief}$word", wave = 12, listed = true, rules = Rules(rule, open), go = GoNow(noGo, why = WhyGo.FIRST_LIVE.takeIf { noGo }))
             val status = presenter.bar(v, Form(noTouch = false, enemyRead = enemyRead)).status
             assertTrue("${lines(status)} lines: $status", lines(status) <= 2)
             assertTrue(status, plan.brief in status)

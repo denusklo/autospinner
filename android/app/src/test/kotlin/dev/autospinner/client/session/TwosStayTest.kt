@@ -232,7 +232,7 @@ class TwosStayTest {
     fun `another battle that the PC did not see begin - the path and the stop of auto name it, and Use with the same marks closes it`() {
         play("twos_other", user = arrayOf(start, rules, mark(two, "h"), use, { Tap.Plan }, { Tap.Stop }, { Tap.Plan }, { v ->
             val status = bar(v).status
-            assertTrue(status, status.startsWith("W1 \u00B7 strategy? $heart | First live use (two_match): look at the path before Go. ${v.plan!!.brief}. Another battle: check 2\u6D88. "))
+            assertTrue(status, status.startsWith("W1 \u00B7 strategy? $heart | Another battle. First live use (two_match): look at the path before Go. ${v.plan!!.brief}. Check 2\u6D88. "))
             Tap.Auto
         }, { v ->
             assertEquals("W1 \u00B7 strategy? $heart | Look at the game. Another battle has begun. Check 2\u6D88 (tap Strategy, then Use), then tap Auto.", bar(v).status)

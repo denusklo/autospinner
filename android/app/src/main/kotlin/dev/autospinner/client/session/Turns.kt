@@ -744,8 +744,11 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val warnings = if (why == WhyGo.WARNING) lines.sortedBy { it in p.infos.orEmpty() } else lines // the end of the line of the bar can be cut: what Go is necessary for stands first
         // Directly behind the combos (review 171, M1): the path can count on that rule, and the bar cuts the end of a long text. With a warning as the reason for Go the order above says it already.
         val turn = if (why == WhyGo.WARNING) emptyList() else warnings.filter { ONE_TURN in it }
-        val check = said.firstOrNull { OTHER_BATTLE in it }?.let { "Another battle" + it.substringAfter(OTHER_BATTLE) } ?: CHECK_RULES // ": check 2消": the PC names the rules that were set for the battle before
-        val texts = listOfNotNull(note?.text, p.caution, why?.text, p.brief) + turn + listOfNotNull(check.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + (warnings - turn.toSet())
+        // Another battle: its name stands in front of the caution of a first live use. Behind it, it was rarely whole on the bar (review REL5, L2). Behind the combos, "Check 2消": the PC names the rules that were set for the
+        // battle before
+        val other = said.firstOrNull { open && OTHER_BATTLE in it }?.substringAfter(OTHER_BATTLE)
+        val check = other?.substringAfter(": ")?.replaceFirstChar(Char::uppercase) ?: CHECK_RULES
+        val texts = listOfNotNull(note?.text, "Another battle".takeIf { other != null }, p.caution, why?.text, p.brief) + turn + listOfNotNull(check.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + (warnings - turn.toSet())
         show(Phase.READY, texts.reduce { a, b -> a + (if (a.endsWith(".")) " " else ". ") + b }, note, used = used)
     }
 

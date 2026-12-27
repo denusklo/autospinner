@@ -397,6 +397,13 @@ class NobodyLooks(tb.Http):
                 self.wave(flags, reads)
                 self.assertTrue(self.app.confirm(self.app.plan(self.old())['plan'], self.new)['go'])   # without the field: he saw the path and tapped Go
 
+    def test_an_empty_bar_on_the_live_picture(self):
+        self.wave({}, False)
+        plan = self.alone(self.old)
+        refused = self.app.confirm(plan['plan'], lambda: self.old(0), nobody_looks=True)
+        self.assertEqual((refused['refused']['code'], refused['refused']['phone']), ('last_hit', phone_texts.LATER['last_hit']), refused)
+        self.assertIsNone(self.session.move)
+
     def test_a_live_picture_that_does_not_show_the_enemy_clearly(self):
         """Nothing is tried again by itself. The plan stays open for his Go, and the rules about the enemy are to check."""
         self.wave(self.RULE, False)

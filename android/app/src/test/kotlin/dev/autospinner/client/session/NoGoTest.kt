@@ -4,6 +4,7 @@ import dev.autospinner.client.net.Act
 import dev.autospinner.client.net.AnyOrder
 import dev.autospinner.client.net.ByHand
 import dev.autospinner.client.net.Request
+import dev.autospinner.client.net.Row
 import dev.autospinner.client.net.Settings
 import dev.autospinner.client.net.recorded
 import dev.autospinner.client.ui.Bar
@@ -74,11 +75,60 @@ class NoGoTest {
         assertEquals(listOf(true), stored)
         assertEquals("one move for each tap on Plan", 3, on.plays.size)
         assertEquals("no path is on the screen before the first move", listOf(Phase.OFF, Phase.STARTING, Phase.IDLE, Phase.RULES, Phase.SENDING, Phase.IDLE, Phase.PLANNING) + turn + turn + turn + Phase.CLOSED, on.phases)
-        val off = play(switch(false), Rig.follow(rows, errors), *begin, press("Use"), press("Plan"), press("Go"), press("Go"), press("Go"))
+        val looked = rows.map { Row(it.call, it.request - WORD, it.frames, it.status, it.answer) } // with a Go he saw each path, so the app says nothing new
+        val off = play(switch(false), Rig.follow(looked, errors), *begin, press("Use"), press("Plan"), press("Go"), press("Go"), press("Go"))
         assertEquals(3, off.plays.size)
         for (rig in listOf(on, off)) assertEquals("each check of a Go", rows.map { it.call }, rig.service.calls)
         assertEquals("the same lists of events, with the same limits", off.plays.map { it.events to it.downBeforeMs - it.atMs }, on.plays.map { it.events to it.downBeforeMs - it.atMs })
     }
+
+    @Test
+    fun `the PC hears that nobody looks for the one move of a tap on Plan at rest - and for nothing else`() {
+        fun said(rig: Rig) = rig.service.seen.filter { it.call == "plan" || it.call == "confirm" }.map { "${it.call} ${it.fields[WORD]}" }
+        val alone = listOf("plan true", "confirm true")
+        val looked = listOf("plan null", "confirm null")
+        // the next path comes by itself, and he sees it: Plan in front of it, and Go. Then a path after Stop is one of a tap at rest again
+        val on = play(switch(true), AnyOrder(), start, press("Plan"), press("Plan"), press("Go"), press("Stop"), press("Plan"), { Tap.End })
+        assertEquals(alone + looked + looked + "plan null" + alone + "plan null", said(on))
+        // Re-plan, and Go
+        val eye = play(switch(true), AnyOrder(plan = { n, a -> if (n == 1) a.warn(still) else a }), start, press("Plan"), press("Re-plan"), press("Go"), { Tap.End })
+        assertEquals(listOf("plan true") + looked + "plan null", said(eye))
+        val off = play(switch(false), AnyOrder(), start, press("Plan"), press("Go"), { Tap.End })
+        assertEquals(looked + "plan null", said(off))
+        // a PC that does not know the word: nothing is said, and each path waits
+        val old = Rig(get = { name -> ByHand.STAYS(name).let { a -> if (name == "health") Act.Answer(200, (a as Act.Answer).body.replace(", \"$WORD\"", "")) else a } }, noGo = switch(true), act = AnyOrder()).use { rig ->
+            rig.run(start, press("Plan"), { v ->
+                assertEquals(listOf(Phase.READY, WhyGo.OLD_PC, null), listOf(v.phase, v.go.why, key(v, "Plan")))
+                Tap.End
+            })
+        }
+        assertEquals(listOf(listOf("plan null"), 0), listOf(said(old), old.plays.size))
+    }
+
+    @Test
+    fun `the real service - he ends the wave with his own hand, and one tap on Plan never plays on the new enemy`() {
+        val rows = recorded("no_go_new")
+        fun waits(line: String) = { v: View ->
+            assertEquals(listOf(Phase.READY, WhyGo.STRATEGY, null, 0), listOf(v.phase, v.go.why, key(v, "Plan"), moves()))
+            assertTrue(v.text, line in v.text)
+        }
+        lateinit var here: Rig
+        moves = { here.plays.size }
+        val mark = { v: View -> Tap.Mark("--total-combos", "5+").also { assertTrue(v.panel!!.takes(it.id, it.value)) } }
+        val rig = play(switch(true), Rig.follow(rows, errors), start, press("Strategy"), mark, press("Use"), press("Plan"), { v ->
+            assertEquals("the live picture showed the new enemy: nothing is played, and nothing follows by itself", listOf(Phase.IDLE, "wave_not_same", 0), listOf(v.phase, v.code, moves()))
+            assertTrue(bar(v).status, "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Plan." in bar(v).status)
+            press("Plan")(v)
+        }, { v ->
+            waits("No enemy HP bar can be read. The same enemy: tap Go. A new one: tap Next wave.")(v)
+            press("Stop")(v)
+        }, press("Plan"), { v ->
+            waits("Another enemy? New battle or wave: tap Next wave. The same enemy: tap Go.")(v)
+            press("Go")(v)
+        }, { Tap.End }) { here = this }
+        assertEquals(listOf(1, rows.map { it.call }), listOf(rig.plays.size, rig.service.calls))
+    }
+    private var moves: () -> Int = { 0 }
 
     @Test
     fun `nothing plays without a tap on Plan - each other way to a path leaves it on the screen`() {
@@ -414,5 +464,9 @@ class NoGoTest {
         assertTrue(turns(on).size > 5)
         assertEquals(turns(off), turns(on))
         assertTrue("the bar shows it always", on.views.filter { it.listed && it.phase != Phase.OFF }.all { bar(it).status.startsWith("no Go | ") })
+    }
+
+    private companion object {
+        const val WORD = "nobody_looks"
     }
 }

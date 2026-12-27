@@ -91,7 +91,7 @@ object ByHand {
     /** As [TODAY], for an app that knows how long 2消 counts (work order 171): the list with the key `1 turn`, recorded with the scenes `twos_*` and `no_go*`. */
     val STAYS: (String) -> Act = { name ->
         when (name) {
-            "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "twos_stay"]}""")
+            "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "twos_stay", "nobody_looks"]}""")
             "options?twos_stay" -> Act.Answer(200, ByHand::class.java.getResourceAsStream("/bridge/options_twos.json")!!.reader().readText())
             else -> Act.Answer(404, """{"error": "no such call"}""")
         }

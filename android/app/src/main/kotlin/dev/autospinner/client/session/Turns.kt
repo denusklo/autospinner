@@ -661,7 +661,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         p.firstLiveKind != null -> WhyGo.FIRST_LIVE
         p.rules?.open == true || rules?.open == true -> WhyGo.STRATEGY
         enemy != null || named(p) != null -> WhyGo.ENEMY
-        p.infos == null -> WhyGo.OLD_PC
+        p.infos == null || !bridge.strict -> WhyGo.OLD_PC
         (p.unread + p.warnings).any { it !in p.infos } -> WhyGo.WARNING
         else -> null
     }
@@ -672,7 +672,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private fun ask(next: Next): Plan {
         show(Phase.PLANNING, "Planning")
         val (found, need) = try {
-            read { if (next.frame != null) bridge.plan(next.frame, device(), emptyList(), ::halted, next.cells) else bridge.plan(listOf(capture()), ::halted) }
+            read { if (next.frame != null) bridge.plan(next.frame, device(), emptyList(), ::halted, next.cells) else bridge.plan(listOf(capture()), ::halted, noGo.unseen) }
         } catch (f: Fault) {
             if (next.cells != null) throw kept(f)
             if (f.code != "frame_gone" || next.frame == null || auto) throw f
@@ -685,7 +685,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             if (halted()) throw stopped()
             capture()
         }
-        val more = read { bridge.plan(shots, ::halted) }.first
+        val more = read { bridge.plan(shots, ::halted, noGo.unseen) }.first
         // The protocol takes no set cell together with new pictures, so this answer is not the one of the Use, and its path is never shown. The reading of these pictures is there now: the owner
         // looks at it and taps Use again. No rune of his goes to another picture without that tap.
         if (next.cells != null) throw Fault(Fault.Kind.REFUSED, "new_pictures", NEW_PICTURES, phone = NEW_PICTURES)
@@ -797,7 +797,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             owed = Report(p.id, "not_sent") // true until the first event; after a GO, or a lost answer, the service must hear it
             lives++
             try {
-                val go = bridge.confirm(p.id, ticket, live, clock.now() - live.takenMs, ::halted)
+                val go = bridge.confirm(p.id, ticket, live, clock.now() - live.takenMs, ::halted, noGo.unseen)
                 return Permit(go, asked, minOf(asked + limitMs, clock.now() + go.touchWithinMs))
             } catch (f: Fault) {
                 if (f.kind != Fault.Kind.REFUSED) notSent(f)

@@ -50,6 +50,10 @@ class NoGo(on: Boolean, private val keep: (Boolean) -> Unit, val touches: () -> 
     /** The tap on Plan is on its way to its move. */
     var turn = false
         private set
+
+    /** Nobody sees the path before its move: the tap was on Plan, and no path was on the screen. The PC must know it, and it is as strict then as with auto (`Bridge.strict`). False for a tap in front of a path: he saw that one. */
+    var unseen = false
+        private set
     private var left = false // the word of that tap is not spent
     private var mark = 0L // [touches] at that tap
 
@@ -64,6 +68,7 @@ class NoGo(on: Boolean, private val keep: (Boolean) -> Unit, val touches: () -> 
      */
     fun taken(tap: Tap, at: Long, counts: Boolean) {
         left = counts && on && tap == Tap.Plan
+        unseen = left
         turn = left || (counts && on && tap is Tap.Go && tap.byPlan)
         mark = at
     }
@@ -71,6 +76,7 @@ class NoGo(on: Boolean, private val keep: (Boolean) -> Unit, val touches: () -> 
     /** A path has come. True: it is the one move of the tap on Plan. [why]: why it needs Go all the same. */
     fun plays(why: WhyGo?): Boolean {
         turn = left && why == null && !touched()
+        unseen = turn
         left = false
         return turn
     }
@@ -81,5 +87,6 @@ class NoGo(on: Boolean, private val keep: (Boolean) -> Unit, val touches: () -> 
     /** The finger was down and is up again: that tap is done. */
     fun done() {
         turn = false
+        unseen = false
     }
 }

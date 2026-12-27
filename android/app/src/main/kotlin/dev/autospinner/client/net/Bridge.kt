@@ -112,6 +112,10 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
     @Volatile var board = false
         private set
 
+    /** The service takes the word that nobody looks at a path before its move ([UNSEEN]; `features` of `health` has it). It then asks for such a move what it asks for a move of auto. Without it no path plays without Go. */
+    @Volatile var strict = false
+        private set
+
     /** The service has a list, and this app cannot read or show it: the last [options] gave null for that reason, and not because there is no list (issue #134). */
     @Volatile var unshown = false
         private set
@@ -143,6 +147,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             stays = false
             turned = false
             board = BOARD in features
+            strict = false
             return null
         }
         val knows = listOf(STAYS, TURNED).takeWhile { it in features } // a service with the second word has the first one
@@ -159,6 +164,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             stays = listed && STAYS in knows
             turned = listed && TURNED in knows
             board = BOARD in features
+            strict = UNSEEN in features
         }
     }
 
@@ -209,7 +215,11 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
     }
 
     /** A plan on new [frames], or the wish of the service for more frames. Exactly one of the two is not null. */
-    fun plan(frames: List<Frame>, stopped: () -> Boolean = NEVER): Pair<Plan?, Need?> = plan(mapOf("session" to session, "device" to device(frames.last())), frames, null, stopped)
+    fun plan(frames: List<Frame>, stopped: () -> Boolean = NEVER, unseen: Boolean = false): Pair<Plan?, Need?> =
+        plan(mapOf("session" to session, "device" to device(frames.last())) + word(unseen), frames, null, stopped)
+
+    /** The field of a `plan` and of a `confirm` for a move that nobody looks at. Only true is said: each other request is the one of before. */
+    private fun word(unseen: Boolean): Map<String, Any?> = if (unseen && strict) mapOf(UNSEEN to true) else emptyMap()
 
     /**
      * A plan on the frame [named] that the service has. [exclude]: the plans that the user refused on this board.
@@ -233,8 +243,8 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         post("ticket", mapOf("session" to session, "plan" to plan), limits.ticket, stopped) { it.text("ticket").ifBlank { throw Broken("`ticket` is empty") } }
 
     /** Returns only for `go: true`. */
-    fun confirm(plan: String, ticket: String, frame: Frame, capturedMsAgo: Long, stopped: () -> Boolean = NEVER): Go {
-        val fields = mapOf("session" to session, "plan" to plan, "ticket" to ticket, "device" to device(frame), "captured_ms_ago" to capturedMsAgo)
+    fun confirm(plan: String, ticket: String, frame: Frame, capturedMsAgo: Long, stopped: () -> Boolean = NEVER, unseen: Boolean = false): Go {
+        val fields = mapOf("session" to session, "plan" to plan, "ticket" to ticket, "device" to device(frame), "captured_ms_ago" to capturedMsAgo) + word(unseen)
         return post("confirm", fields, limits.confirm, stopped, listOf(frame), Answers::go)
     }
 
@@ -424,6 +434,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         const val BOARD = "board" // the same list (PROTOCOL-NOTES-BOARD, section 1)
         const val STAYS = "twos_stay" // the same list, the query of `options` and the field of `session/start` (bridge/PROTOCOL.md, "2消 for the battle or for one turn")
         const val TURNED = "turned_runes" // the same three places (bridge/PROTOCOL.md, "轉化 in the panel")
+        const val UNSEEN = "nobody_looks" // the same list, and the field of `plan` and `confirm` (bridge/PROTOCOL.md, 'The switch "no Go" of the app')
         const val OLD_SERVICE = "unknown field: enemy_read" // bridge/server.py, `parse`: the 400 of a service from before the switch Enemy read (work order 159)
 
         /** A long text starts with its part for the app, when it has one: the service puts it last, behind the commands of the PC. */

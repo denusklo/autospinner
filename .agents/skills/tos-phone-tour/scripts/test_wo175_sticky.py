@@ -158,7 +158,7 @@ class Planning(unittest.TestCase):
         for cell in ((1, 0), (3, 0), (2, 2)):
             put(board, cell, next(picture for colour, picture, y, _ in recorded('lock') if colour == 'Wood' and y < 4))
         with self.assertRaisesRegex(Stop, r'sticky_under_mark: sticky cells \(4,0 4,1 4,4\) and locked runes \(1,0 3,0 2,2\) on one board'):
-            answered(turn.sticky_without_locks, turn.sticky_marks(board, True)[0], turn.mark_info(board))
+            turn.sticky_without_locks(answered(turn.sticky_marks, board, True)[0], turn.mark_info(board))
         self.assertIsNone(turn.sticky_without_locks(WATER, None))
         self.assertIsNone(turn.sticky_without_locks({}, dict(locked=[(1, 0)])))
         run = Path(tempfile.mkdtemp())

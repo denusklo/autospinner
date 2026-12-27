@@ -441,7 +441,7 @@ Auto does not look at the switch. With NO TOUCH the helper is not asked, and the
 | a check that refuses the picture takes the word of the tap; a refusal that opens the rules makes Go necessary | N `a check that refuses takes the word of the tap too - ...` |
 | each reason of the table: no touch, Plan is dead, the words of the bar, Go plays; with the switch off the bar of before | N `a path that needs his eye waits for Go - ...`, `the arena - ...` |
 | a line that only informs, to the letter | N `a line that only informs does not stop the move - ...` |
-| maybe a new enemy; a warning that Stop cut away comes again | N `the real service - after a move without damage ...` (recorded) |
+| maybe a new enemy; a warning that Stop cut away comes again; another enemy that nobody told the PC of | N `the real service - after a move without damage ...` (recorded) |
 | a finger, Stop, Fold at each moment between the tap and the move | N `a finger on the game, a Stop and a Fold between ...`; `NoGoPaneTest`, `a real finger on the game ...`, `Fold in the same time is a Stop, ...` |
 | a finger before the tap or after the move stops nothing; without the switch all is as before | N `a finger that was on the game before the tap ...` |
 | Fold is alive in no other busy phase | N `Fold is alive as a Stop only ...` |

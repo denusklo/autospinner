@@ -540,7 +540,7 @@ def no_go(t):
 def no_go_eye(t):
     """Order 172 (issue #166): the lines that need the eye of the user. A move on a full HP bar, and the bar is still full: maybe a NEW enemy. The next path says it (`warnings`, not in `infos`), its Go plays, and the
     bar is still full. The user cuts the answer of the next plan with Stop, so nobody reads its line: the plan of his next tap has it in `unread`, and so has the one after a Stop with that path on the screen. After
-    the ticket of a Go it is gone."""
+    the ticket of a Go it is gone. Then he ends the wave with his own hand and does not tap Next wave: preview has no word about the other enemy in `warnings`, and it has one in `unread`."""
     use = stay(t, enemy_read=False)
     if not use:
         return False
@@ -558,6 +558,8 @@ def no_go_eye(t):
     assert (said['wave'], said['sub_wave']) == ('same', 'same'), said
     plan = t.plan(frame=said['frame_ids'][-1])
     assert (plan['warnings'], plan['infos'], 'unread' in plan) == ([], [], False), plan
+    plan = t.plan(raw(filled(100, art=200), other(4)))
+    assert (plan['warnings'], plan['infos'], plan['unread']) == ([], [], [fixtures.phone_texts.OTHER_ENEMY]), plan
     t.say('session/stop')
 
 

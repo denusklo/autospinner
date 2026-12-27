@@ -226,7 +226,7 @@ class NoGoTest {
     }
 
     @Test
-    fun `the real service - after a move without damage the path waits for Go, and a warning that Stop cut away waits in front of the next path`() {
+    fun `the real service - after a move without damage the path waits for Go, a warning that Stop cut away waits in front of the next path, and so does another enemy that nobody told the PC of`() {
         var plans = 0
         val rows = recorded("no_go_eye")
         lateinit var here: Rig
@@ -249,6 +249,10 @@ class NoGoTest {
             press("Go")(v)
         }, { v ->
             assertEquals("after his Go nothing is left to read", listOf<Any?>(Phase.READY, null, false), listOf(v.phase, v.go.why, still in bar(v).status))
+            press("Stop")(v) // he ends this wave with his own hand, and he does not tap Next wave
+        }, press("Plan"), { v ->
+            assertEquals(listOf(Phase.READY, WhyGo.WARNING, emptyList<String>()), listOf(v.phase, v.go.why, v.plan!!.warnings))
+            assertEquals("no Go | W1 \u00B7 plain | Read the warning before Go. ${v.plan!!.brief}. Another enemy? New battle or wave: tap Next wave. The same enemy: tap Go.", bar(v).status)
             Tap.End
         }) { here = this }
         assertEquals(listOf(3, rows.map { it.call }), listOf(rig.plays.size, rig.service.calls))

@@ -360,7 +360,6 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val asks = unsure || serviceMode == null
         val q = Question(WaveStep(next = false), mode, turns = true, first = Next(first.frame, first.cells, yes = asks))
         if (!asks) return step(q)
-        noGo.end() // the path after Yes is not the one of a tap on Plan: it waits
         question = q
         show(Phase.ASKING, "Still wave $wave? " + if (mode == AUTO) "Yes starts auto" else "Yes makes a plan", look = true)
     }
@@ -723,7 +722,6 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     /** The path on the screen. [used]: it is the answer to a tap in the place of Go: Use of the pane, or Yes ([View.used]). */
     private fun ready(note: Fault? = null, used: Boolean = false) {
-        noGo.end() // a path that waits on the screen: only a tap plays it
         val p = plan!!
         val why = needsGo(p).takeIf { noGo.on && options != null }
         // The service says "read the enemy text and set the flags". The bar has a key for that, and little room.
@@ -848,7 +846,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             unsure = false
             notSent(Fault(Fault.Kind.PHONE, "not_sent", played.why))
         }
-        noGo.end() // the one move of the tap on Plan
+        noGo.done() // the one move of the tap on Plan
         board.forget() // the finger moved, or can have moved: the board is another one, and no rune of the owner is proposed for it
         outcome.moved()
         val sure = played is Played.Sent && played.downMs in asked..downBefore && played.upMs >= played.downMs
@@ -1025,7 +1023,6 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     }
 
     private fun rest(text: String, why: Fault? = null, look: Boolean = false) {
-        noGo.end()
         auto = false
         plan = null
         question = null

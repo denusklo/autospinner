@@ -405,7 +405,7 @@ The owner, 2026-12-27: "now is everytime planing need a 'go'? at strategy can we
 
 **Nothing plays without a tap on Plan, and one tap is one move at most.** `NoGo.kt` has the switch and the word of ONE tap.
 
-- A tap on Plan is the word for one move (`NoGo.taken`). `NoGo.plays` spends it before the move, also when its answer is no. Each other tap, each path that waits on the screen, each rest and the end of the move take it away (`end`).
+- A tap on Plan is the word for one move. `NoGo.taken` keeps it, and `NoGo.plays` spends it before the move, also when its answer is no. Each tap of the user begins anew there, so no other tap finds a word of an earlier one.
 - The move is the one of a Go (`Turns.move`): ticket, live picture, `confirm`, each limit, each look at Stop. No path is on the screen before it: the line at the top says what clears.
 - The next path comes by itself, as after a Go, and waits in READY. So does each path that comes without that tap: after Yes ("Still wave N?"), after Re-plan, after Use of the pane "Board", after Back and No, and after a check that refused the picture.
 - In front of a path that waits, the key Plan is alive and plays THAT path (`Tap.Go` with `byPlan`: it names the path). So each move is one tap on Plan, and nothing is searched two times. Go does the same there, as before.

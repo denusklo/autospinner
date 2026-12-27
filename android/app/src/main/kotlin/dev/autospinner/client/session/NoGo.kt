@@ -37,7 +37,7 @@ class GoNow(val on: Boolean = false, val turn: Boolean = false, val why: WhyGo? 
  * The switch "no Go" of the panel Strategy (work order 172, issue #166; the owner: "at strategy can we have option to no 'go'?"), and the ONE move of a tap on Plan. OFF until he switches it on.
  *
  * **Nothing plays without a tap on Plan, and one tap is one move at most.** A tap on Plan is the word for one move. [taken] keeps that word, and [plays] spends it before the move, also when its answer is no. Each
- * other tap, each path that waits on the screen, each rest and the end of the move take it away ([end]). So what comes without that tap never plays: the next path after a move, the path after Yes, Use or Re-plan.
+ * tap begins anew there, so no other tap finds a word of an earlier one. What comes without that tap never plays: the next path after a move, the path after Yes, Use or Re-plan.
  *
  * [keep] stores the switch. [touches]: how often a real finger has touched the game until now (`Fingers.game`): with one more since the tap nothing is played ([touched]). [touches] is for each thread, everything
  * else for the worker thread.
@@ -68,7 +68,7 @@ class NoGo(on: Boolean, private val keep: (Boolean) -> Unit, val touches: () -> 
         mark = at
     }
 
-    /** A path is there. True: it is the one move of the tap on Plan. [why]: why it needs Go all the same. */
+    /** A path has come. True: it is the one move of the tap on Plan. [why]: why it needs Go all the same. */
     fun plays(why: WhyGo?): Boolean {
         turn = left && why == null && !touched()
         left = false
@@ -78,8 +78,8 @@ class NoGo(on: Boolean, private val keep: (Boolean) -> Unit, val touches: () -> 
     /** A real finger has touched the game since the tap on Plan. */
     fun touched() = turn && touches() != mark
 
-    fun end() {
-        left = false
+    /** The finger was down and is up again: that tap is done. */
+    fun done() {
         turn = false
     }
 }

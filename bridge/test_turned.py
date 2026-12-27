@@ -101,7 +101,7 @@ class Plans(Turned):
     def test_a_rune_with_a_mark_does_not_turn(self):
         skull = picture(ONE)
         te.cell_of(skull, 4, 1)[:] = te.cell_of(boards.SKULL, 4, 1)
-        for board, rows, still, more in ((skull, ONE[:7] + ONE[7:11] + 'w' + ONE[12:], {(4, 1)}, {}), (boards.GLOW, None, {(3, 0)}, dict(cells=[boards.cell([3, 0], 'g')]))):
+        for board, rows, still, more in ((skull, ONE[:7] + ONE[7:11] + 'w' + ONE[12:], {(4, 1)}, {}), (boards.GLOW, None, {(3, 0)}, dict(cells=[boards.cell('3,0', 'g')]))):
             for number in (5, 10):
                 answer = self.planned(board=board, number=number, **more)
                 self.assertRegex(self.text(), r'(?m)^\[TOS\] NO_TURN_CELLS=' + ' '.join(f'{x},{y}' for x, y in sorted(still)) + r' \(')
@@ -121,7 +121,7 @@ class Plans(Turned):
 
     def test_with_the_other_rules_of_a_wave(self):
         for flags, true in (({'--first-combos': '4+'}, lambda b: b[0].combos >= 4), ({'--keep': 'd'}, lambda b: not any('d' in x.colours for x in b)), ({'--clear-all': 'l'}, None), ({'--first-wave-have': 'w,h'}, lambda b: {'w', 'h'} <= set(b[0].colours)),
-                            ({'--2-match': 'h,l'}, None), ({'--overlay': 'grid', '--keep': 'd'}, lambda b: 'd' not in b[0].colours), ({'--move-time-ms': '1500'}, None)):
+                            ({'--2-match': 'h,l'}, None), ({'--move-time-ms': '1500'}, None)):
             answer = self.planned(flags=flags)
             path, two = route(answer), flags.get('--2-match', '').replace(',', '')
             after = plan_replay.moved(cells(ONE), path, 5)
@@ -136,6 +136,22 @@ class Plans(Turned):
             if '--move-time-ms' in flags:
                 self.assertLessEqual(len(path) - 1, 32)
 
+    def test_under_the_green_grid(self):
+        """Only the first batch clears there. A kept type stays out of it, and no rune of it turns into another type: the solver is asked for the first batch only, so the tools name these cells to it."""
+        for flags in ({}, {'--keep': 'd'}):
+            self.app.start(flags={CONVERT: 'start:5', **flags})
+            answer = self.app.plan(boards.under_grid(picture(ONE)))
+            self.assertIn('plan', answer, answer)
+            self.assertIn('grid', answer['first_live_kind'].split('+'))
+            path = route(answer)
+            after = plan_replay.moved(cells(ONE), path, 5)
+            first = plan_replay.batches(after)[0]
+            self.assertEqual(answer['first_batch']['combos'], first.combos)
+            if flags:
+                self.assertNotIn('d', first.colours)
+                self.assertGreaterEqual(list(after.values()).count('d'), ONE.count('d'))
+                self.assertFalse('d' in {cells(ONE)[c] for c in path[:6]})
+
     def test_no_path_says_why(self):
         self.app.start(flags={CONVERT: 'start:1', '--first-combos': '10+'})
         answer = self.app.plan(tb.frame(picture(ONE)))
@@ -143,7 +159,8 @@ class Plans(Turned):
 
     def test_a_number_that_the_service_does_not_take(self):
         for bad in ('start:0', 'start:100', 'wood:5', 'start', 'start:5,'):
-            self.assertIn('flags', self.app.post('session/start', dict(mode='preview', flags={CONVERT: bad})).get('error', ''), bad)
+            with self.assertRaisesRegex(ValueError, '400 .*the value of --convert is not valid'):
+                self.app.start(flags={CONVERT: bad})
 
 
 class After(Turned):
@@ -158,6 +175,7 @@ class After(Turned):
         self.judged(plan['plan'], tb.raw(tb.filled(60, board=picture(seen))))
         self.app.post('session/rules', dict(options='a request'))   # what waited for the end of the answer is done before the next request
         lines = [line for line in self.log().splitlines() if '| turned runes |' in line]
+        print(true, plan['path'], lines)
         self.assertEqual(len(lines), 1, self.log())
         return lines[0], seen
 

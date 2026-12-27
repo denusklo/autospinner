@@ -56,7 +56,7 @@ TOOLS = _by_code({
     'The PC counted the runes of this path two times, and the counts differ. Plan again.': 'prefer_count',   # and one with --prefer
     # work order 173 (turned_runes.py, spin_one.py): a plan in which the first touched runes turn (轉化)
     'The PC counted the runes that turn two times, and the counts differ. Plan again.': 'turned_count',
-    'A rune that turns has a mark, and the PC does not know what it does. Play this turn by hand.': 'turned_mark',
+    'A rune that turns has a mark that the PC does not know. Play this turn by hand.': 'turned_mark',
     'A shape is on the board, and runes turn in this move. Play this turn by hand.': 'turned_with_outline',
     'The answer of the search is not complete. Plan again.': 'missing_final_dry_marker missing_or_ambiguous_total_combos total_combos_below_minimum',
     # The loop of turn.py: the service does not run it. They have a text all the same, because they are names of the same tool.

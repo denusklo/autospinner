@@ -29,6 +29,10 @@ def picture(rows):
     return np.vstack([np.hstack([cells[c] for c in row]) for row in rows.split('/')])
 
 
+def route(answer):
+    return [tuple(map(int, cell.split(','))) for cell in answer['path']]
+
+
 def cells(rows):
     return {(x, y): c for y, row in enumerate(rows.split('/')) for x, c in enumerate(row)}
 
@@ -69,7 +73,7 @@ class Plans(Turned):
     def test_a_plan_says_what_was_never_played(self):
         for number in (5, 10):
             answer = self.planned(number=number)
-            path = [tuple(c) for c in answer['path']]
+            path = route(answer)
             after = plan_replay.moved(cells(ONE), path, number)
             found = plan_replay.batches(after)
             self.assertEqual((answer['first_batch'], answer['combos']), (found[0].combos, sum(b.combos for b in found)))   # the numbers on the phone are those of the board after the turned runes
@@ -84,15 +88,15 @@ class Plans(Turned):
         answer = self.app.plan(tb.frame(picture(ONE)))
         self.assertIn('plan', answer, answer)
         self.assertEqual((answer['auto']['may_continue'], answer['auto']['code']), (False, 'first_live_kind'))
-        self.assertEqual(self.app.confirm(answer['plan'], lambda: tb.frame(picture(ONE)))['refused']['code'], 'auto_stopped')
+        self.assertEqual(self.app.confirm(answer['plan'], lambda: tb.again(tb.frame(picture(ONE))))['refused']['code'], 'auto_stopped')
 
     def test_go_judges_the_board_of_before(self):
         """The picture before the touch shows the runes of now: the check before the touch is the one of every plan."""
         answer = self.planned()
-        turned = plan_replay.moved(cells(ONE), [tuple(c) for c in answer['path']], 5)
+        turned = plan_replay.moved(cells(ONE), route(answer), 5)
         self.assertEqual(self.app.confirm(answer['plan'], lambda: tb.frame(picture(turned)))['refused']['code'], 'board_changed')
         answer = self.planned()
-        self.assertTrue(self.app.confirm(answer['plan'], lambda: tb.frame(picture(ONE))).get('go'))
+        self.assertTrue(self.app.confirm(answer['plan'], lambda: tb.again(tb.frame(picture(ONE)))).get('go'))
 
     def test_a_rune_with_a_mark_does_not_turn(self):
         skull = picture(ONE)
@@ -101,7 +105,7 @@ class Plans(Turned):
             for number in (5, 10):
                 answer = self.planned(board=board, number=number, **more)
                 self.assertRegex(self.text(), r'(?m)^\[TOS\] NO_TURN_CELLS=' + ' '.join(f'{x},{y}' for x, y in sorted(still)) + r' \(')
-                self.assertFalse(still & {tuple(c) for c in answer['path'][:number + 1]}, answer['path'])
+                self.assertFalse(still & set(route(answer)[:number + 1]), answer['path'])
 
     def test_the_second_look_before_the_touch(self):
         """A solver that turns another number of runes than it says, or a rune with a mark, is stopped: no plan comes to the phone."""
@@ -119,7 +123,7 @@ class Plans(Turned):
         for flags, true in (({'--first-combos': '4+'}, lambda b: b[0].combos >= 4), ({'--keep': 'd'}, lambda b: not any('d' in x.colours for x in b)), ({'--clear-all': 'l'}, None), ({'--first-wave-have': 'w,h'}, lambda b: {'w', 'h'} <= set(b[0].colours)),
                             ({'--2-match': 'h,l'}, None), ({'--overlay': 'grid', '--keep': 'd'}, lambda b: 'd' not in b[0].colours), ({'--move-time-ms': '1500'}, None)):
             answer = self.planned(flags=flags)
-            path, two = [tuple(c) for c in answer['path']], flags.get('--2-match', '').replace(',', '')
+            path, two = route(answer), flags.get('--2-match', '').replace(',', '')
             after = plan_replay.moved(cells(ONE), path, 5)
             found = plan_replay.batches(after, two)
             self.assertEqual(answer['first_batch'], found[0].combos, flags)
@@ -149,8 +153,8 @@ class After(Turned):
         self.app.start(flags={CONVERT: 'start:5'})
         plan = self.app.plan(shot)
         self.assertIn('plan', plan, plan)
-        self.assertTrue(self.app.confirm(plan['plan'], lambda: shot).get('go'))
-        seen = game(cells(ONE), [tuple(c) for c in plan['path']], true, dice)
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.again(shot)).get('go'))
+        seen = game(cells(ONE), route(plan), true, dice)
         self.judged(plan['plan'], tb.raw(tb.filled(60, board=picture(seen))))
         self.app.post('session/rules', dict(options='a request'))   # what waited for the end of the answer is done before the next request
         lines = [line for line in self.log().splitlines() if '| turned runes |' in line]
@@ -174,7 +178,7 @@ class After(Turned):
             line, _ = self.played(5, random.Random(1))
         self.assertIn('the board after the move could not be read, so nobody knows if the rule held', line)
         self.app.start()
-        plan = self.go(shot := tb.raw(tb.filled(80)), shot)
+        plan = self.go(shot := tb.raw(tb.filled(80)), tb.again(shot))
         self.judged(plan, tb.raw(tb.filled(60, board=tb.other_board())))
         self.app.post('session/rules', dict(options='a request'))
         self.assertNotIn('turned runes', self.log())

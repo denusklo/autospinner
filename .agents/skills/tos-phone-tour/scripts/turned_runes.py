@@ -6,6 +6,7 @@ start rune keeps its type and does not count; a rune that is entered again count
   still(frame, special)      which cells of the planning picture a turning touch may not enter: they go to the solver as `--no-turn-cell`. Every cell that is not surely a plain rune or a rune with the eye badge.
                              No recording shows what a turning touch does to a frozen, locked, shielded, enhanced or marked rune, or to one that the owner set
   counted(options, ...)      the second look at the finished plan, by code that is not the search (plan_replay.turned)
+  compare(before, ...)       after the move: which number of turned runes gives the board that the game shows: N, N-1 or N+1. A card can count otherwise than the owner thinks, and this line of the log is the proof
 """
 import re
 
@@ -86,3 +87,71 @@ def looked_at(options, path, accepted):
     bad = [cell for cell in path[:number + 1] if tuple(cell) in marked] if number else []
     if bad:
         raise turn.Stop('turned_mark:' + ' '.join(f'{x},{y}' for x, y in dict.fromkeys(map(tuple, bad))) + ': a rune that turns, or the start rune, is not a plain one on the picture')
+
+
+# ---- after the move ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+def _settled(board, two, when, still, arrive, last=None):
+    """BOARD ({cell: letter}) played to its last batch, with the runes that ARRIVE(column, n) gives for the empty cells (n = 0: the first one that falls into the column). LAST: no batch clears after so many (the
+    green grid: 1). None when it does not come to rest."""
+    board, fell = dict(board), [0] * 6
+    for batch in range(1, 40):
+        cells = plan_replay.in_line(board, plan_replay.twos_in(batch, two, when), still) if last is None or batch <= last else set()
+        if not cells:
+            return board
+        board = plan_replay.fallen(board, cells)
+        for x in range(6):
+            for y in range(4, -1, -1):
+                if (x, y) not in board:
+                    board[x, y] = arrive(x, fell[x])
+                    fell[x] += 1
+    return None
+
+
+def _explained(after, seen, play):
+    """(how many of the runes that stay are in place, how many stay, the runes that fell in and cleared (0 or 1) that make the whole board SEEN, or None, the board with `.` for each new rune). AFTER: the board that the
+    finger leaves. SEEN: {cell: letter or None (not read)}. PLAY(board, arrive): `_settled` with the rules of the wave. A new rune that is still there is read from SEEN: nobody knows it before."""
+    def attempt(extra):
+        keys = []
+        def unknown(x, n):
+            keys.append((x, n))
+            return extra.get((x, n), f'?{x}{n}')
+        rest = play(after, unknown)
+        if rest is None:
+            return keys, None, False
+        new = {rune: cell for cell, rune in rest.items() if rune[0] == '?'}
+        same = all(seen[cell] in (None, rune) for cell, rune in rest.items() if rune[0] != '?')
+        if same and new:   # the new runes as SEEN has them must clear nothing on their way either
+            again = play(after, lambda x, n: extra.get((x, n)) or seen.get(new.get(f'?{x}{n}')) or f'?{x}{n}')
+            same = again is not None and all(seen[cell] in (None, rune) or rune[0] == '?' for cell, rune in again.items())
+        return keys, rest, same
+    keys, rest, same = attempt({})
+    stay = [cell for cell, rune in (rest or {}).items() if rune[0] != '?' and seen[cell] is not None]
+    here = sum(seen[cell] == rest[cell] for cell in stay)
+    board = '/'.join(''.join('.' if rest is None or rest[x, y][0] == '?' else rest[x, y] for x in range(6)) for y in range(5))
+    fell = 0 if same else next((1 for key in dict.fromkeys(keys) for letter in 'wfgldh' if attempt({key: letter})[2]), None)
+    return here, len(stay), fell, board
+
+
+def compare(before, path, number, seen, two='', when='all', still=(), last=None):
+    """Which number of turned runes gives the board SEEN that the game shows after the move ({(x, y): letter, or None for a rune that was not read})? BEFORE: the board of the plan, PATH: the route, NUMBER: N of the
+    rule. {count: `_explained`} for N - 1, N and N + 1, and one sentence: the rule held, another number fits, or this move does not say it. TWO, WHEN, STILL, LAST: 2消, the columns that never clear, the grid."""
+    play = lambda board, arrive: _settled(board, two, when, still, arrive, last)   # noqa: E731
+    found = {count: _explained(plan_replay.moved(before, path, count), seen, play) for count in (number - 1, number, number + 1)}
+    fits = [count for count, (_, _, fell, _) in found.items() if fell is not None]
+    if len(path) - 1 < number:
+        said = f'not decided: the route has only {len(path) - 1} moves'
+    elif fits == [number]:
+        said = 'the rule held'
+    elif number in fits:
+        said = f'the rule can hold, and {" or ".join(str(c) for c in fits if c != number)} turned runes give this board too: this move does not decide it'
+    elif fits:
+        said = f'the rule did NOT hold: this is the board of {" or ".join(map(str, fits))} turned runes'
+    else:
+        said = 'not decided: more than one new rune cleared on its way, or the finger went another way, or the card counts otherwise'
+    return found, said
+
+
+def line(found, said, seen):
+    """One line for the log: what `compare` says, the board that was read, and the board of each number (`.`: a new rune, `?`: not read)."""
+    read = '/'.join(''.join(seen[x, y] or '?' for x in range(6)) for y in range(5))
+    return f'{said} | read {read} | ' + ' | '.join(f'{count} turned: {here} of {stay} runes that stay are in place, {board}' for count, (here, stay, _, board) in found.items())

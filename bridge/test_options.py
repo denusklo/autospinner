@@ -785,6 +785,7 @@ class Recorded(unittest.TestCase):
             self.assertEqual(options.panel(['--dry', '--move-time-ms=5000']), ({}, {}))   # what the tools do without it: the plain wave
             self.assertEqual(options.panel(['--2-match=h,w', '--2-match-when=later', '--dry']), ({}, {'--2-match': 'w,h,later'}))   # work order 168
             self.assertEqual(options.panel(['--first-wave-no=light,fire', '--dry']), ({}, {'--first-wave-no': 'f,l'}))   # work order 177: the row `Not in 1st batch` (before: the key `1st only` of `Never clear`)
+            self.assertEqual(options.check(rules.form(options.panel(['--first-wave-no=light,fire', '--dry'])[1])), {'--keep': 'f,l,first'})   # as `--by-rules` sends it: its session says no word
             self.assertEqual(options.panel(['--keep=l,f']), ({}, {'--keep': 'f,l'}))
             self.assertEqual(options.panel(['--prefer=f,w']), ({}, {'--clear-all': 'w,f,most'}))
             self.assertIsNone(options.panel(['--first-combos=5+', '--start=0,0']))

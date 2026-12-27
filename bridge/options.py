@@ -693,6 +693,7 @@ def by_rules(service, app, todo, after_each=lambda rows: None):
     rows = []
     for folder, name, options, path in todo:
         raw, (typed, _), (fields, flags) = _frame(path), fields_of(options), panel(options, READ)
+        flags = rules.form(flags)   # (work order 177: this session says no word, so its list is the first one of before)
         row_ = dict(name=f'{folder}/{name}', typed=sorted(options), flags=flags, start=answer_of(service, app, raw, typed), rules=answer_of(service, app, raw, fields, flags))
         row_.update(verdict=_verdict(row_['start'], row_['rules']), solver=row_['start'].get('got') == row_['rules'].get('got'))
         rows.append(row_)

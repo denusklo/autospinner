@@ -1638,14 +1638,15 @@ NOTHING_FREE = 'plan_handoff:locked_runes_cleared: '   # the phone says: No path
 def free_of_locks(frame, marked, flags):
     """Work order 175: a Stop when no path can clear anything without a locked rune, before the search. `--avoid-clear` keeps every rune of a colour that has a locked rune (as before this order), so on a board
     where all 30 runes are locked (each stage of 弱化符石 begins so) nothing is left. The solver gave a path that clears nothing there, or it took the glow for the outline of a shape. FRAME: the planning
-    capture; MARKED: its mark_info result; FLAGS: the options of the move (--2-match). A rune whose colour the reader does not know counts for every colour: then the solver decides."""
+    capture; MARKED: its mark_info result; FLAGS: the options of the move (--2-match, --convert). A rune whose colour the reader does not know counts for every colour, and so does one that turns on the way of
+    the finger: then the solver decides."""
     if not marked or not marked.get('locked'):
         return
     import plan_replay
     import rune_light
     two = plan_replay.letters(','.join(f.partition('=')[2] for f in flags if f.startswith('--2-match=')))
     looks = rune_light.board_looks(frame).values()
-    unknown = sum(look.kind not in ('plain', 'lock') for look in looks)
+    unknown = sum(look.kind not in ('plain', 'lock') for look in looks) + sum(int(n) for f in flags if f.startswith('--convert=') for n in re.findall(r'\d+', f))
     locked = {look.colour for look in looks if look.kind == 'lock'}
     free = [colour for colour in NAMES.values() if colour not in locked and unknown + sum(look.colour == colour for look in looks) >= plan_replay.need(LETTER[colour], two)]
     if not free:

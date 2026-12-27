@@ -3,7 +3,8 @@
   Reader    the cells and the colours of all recorded phases; the colours that were never recorded
   Planning  turn.sticky_marks: no sticky rune is dropped because it also looks enhanced, and none is taken for an enhanced one
   Gate      the plan and the live picture in different phases; a typed plan through a sticky rune
-  Send      spin_one.py up to the touch-down on the fake phone
+  Compare   glow_board.check_sticky: nothing but the slime and its light beside the rune may change between the two captures
+  Send      spin_one.py and turn.py up to the touch-down on the fake phone
 """
 import contextlib
 import io
@@ -18,7 +19,9 @@ import cv2
 import numpy as np
 
 import scratch
+import drag
 import fake_device
+import glow_board
 import make_wo175_fixtures as made
 import marks
 import rune_light
@@ -201,6 +204,50 @@ class Gate(unittest.TestCase):
             self.assertEqual(kinds(board, [next(iter(cells))], sticky=cells), set(), name)   # the declared ones have their own rule (_sticky)
 
 
+class Compare(unittest.TestCase):
+    def test_the_recorded_pairs_of_one_still_board(self):
+        """The second pair is, of all 2,681 recorded ones, the one with the most light in a neighbour: 47 pixels of 3,4 by more than 60 levels."""
+        for one, other, cells in (('light', 'light-live', LIGHT), ('water', 'water-live', WATER)):
+            for planning, live in ((one, other), (other, one), (one, one)):
+                self.assertIsNone(glow_board.check_sticky(frame(planning), frame(live), cells), (planning, live))
+            outside = glow_board.distance(cells) > 0
+            self.assertFalse(np.array_equal(marks.board(frame(one))[outside], marks.board(frame(other))[outside]))   # so an exact comparison of the other cells would refuse the pair
+        change = cv2.absdiff(marks.board(frame('water')), marks.board(frame('water-live'))).max(axis=2)
+        self.assertEqual(int((change[360:450, 270:360] > 60).sum()), glow_board.SLIME[60])
+
+    def test_what_the_wide_comparison_of_before_let_pass(self):
+        """drag.changed_cells allows 2,025 pixels in each other cell. A mark of 6 x 6 pixels, a line, two plain runes of one colour with different light: each of them is another board."""
+        board, live = frame('water'), frame('water-live')
+        patch_, line, moved = live.copy(), live.copy(), live.copy()
+        patch_[620 + 180 + 40:620 + 180 + 46, 40:46] = 0                      # 0,2
+        line[620 + 90 + 3, 90:180] = cv2.add(line[620 + 90 + 3, 90:180], np.full((90, 3), 12, np.uint8))   # the top edge of 1,1
+        moved[620 + 300, 100] ^= 1                                            # one pixel of 1,3
+        for changed, words in ((patch_, r'36 pixels changed that no light of a sticky rune reaches, in the cells 0,2'), (line, r'\d+ pixels changed that no light of a sticky rune reaches, in the cells 1,1'),
+                               (moved, '1 pixels changed that no light of a sticky rune reaches, in the cells 1,3')):
+            self.assertEqual(drag.changed_cells(marks.board(board), marks.board(changed), tuple(WATER)), [])
+            self.assertRegex(glow_board.check_sticky(board, changed, WATER), words)
+        for one, other in (((0, 0), (0, 3)), ((3, 0), (5, 0))):   # two plain runes changed places, the second pair beside a sticky rune
+            swapped = put(put(live.copy(), one, tile(live, other)), other, tile(live, one))
+            self.assertIn('pixels changed that no light of a sticky rune reaches', glow_board.check_sticky(board, swapped, WATER))
+
+    def test_the_limits_are_the_recorded_ones(self):
+        """From 18 px on nothing may change; nearer 126 pixels of a cell by more than 16 levels and 47 by more than 60."""
+        self.assertEqual((glow_board.SLIME_QUIET, glow_board.SLIME), (18, {16: 126, 60: 47}))
+        board = frame('light')
+
+        def changed(rows, columns, levels):   # columns counted from the right edge of 0,3: the sticky rune is 1,3
+            out = board.copy()
+            part = marks.board(out)[270 + rows.start:270 + rows.stop, 90 - columns.stop:90 - columns.start]
+            part[:] = np.where(part < 128, part + np.uint8(levels), part - np.uint8(levels))
+            return glow_board.check_sticky(board, out, LIGHT)
+        self.assertIsNone(changed(slice(40, 41), slice(16, 17), 60))     # the 17th pixel
+        self.assertRegex(changed(slice(40, 41), slice(17, 18), 1), '1 pixels changed that no light of a sticky rune reaches, in the cells 0,3')
+        self.assertIsNone(changed(slice(10, 57), slice(0, 1), 70))       # 47 pixels
+        self.assertRegex(changed(slice(10, 58), slice(0, 1), 70), 'the cell 0,3 beside a sticky rune changed too much: 48 pixels by more than 60 levels')
+        self.assertIsNone(changed(slice(10, 73), slice(0, 2), 20))       # 126 pixels
+        self.assertRegex(changed(slice(10, 74), slice(0, 2), 20), 'the cell 0,3 beside a sticky rune changed too much: 128 pixels by more than 16 levels')
+
+
 class Send(unittest.TestCase):
     def send(self, planning, live, *options):
         """(the touch packets, the printed text, the route) of spin.sh with these two captures."""
@@ -235,6 +282,41 @@ class Send(unittest.TestCase):
         touches, said, _ = self.send(frame('water'), put(frame('water'), (4, 1), plain('Water')), '--sticky')
         self.assertEqual(touches, [], said)
         self.assertIn('Declared sticky but no glow haze on the capture before the touch (send again): 4,1', said)
+
+    def test_another_rune_that_changed_before_the_touch_is_refused(self):
+        live = frame('water-live')
+        live[620 + 180 + 40, 40] ^= 1   # one pixel of 0,2
+        touches, said, _ = self.send(frame('water'), live, '--sticky')
+        self.assertEqual(touches, [], said)
+        self.assertIn('The sticky board changed after planning: 1 pixels changed that no light of a sticky rune reaches, in the cells 0,2', re.sub(r'\s+', ' ', said))
+
+    def test_the_fast_loop_does_the_same(self):
+        letters = 'fgdgwg ffdfwf hlggdh gffhff fghdwd'.replace(' ', '')
+        board, route = [turn.NAMES[c] for c in letters], [(0, 0), (1, 0)]
+        hud = dict(hp=[120, 200], enemy_cd=[2], cd_complete=True, warnings=[], buttons=[], dialog=[], transition=False, result=False)
+        plan = '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(board[6 * y:6 * y + 6]) for y in range(5)) + '\n[TOS] FIRST_WAVE_CLEARED=0,0 1,0 2,0\n[TOS] DRY_RUN=1 (no touch sent)\n'
+
+        def dry(picture, flags, timeout, log, *more):
+            self.assertIn('--stop-cell=4,0+4,1+4,4', flags)
+            log.write_text(plan, encoding='utf-8')
+            return route, board
+
+        def loop(live):
+            run, text, raw = Path(tempfile.mkdtemp()), io.StringIO(), lambda image: cv2.cvtColor(image, cv2.COLOR_BGR2RGB).tobytes()
+            cv2.imwrite(str(run / 'ref.png'), frame('water'))
+            phone = fake_device.FakeDevice([fake_device.Scene('x', pre=[raw(frame('water'))], gate=raw(live), post=None)], advance_on_drag=False)
+            with phone.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(text), contextlib.redirect_stderr(text), patch.object(turn, 'dry', dry), \
+                    patch.object(turn, 'scan', lambda f, reader: dict(hud)), patch.object(turn.screen, 'engine', lambda: None), patch.object(turn, 'shadow', lambda image: None), \
+                    patch.object(turn, 'ordinary', lambda *a, **kw: []), contextlib.suppress(fake_device.RecordingEnded):
+                answered(turn.main, [str(run), '--sticky', '--wave-ref', str(run / 'ref.png')])
+            return [event for d in phone.drags for event in d.events], text.getvalue()
+        touches, said = loop(frame('water-live'))
+        self.assertTrue(touches, said)
+        moved = frame('water-live')
+        moved[620 + 180 + 40, 40] ^= 1
+        touches, said = loop(moved)
+        self.assertEqual(touches, [], said)
+        self.assertIn('board_did_not_settle:sticky:1 pixels changed that no light of a sticky rune reaches, in the cells 0,2', said)
 
 
 if __name__ == '__main__':

@@ -1,7 +1,7 @@
 """Work order 175: make the fixtures of the light on a rune (rune_light.py). No device. The recordings of the main folder are read only; the crops show the board alone, without HUD, names or numbers.
 
     python make_wo175_fixtures.py [--out DIR]                 light/saved-runes.png, from the tracked pictures of turn.py: no recording is needed
-    python make_wo175_fixtures.py --recordings [--out DIR]    wo175/: the recorded cells and boards of the tests
+    python make_wo175_fixtures.py --recordings [--only NAME,NAME] [--out DIR]    wo175/: the recorded cells and boards of the tests
 
   light/saved-runes.png   what rune_light.py compares a cell with. Five rows of six cells (the columns Water, Fire, Wood, Light, Dark, Heart), 90x90 pixels each: the lowest value, the highest value and the middle
                           value of each pixel and channel over the saved pictures of the PLAIN rune (turn.atlas: 90 cells of three boards, of the recorder and of a phone picture that was made smaller); the lowest
@@ -59,7 +59,9 @@ BOARDS = {
     'thirty': (OP + '5/entry-7.png', None),                                        # the first board of 弱化符石: all 30 runes are locked
     'twenty': (OP + '5/l2.ref.raw', None),                                         # after one move: 20 locked ones of five colours; the ten new runes are plain or enhanced
     'light': (LIGHT + 'phase/p00.png', None),                                      # one sticky Light rune, 1,3
+    'light-live': (LIGHT + 'k7.ref.raw', 'light'),                                 # the same board in another phase of the slime
     'water': (WATER + 'phase/p00.png', None),                                      # three sticky Water runes, 4,0 4,1 4,4
+    'water-live': (WATER + 'phase/p47.png', 'water'),                              # of all recorded pairs the one with the most light in a neighbour (47 pixels of 3,4 by more than 60 levels)
 }
 
 
@@ -113,6 +115,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', type=Path, default=HERE / 'fixtures')
     parser.add_argument('--recordings', action='store_true')
+    parser.add_argument('--only', default='', help='with --recordings: only these pictures of wo175/, by name, joined by commas')
     args = parser.parse_args(argv)
     if args.recordings:
         out = {'wo175/cells.png': None}
@@ -124,6 +127,8 @@ def main(argv=None):
     else:
         out = {'light/saved-runes.png': sheet()}
     for name, picture in out.items():
+        if args.only and Path(name).stem not in args.only.split(','):
+            continue
         (args.out / name).parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(args.out / name), picture, [cv2.IMWRITE_PNG_COMPRESSION, 9])
         print(name, picture.shape, (args.out / name).stat().st_size)

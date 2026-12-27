@@ -200,6 +200,7 @@ class Planning(unittest.TestCase):
         with self.assertRaisesRegex(Stop, 'locked_runes_cleared'):
             turn.free_of_locks(board, marked, [])
         self.assertIsNone(turn.free_of_locks(board, marked, ['--2-match=d']))   # two are enough for a team that clears Dark in twos
+        self.assertIsNone(turn.free_of_locks(board, marked, ['--convert=start:3']))   # and so are two when the first runes that the finger touches turn into the type of the start rune
         put(board, (1, 0), np.zeros((90, 90, 3), np.uint8))   # a rune that nobody reads can be a Dark one: the solver decides
         self.assertIsNone(turn.free_of_locks(board, turn.mark_info(board), []))
 

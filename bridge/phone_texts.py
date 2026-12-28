@@ -36,7 +36,7 @@ TOOLS = _by_code({
     'A shocked rune is on the board. Play this turn by hand.':
         'shocked shocked_maybe shocked_not_seen shocked_unnamed shocked_colour shocked_colour_unreadable shocked_colour_differs shocked_too_many shocked_under_mark shocked_series_other_board '
         'shocked_series_not_fresh shocked_refused plan_shocked_cell',
-    'Sticky runes are on the board. Play this turn by hand.': 'sticky_declared_not_seen sticky_under_mark sticky_with_shocked sticky_refused plan_sticky_cell',
+    'Sticky runes are on the board. Play this turn by hand.': 'sticky_declared_not_seen sticky_under_mark sticky_with_shocked sticky_with_weathered sticky_looks_locked sticky_count_differs sticky_refused plan_sticky_cell',
     'A shape and a special rune are on one board. Play this turn by hand.': 'outline_with_shocked_rune outline_with_sticky_rune',
     'The shape on the board is not clear. Play this turn by hand.': 'outline_ignored_refused',
     # work order 160: the runes that the owner set in the app. The tools have two such stops (`owner_cell_mark` is in LATER: the frozen interface of the board pane names it there)
@@ -66,7 +66,7 @@ TOOLS = _by_code({
         'warning_or_unreadable_scan dialog_or_menu wave_transition arena_unsettled board_did_not_settle not_a_settled_start starting_scene_unverified starting_wave_unverified wave_stage_or_dialog_changed '
         'unsettled_wave_transition final_board post_release incomplete_post_observation drag_not_confirmed',
     'The enemy may be another one. Look at the game before the next move.':
-        'arena_defender_changed next_wave_identity_unverified unconfirmed_wave_change unverified_wave_banner enemy_cd_limit enemy_cd_region_changed unknown_enemy_cd',
+        'arena_defender_changed next_wave_identity_unverified unconfirmed_wave_change unverified_wave_banner enemy_cd_limit enemy_cd_region_changed unknown_enemy_cd preview_enemy_changed preview_enemy_bar_changed',
     'The HP of the team is low, or it cannot be read. Look at the game.': 'low_team_hp unknown_team_hp hp_hud_changed hp_reading_changed_without_pixels',
     'The plan of this stage needs you. Play this wave by hand.': 'plan_handoff max_turns skill_rules aura spirit flow mech_read_not_needed mech_read_without_mechanics',
 })

@@ -561,7 +561,7 @@ class Others(unittest.TestCase):
         light = [c for c in chosen if letter(c) == 'l']
         board = self.outlined(self.picture(self.picture(self.board, [c for c in chosen if c not in light], looks, 2), light, looks, 0))
         no_answers(self)
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(rules, 'weathered', lambda f: {}):   # (issue #177 keeps the route out of weathered runes, and 21 stop cells leave none; the cell check is the point here)
             text, events, _ = spin(tmp, [frame(board)], cells={c: (letter(c), True) for c in chosen}, gate=frame(board))
         self.assertEqual((text, events), ('unknown_or_special_cell:0,1', []))
 
@@ -791,14 +791,16 @@ class Whole(unittest.TestCase):
     def path(log):
         return re.search(r'^\[TOS\] PATH=(.*)$', log, re.M)[1]
 
-    def test_a_weathered_rune_stops_without_the_owner_and_plays_as_he_says(self):
+    def test_a_weathered_rune_stops_without_the_owner_and_plays_as_the_colour_that_he_says(self):
+        """And no route enters it, whatever he chose: the game stops the move at a touch (issue #177)."""
         self.assertEqual(self.run_('stop', self.board).code, 'unknown_or_special_cell:3,1')
         got = self.run_('set', self.board, {(3, 1): ('w', True)})
         self.assertEqual(got.code, 0, got.log[-600:])
         self.assertEqual(got.log.splitlines()[0], 'OWNER_CELLS=3,1:w')
         self.assertIn('--mark-cells=3,1:w', got.search[0])
-        self.assertFalse([o for o in got.search[0] if o.startswith(('--stop-cell', '--no-end-cell'))])
-        self.assertEqual(re.findall(r'\| x \| (OWNER_CELL .*)', got.actions), ['OWNER_CELL 3,1 Water: set by the owner in the app, for this plan only; the PC reads Water'])
+        self.assertEqual([o for o in got.search[0] if o.startswith(('--stop-cell', '--no-end-cell'))], ['--stop-cell=3,1', '--no-end-cell=3,1'])
+        self.assertNotIn('3,1', self.path(got.log).split())
+        self.assertEqual(re.findall(r'\| x \| (OWNER_CELL .*)', got.actions), ['OWNER_CELL 3,1 Water (weathered: not touched): set by the owner in the app, for this plan only; the PC reads Water'])
         self.assertEqual(len(re.findall(r'^\[TOS\] BOARD_ROW', got.log, re.M)), 5)
 
     def test_do_not_touch_keeps_the_route_out(self):

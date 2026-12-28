@@ -1755,11 +1755,13 @@ def shield_under_marks(shielded, named):
     return {c: n for c, n in named.items() if c not in shielded}
 
 
-def sticky_marks(frame, declared, review=None, skip=(), must=False, count=None):
+def sticky_marks(frame, declared, review=None, skip=(), must=False, cracks=False):
     """Work order 127 (issue #3): the sticky cells of FRAME as solver input. Returns ({(x, y): colour name}, [log lines]); ({}, []) when no cell looks sticky.
     MUST (round 2, review 127): the operator typed --sticky for THIS capture (spin.sh: every move; turn.py: the first capture of the run). Then a capture without any hazy cell stops
-    (`sticky_declared_not_seen`): a sticky rune that one capture shows without its haze would be planned as a plain rune. COUNT (issue #3): the number that the enemy text says. A capture with more or fewer
-    cells stops (`sticky_count_differs`), also a later one without any. None: the text gives no number, or the operator compares it himself.
+    (`sticky_declared_not_seen`): a sticky rune that one capture shows without its haze would be planned as a plain rune. DECLARED can be the NUMBER that the enemy text says (issue #3): a capture with more or
+    fewer cells stops (`sticky_count_differs`), also a later one without any. True: the text gives no number, or the operator compares it himself.
+    CRACKS (issue #177; the fast loop of turn.py): WEATHERED runes (owner_cells.weathered: the white crack, by the saved look) are stop cells of the same kind: a touch stops the move, and they clear as their
+    colour. The picture names them, so nobody declares them. Not together with a sticky look: no such board was recorded. Without CRACKS (spin.sh, the service of the app) such a board stops at the cell check, as before.
 
     The picture gives the POSITIONS (marks.sticky_look: the glow haze of state_kinds, or the splash of rune_light.py). It cannot give the KIND: a shocked rune in its white phase has the same haze. So the cells are played only when
       * DECLARED (the operator's --sticky: the enemy text of the wave says sticky), or every hazy cell is close to a sticky example that the user answered (state_kinds, the rule of work order 62);
@@ -1774,6 +1776,7 @@ def sticky_marks(frame, declared, review=None, skip=(), must=False, count=None):
     with the haze alone counts as before: when the cell reader flags it as a glow (`X^`) and it is no confirmed enhanced rune. So a board without a splash is planned exactly as before.
     No cell of SKIP (the shocked cells of the move) and no locked rune (marks.find_locked) is judged here. With DECLARED a cell that reads as locked while marks.find_locked names none (it wants three on a
     board) stops: sticky_looks_locked (issue #194, review 175, L4: the plan could clear a locked rune, or keep out of it as a sticky one, without a word)."""
+    count, declared = None if isinstance(declared, bool) or not declared else declared, bool(declared)
     look = marks.sticky_look(frame)
     known = set(skip) | set(marks.find_locked(frame)) if look else set()
     haze = set(look) - known - set(marks.splashed(frame)) if look and not declared else set()   # the cells that only the haze names, and nobody declared
@@ -1786,15 +1789,22 @@ def sticky_marks(frame, declared, review=None, skip=(), must=False, count=None):
             glow = set()   # the reader stopped on the frame (an outline, a dark board): the old stop of the caller follows
         known |= {c for c in haze if c not in glow} | (set(enhanced_marks(frame)[0]) & haze if glow & haze else set())
     look = {c: v for c, v in look.items() if c not in known}
+    sys.path.insert(0, str(PHONE / 'tools'))
+    import owner_cells
+    worn = {cell: colour for cell, colour in owner_cells.weathered(frame).items() if cell not in set(skip)} if cracks else {}
+    if worn and look:
+        raise Stop('sticky_with_weathered: sticky cells (' + ' '.join(f'{x},{y}' for x, y in sorted(look)) + ') and weathered ones (' + ' '.join(f'{x},{y}' for x, y in sorted(worn)) + ') on one board: no such board was recorded. HAND')
     if not look:
         if declared and count is not None and not must:
             raise Stop(f'sticky_count_differs: the enemy text says {count} sticky positions and no cell of this capture looks sticky: no move was sent. Capture again; when the wave has none any more, run without --sticky')
         if declared and must:
             raise Stop('sticky_declared_not_seen: sticky positions were declared for this board (--sticky) and no cell of this capture has the glow haze. A sticky rune that a capture shows without its haze '
                        'would be played as a plain rune: no move was sent. Look at the screen: when it shows a glowing rune, capture again (run the same command again); when it shows none, run without --sticky')
+        cracks = [f'WEATHERED {x},{y} {colour} (the saved look of a weathered {colour} rune): a touch stops the move, so the route never enters it (--stop-cell, --no-end-cell); it plays as {colour}'
+                  for (x, y), colour in sorted(worn.items(), key=lambda one: (one[0][1], one[0][0]))]
         if declared:
-            return {}, ['STICKY declared (--sticky) but no cell of this capture has the glow haze: planned as an ordinary board']
-        return {}, []
+            return worn, ['STICKY declared (--sticky) but no cell of this capture has the glow haze: planned as an ordinary board', *cracks]
+        return worn, cracks
     cells = sorted(look, key=lambda c: (c[1], c[0]))
     where = ' '.join(f'{x},{y}' for x, y in cells)
     if declared and count is not None and len(cells) != count:
@@ -2869,9 +2879,9 @@ def animated_cells(a, frame, flags, image=None, outline=None):
         if len(cells) > special_cells.SHOCKED_MAX or (len(cells) > 6 and not series):   # more than 6 cells leave the board comparison only with the picture proof of a series
             raise Stop(f'shocked_too_many: {len(cells)} shocked cells; at most 6 without a series and {special_cells.SHOCKED_MAX} with one. HAND')
         out = Animated(new_flags, colours, cells, series, lines=lines)
-    declared = getattr(a, 'sticky', False)
-    sticky, lines = sticky_marks(frame, declared, skip=out.shocked, must=declared and not getattr(a, 'sticky_seen', False), count=getattr(a, 'sticky_count', None) if declared else None)   # round 2: --sticky is typed for the board on the screen: the first capture of the run must show a hazy cell
-    if declared and sticky:
+    declared = getattr(a, 'sticky', False) and (getattr(a, 'sticky_count', None) or True)   # issue #3: the number of the enemy text
+    sticky, lines = sticky_marks(frame, declared, skip=out.shocked, must=declared and not getattr(a, 'sticky_seen', False), cracks=True)   # round 2: --sticky is typed for the board on the screen: the first capture of the run must show a hazy cell
+    if declared and sticky and not lines[0].startswith('STICKY declared'):
         a.sticky_seen = True
     if sticky and out.shocked:
         raise Stop('sticky_with_shocked: sticky cells (' + ' '.join(f'{x},{y}' for x, y in sorted(sticky)) + ') and shocked cells on one board: no such board was recorded. HAND')
@@ -3149,7 +3159,7 @@ def _run_turns(a, adb, output, profile, session):
                 if sent == a.max_turns:
                     with timed(record, 'final_cells'):
                         try:
-                            layout = inspect_cells(frame, gallery, a.solver_seconds, more=more, animated=Animated([], sticky=sticky_marks(frame, getattr(a, 'sticky', False))[0]))   # work order 127: the sticky cells of the wave are still there after the move; a shocked cell of the move before is not named again
+                            layout = inspect_cells(frame, gallery, a.solver_seconds, more=more, animated=Animated([], sticky=sticky_marks(frame, getattr(a, 'sticky', False), cracks=True)[0]))   # work order 127: the sticky cells of the wave are still there after the move; a shocked cell of the move before is not named again
                         except Stop as e:
                             raise Stop('final_board:' + str(e)) from e
                     raise Stop(UNCHANGED if layout == previous_layout else 'max_turns')

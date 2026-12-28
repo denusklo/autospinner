@@ -123,13 +123,13 @@ class Planning(unittest.TestCase):
         """Issue #3. A cell that the reader misses would be planned as a plain rune: with the number of the enemy text such a capture stops."""
         board, one_gone = frame('water'), put(frame('water'), (4, 1), plain('Water'))
         ordinary = put(put(one_gone.copy(), (4, 0), plain('Water')), (4, 4), plain('Water'))
-        self.assertEqual(set(answered(turn.sticky_marks, board, True, count=3)[0]), set(WATER))
+        self.assertEqual(set(answered(turn.sticky_marks, board, 3)[0]), set(WATER))
         self.assertEqual(set(answered(turn.sticky_marks, one_gone, True)[0]), {(4, 0), (4, 4)})   # without the number, as before
         self.assertEqual(answered(turn.sticky_marks, ordinary, True)[0], {})
         for count, picture, words in ((2, board, '3 cells look sticky and the enemy text says 2'), (4, board, '3 cells look sticky and the enemy text says 4'), (3, one_gone, '2 cells look sticky'),
                                       (3, ordinary, 'the enemy text says 3 sticky positions and no cell of this capture looks sticky')):
             with self.subTest(words), self.assertRaisesRegex(Stop, 'sticky_count_differs.*' + words):
-                answered(turn.sticky_marks, picture, True, count=count)
+                answered(turn.sticky_marks, picture, count)
         for wrong in (['--sticky-count', '2'], ['--sticky', '--sticky-count', '0'], ['--sticky', '--sticky-count', str(marks.STICKY_MAX + 1)]):
             run = Path(tempfile.mkdtemp())
             cv2.imwrite(str(run / 'ref.png'), board)

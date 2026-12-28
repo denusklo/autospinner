@@ -81,6 +81,19 @@ test('#195, L7: the name of an option in capital letters is refused: nobody woul
   assert.match(run(OWNER, '--shape-groups=T,1'), /ABORT=mech-combined T shape: --workers=2 /);   // in small letters it is read
 });
 
+test('#191, L3: every shielded rune must clear in the first batch, and one of them has a type that must not: said at once', () => {
+  const shielded = OWNER.replace('lldhhl', 'l+l+dh+hl').split('/').map(row => row.match(/[a-z]\+?/g).join(' ')).join('\n') + '\n', file = path.join(dir, 'shielded.txt');   // two Light runes and a Heart
+  fs.writeFileSync(file, shielded);
+  boards.set('shielded', file);
+  const says = types => [`[TOS] ABORT=first-wave-no-conflict ${types} cannot be both --shield-rule=clear_all (every shielded rune must clear in the first batch) and --first-wave-no (no touch sent)`];
+  assert.deepStrictEqual(refused('shielded', '--shield-rule=clear_all', '--first-wave-no=l'), says('Light'));
+  assert.deepStrictEqual(refused('shielded', '--shield-rule=clear_all', '--first-wave-no=h,f,l'), says('Light,Heart'));
+  assert.deepStrictEqual(refused('shielded', '--shield-rule=clear_all', '--first-wave-no=h', '--combo-policy=auto'), says('Heart'));   // no other number of combos can change it
+  assert.match(refused('shielded', '--shield-rule=clear_all', '--first-wave-no=l', '--keep=l')[0], /^\[TOS\] ABORT=keep-conflict Light cannot be both --keep and --shield-rule=clear_all /);   // kept in every batch: the words of before
+  // no conflict: a type without a shielded rune, and each other rule of the shields
+  for (const [rule, no] of [['clear_all', 'f'], ['keep_one', 'l'], ['clear_none', 'l,h'], ['keep:2', 'l']]) assert.doesNotMatch(run('shielded', `--shield-rule=${rule}`, `--first-wave-no=${no}`), /conflict/, `${rule} ${no}`);
+});
+
 let finished = false;
 process.on('exit', () => { fs.rmSync(dir, { recursive: true, force: true }); if (!finished) { console.log('FAIL the test file ended before all tests ran'); process.exitCode = 1; } });
 let failed = 0;

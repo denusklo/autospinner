@@ -256,6 +256,7 @@ class Texts(unittest.TestCase):
             'With these rules only 3 combos in the 1st batch are possible at most. Tap Rules.': (['--keep=l', '--first-wave-no=g', '--first-combos=5+'], one.replace('d', 'g')),
             'With these rules only 3 combos in the 1st batch are possible at most. Tap Rules. ': (['--first-wave-no=l,g', '--first-combos=5+'], one.replace('d', 'g')),   # issue #188: also without a kept type
             'Shielded Light runes must clear, and you keep them. Tap Rules.': (['--keep=l', '--shield-rule=clear_all'], one.replace('l l/h g', 'l+ l+/h g')),
+            'Shielded Light runes must clear in the 1st batch, and you keep them out. Tap Rules.': (['--first-wave-no=f,l', '--shield-rule=clear_all'], one.replace('l l/h g', 'l+ l+/h g')),   # issue #191, L3
             'Light cannot stay and clear in one move. Tap Rules.': (['--keep=l,f', '--clear-all=l'], one),
             'So many non-Heart combos are not possible: with these rules 4 at most. Tap Rules.': (['--first-attr-combos=5+', '--keep=l'], one),
             # work order 179: the shields that count runes, groups or combos
@@ -343,6 +344,8 @@ class Texts(unittest.TestCase):
             self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=no-solvable-conflict {",".join(colours[:n])} cannot be both --2-match and --no-solvable (no touch sent)')), 90)
             for option in ('--clear-all', '--shield-rule=clear_all (every shielded rune must clear)'):   # (work order 170: six kept types have an answer of their own)
                 self.assertLessEqual(len(phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=keep-conflict {",".join(colours[:min(n, 5)])} cannot be both --keep and {option} (no touch sent)')), 90)
+            out = phone_texts.no_path('no_plan', f'solver_refused:[TOS] ABORT=first-wave-no-conflict {",".join(colours[:min(n, 5)])} cannot be both --shield-rule=clear_all (every shielded rune must clear in the first batch) and --first-wave-no (no touch sent)')
+            self.assertTrue(len(out) <= 90 and out.endswith(' Tap Rules.') and (n > 2 or all(c in out for c in colours[:n])), out)
         self.assertIsNone(phone_texts.no_path('unknown_rune', 'CLEAR_ALL_INFEASIBLE=Dark=1'))   # another code keeps its own text
         self.assertIsNone(phone_texts.no_path('no_plan', 'FIRST_WAVE_HAVE_INFEASIBLE=Dark=shield-conflict (2 shielded, 1 plain'))   # only without a shield rule, and then the tools stop before the search
 

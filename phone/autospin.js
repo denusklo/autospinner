@@ -3635,6 +3635,13 @@ async function mainSolve() {
         + ' cannot be both --clear-all and --first-wave-no in wave 1 (no touch sent)');
       return;
     }
+    // Issue #191, L3: every shielded rune must clear in the first batch, and one of them has a type that must not: no path can hold both. Said at once, as beside --keep; before, the whole search ran for it.
+    const shieldedNo = shieldRule === null || shieldRule.mode !== 'clear_all' ? [] : firstWaveNoTypes.filter(t => cells.flat().some(c => c.shield && !c.frozen && !c.hurricane && !c.curse && c.type === t)).sort();
+    if (shieldedNo.length > 0) {
+      console.log('[TOS] ABORT=first-wave-no-conflict ' + shieldedNo.map(t => TYPE_NAMES[t]).join(',')
+        + ' cannot be both --shield-rule=clear_all (every shielded rune must clear in the first batch) and --first-wave-no (no touch sent)');
+      return;
+    }
     if (keepClash('--clear-all', clearTypes)) return;
     const noSolveClear = clearTypes.filter(t => noSolvableTypes.includes(t));
     if (noSolveClear.length > 0) {

@@ -316,6 +316,8 @@ PROOFS = (
     (r'ABORT=keep-count at most (\d+) combo\(s\) (in the first batch|in all batches)', lambda m: f'With these rules only {m[1]} combo{"" if m[1] == "1" else "s"}{" in the 1st batch" if "first" in m[2] else ""} are possible at most. {TAP_RULES}' if m[1] != '1'
      else f'With these rules only 1 combo{" in the 1st batch" if "first" in m[2] else ""} is possible. {TAP_RULES}'),
     (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --keep and --shield-rule', lambda m: f'Shielded {m[1].replace(",", ", ")} runes must clear, and you keep them. {TAP_RULES}'),
+    (rf'ABORT=first-wave-no-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --shield-rule', lambda m: next(text for text in (   # issue #191, L3: the same beside `Not in 1st batch`
+        f'Shielded {m[1].replace(",", ", ")} runes must clear in the 1st batch, and you keep them out. {TAP_RULES}', f'Shielded runes must clear in the 1st batch, and you keep their types out. {TAP_RULES}') if len(text) <= 90)),
     (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both', lambda m: f'{m[1].replace(",", ", ")} cannot stay and clear in one move. {TAP_RULES}'),   # a call of before (the panel does not let the user mark the two)
     (r'ABORT=total-combos-infeasible at most (\d+) combo', lambda m: f'So many combos are not possible: this board can make {m[1]} at most. {TAP_RULES}'),
     # the shapes of five runes L, T and + (work orders 158 and 177). A type that he marked is named

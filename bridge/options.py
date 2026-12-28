@@ -127,11 +127,11 @@ TABLE = (
          does='NO batch of the move clears a rune of a marked colour, so these runes stay on the board. The row below is for a colour that only the first batch must not clear.',
          why='New runes fall in at random and can still clear a marked rune. The PC takes a path with a small risk, and the status line says the rest: `\u706b stays 93%`. It counts with each type equally often: '
              'a team with a \u5929\u964d of its own changes that. More marked colours leave fewer combos, and the first batch is often small (3 or 4 combos): when it counts, set `Combos, first batch` too. With all six marked no rune can clear: the PC then says that there is no path. Under the green grid '
-             'only the first batch clears. An app from before 2026-12-28 has the key `1st only` in this row in the place of the row below'),
+             'only the first batch clears. An app without the row `First runes turn` has the key `1st only` in this row in the place of the row below'),
     dict(id='--first-wave-no', cls=A, where='wave', room='turned_runes', title='Not in 1st batch', group='enemy', kind='set', join=',', short='never 1st', place='--keep', choices=_colours(),
          does='The first batch clears NO rune of a marked colour. A later batch can clear it (enemy text: \u9023\u64ca\u96f6\u5316).',
          why='It goes together with `Never clear` for another colour. When the two rows hold all six, no rune can clear, and the PC says so at once. More marked colours leave fewer combos of the first batch. An app '
-             'from before 2026-12-28 does not have this row: there the key `1st only` says it for each marked colour of `Never clear`'),
+             'without the row `First runes turn` does not have this row: there the key `1st only` says it for each marked colour of `Never clear`'),
     dict(id='--clear-all', cls=A, where='wave', title='Clear a colour', group='enemy', no_word=('most',), kind='set', join=',', short='every', choices=_colours() + [dict(value='most', label='most')],
          batch=dict(most='most'), alone="Mark the colours too: 'most' says only how many runes of them.",
          does='The first batch clears EVERY rune of a marked colour that is on the board (enemy text: \u9996\u6d88\u5168 X \u76fe). With `most` it is a wish and no rule: the path clears as many runes of the marked '
@@ -146,8 +146,8 @@ TABLE = (
               'it counts for one played move and then goes away by itself (the skill of a card); a 2\u6d88 of the battle that you had before comes back then. It is what your team can do, not what the enemy wants.',
          why='Mark it only when the team can do it: the path counts on these combos. No live wave has proven it yet: Auto holds, and you look at the path and tap Go. A new enemy does not put it in doubt. '
              'It goes away when the battle ends, and at Start. The PC does not always see a move that you play by hand: then mark this row as it was before the card. It goes with every other rule but the L shapes. '
-             'Under the green grid it counts in the first batch, the only one that clears there. A colour under the no-entry sign cannot clear in twos: the PC then says so. An app from before 2026-12-28 has '
-             '`not 1st` in the place of `1 turn`, and there 2\u6d88 goes at Next wave'),
+             'Under the green grid it counts in the first batch, the only one that clears there. A colour under the no-entry sign cannot clear in twos: the PC then says so. An app without the key '
+             '`1 turn` has `not 1st` in its place, and there 2\u6d88 goes at Next wave'),
     dict(id='--convert', cls=A, where='wave', room='turned_runes', title='First runes turn (\u8f49\u5316)', group='team', kind='number', before='start:', least=1, most=30, begin=5, join=',', short='\u8f49\u5316',
          choices=[dict(value='turn', label='1 turn')],
          does='The first N runes that the finger touches turn into the type of the start rune (\u8f49\u5316), before the first batch. The start rune does not count, and a rune that is touched two times counts two times. The PC '
@@ -156,7 +156,7 @@ TABLE = (
          why='It is off until you mark it. A tap on the number marks it or takes the mark away. The keys `\u2212` and `+` change the number (1 to 30) and mark it. A number without a mark counts nothing. Mark it only when a card '
              'or the team does it: without it the runes do not turn, and the move is another one. No live wave has proven it yet: Auto holds, and you look at the path and tap Go. It goes with every other rule but the L '
              'shapes. It goes away when the battle ends, and at Start. The PC does not always see a move that you play by hand: then set this row as it was before the card, the '
-             'number of your team or no mark. An app from before 2026-12-28 does not have this row'),
+             'number of your team or no mark. When your app does not have this row, it is an older one'),
     dict(id='--shield-rule', cls=A, where='wave', title='Shielded runes', group='enemy', kind='one', word='shield:',
          choices=[dict(value='clear_all', label='all in 1st', short='shield: all in 1st'),   # (issue #138, L5: `clear all` did not say in which batch)
                   *(dict(value='keep_one' if n == 1 else f'keep:{n}', label=f'keep {n}+', short=f'shield: keep {n}+') for n in range(1, 7)),
@@ -242,7 +242,7 @@ TABLE = (
     dict(id='mode', cls=C, where='session', does='Preview (a Go for each move) or auto.', why='The keys Plan and Auto say it', comes='never'),
     dict(id='flags', cls=C, where='session', does='Rules that count from Start on.', why='Each wave starts with no rule, so that no rule is forgotten in another battle', comes='never'),
     dict(id='enemy_read', cls=C, where='session', does='The PC asks about the enemy icon, or it does not.', why='It is the box Enemy read on the settings screen', comes='never'),   # work order 159
-    dict(id='twos_stay', cls=C, where='session', does='The app knows 2\u6d88 for the battle and for one turn (`1 turn`).', why='The app says it by itself. One from before 2026-12-28 does not: there 2\u6d88 counts for one wave', comes='never'),   # work order 171
+    dict(id='twos_stay', cls=C, where='session', does='The app knows 2\u6d88 for the battle and for one turn (`1 turn`).', why='The app says it by itself. One without the key `1 turn` does not: there 2\u6d88 counts for one wave', comes='never'),   # work order 171
     dict(id='turned_runes', cls=C, where='session', does='The app has the room for the row `First runes turn` and knows how long it counts.', why='The app says it by itself', comes='never'),   # work order 173
     dict(id='long_list', cls=C, where='session', does='The app has a panel that scrolls (40 lines of keys) and knows a row with groups of keys, as `Shape alone`.', why='The app says it by itself', comes='never'),   # work order 177
     # ---- what the service decides itself (rules.ALWAYS) or does not take (rules.NOT_HERE) ---------------------------------------------

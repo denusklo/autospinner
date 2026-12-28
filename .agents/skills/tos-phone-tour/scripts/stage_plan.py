@@ -231,7 +231,7 @@ def fields_summary():
     out += ['  (move_time_ms is optional: the move time of the stage in ms, default 5000; with the touch profile it gives the route limit in cells, see touch_profile.max_moves)']
     out += ['  (team_profile is optional: the id of teams/ID.json, see team_profile.py; use_team_ignores is optional: true = relax the PROVEN ignores of that team, default strict)']
     out += ['  (skill_rules is optional: [{pattern, rule: locked|no_solvable|start_end, action}] maps enemy skill text to the rule of its mark; see rule_for)']
-    out += ['WAVE FIELDS (min_total_combos and mechanics are optional; mechanics: aura, flow, replace, l-shield, spirit, see mechanics.py and docs/game/mechanics-plan.md)']
+    out += ['WAVE FIELDS (min_total_combos and mechanics are optional; mechanics: aura, flow, replace, l-shield (its `shape`: L, T or +), spirit, see mechanics.py and docs/game/mechanics-plan.md)']
     out += [line(k, v) for k, v in WAVE['properties'].items()]
     out += ['SOLVER KEYS (string values): ' + ', '.join(FLAGS) + ' (shield-rule: a wave only, never defaults)', 'Validate: stage_plan.py [PLAN.json ...] (no path = all plans); --schema prints the JSON Schema.', '']
     return chr(10).join(out) + chr(10)

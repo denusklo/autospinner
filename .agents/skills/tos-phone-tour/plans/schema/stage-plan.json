@@ -406,6 +406,14 @@
                   "colour": {
                     "type": "string",
                     "pattern": "^(?:[wfgldh]|water|fire|wood|light|dark|heart)$"
+                  },
+                  "shape": {
+                    "type": "string",
+                    "enum": [
+                      "L",
+                      "T",
+                      "+"
+                    ]
                   }
                 },
                 "additionalProperties": false,

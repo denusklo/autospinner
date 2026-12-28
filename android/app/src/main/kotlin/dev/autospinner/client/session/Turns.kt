@@ -115,6 +115,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var rules: Rules? = null // which rules count, in the words of the last answer of the service that said it
     private var known = true // false: an answer of `session/rules` with rules was lost, so the service has the old rules or the new ones
     private var draft: Draft? = null // the marks of the panel, in RULES only
+    private var uses = 0 // count of Use taps in this session (issue #138): sent as `use` beside `wave` when the service has `use_count`
     private var numbers = emptyMap<String, Int>() // the numbers that the rows of the panel showed last (work order 173): the next panel begins with them. They are no rules, and no answer changes them
     private val board = BoardMemory() // the reading of the board of this wave, and the runes that the owner set on it
     private var shut: String? = null // the plan whose confirm was refused in the move of a tap on Plan, or the path of Re-plan in its place ([WhyGo.REFUSED])
@@ -324,6 +325,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         rules = null
         known = true
         draft = null
+        uses = 0
         board.begin(false)
         enemy = null
         textRead = false
@@ -541,8 +543,9 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      */
     private fun ruled(set: Map<String, String>?): Ruled? {
         show(Phase.SENDING, if (set == null) "$STRATEGY: asking the PC" else "$STRATEGY: sending")
+        val use = if (set != null) ++uses else null
         val said = try {
-            bridge.rules(set, options!!.version) { ended() }
+            bridge.rules(set, options!!.version, wave, use) { ended() }
         } catch (f: Fault) {
             if (f.kind == Fault.Kind.REFUSED && f.code == "wave_step") { // nothing changed at the service. Not thrown: the loop of [run] reads this code as "the wave has changed"
                 f.rules?.let(::counts)

@@ -605,4 +605,36 @@ class OptionsTest {
             assertNull(bridge.start(Settings()).rules)
         }
     }
+
+    @Test
+    fun `session rules sends wave and use only when health has use_count`() {
+        val set = mapOf("--first-wave-no" to "f")
+        val withUseCount: (String) -> Act = { name ->
+            when (name) {
+                "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "use_count"]}""")
+                "options" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "options": ${ByHand.LIST}}""")
+                else -> Act.Answer(404, """{"error": "no such call"}""")
+            }
+        }
+        FakeService(get = withUseCount) { _, r ->
+            Act.Answer(200, if (r.call == "session/start") ByHand.with(recorded("preview")[0].answer) else ByHand.ruled(set, "never: Fire"))
+        }.use { service ->
+            val bridge = service.bridge()
+            val version = bridge.options()!!.version
+            val session = bridge.start(Settings()).session
+            bridge.rules(set, version, wave = 2, use = 3)
+            assertEquals(mapOf("session" to session, "options" to version, "flags" to set, "wave" to 2L, "use" to 3L), service.seen[1].fields)
+            bridge.rules(null, version, wave = 2, use = 4) // no flags: never sends wave or use
+            assertEquals(mapOf("session" to session, "options" to version), service.seen[2].fields)
+        }
+        FakeService(get = FakeService.listing(ByHand.LIST)) { _, r ->
+            Act.Answer(200, if (r.call == "session/start") ByHand.with(recorded("preview")[0].answer) else ByHand.ruled(set, "never: Fire"))
+        }.use { service ->
+            val bridge = service.bridge()
+            val version = bridge.options()!!.version
+            val session = bridge.start(Settings()).session
+            bridge.rules(set, version, wave = 2, use = 3) // service without use_count: exact request of before
+            assertEquals(mapOf("session" to session, "options" to version, "flags" to set), service.seen[1].fields)
+        }
+    }
 }

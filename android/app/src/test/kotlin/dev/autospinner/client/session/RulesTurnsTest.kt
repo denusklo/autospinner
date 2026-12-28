@@ -822,6 +822,48 @@ class RulesTurnsTest {
         }
     }
 
+    @Test
+    fun `use count grows with each Use and a late Use refusal shows the service text and the real rules in the panel`() {
+        val late = "That Use came late or was for another wave: it changed no rule. Check the rules."
+        val withUse: (String) -> Act = { name ->
+            when (name) {
+                "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "use_count"]}""")
+                "options" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "options": ${ByHand.LIST}}""")
+                else -> Act.Answer(404, """{"error": "no such call"}""")
+            }
+        }
+        val rig = script(
+            "session/start" to START,
+            "session/rules" to ByHand.ruled(fire, "never: Fire"),
+            "session/rules" to ByHand.refused("rules_refused", late, line = "never: Fire"),
+            "session/wave" to step(wave = 2, mode = "preview", flags = """{"--first-wave-no": "w"}""", line = "never: Water"),
+            "session/rules" to ByHand.ruled(mapOf("--first-wave-no" to "w", "--shield-rule" to "keep_one"), "never: Water \u00B7 shield: keep 1", wave = 2),
+            "session/stop" to "{}",
+            get = withUse,
+        ) {
+            run(
+                start, rules, mark("--first-wave-no", "f"), use,
+                rules, mark("--shield-rule", "keep_one"), use,
+                { v ->
+                    assertEquals(Phase.IDLE, v.phase)
+                    assertEquals("rules_refused", v.code)
+                    assertEquals(late, v.said)
+                    assertEquals("W1 \u00B7 never: Fire | $late", bar(v))
+                    Tap.Rules
+                },
+                { v ->
+                    assertEquals("panel shows the real rules after refusal", fire, v.panel!!.flags())
+                    Tap.Back
+                },
+                { _ -> Tap.Wave(WaveStep(next = true)) }, yes,
+                rules, mark("--shield-rule", "keep_one"), use,
+                end,
+            )
+        }
+        val sent = rig.service.seen.filter { it.call == "session/rules" }.map { it.fields["wave"] to it.fields["use"] }
+        assertEquals(listOf(1L to 1L, 1L to 2L, 2L to 3L), sent)
+    }
+
     private companion object {
         val TURN = recorded("uncertain") // start, plan, ticket, confirm, result (not settled), result (settled), stop
         val START = ByHand.with(TURN[0].answer)

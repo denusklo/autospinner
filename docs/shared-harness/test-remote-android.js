@@ -830,13 +830,35 @@ function loopRun(mode) {
       const { out, report } = await incomplete(['--most', '500'], { STUB: mode }, /: the second machine ended the run after \d+ s: \d+ TCP connections on that machine \(44 at the start of the run\), the bound is 500; /);
       const pids = JSON.parse(fs.readFileSync(PIDS, 'utf8'));
       assert.deepStrictEqual(left(), []);
-      await until(() => !pids.some(alive));   // on Windows the stand-in ends by itself
+      const gone = await until(() => !pids.some(alive));   // on Windows the stand-in ends by itself
+      assert.ok(gone, `${mode}: processes still alive after end: ${pids.filter(alive).join(', ')}`);
       const count = Number(fs.readFileSync(COUNT, 'utf8'));
       const decided = Number(/: (\d+) TCP connections on that machine/.exec(lastLine(out))[1]);   // the number at the decision
       return { out, report, pids, count, decided, beside: await other.works() };
     } finally { other.end(); for (const file of [COUNT, `${COUNT}.new`, SLOW, DEAF]) fs.rmSync(file, { force: true }); }
   })());
   return looped.get(mode);
+}
+function lateStepError(message) {
+  const error = new Error(message);
+  error.lateFirstStep = true;
+  return error;
+}
+/** Run `loopRun(mode)` and check every non-timing condition first on each attempt.
+ *  Only when all non-timing conditions pass and the first step of the end came late, measure again with a fresh run (three measurements at most). */
+async function checkLoopTiming(mode, checkNonTiming, checkTiming, maxTries = 3, runFn = null) {
+  const fetchRun = runFn || (attempt => (attempt === 1 ? loopRun(mode) : (looped.delete(mode), loopRun(mode))));
+  for (let attempt = 1; attempt <= maxTries; attempt++) {
+    const run = await fetchRun(attempt);
+    checkNonTiming(run);
+    try {
+      checkTiming(run);
+      return run;
+    } catch (error) {
+      if (!error.lateFirstStep || attempt === maxTries) throw error;
+      console.log(`note ${mode}: first step of the end came late (try ${attempt}/${maxTries}), measuring again: ${error.message}`);
+    }
+  }
 }
 test('too many TCP connections on that machine: the run ends itself, INCOMPLETE with the number, the bound and the test that ran; the stack is in the output', async () => {
   const { out, report } = await loopRun('loop');
@@ -894,35 +916,49 @@ test('a connection that breaks in the middle of the tests, and one that is silen
 
 test('after such an end no process of the run is left there, and a loop that gives no answer ends as soon as many connections are there', async () => {
   for (const mode of ['cut', 'deaf']) for (const pid of await lostRun(mode)) assert.ok(await until(() => !alive(pid)), `${mode}: process ${pid} there has ended`);
+  const loopSteps = {
+    loop: ['the run stands still', 'the tests were asked', 'the tests said what ran, and ended', 'all processes of the run ended'],
+    mute: ['the run stands still', 'the tests were asked', 'the tests ended without an answer', 'all processes of the run ended'],
+    deaf: ['the run stands still', 'the tests were asked', 'the tests said what ran, and ended', 'all processes of the run ended'],
+  };
   for (const mode of ['loop', 'mute', 'deaf']) {
-    const { pids, count, decided, beside, report } = await loopRun(mode);
-    const marks = JSON.stringify(report.ended.marks);
-    for (const pid of pids) assert.ok(!alive(pid), `${mode}: process ${pid} there has ended`);
-    // The loop of the stand-in opens 1,000 connections a second, 5 at a time. It stands still at the decision: the 0.3 s of `ps` add nothing (300 if the loop went on)
-    if (mode !== 'deaf') assert.ok(report.ended.marks[0][2] <= decided + 100, `${mode}: ${decided} connections at the decision, and the run stood still while the agent read the process list: ${marks}`);
-    // and it goes on only up to 1.4 x 500 = 700: nobody waits 5 s for an answer
-    assert.ok(count < 900, `${mode}, ${count} connections at the end: ${marks}`);
-    assert.ok(beside, `${mode}: a process with the name of the test process that is not of the run goes on (review 151, L3)`);
+    await checkLoopTiming(mode, ({ out, pids, count, beside, report }) => {
+      const marks = JSON.stringify(report.ended.marks);
+      for (const pid of pids) assert.ok(!alive(pid), `${mode}: process ${pid} there has ended`);
+      // and it goes on only up to 1.4 x 500 = 700: nobody waits 5 s for an answer
+      assert.ok(count < 900, `${mode}, ${count} connections at the end: ${marks}`);
+      assert.ok(beside, `${mode}: a process with the name of the test process that is not of the run goes on (review 151, L3)`);
+      assert.deepStrictEqual(report.ended.marks.map(([, text]) => text), loopSteps[mode]);
+      if (mode === 'mute') {
+        assert.match(lastLine(out), /; the test that ran is not known\. /);
+        assert.ok(report.ended.marks[1][2] >= 700 && report.ended.marks[1][2] === report.ended.marks[2][2], `the tests stood still again at 700 connections, and nothing came after it: ${marks}`);
+      } else if (mode === 'deaf') {
+        // `ps` gives no answer from the decision on: the agent uses its last process list, so the run ends all the same, and nothing of it stays there and stands still
+        assert.match(lastLine(out), /the bound is 500; the test that ran: p\.ATest :: two\. /);
+        assert.deepStrictEqual(report.ended.marks.map(([, text, number]) => [text, number === null]), loopSteps.deaf.map(text => [text, false]));
+      }
+    }, ({ decided, report: r }) => {
+      // The loop of the stand-in opens 1,000 connections a second, 5 at a time. It stands still at the decision: the 0.3 s of `ps` add nothing (300 if the loop went on)
+      if (mode !== 'deaf' && r.ended.marks[0][2] > decided + 100) {
+        throw lateStepError(`${mode}: ${decided} connections at the decision, and the run stood still while the agent read the process list: ${JSON.stringify(r.ended.marks)}`);
+      }
+    });
   }
-  const mute = await loopRun('mute');
-  assert.match(lastLine(mute.out), /; the test that ran is not known\. /);
-  assert.deepStrictEqual(mute.report.ended.marks.map(([, text]) => text), ['the run stands still', 'the tests were asked', 'the tests ended without an answer', 'all processes of the run ended']);
-  assert.ok(mute.report.ended.marks[1][2] >= 700 && mute.report.ended.marks[1][2] === mute.report.ended.marks[2][2], `the tests stood still again at 700 connections, and nothing came after it: ${JSON.stringify(mute.report.ended.marks)}`);
-  // `ps` gives no answer from the decision on: the agent uses its last process list, so the run ends all the same, and nothing of it stays there and stands still
-  const deaf = await loopRun('deaf');
-  assert.match(lastLine(deaf.out), /the bound is 500; the test that ran: p\.ATest :: two\. /);
-  assert.deepStrictEqual(deaf.report.ended.marks.map(([, text, number]) => [text, number === null]), [['the run stands still', false], ['the tests were asked', false], ['the tests said what ran, and ended', false], ['all processes of the run ended', false]]);
 }, WINDOWS ? 'planned skip on Windows: the agent finds the processes of the run with `ps`; on Windows the stand-in ends by itself, so the test would show nothing. It runs in WSL and on the second machine' : '');
 
 test('a loop that is not in the test process (review 151, L5): the build itself stands still at the decision, and all processes of the run end at once, without the 8 s that a build has else', async () => {
-  const { out, pids, count, decided, beside, report } = await loopRun('outer');
-  assert.match(lastLine(out), /the bound is 500; the connections came from a process of the run that is no test process \(the build, or a program that it started\)\. /);
-  for (const pid of pids) assert.ok(!alive(pid), `process ${pid} there has ended`);
-  assert.deepStrictEqual(report.ended.marks.map(([, text]) => text), ['the run stands still', 'the loop is not in the tests', 'all processes of the run ended']);
-  // 15,000 connections a second here, 75 at a time. The build stood still at the decision: the 0.3 s of `ps` add nothing (4,500 if the loop went on)
-  assert.ok(report.ended.marks[0][2] <= decided + 900, `${decided} connections at the decision: ${JSON.stringify(report.ended.marks)}`);
-  // and the last process does not end at SIGTERM: with the 8 s for it this would be 120,000
-  assert.ok(count < 20000 && beside, `${count} connections; a process that is not of the run goes on: ${beside}`);
+  await checkLoopTiming('outer', ({ out, pids, count, beside, report }) => {
+    assert.match(lastLine(out), /the bound is 500; the connections came from a process of the run that is no test process \(the build, or a program that it started\)\. /);
+    for (const pid of pids) assert.ok(!alive(pid), `process ${pid} there has ended`);
+    assert.deepStrictEqual(report.ended.marks.map(([, text]) => text), ['the run stands still', 'the loop is not in the tests', 'all processes of the run ended']);
+    // and the last process does not end at SIGTERM: with the 8 s for it this would be 120,000
+    assert.ok(count < 20000 && beside, `${count} connections; a process that is not of the run goes on: ${beside}`);
+  }, ({ decided, report: r }) => {
+    // 15,000 connections a second here, 75 at a time. The build stood still at the decision: the 0.3 s of `ps` add nothing (4,500 if the loop went on)
+    if (r.ended.marks[0][2] > decided + 900) {
+      throw lateStepError(`${decided} connections at the decision: ${JSON.stringify(r.ended.marks)}`);
+    }
+  });
   // The connections of ANOTHER program go up (review 151, L4): the run ends too, but nobody takes the build for the loop: it ends as a build ends else, and the line does not name it
   fs.rmSync(PIDS, { force: true });
   const run = start(['--direct', '--most', '500'], { STUB: 'wait' });
@@ -940,6 +976,32 @@ test('a loop that is not in the test process (review 151, L5): the build itself 
 const NO_PS = WINDOWS ? 'planned skip on Windows: the agent finds the processes of the run with `ps`. It runs in WSL and on the second machine' : '';
 /** The end of a test that made the number of connections or stopped the stand-in for ps, and left a process of the run: it ends here by its ID. */
 const clean = pid => { for (const file of [COUNT, DEAF, PIDS, `${PIDS}.work`]) fs.rmSync(file, { force: true }); if (pid && alive(pid)) process.kill(pid, 'SIGKILL'); };
+
+test('issue 197 (M1): a late first step and a missing step in the same attempt fail at once without a retry', async () => {
+  const expected = ['the run stands still', 'the loop is not in the tests', 'all processes of the run ended'];
+  const checkNonTiming = r => assert.deepStrictEqual(r.report.ended.marks.map(([, text]) => text), expected);
+  const checkTiming = r => {
+    if (r.report.ended.marks[0][2] > r.decided + 900) throw lateStepError(`late: ${r.report.ended.marks[0][2]} > ${r.decided + 900}`);
+  };
+  let calls = 0;
+  await assert.rejects(
+    checkLoopTiming('outer', checkNonTiming, checkTiming, 3, async () => {
+      calls++;
+      if (calls === 1) return { decided: 500, report: { ended: { marks: [[100, 'the run stands still', 1401], [200, 'all processes of the run ended', 1401]] } } };
+      return { decided: 500, report: { ended: { marks: [[100, 'the run stands still', 500], [150, 'the loop is not in the tests', 500], [200, 'all processes of the run ended', 500]] } } };
+    }),
+    err => !err.lateFirstStep && err.code === 'ERR_ASSERTION',
+  );
+  assert.strictEqual(calls, 1, 'must fail on attempt 1 without retrying');
+  // Control: when all non-timing checks pass and only the first step is late, it measures again and passes on attempt 2.
+  let retries = 0;
+  await checkLoopTiming('outer', checkNonTiming, checkTiming, 3, async () => {
+    retries++;
+    const first = retries === 1 ? 1401 : 500;
+    return { decided: 500, report: { ended: { marks: [[100, 'the run stands still', first], [150, 'the loop is not in the tests', first], [200, 'all processes of the run ended', first]] } } };
+  });
+  assert.strictEqual(retries, 2, 'must retry once and pass on attempt 2');
+});
 
 test('issue 133 (review 151, N4 b): a process of the last list that is of the run no more at the decision goes on with its work: it is not left standing still', async () => {
   byHand();

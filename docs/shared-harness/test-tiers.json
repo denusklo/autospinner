@@ -87,6 +87,8 @@
   ],
   "skip": [],
   "shards": {
+    "bridge/test_battle_over.py": 4,
+    "bridge/test_board_service.py": 3,
     "bridge/test_bridge.py": 6,
     "bridge/test_bridge_replay.py": 2,
     "bridge/test_bridge_frames.py": 3,

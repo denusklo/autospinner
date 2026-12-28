@@ -874,5 +874,14 @@ class Texts(unittest.TestCase):
         self.assertTrue(rules.readable(rules.bars(filled(80))))
 
 
+# Issue #196: keep each class in one shard so Moves.setUpClass runs once per class.
+SHARD_GROUPS = [
+    ['Carried', 'TheOtherCalls'],
+    ['CarriedOff', 'TheOtherCallsOff'],
+    ['AnotherBattle', 'NoWord', 'NoWordOff'],
+    ['TheEnd', 'TheEndOff', 'Texts'],
+]
+
+
 if __name__ == '__main__':
     unittest.main()

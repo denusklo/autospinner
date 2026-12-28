@@ -166,7 +166,8 @@ class Unseen(unittest.TestCase):
                 for colour, picture, y, name in recorded('lock'):
                     for of, other, _, second in recorded('splash'):
                         # Left out: the light of a yellow rune on a Water one (it says little about the blue part), and the picture on which a new splash begins on another colour than its own. That one shows
-                        # nearly no slime (1 of 48 pictures in 16 s), so on a Wood rune nobody sees it there; the capture before the touch shows the next phase, and the comparison refuses it
+                        # nearly no slime (1 of 48 pictures in 16 s), so on a Wood rune nobody sees it there. The capture before the touch nearly always shows the next phase, and the comparison refuses it; when
+                        # both captures show the begin of a splash, the gate says go (about 2 in a million made pictures, review 175 round 2)
                         if of != 'Heart' and (of, colour) != ('Light', 'Water') and (colour == 'Water' or 'phase/p03.png' not in second):
                             kind = look(both(colour, picture, of, other), y).kind
                             read.setdefault((colour, limited), []).append(kind)
@@ -174,6 +175,8 @@ class Unseen(unittest.TestCase):
                                 self.assertNotEqual(kind, 'lock', (name, second))
         self.assertGreater(read['Water', False].count('lock'), 5)
         self.assertGreater(read['Wood', False].count('lock'), 5)
+        with patch.dict(rune_light.ROUGH, Light=(999, *rune_light.ROUGH['Light'][1:])):   # issue #194 (review 175 round 2): one pair on Light that only the BLUE part of the limit refuses
+            self.assertIn('lock', [look(both(colour, picture, of, other), y).kind for colour, picture, y, _ in recorded('lock') if colour == 'Light' for of, other, _, _ in recorded('splash') if of == 'Light'])
         for colour in COLOURS:   # with the limit such a rune is no plain and no enhanced one either: it has a light that the reader does not name, or it is a sticky one
             self.assertLessEqual(set(read[colour, True]), {'light', 'splash', None}, colour)
 

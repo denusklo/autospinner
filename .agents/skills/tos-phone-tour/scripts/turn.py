@@ -1752,7 +1752,8 @@ def sticky_marks(frame, declared, review=None, skip=(), must=False):
     Work order 175 (issue #169): a sticky rune that also looks enhanced is never dropped. A cell with the splash (marks.splashed) counts always. With DECLARED so does each cell with the haze, whatever the cell
     reader says and also when it is a confirmed enhanced rune (enhanced_marks): the route then keeps out of one rune too many, or a check behind this one stops (sticky_under_mark). Without DECLARED a cell
     with the haze alone counts as before: when the cell reader flags it as a glow (`X^`) and it is no confirmed enhanced rune. So a board without a splash is planned exactly as before.
-    No cell of SKIP (the shocked cells of the move) and no locked rune (marks.find_locked) is judged here."""
+    No cell of SKIP (the shocked cells of the move) and no locked rune (marks.find_locked) is judged here. With DECLARED a cell that reads as locked while marks.find_locked names none (it wants three on a
+    board) stops: sticky_looks_locked (issue #194, review 175, L4: the plan could clear a locked rune, or keep out of it as a sticky one, without a word)."""
     look = marks.sticky_look(frame)
     known = set(skip) | set(marks.find_locked(frame)) if look else set()
     haze = set(look) - known - set(marks.splashed(frame)) if look and not declared else set()   # the cells that only the haze names, and nobody declared
@@ -1774,6 +1775,11 @@ def sticky_marks(frame, declared, review=None, skip=(), must=False):
         return {}, []
     cells = sorted(look, key=lambda c: (c[1], c[0]))
     where = ' '.join(f'{x},{y}' for x, y in cells)
+    if declared:
+        import rune_light
+        locked = sorted((c for c, cell in rune_light.board_looks(frame).items() if cell.kind == 'lock' and c not in known), key=lambda c: (c[1], c[0]))
+        if locked:
+            raise Stop('sticky_looks_locked:' + ' '.join(f'{x},{y}' for x, y in locked) + ': a rune under the lock glow on a board with sticky runes (fewer than three locked ones have no rule). HAND')
     sys.path.insert(0, str(PHONE / 'tools'))
     import special_cells
     import board_answers

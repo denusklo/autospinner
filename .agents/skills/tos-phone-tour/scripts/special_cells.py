@@ -94,7 +94,8 @@ Work order 127 (owner decisions of 2026-12-22, issues #16, #6, #3, #79):
   淨化印記 under --allow-kind purify_mark: the rune under the mark must be a CLEAN rune (marks.sign_over): a no-entry sign over it refuses by rule (gods-night/b c44-after.png).
 
 Work order 175 (issues #168, #169; the reader is rune_light.py): a plain rune with a light over it is never an enhanced one (_enhanced_notes). Locked runes: a plan on a board with locked runes carries
-AVOID_CLEAR_RESULT also when the node reader flags none of them (it calls a locked Fire rune plain), and its colour at each is the one of the saved rune that lies below the glow (_rune_states). Sticky
+AVOID_CLEAR_RESULT also when the node reader flags none of them (it calls a locked Fire rune plain), and its colour at each is the one of the saved rune that lies below the glow (_rune_states).
+Issue #194: a board with locked runes on which the node reader is sure of the outline of a shape (ABORT=puzzle_outline) is refused (known_marks). Sticky
 runes: no route enters a cell with the splash, in no phase of it and in no plan (_kinds: it refuses, it explains nothing); with STICKY_DECLARED each such cell must be a declared one (_sticky).
 
 Work order 160 (issue #144): the runes that the OWNER set in the app (OWNER_CELLS; the rules are in owner_cells.py). PreTouch._owner judges them on every capture and the rules above do not judge
@@ -517,6 +518,8 @@ class PreTouch:
         import marks
         self._refuse_blocked({(x, y): BLOCK_LABELS[label] for x, y, label in cells if label in BLOCK_LABELS})   # work order 116: the node reader names it
         found = marks.analyse(frame)
+        if found.locked and _ABORTS.get(_frame_key(frame)) == 'puzzle_outline':   # issue #194 (review 175, L1): the sure outline alone; the glow of many locked runes reads as `_uncertain`
+            raise Refused('The board has locked runes and the gold outline of a shape. The reader of the locked runes does not see a mark that only adds light, so nobody knows which cells the outline has. No touch.')
         if self._over_grid:   # work order 164: a skull lies above the green grid
             found.skulls = set(found.skulls) | self._over_grid
         seen = self._recognise(frame)

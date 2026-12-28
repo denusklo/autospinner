@@ -317,6 +317,11 @@ class Send(unittest.TestCase):
         touches, said = loop(moved)
         self.assertEqual(touches, [], said)
         self.assertIn('board_did_not_settle:sticky:1 pixels changed that no light of a sticky rune reaches, in the cells 0,2', said)
+        gone = put(frame('water-live'), (4, 1), plain('Water'))   # issue #194 (review 175, L3): the comparison of the pixels does not look at the sticky cells, so they are read again on this capture
+        self.assertIsNone(glow_board.check_sticky(frame('water'), gone, set(WATER)))
+        touches, said = loop(gone)
+        self.assertEqual(touches, [], said)
+        self.assertIn('4,1', said)
 
 
 if __name__ == '__main__':

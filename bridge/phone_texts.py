@@ -48,7 +48,7 @@ TOOLS = _by_code({
     'Locked runes are on the board, and the plan does not say what it clears. Play by hand.': 'plan_does_not_report_locked_runes_cleared',
     'The enemy has a rule that the PC does not play. Play this wave by hand.':
         'defender_skill defender_skill_conflict defender_list_conflict',
-    'The PC cannot plan for this team. Choose another team, or play by hand.': 'team team_profile hand_route',
+    'The PC cannot plan for this team. Choose another team, or play by hand.': 'team team_profile',
     'A list on the PC has a fault. Play this wave by hand.': 'defenders',
     'The path is too long for the move time. Plan again.': 'route_too_slow max_moves_exceeded max_path_exceeded',
     'The PC counted the combos of this path two times, and the counts differ. Plan again.': 'two_match_count',   # work order 168 (spin_one.py): a plan with 2消

@@ -112,7 +112,7 @@ KEY_OPTIONS = {
     'screen.py': ['--json', '--live'], 'ocr.py': ['--expect', '--region'],
     'stage_plan.py': ['--schema', 'WAVE FIELDS'], 'wave_id.py': ['record', 'identify'],
     'turn.py': ['--plan', '--wave', '--max-turns', 'Exit codes', '--team', '--use-team-ignores'], 'spin.sh': ['--first-combos', '--dry', '--team'],
-    'team_profile.py': ['--schema', 'PRE-ENTRY CHECK', 'check', 'hand_route'],   # work order 87
+    'team_profile.py': ['--schema', 'PRE-ENTRY CHECK', 'check', '--convert=start:N'],   # work order 87
     'drag.py': ['--capture-ref', '--plan-test', 'Exit codes'], 'freeze_live.py': ['--demo', '--fresh-limit', 'PvE'],
     'ask_user.py': ['--wait', '--card', 'RUNE STATES'], 'known_states.py': ['--crop', '--disguise-ruled-out'],
     'build_portrait_dataset.py': ['--pairs'], 'match_portrait.py': ['--cell'], 'layout.py': ['status', 'RE-TOUR', 'crop'], 'learn.py': ['answer', 'Which reader learns'],

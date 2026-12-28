@@ -53,7 +53,7 @@ def route_flags(options, profile, sleep_ms=None, cap=None):
 def apply_team(flags):
     """Work order 87: FLAGS with `--team=ID` / `--team-incomplete-ok` taken out and the team profile applied: default solver flags and the move time of
     the team (both only where the operator typed nothing), `--combo-policy=off` when the profile says so. Returns (flags, profile or None, cap, line).
-    A stub, an incomplete profile (without --team-incomplete-ok) and a hand-route team raise team_profile.TeamError (a ValueError) BEFORE any device access."""
+    A stub and an incomplete profile (without --team-incomplete-ok) raise team_profile.TeamError (a ValueError) BEFORE any device access."""
     ids = [s.partition('=')[2] for s in flags if s.startswith('--team=')]
     ok = '--team-incomplete-ok' in flags
     rest = [s for s in flags if not s.startswith('--team=') and s != '--team-incomplete-ok']

@@ -1844,7 +1844,7 @@ def owner_look(frame, review=None):
     import marks
     import owner_cells
     pre = PreTouch(None, review=review, sticky={})
-    owner_cells.CRACKED = frozenset(owner_cells.weathered(_small(frame))) & set(pre.owner) if pre.owner else frozenset()   # issue #177: no route enters a weathered rune that he set
+    owner_cells.CRACKED = owner_cells.cracked(_small(frame), pre.owner) if pre.owner else frozenset()   # issue #177: no route enters a weathered rune that he set
     if not pre.owner:
         return {}
     cells = inspect(frame) or []

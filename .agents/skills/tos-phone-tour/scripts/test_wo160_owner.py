@@ -561,7 +561,7 @@ class Others(unittest.TestCase):
         light = [c for c in chosen if letter(c) == 'l']
         board = self.outlined(self.picture(self.picture(self.board, [c for c in chosen if c not in light], looks, 2), light, looks, 0))
         no_answers(self)
-        with tempfile.TemporaryDirectory() as tmp, patch.object(rules, 'weathered', lambda f: {}):   # (issue #177 keeps the route out of weathered runes, and 21 stop cells leave none; the cell check is the point here)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(rules, 'cracked', lambda f, cells: frozenset()):   # (issue #177 keeps the route out of weathered runes, and 21 stop cells leave none; the cell check is the point here)
             text, events, _ = spin(tmp, [frame(board)], cells={c: (letter(c), True) for c in chosen}, gate=frame(board))
         self.assertEqual((text, events), ('unknown_or_special_cell:0,1', []))
 

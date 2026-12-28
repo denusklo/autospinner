@@ -105,6 +105,14 @@ class Planning(unittest.TestCase):
             labels[6 * cell[1] + cell[0]], labels[6 * other[1] + other[0]] = 'Wood', 'Fire'
             self.assertIn('owner_cell_board:5,1 the route enters', owner_cells.plan_problem(owner, labels, [(4, 1), cell]))
             self.assertIsNone(owner_cells.plan_problem(owner, labels, [other, (2, 1)]))
+            # issue #206, L2: a light spot of 56 pixels at its lower rim. The reader of the PC does not name such a rune, the word of the owner opens it, and it is weathered all the same
+            spot = cracked('weathered-wood')
+            part = spot[620 + 90 * cell[1] + 78:620 + 90 * cell[1] + 85, 90 * cell[0] + 40:90 * cell[0] + 48]
+            part[:] = np.clip(part.astype(int) + 90, 0, 255)
+            self.assertEqual(owner_cells.weathered(spot), {})
+            with patch.object(special_cells, 'OWNER_CELLS', owner):
+                self.assertEqual(set(special_cells.owner_look(spot)), set(owner))
+            self.assertEqual(owner_cells.untouched(owner), [cell])
             with patch.object(special_cells, 'OWNER_CELLS', owner):   # the next board has no such rune
                 special_cells.owner_look(frame())
             self.assertEqual(owner_cells.untouched(owner), [])

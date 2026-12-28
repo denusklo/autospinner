@@ -145,6 +145,14 @@ def weathered(frame):
     return out
 
 
+def cracked(frame, cells):
+    """The ones of CELLS, runes that the owner set, that are weathered on FRAME (540x1170): their nearest look is the weathered one, however far it is (issue #206, L2). `named` accepts more difference than
+    `weathered` does, and a set rune between the two limits stayed open for the route. A cell that `named` refuses stops the board anyway."""
+    import marks
+    board = marks.board(frame)
+    return frozenset(cell for cell in cells if look_of(marks.cell_of(board, *cell)).look == 'weathered')
+
+
 def look_of(tile):
     """Shown of the 90x90 picture TILE of a cell: the harmless look that its core is nearest to, after the best shift of up to 2 pixels (turn.cell_difference, the comparison of the cell check), and how far
     each part of the rune is from it. `named` judges the numbers."""

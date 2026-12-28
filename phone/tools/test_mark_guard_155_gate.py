@@ -158,7 +158,8 @@ class Handover(Board):
         for col, row, colour in sorted(cells_, key=lambda cell: (cell[1], cell[0])):  # the cell check goes row by row
             with self.assertRaises(turn.Stop) as stop:
                 self.ordinary(unknown=PLAIN + cells_, state='none', **EMULATOR)      # each cell goes to rule b; the emulator lets each record count: only the guard is left
-            self.assertTrue(str(stop.exception).startswith(f'unknown_or_special_cell:{col},{row}: a provisional answer was refused: mark guard: the picture is not a clean normal'),
+            why = 'the cell is under a no-entry sign; that mark has its own check' if (col, row) == (3, 1) else 'the picture is not a clean normal'   # (issue #177: the tools know the orange sign over a Light rune)
+            self.assertTrue(str(stop.exception).startswith(f'unknown_or_special_cell:{col},{row}: a provisional answer was refused: mark guard: {why}'),
                             str(stop.exception))
             self.user(col, row, colour, 'normal')
         self.assertEqual({use['what'].rsplit(' ', 1)[-1] for use in judge_store.uses(self.review)}, {f'{c},{r}' for c, r, _ in PLAIN})   # only the plain runes were opened by an answer

@@ -333,6 +333,57 @@ class Cut(unittest.TestCase):
         self.assertGreater(told, 7)
 
 
+class OneTouch(unittest.TestCase):
+    """Issue #170 (黏腐之軌): `--one-touch` from the operator, or a stage plan, to the solver. The searches: phone/test-one-touch-170.js."""
+    def once(self, text):
+        path = route(re.search(r'^\[TOS\] PATH=(.*)$', text, re.M)[1])
+        self.assertRegex(text, r'(?m)^\[TOS\] ONE_TOUCH=on ')
+        self.assertRegex(text, rf'(?m)^\[TOS\] ONE_TOUCH_RESULT={len(path) - 1} moves, no cell two times ok$')
+        self.assertEqual(len(set(path)), len(path), text)
+
+    @unittest.skipUnless(shutil.which('bash'), 'no bash')
+    def test_spin_sh(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+
+        def said(*args):
+            done = subprocess.run([shutil.which('bash'), str(HERE / 'spin.sh'), str(tmp), 'once', *args, '--dry'], capture_output=True, text=True, encoding='utf-8', errors='replace', env=dict(os.environ, TOS_SERIAL='none'), timeout=60)
+            return done.stdout + done.stderr
+        self.assertNotRegex(said('--one-touch', '--first-combos=4+'), 'Unsupported spin option|Invalid value|solved alone')
+        self.assertIn('Unsupported spin option: --one-touch=yes', said('--one-touch=yes'))
+        self.assertIn('A mechanic target is solved alone: remove --one-touch', said('--l-groups=1', '--one-touch'))
+        self.assertIn('`--one-touch`', (HERE / 'help' / 'spin.txt').read_text(encoding='utf-8'))
+
+    def test_spin_one(self):
+        import test_wo175_lock as lock   # (its recorded pair of two captures, on the fake phone, up to the touch-down)
+        touches, said, text = lock.Send().spin(lock.frame('wood6-live'), more=['--one-touch'])
+        self.assertTrue(touches, said)
+        self.once(text)
+
+    def test_turn_py_and_a_stage_plan(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        frame, ref = Cells().frame(), tmp / 'ref.png'
+        cv2.imwrite(str(ref), frame)
+        typed = turn.options([str(tmp), '--wave-ref', str(ref), '--one-touch', '--first-combos=3+']).flags
+        self.assertEqual(typed, ['--first-combos=3+', '--one-touch=yes'])
+        plan, file = json.loads((turn.stage_plan.PLANS / 'momoyama.json').read_bytes()), tmp / 'plan.json'
+        wave = next(w for w in plan['waves'] if w['mode'] == 'ordinary')
+        for value in ('yes', 'no'):
+            wave['solver']['one-touch'] = value
+            file.write_text(json.dumps(plan), encoding='utf-8')
+            if value == 'yes':
+                self.assertIn('--one-touch=yes', turn.options([str(tmp), '--plan', str(file), '--wave', str(wave['wave']), '--wave-ref', str(ref)]).flags)
+            else:
+                self.assertRaises(ValueError, turn.stage_plan.load, file)
+        for name, flags in (('once', typed), ('plain', typed[:1])):
+            path, _ = turn.dry(frame, turn.solver_flags(flags, 57, 57, False, {}) + ['--search-ms=0', '--search-states=60000'], 60, tmp / name)
+            if name == 'once':
+                self.once((tmp / name).read_text(encoding='utf-8'))
+            else:
+                self.assertLess(len(set(path)), len(path))   # an ordinary route enters a cell again: the game would cut it there
+
+
 class Places(unittest.TestCase):
     @unittest.skipUnless(shutil.which('bash'), 'no bash')
     def test_spin_sh(self):

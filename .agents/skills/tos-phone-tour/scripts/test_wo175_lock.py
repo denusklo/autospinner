@@ -294,14 +294,14 @@ class Send(unittest.TestCase):
     def enhanced(self, f, *a):
         return {(0, 1): 'h', (1, 2): 'h', (4, 2): 'w'}, []   # the three enhanced runes of the board: the cell classifier is no part of the repository
 
-    def spin(self, live, planning=None):
+    def spin(self, live, planning=None, more=()):
         run = Path(tempfile.mkdtemp())
         notes = {(0, 1): 'Heart', (1, 2): 'Heart', (4, 2): 'Water'}
         with patch.object(turn, 'enhanced_marks', self.enhanced), patch.object(turn, 'enhanced_letters', lambda framed, cells: {c: dict(name=notes[c]) for c in cells if c in notes}), \
                 patch.object(turn, 'enhanced_describe', lambda cell, note: 'a test'), patch.object(special_cells.PreTouch, '_enhanced', lambda self, f, flagged: set(notes) & flagged):
             def tool():
                 try:
-                    spin_one.run(run, 'x', SEARCH)
+                    spin_one.run(run, 'x', [*SEARCH, *more])
                 except Stop as stop:
                     print(stop)
             touches, said = self.send(tool, frame('wood6') if planning is None else planning, live)

@@ -116,6 +116,10 @@
           "type": "string",
           "pattern": "^[0-4](?:,[0-4]){0,4}$"
         },
+        "one-touch": {
+          "type": "string",
+          "pattern": "^yes$"
+        },
         "beam": {
           "type": "string",
           "pattern": "^[0-9]{2,4}$"
@@ -238,6 +242,10 @@
               "stop-rows": {
                 "type": "string",
                 "pattern": "^[0-4](?:,[0-4]){0,4}$"
+              },
+              "one-touch": {
+                "type": "string",
+                "pattern": "^yes$"
               },
               "beam": {
                 "type": "string",
@@ -675,6 +683,10 @@
                         "stop-rows": {
                           "type": "string",
                           "pattern": "^[0-4](?:,[0-4]){0,4}$"
+                        },
+                        "one-touch": {
+                          "type": "string",
+                          "pattern": "^yes$"
                         },
                         "beam": {
                           "type": "string",

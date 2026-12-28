@@ -2649,6 +2649,7 @@ async function runComboPolicy(args) {
 }
 
 async function main() {
+  process.argv = process.argv.map(a => (a === '--one-touch=yes' ? '--one-touch' : a));   // issue #170: a stage plan and turn.py write a value behind each option
   const args = process.argv.slice(2);
   if (args.some(a => /^--shape(?!-groups=)/i.test(a))) return require('./shape-mode').run(args, { solve: mainSolve, readBoard: readBoardFromFile, cellLabel, logBoard, started: STARTED });   // work order 163 (issue #129): --shape-cells, its own list of accepted options, dry only
   // Work order 88: a touch route or probe (phone/touch-mode.js) runs the ordinary solve (solveDispatch) with its own route limit and adds the padding walk inside it.

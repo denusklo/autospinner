@@ -83,6 +83,10 @@ test('what does not go beside it is refused: a rearrangement, a rune that must c
   assert.match(why('--dissolve-later=0,0', '--first-wave-no=l'), /not supported .*--fire-route|--fire-route/);
   assert.match(why('--touch-route', '--touch-steps=40'), /--one-touch cannot be combined with a touch route/);
   assert.match(why('--l-groups=1'), /ABORT=mech-combined (?!.*one-touch)/);   // (it is not in the list of what goes beside them)
+  // a stage plan and turn.py write a value behind each option
+  const lines = value => run(one, value, '--first-combos=3+').split('\n').filter(line => /ONE_TOUCH|PATH=/.test(line));
+  assert.deepStrictEqual(lines('--one-touch=yes'), lines('--one-touch'));
+  assert.strictEqual(lines('--one-touch').length, 3);
   // the two frame modes take it: what stops here is the picture that did not come
   for (const mode of ['--spin-frame', '--turn-frame']) {
     const done = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), mode, '--dry', '--one-touch'], { encoding: 'utf8', input: '' });

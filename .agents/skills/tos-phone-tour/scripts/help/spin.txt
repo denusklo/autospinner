@@ -5,7 +5,7 @@ Usage: spin.sh RUN_DIR NAME [--dry] [--no-final] [--first-combos N|N+|max] [--fi
        [--total-combos N+|max] [--combo-policy auto|off]
        [--first-wave-no X] [--first-wave-have X] [--clear-all X] [--start c,r] [--end c,r] [--beam N] [--max-path N]
        [--shock-bases X] [--move-time-ms N] [--stop-rows R,R] [--stop-cell C,R+C,R] [--no-end-cell C,R+C,R] [--first-wave-have-enhanced X] [--enhanced-cell C,R+C,R]
-       [--shield-rule clear_all|keep_one|keep:N|clear_none] [--dissolve-later C,R+C,R] [--sticky]
+       [--shield-rule clear_all|keep_one|keep:N|clear_none] [--dissolve-later C,R+C,R] [--sticky] [--one-touch]
        [--overlay grid] [--2-match X [--2-match-when all|first|later]] [--keep X] [--prefer X] [--convert start:N]
        [--type-runes X,N] [--equal-groups X,X] [--most-combos N]
        [--arena] [--defender NAME|unlisted] [--use-team-ignores] [--team ID [--team-incomplete-ok]]
@@ -34,6 +34,7 @@ MATCH THE SKILL TO THE SOLVER SETTING
 | 2消 (the TEAM clears a colour in twos: a skill of a card, not of the enemy) | `--2-match X` (`h` or `h,w`): a line of TWO runes of X is a combo, for every rule and every count. In the first batch only (首消 2消): `--2-match-when first`; in every batch but the first: `--2-match-when later`. See 2消 below. |
 | 三屬盾 / 五屬盾 | `--first-wave-have=w,f,g` or `=w,f,g,l,d`: match those colors in the same first batch. |
 | Enemy shot row, sticky runes: a touch ends the move there | `--stop-rows=0,4` (every cell of these rows) or `--stop-cell=2,3+1,4`: the route may END on such a cell (the swap counts) and never passes through or starts on one. Do not mark them as untouchable: with the last step the solver reaches more (relic wave 6 bar 2: 22 runes at most inside rows 1 to 3, exactly 23 with a last step into a shot cell). |
+| 黏腐之軌 (`被黏附的符石一經觸碰，即時停止移動符石`): each rune that the finger touches is sticky at once | `--one-touch`: the second touch of a rune ends the move, so the route enters no cell two times, the start included (29 steps at most, fewer combos). No mark on the board shows it: say it when the enemy text has it. A plan: `"one-touch": "yes"`. Replay-proven, NOT proven on the phone. |
 | Glass shield 加護 on runes (enemy skill says what to do with them) | `--shield-rule=clear_all` (all shielded runes in the first batch), `keep_one` / `keep:N` (keep at least N), `clear_none` (none). Never a default: see GLASS SHIELD below. |
 | ≥N 粒 X 符石盾 (`消除 ≥N 粒 X 符石`) | `--type-runes=w,6`: at least 6 Water runes clear in the whole move, all groups together. See SHIELDS THAT COUNT below. |
 | 連擊相等盾 (`同時首批消除相同組數的 … 符石`) | `--equal-groups=w,f`: the first batch has the same number of groups of each type, one at least. |

@@ -50,7 +50,7 @@ SESSION = ('--team', '--arena', '--defender', '--use-team-ignores')   # options 
 ALWAYS = ('--dry', '--no-final', '--team-incomplete-ok')                  # options of spin.sh that the service decides itself (it is always dry; it takes a complete team profile only)
 # Work order 127 round 2: the options of spin.sh that open a kind of board and that the app cannot set. A stop of the tools tells the operator to run them ("run again with --sticky"); the
 # text for the app never does (app_text). Every option of spin.sh is in FLAGS, SESSION, ALWAYS or here (test_first_live.py compares them).
-NOT_HERE = ('--sticky', '--shocked-series')
+NOT_HERE = ('--sticky', '--shocked-series', '--one-touch')
 
 
 # Work order 138, point 5: `icon_read` is the word of the user about ONE enemy in ONE phase (each HP bar is a phase). It is the word of ONE wave step (review 138, H1: a step that does not say it

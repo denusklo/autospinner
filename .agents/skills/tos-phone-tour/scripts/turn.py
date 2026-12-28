@@ -90,8 +90,8 @@ def options(args):
     p.add_argument('--defender', help='Work order 90 (arena plan only): the defender the operator read (a name or key of `defender_list.py list`, or unlisted). Its entry of the defender list is printed as the next instruction for the FIRST wave of this run; the name never adds a flag. An entry with the route stop (黑嘉嘉) stops the run before the first move; the sticky entry (夸父) stops by its name alone and goes on with --defender NAME --sticky (work order 127 round 2). A defender that the list cannot name prints READ_DEFENDER.')
     p.add_argument('--waves-read', action='store_true', help='Work order 90 (arena plan only): the operator read the skill text of EVERY defender of this tower in the preview (the plan lists them as ordinary): go on across a wave change. Default: the loop stops at every wave change (wave_changed=yes or unsure) with READ_DEFENDER, and the next run needs --defender NAME for the new wave.')
     p.add_argument('--team-incomplete-ok', action='store_true', help='Work order 87: accept a team profile whose text_complete is false (unread rules may apply).')
-    for name in FLAGS:
-        p.add_argument('--' + name, action='append')
+    for name, pattern in FLAGS.items():
+        p.add_argument('--' + name, **(dict(action='store_const', const=['yes']) if pattern == 'yes' else dict(action='append')))   # (--one-touch has no value)
     # argparse normally keeps the last occurrence of a scalar option, even a weaker stop limit.
     seen = set()
     for token in args:

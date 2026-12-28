@@ -1,13 +1,21 @@
 """Issue #12: the lightning of a shocked rune (電擊) over the plain runes beside it. The board is a recorded one (pot-1217/w2g3_1.png): 3,1 Wood and 0,2 Light are shocked, and the lightning of 3,1 lies over 2,1."""
+import contextlib
+import io
 from pathlib import Path
+import re
+import tempfile
 import unittest
 from unittest.mock import patch
 
 import cv2
 import numpy as np
 
+import scratch
+import fake_device
+import spin_one
 import turn
 
+setUpModule, tearDownModule = scratch.module_fixtures()
 HERE = Path(__file__).resolve().parent
 BOARD = cv2.imread(str(HERE / 'fixtures' / 'issue12' / 'lightning.png'))
 LABELS = [turn.NAMES[letter] for letter in 'wlwdhg lgdghg ldlgdh gglhhd gfgwwd'.replace(' ', '')]
@@ -45,14 +53,6 @@ class Lightning(unittest.TestCase):
             with self.subTest(what):
                 self.assertIn('unknown_or_special_cell', check(board) or 'None')
 
-    def test_another_rune_stops(self):
-        for cell in ((2, 1), (4, 1), (3, 0)):
-            board = BOARD.copy()
-            x, y = cell
-            board[90 * y:90 * y + 90, 90 * x:90 * x + 90] = BOARD[90 * 4:, 90:180]   # the Fire rune of the board
-            with self.subTest(cell):
-                self.assertIn(f'unknown_or_special_cell:{x},{y}', check(board) or 'None')
-
     def test_a_faint_mark_in_the_middle_stops(self):
         """Issue #206, L1: a mark that is only a little darker than the rune. Beside a shocked rune nobody asked for it any more, also on a rune without lightning. Light there is lightning and no mark."""
         def shaded(cell, levels, rows=slice(36, 52), columns=slice(38, 54)):
@@ -64,6 +64,14 @@ class Lightning(unittest.TestCase):
         self.assertIn('unknown_or_special_cell:4,1' + words, check(shaded((4, 1), -45)) or 'None')   # beside 3,1
         self.assertIn('unknown_or_special_cell:1,3' + words, check(shaded((1, 3), -45, slice(24, 66), slice(43, 46))) or 'None')   # beside 0,2, a thin crack
         self.assertIsNone(check(shaded((4, 1), 30)))
+
+    def test_another_rune_stops(self):
+        for cell in ((2, 1), (4, 1), (3, 0)):
+            board = BOARD.copy()
+            x, y = cell
+            board[90 * y:90 * y + 90, 90 * x:90 * x + 90] = BOARD[90 * 4:, 90:180]   # the Fire rune of the board
+            with self.subTest(cell):
+                self.assertIn(f'unknown_or_special_cell:{x},{y}', check(board) or 'None')
 
     def test_too_much_light_is_no_lightning(self):
         with patch.object(turn, 'SHOCK_MAX', 100):
@@ -84,6 +92,32 @@ class Lightning(unittest.TestCase):
         self.assertEqual(source.count('spill=spill_of(marked, animated.shocked if animated is not None else ())'), 1)
         self.assertEqual(source.count('spill=spill_of(marked, animated.shocked),'), 1)
         self.assertEqual(source.count('spill=spill_of('), 2)
+
+
+class SpinOne(unittest.TestCase):
+    """The same board through spin_one.py (spin.sh and the app), as a dry run on the fake phone. Which runes are shocked is given: a series of captures proves it (test_wo101*.py), and here is one picture."""
+    def planned(self, spill_of=turn.spill_of):
+        """(the cells of the route, None) or (None, the stop)."""
+        frame, folder = np.zeros((1170, 540, 3), np.uint8), Path(tempfile.mkdtemp())
+        frame[620:1070] = BOARD
+        raw = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes()
+        named = lambda options, *a: ([*options, '--stop-cell=3,1+0,2', '--no-end-cell=3,1+0,2'], dict(SHOCKED), list(SHOCKED), [])   # noqa: E731
+        phone, quiet = fake_device.FakeDevice([fake_device.Scene('x', pre=[raw], gate=raw, post=None)], advance_on_drag=False), io.StringIO()
+        with patch.object(turn, 'enhanced_marks', lambda *a: ({}, [])), patch.object(spin_one, 'shocked_with_series', named), patch.object(turn, 'spill_of', spill_of), phone.installed(), \
+                fake_device.environment('FAKE0001'), contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
+            try:
+                spin_one.run(folder, 'x', ['--dry', '--search-ms=0', '--search-states=20000'])
+            except turn.Stop as stop:
+                return None, str(stop)
+        path = re.search(r'(?m)^\[TOS\] PATH=(.*)$', (folder / 'x.log').read_text(encoding='utf-8-sig'))
+        return {tuple(map(int, cell.split(','))) for cell in path[1].split()}, None
+
+    def test_it_names_the_shocked_runes_to_the_cell_check(self):
+        path, stop = self.planned()
+        self.assertIsNone(stop)
+        self.assertFalse(path & set(SHOCKED))
+        real = turn.spill_of
+        self.assertRegex(self.planned(lambda marked, shocked=(): real(marked))[1], 'unknown_or_special_cell:(3,0|2,1)')   # without the shocked runes: a stop, as before
 
 
 if __name__ == '__main__':

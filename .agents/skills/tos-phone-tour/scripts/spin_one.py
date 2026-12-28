@@ -785,7 +785,7 @@ def _run(folder, name, flags):
         raise turn.Stop(problem)
     before = drag.board(frame)
     accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **sticky, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
-                             spill=turn.spill_of(route_marked['marked']), dead=dead, owner=owner_plain, locked=(route_marked['marked'] or {}).get('locked', ()))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
+                             spill=turn.spill_of(route_marked['marked'], shocked), dead=dead, owner=owner_plain, locked=(route_marked['marked'] or {}).get('locked', ()))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
     turned_runes.looked_at(options, path, accepted)   # work order 173
     grid_rule = grid_cells(grid, frame, raw, labels, accepted) if grid else None
     keep_lines = keep_pictures(name, accepted, dead)

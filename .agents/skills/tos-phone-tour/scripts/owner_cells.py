@@ -71,6 +71,7 @@ KINDS = {'frozen': 'frozen', 'iced': 'iced', 'unclear_ice': 'ice', 'blessed': 's
 # What it does not see: a foreign sign under these limits (a disc with a radius of about 4 pixels in the core, 7 in the rest, 8 in the corner of the 90 x 90 picture).
 LOOKS, LOOK_DIFF = ('plain', 'enhanced', 'weathered'), 40
 CORE_MAX, CORNER_MAX, REST_MAX = 0.03, 0.12, 0.06
+CORE_WIDE = 3 * CORE_MAX   # the core with the glow of the brackets: the widest limit of a set cell (`named`), and the one of the last look at the route (`crossed`)
 BADGE_DARK, BADGE_WHITE = 0.27, 0.03
 _yy, _xx = np.mgrid[:90, :90]
 _BADGE = np.hypot(_yy - 22, _xx - 73)
@@ -153,9 +154,22 @@ def cracked(frame, cells):
     return frozenset(cell for cell in cells if look_of(marks.cell_of(board, *cell)).look == 'weathered')
 
 
-def look_of(tile):
-    """Shown of the 90x90 picture TILE of a cell: the harmless look that its core is nearest to, after the best shift of up to 2 pixels (turn.cell_difference, the comparison of the cell check), and how far
-    each part of the rune is from it. `named` judges the numbers."""
+def crossed(frame, route):
+    """{cell: colour name} of the cells of ROUTE that show a weathered rune on FRAME (540x1170), for the last look before the touch (review of the join, B-M1): the game can crack a rune after the plan, and on a board
+    with a light that moves (shocked runes) the comparison of the two captures allows many changed pixels in each cell. `weathered` wants nearly the saved picture, so a small spot on such a rune took its name away. Here the CORE decides, where the crack is and where no badge and no skull
+    reaches, with the widest limit of a set cell (CORE_WIDE); a nearest look that is farther away names nothing. Measured on 1,488 recorded captures before a touch (44,640 cells): the 36 weathered runes have 0.005 at
+    most, three of them with a skull, and none lies on a route; the nearest other rune has 0.138 (with 1,296 planning pictures), and without a limit 357 cells of the routes would stop."""
+    import marks
+    board, out = marks.board(frame), {}
+    for cell in dict.fromkeys(map(tuple, route)):
+        core, (look, letter, _) = nearest(marks.cell_of(board, *cell))
+        if look == 'weathered' and core <= CORE_WIDE:
+            out[cell] = NAMES[letter]
+    return out
+
+
+def nearest(tile):
+    """(how far, (look, letter, picture)): the harmless look that the CORE of the 90x90 picture TILE is nearest to, after the best shift of up to 2 pixels (turn.cell_difference, the comparison of the cell check)."""
     import cv2
     import turn
     if tile.shape != (90, 90, 3):
@@ -172,7 +186,14 @@ def look_of(tile):
             best = share, one
         if share <= 0.02:
             break
-    core, (look, letter, example) = best
+    return best
+
+
+def look_of(tile):
+    """Shown of the 90x90 picture TILE of a cell: the harmless look that it is `nearest` to, and how far each part of the rune is from it. `named` judges the numbers."""
+    import cv2
+    import turn
+    core, (look, letter, example) = nearest(tile)
     far, hsv = turn.cell_difference(tile, example) > LOOK_DIFF, cv2.cvtColor(tile, cv2.COLOR_BGR2HSV)[_BADGE <= 18]
     badge = float((hsv[:, 2] < 70).mean()) >= BADGE_DARK and float(((hsv[:, 2] > 200) & (hsv[:, 1] < 60)).mean()) >= BADGE_WHITE
     return Shown(core, look, letter, 0.0 if badge else float(far[CORNER].mean()), float(far[REST].mean()))
@@ -225,7 +246,7 @@ def named(cell, label, *, found, seen, rim, look, badge='', enhanced=(), shocked
     # Nobody named a mark that refuses the cell: then the whole picture of the rune must be a known harmless look, but for the room of a skull or of the brackets. And a `+` without a name, the colour of a
     # shield signature on a rim that is no glass, is a reader that is not sure: only the weathered look explains it (14 recorded cells)
     skull, brackets = 'skull' in out, 'brackets' in out
-    strange = (look.core > CORE_MAX * (3 if brackets else 1) or (look.corner > CORNER_MAX * (2 if skull else 1) and not brackets) or (look.rest > REST_MAX and not (skull or brackets)))
+    strange = (look.core > (CORE_WIDE if brackets else CORE_MAX) or (look.corner > CORNER_MAX * (2 if skull else 1) and not brackets) or (look.rest > REST_MAX and not (skull or brackets)))
     if (strange and not out - {'skull', 'brackets'}) or ('+' in label and look.look != 'weathered' and not out):
         out.add('unclear')
     return tuple(name for name in MARKS if name in out)

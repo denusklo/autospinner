@@ -50,6 +50,19 @@ def colours(*names):
     return {AT[name]: owner_cells.NAMES[CELLS[name][0]] for name in names or AT}
 
 
+def spotted(tile, row=74, column=40, size=(9, 11), light=100):
+    """The picture of a rune with a small spot (review of the join, B-M1): `weathered` does not name it any more, and the comparison of two captures allows it."""
+    out, (high, wide) = tile.copy(), size
+    out[row:row + high, column:column + wide] = np.clip(out[row:row + high, column:column + wide].astype(int) + light, 0, 255)
+    return out
+
+
+def look(name, letter):
+    """A saved look (fixtures/wo160/looks.png)."""
+    row, column = owner_cells.LOOKS.index(name), 'wfgldh'.index(letter)
+    return LOOKS[90 * row:90 * row + 90, 90 * column:90 * column + 90]
+
+
 class Reader(unittest.TestCase):
     def test_each_recorded_weathered_rune_is_named_with_its_type(self):
         self.assertEqual(owner_cells.weathered(cracked()), colours())
@@ -152,6 +165,28 @@ class Gate(unittest.TestCase):
         self.assertIn('are not the stop cells of the plan', self.gate(cracked(), cells={**colours(), AT['weathered-wood']: 'Fire'}))
         self.assertIn('Declared sticky but no glow haze', self.gate(frame()))   # none left
         self.assertIn('the weathered rune there is Wood', self.gate(cracked(), letters=self.rows(c5_1='Fire')))
+
+
+    def test_a_crack_with_a_spot_is_no_way_for_the_finger(self):
+        """Review of the join, B-M1. The spot lies in the rest of the rune, as in the review, or in its core. (The whole way of both tools, with recorded captures: test_lightning.Series.)"""
+        for letter in 'wfgldh':
+            for row, levels in ((74, 100), (40, -100)):   # (the crack in the core is white)
+                board = light.put(frame(), (2, 1), spotted(look('weathered', letter), row, light=levels))
+                with self.subTest(letter, row=row):
+                    self.assertEqual(owner_cells.weathered(board), {})
+                    self.assertIn('The route enters weathered rune(s) 2,1', self.gate(board, cells={}))
+                    self.assertIsNone(self.gate(board, route=[(0, 0), (1, 0)], cells={}))   # beside it
+
+    def test_every_recorded_crack_is_known_on_the_route_and_no_other_look(self):
+        for name, (letter, picture) in CELLS.items():   # the skull and the thorn of these cells lie on plain runes
+            with self.subTest(name):
+                self.assertEqual(owner_cells.crossed(light.put(frame(), (2, 1), picture), self.ROUTE), {(2, 1): owner_cells.NAMES[letter]} if name.startswith('weathered') else {})
+        for name in ('plain', 'enhanced'):
+            for letter in 'wfgldh':
+                self.assertEqual(owner_cells.crossed(light.put(frame(), (2, 1), spotted(look(name, letter), 40, 40)), self.ROUTE), {}, (name, letter))
+        hidden = light.put(frame(), (2, 1), spotted(look('weathered', 'w'), 25, 25, (30, 40)))   # hardly a crack is left: the nearest look is still the weathered one, and too far away
+        self.assertEqual(owner_cells.look_of(hidden[710:800, 180:270]).look, 'weathered')
+        self.assertEqual(owner_cells.crossed(hidden, self.ROUTE), {})
 
 
 class Send(unittest.TestCase):

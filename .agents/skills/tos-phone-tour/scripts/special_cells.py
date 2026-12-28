@@ -1101,8 +1101,9 @@ class PreTouch:
         text = lambda cells: ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))   # noqa: E731
         cells, route = set(self.sticky), set(self.route or ())
         worn = {cell: colour for cell, colour in owner_cells.weathered(_small(frame)).items() if cell not in self.owner}   # issue #177: a touch on a weathered rune stops the move
-        if set(worn) & route:
-            raise Refused(f'The route enters weathered rune(s) {text(set(worn) & route)} (the white crack, 風化): the game stops the move at a touch. No touch.')
+        entered = set(worn) & route | set(owner_cells.crossed(_small(frame), route))
+        if entered:
+            raise Refused(f'The route enters weathered rune(s) {text(entered)} (the white crack, 風化): the game stops the move at a touch. No touch.')
         if worn and cells:   # the stop cells of the plan are these runes: turn.sticky_marks takes no board with sticky and weathered ones
             if worn != self.sticky:
                 raise Refused(f'The weathered runes on {self._capture} are not the stop cells of the plan: {text(worn)}, planned {text(cells)}. Plan again from a new capture. No touch.')

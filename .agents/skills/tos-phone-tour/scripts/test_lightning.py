@@ -19,6 +19,7 @@ import drag
 import fake_device
 import plan_replay
 import spin_one
+import test_weathered as weathered
 import turn
 
 setUpModule, tearDownModule = scratch.module_fixtures()
@@ -139,9 +140,9 @@ class Series(unittest.TestCase):
     SHOCKED = {(0, 1), (2, 3)}
 
     def sent(self, tool, planning, live, spill_of=turn.spill_of):
-        """(the cells that the finger entered, what the tool said, the plan log) of a move that is planned on the capture PLANNING; LIVE is the capture before the touch."""
+        """(the cells that the finger entered, what the tool said, the plan log) of a move that is planned on the capture PLANNING; LIVE (its name, or its bytes) is the capture before the touch."""
         run, said, stop = Path(tempfile.mkdtemp()), io.StringIO(), ''
-        phone = fake_device.FakeDevice([fake_device.Scene('x', pre=[RECORDED / planning], gate=RECORDED / live, post=None)], advance_on_drag=False, clock=fake_device.FakeClock(wall=time.time()))
+        phone = fake_device.FakeDevice([fake_device.Scene('x', pre=[RECORDED / planning], gate=live if isinstance(live, bytes) else RECORDED / live, post=None)], advance_on_drag=False, clock=fake_device.FakeClock(wall=time.time()))
         files = [Path(shutil.copy(file, run)) for file in SERIES]
         for n, file in enumerate(files):
             os.utime(file, (phone.clock.time() - 9 + n,) * 2)   # taken just before this move
@@ -172,6 +173,20 @@ class Series(unittest.TestCase):
                 self.assertEqual(''.join(board[x, y] for y in range(5) for x in range(6)), self.ROWS.replace(' ', ''))
                 self.assertEqual(cells, route)
                 self.assertFalse(set(cells) & self.SHOCKED)   # a touch on one of them ends the move
+
+    def test_a_rune_that_cracks_after_the_plan_stops_the_touch(self):
+        """Review of the join, B-M1. The series and the planning picture stay as they were recorded. On the last capture alone each rune that stands beside no shocked one has a small spot, and it is weathered: the
+        comparison of the captures allows that, and a touch would end the move. The control has the spots alone."""
+        far = [(x, y) for y in range(5) for x in range(6) if all(max(abs(x - a), abs(y - b)) > 1 for a, b in self.SHOCKED)]
+        letters = self.ROWS.replace(' ', '')
+        for tool, planning, live, cracks in (('spin_one', 'ws.ref.raw', 'w6.raw', False), ('spin_one', 'ws.ref.raw', 'w6.raw', True), ('turn', 'w2.raw', 'w5.raw', True)):
+            picture = drag.raw_frame((RECORDED / live).read_bytes()).copy()
+            for x, y in far:
+                part = picture[620 + 90 * y:710 + 90 * y, 90 * x:90 * x + 90]
+                part[:] = weathered.spotted(weathered.look('weathered', letters[6 * y + x]) if cracks else part)
+            with self.subTest(tool, cracks=cracks):
+                cells, said, _ = self.sent(tool, planning, cv2.cvtColor(picture, cv2.COLOR_BGR2RGB).tobytes())
+                self.assertEqual((bool(cells), 'The route enters weathered rune(s)' in said), (not cracks, cracks), said[-600:])
 
     def test_without_the_names_of_the_shocked_runes_it_is_the_stop_of_that_day(self):
         real = turn.spill_of

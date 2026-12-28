@@ -72,6 +72,7 @@
     "bridge/test_shield_rows.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo179_shields.py",
     ".agents/skills/tos-phone-tour/scripts/test_lightning.py",
+    ".agents/skills/tos-phone-tour/scripts/test_weathered.py",
     "bridge/test_grid.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo164_grid.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo164_replay.py",

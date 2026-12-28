@@ -311,6 +311,9 @@
  *                                             # window; oldest releases as you advance).
  *                                             # --fire-route N sets the trail length. Composes
  *                                             # with all other flags; may reduce combos.
+ *   node phone/autospin.js --one-touch        # issue #170 (黏腐之軌, also in the frame modes): each rune that the finger touched is sticky at once, and the second touch of a rune ends the move. So the
+ *                                             # route enters no cell two times, the start included: 29 moves at most. Every other rule goes beside it that goes beside --fire-route. Lines: ONE_TOUCH=on
+ *                                             # and ONE_TOUCH_RESULT=N moves, no cell two times ok (or MISS: ABORT=one-touch).
  *   node phone/autospin.js --2-match=h,f      # named rune types dissolve at a run of TWO
  *                                             # instead of three (boss); a 2-run counts as a
  *                                             # full combo everywhere (scoring, first-wave
@@ -2419,6 +2422,8 @@ const WORTH_LADDER = [[200, 30], [600, 60], [1200, 90], [2000, 120]];   // work 
 // Work order 173: the rungs of each ladder with turned runes. There a wide beam and a long route bring combos up to the end (24 boards, N 5, one beam: 600/60 8.1 combos, 2000/90 9.2, 4000/90 9.6, 6000/120 9.7 of 9.75
 // that the type counts allow), so each rung is four times the one before it: 78, 387 and 1,545 thousand states, and the last one is the most of the work.
 const TURN_LADDER = [[600, 60], [2000, 90], [6000, 120]];
+// Issue #170 (--one-touch): a route that enters no cell two times ends after 17 steps in the mean, so a wide beam is cheap there (4,000 wide: 150,000 states), and it brings combos up to the widest one.
+const ONE_TOUCH_LADDER = [[1000, 30], [4000, 30], [12000, 30], [30000, 30]];
 const WIDE_BEAMS = [6000, 20000];
 const WIDE_MAX_PATH = 120;   // cut to --max-moves like every rung
 const WIDE_EXTRA_MS = 5000;
@@ -2679,8 +2684,8 @@ async function mainSolve() {
   if (args.some(s => s.startsWith('--turn-frame') || s.startsWith('--spin-frame'))) {
     // This mode has no capture fallback, manual overrides, prompts or live options.
     if (!args.includes('--dry') || !args.includes(spinFrame ? '--spin-frame' : '--turn-frame') || !args.every(s =>
-      (spinFrame ? ['--dry', '--spin-frame', '--raw-board-log', '--no-final', '--work-log', '--outline-ignored', '--enhanced-only'] :
-        ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells', '--cell-rgb', '--work-log', '--outline-ignored']).includes(s) ||
+      (spinFrame ? ['--dry', '--spin-frame', '--raw-board-log', '--no-final', '--work-log', '--outline-ignored', '--enhanced-only', '--one-touch'] :
+        ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells', '--cell-rgb', '--work-log', '--outline-ignored', '--one-touch']).includes(s) ||
       (spinFrame && /^--(?:(?:start|end)=[0-5],[0-4]|shock-bases=[wfgldh](?:,[wfgldh])*)$/.test(s)) ||
       // Work order 44 (turn.py, from marks.py): pinned start/end of a GO/END shield, plain-colour override of the cells
       // under a known mark (GO, END, skull, no-entry sign, lock glow), blocked colour, soft-avoided colour.
@@ -3351,6 +3356,14 @@ async function mainSolve() {
       fireRoute = (Number.isInteger(n) && n > 0) ? n : 6;
       console.log(`[TOS] FIRE_ROUTE=${fireRoute} (last ${fireRoute} cells left behind stay on fire; no re-entry)`);
     }
+    // Issue #170 (黏腐之軌): a touched rune is sticky at once, inside the same move, and the second touch of a rune ends the move (2026-12-27: a route of 26 moves was cut at move 10, the first one that entered a cell
+    // a second time). Each touched rune goes back one step, so the touched runes lie on the cells that the finger left, the start included. A route that enters no cell two times is one with a fire trail that never
+    // goes out, and every search knows the trail.
+    const oneTouch = process.argv.includes('--one-touch');
+    if (oneTouch) {
+      fireRoute = 30;
+      console.log('[TOS] ONE_TOUCH=on (the second touch of a rune ends the move: the route enters no cell two times, the start included; 29 moves at most)');
+    }
     // --2-match=h,f : rune types that dissolve at a run of TWO instead of three
     // (boss mechanic). A 2-run of such a type counts as a full combo everywhere
     // (scoring, first-wave counts, clear-all). Everything else still needs 3.
@@ -3960,7 +3973,7 @@ async function mainSolve() {
     if (routeRoomRaw !== null && !/^[1-9][0-9]{0,2}$/.test(String(routeRoomRaw))) throw new Error('--route-room must be a whole number of cells, 1 to 999');
     const routeRoom = routeRoomRaw === null ? null : Number(routeRoomRaw);
     const capPath = p => Math.min(p, maxMoves);
-    const ladder = turns === null ? SEARCH_LADDER : TURN_LADDER;   // work order 173
+    const ladder = turns !== null ? TURN_LADDER : oneTouch ? ONE_TOUCH_LADDER : SEARCH_LADDER;   // work order 173, issue #170
     const searchStatesRaw = argValue('--search-states'), searchMsRaw = argValue('--search-ms');
     if ((searchStatesRaw !== null && !/^[1-9][0-9]{0,9}$/.test(String(searchStatesRaw))) || (searchMsRaw !== null && !/^[0-9]{1,6}$/.test(String(searchMsRaw)))) {
       throw new Error('--search-states must be a positive whole number of states, --search-ms a whole number of milliseconds (0 = no time cap)');
@@ -4322,7 +4335,8 @@ async function mainSolve() {
     // here 5.7, 4.7 and 3.5 combos, without it 6.0, 5.0 and 3.8, for 70 percent of the work.) A clear-all or a must-clear needs the lines of the planner, so there it stays.
     // Work order 173: so does every wave with turned runes: the lines of the planner are laid with the runes of now, and the turned ones are not there yet.
     // Work order 179: and so does a wave with a demand of a shield. Its lines of three for equal groups come after the beams too: on boards with five such types they used up the work that the wide beams need.
-    const beamsFirst = turns !== null || (keepTypes.length > 0 || demands !== null) && clearTypes.length === 0 && firstWaveHaveTypes.length === 0;
+    // Issue #170: and so does one with routes that enter no cell two times: hardly a target of the planner can be reached by such a route.
+    const beamsFirst = turns !== null || oneTouch || (keepTypes.length > 0 || demands !== null) && clearTypes.length === 0 && firstWaveHaveTypes.length === 0;
     if (!beamsFirst && !rungsOnly && !rearrangeMode && !maxMode && dissolveLaterCells.length === 0 && minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && ((minFirstArg > 0 && missesTarget()) || attrMissesTarget() || clearAllMissed() || firstWaveNoMissed() || firstWaveHaveMissed() || demandsMissed(sol).includes('equal-groups'))) {
       // plannerBeam is a CEILING: solveClearAllParallel escalates internally
       // (300 -> 2000 -> 8000 -> ... up to this value), so it stays fast on
@@ -4904,6 +4918,14 @@ async function mainSolve() {
       }
     }
 
+    if (oneTouch) {   // issue #170: the finished route, looked at again without the search
+      const cellsOf = sol.path.map(p => `${p.x},${p.y}`), twice = cellsOf.find((c, i) => cellsOf.indexOf(c) < i);
+      console.log(`[TOS] ONE_TOUCH_RESULT=${cellsOf.length - 1} moves, ${twice === undefined ? 'no cell two times ok' : `${twice} two times MISS`}`);
+      if (twice !== undefined) {
+        console.log(`[TOS] ABORT=one-touch the route enters ${twice} two times, and the second touch of a rune ends the move there (no touch sent)`);
+        return;
+      }
+    }
     if (shieldRule !== null && !shieldRuleOk(afterSim)) {
       console.log(`[TOS] ABORT=shield-rule rule ${shieldRuleName} is not met: ${afterSim.shieldCleared} of ${afterSim.shieldTotalAll} shielded runes dissolve (${afterSim.shieldFirstCleared} in the first batch) (no touch sent; ${retryHint})`);
       return;

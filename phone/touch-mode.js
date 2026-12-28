@@ -15,7 +15,7 @@ const util = require('util');
 const T = require('./touch-route');
 const { BoardSimulator, isShielded } = require('../algorithm.js');
 
-const INCOMPATIBLE = [/^--convert(=|$)/, /^--rearrange/, /^--fire-route/, /^--drag-from/, /^--dissolve-later/, /^--puzzle/, /^--turn-frame$/, /^--spin-frame$/, /^--legacy-live$/];
+const INCOMPATIBLE = [/^--convert(=|$)/, /^--rearrange/, /^--fire-route/, /^--one-touch$/, /^--drag-from/, /^--dissolve-later/, /^--puzzle/, /^--turn-frame$/, /^--spin-frame$/, /^--legacy-live$/];
 
 function refuse(args) {
   if (!args.includes('--dry')) throw Error('--touch-route and --touch-probe run only with --dry (drag.py sends the route; turn.py and spin.sh do not know these flags)');

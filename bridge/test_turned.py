@@ -253,6 +253,20 @@ class After(Turned):
         self.app.post('session/rules', dict(options='a request'))
         self.assertNotIn('turned runes', self.log())
 
+    def test_a_move_that_the_game_ended_early(self):
+        """Issue #170 (黏腐之軌): the second touch of a rune ends the move, and no mark says it. The next plan reads the board after the move anyway, and the log then says that it is the one of a shorter route."""
+        for end, says in ((None, None), (6, r't\d+ \| route \| the board is not the one of the whole route \(\d+ steps, .* it is the one of its first ')):
+            self.app.start()
+            shot = tb.raw(tb.filled(80, board=picture(ONE)))
+            plan = self.app.plan(shot)
+            self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.again(shot)).get('go'), plan)   # noqa: B023  (called at once)
+            answer = self.judged(plan['plan'], tb.raw(tb.filled(60, board=picture(game(cells(ONE), route(plan)[:end], 0, random.Random(5))))))
+            self.assertIn('plan', self.app.plan(frame=answer['frame_ids'][-1]))
+            lines = [line for line in self.log().splitlines() if '| route |' in line]
+            self.assertEqual(len(lines), 1 if says else 0, lines)
+            if says:
+                self.assertRegex(lines[0], says)
+
 
 class Ordinary(Turned):
     """Point 6 of the order: the board after such a move is an ordinary board. Each reader takes the runes from the picture that it has, and what a plan says about its turned runes is a label for nothing."""

@@ -1021,6 +1021,9 @@ class Bridge:
         s.fell = fell if moved is None else None   # one time: another path for the same board says nothing new
         if moved is False and len(s.plan['plain']) == 5:
             s.fit.add(fell[1], twos_fit.fits(self._log_text(s, fell[0]), s.plan['plain'], fell[2]))
+            cut = turned_runes.cut_short(self._log_text(s, fell[0]), s.plan['plain'], fell[2])   # issue #170
+            if cut:
+                self._log(s, f'{fell[0]} | route | {cut}')
         said = s.fit.says(merged.get('--2-match'))
         return [phone_texts.pairs_fit(*map(options.signs, said))] if said else []
 

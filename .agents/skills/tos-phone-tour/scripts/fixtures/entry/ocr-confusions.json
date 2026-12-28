@@ -9,6 +9,141 @@
    "frame": "live2-1218/b_dry/frames/001.png",
    "boxes": "list_a",
    "seen": "2026-12-20, stage list of 遺跡特許 > 遠古遺跡, the row 祭祀永生果實 (NEW); the row is correct on the picture"
+  },
+  {
+   "wanted": "眾",
+   "read": "罗",
+   "stage": "記錄眾神歷史",
+   "ocr_text": "記錄罗神歷史",
+   "frame": "live2-1218/b_dry/frames/001.png",
+   "boxes": "list_a",
+   "seen": "2026-12-20, stage list of 遠古遺跡"
+  },
+  {
+   "wanted": "擔",
+   "read": "檐",
+   "stage": "承擔罪孽的擁抱 夢魘級",
+   "ocr_text": "承檐罪孽的抱夢魔級",
+   "frame": "live2-1218/e0.png",
+   "boxes": "name_hell",
+   "seen": "2026-12-20, stage list; the flag of 戰鬥準備 reads alike"
+  },
+  {
+   "wanted": "魘",
+   "read": "魔",
+   "stage": "承擔罪孽的擁抱 夢魘級",
+   "ocr_text": "承檐罪孽的抱夢魔級",
+   "frame": "live2-1218/e0.png",
+   "boxes": "name_hell",
+   "seen": "2026-12-20, stage list; the flag of 戰鬥準備 reads alike"
+  },
+  {
+   "wanted": "鬥",
+   "read": "門",
+   "stage": "第十五話 斷罪之劍 戰鬥",
+   "ocr_text": "第十五話罪之劍門",
+   "frame": "story-1217/j16c.png",
+   "boxes": "name_battle",
+   "seen": "2026-12-17, story list"
+  },
+  {
+   "wanted": "鬥",
+   "read": "门",
+   "stage": "第十二話 罪惡派對 戰鬥",
+   "ocr_text": "第十二話罪惡派對门",
+   "frame": "story-1217/j16c.png",
+   "boxes": "name_battle",
+   "seen": "2026-12-17, story list"
+  },
+  {
+   "wanted": "貞",
+   "read": "真",
+   "stage": "第一話 執行官貞德 戰鬥",
+   "ocr_text": "第一話執行官真德门",
+   "frame": "story-1217/f3.png",
+   "boxes": "name_officer",
+   "seen": "2026-12-17, story list"
+  },
+  {
+   "wanted": "撲",
+   "read": "樸",
+   "stage": "撲蝶燈球",
+   "ocr_text": "樸蝶燈球",
+   "frame": "stone-run/s2/n0.png",
+   "boxes": "name_butterfly",
+   "seen": "2026-12-17, stage list"
+  },
+  {
+   "wanted": "撲",
+   "read": "撰",
+   "stage": "撲蝶燈球",
+   "ocr_text": "撰蝶燈球",
+   "frame": "relic9/SR2/h3.png",
+   "boxes": "flag_butterfly",
+   "seen": "2026-12-17, the flag of 戰鬥準備"
+  },
+  {
+   "wanted": "飆",
+   "read": "飄",
+   "stage": "激水狂飆 高級",
+   "ocr_text": "激水狂飄高級",
+   "frame": "relic9/S3/00.png",
+   "boxes": "name_water",
+   "seen": "2026-12-16, stage list; other frames read 飙"
+  },
+  {
+   "wanted": "練",
+   "read": "辣",
+   "stage": "為歌姬獻上喝采 演練關卡",
+   "ocr_text": "為歌姬獻上喝采演辣關卡",
+   "frame": "diva/h6/r03.png",
+   "boxes": "name_practice",
+   "seen": "2026-12-15, stage list"
+  },
+  {
+   "wanted": "嬌",
+   "read": "嫣",
+   "stage": "讓精靈嬌羞吧！",
+   "ocr_text": "精靈嫣羞吧！",
+   "frame": "preset-run/s2/r3-after.png",
+   "boxes": "name_spirit",
+   "seen": "2026-12-13, stage list"
+  },
+  {
+   "wanted": "慄",
+   "read": "怀",
+   "stage": "以速度作武器 戰慄級",
+   "ocr_text": "以速度作武器怀級",
+   "frame": "relic-list/264-before.png",
+   "boxes": "name_weapon",
+   "seen": "2026-12-13, stage list of 遺跡特許"
+  },
+  {
+   "wanted": "擊",
+   "read": "撃",
+   "stage": "永不落空的射擊 戰慄級",
+   "ocr_text": "永不落空的射撃級",
+   "frame": "relic-list/rows/E3c3-list.png",
+   "boxes": "name_shot",
+   "seen": "2026-12-13, stage list of 遺跡特許"
+  },
+  {
+   "wanted": "蝕",
+   "read": "触",
+   "stage": "月蝕之子 地獄級",
+   "ocr_text": "月触之子地級",
+   "frame": "relic-list/rows/E2c3-list.png",
+   "boxes": "name_eclipse",
+   "seen": "2026-12-13, stage list of 遺跡特許"
+  },
+  {
+   "wanted": "荼",
+   "read": "茶",
+   "stage": "芳荼的絕命守護 地獄級",
+   "ocr_text": "芳茶的命守護地級",
+   "frame": "relic-list/rows/H24c3-list.png",
+   "boxes": "name_guard",
+   "seen": "2026-12-13, stage list of 遺跡特許"
   }
  ]
 }

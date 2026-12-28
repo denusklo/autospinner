@@ -8,6 +8,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -358,6 +361,22 @@ class BridgeTest {
         worker.join(5_000)
         stop = true
         assertEquals("interrupt", ended)
+    }
+
+    /** Issue #189: each test left its connections behind, on the port of its service for 30 s and in the platform for 5 to 10 s. On the second machine all tests together came near the bound. */
+    @Test
+    fun `a service that has ended leaves no connection behind`() {
+        fun open() = File("/dev/fd").list()?.size ?: 0 // Windows has no such folder: there only the port is looked at
+        val before = open()
+        repeat(20) {
+            val service = FakeService { _, _ -> Act.Answer(200, plan.answer) }
+            service.use { it.bridge().plan(listOf(frame())) }
+            ServerSocket().use { next ->
+                next.reuseAddress = false // then a Mac refuses a port with an ended connection
+                next.bind(InetSocketAddress("127.0.0.1", service.port))
+            }
+        }
+        assertTrue("${open() - before} more open files after 20 services", open() - before < 10)
     }
 
     @Test

@@ -68,6 +68,9 @@ class Schema(unittest.TestCase):
     def test_every_mechanic_has_a_valid_form(self):
         self.load(**{'l-shield': {'groups': 3}})
         self.load(**{'l-shield': {'groups': 2, 'colour': 'g'}})
+        for shape in 'LT+':   # issue #192
+            self.load(**{'l-shield': {'groups': 1, 'shape': shape}})
+        self.load(**{'l-shield': {'groups': 3, 'shape': 'T', 'colour': 'light'}})
         self.load(aura={'kind': 'cold', 'layers': 10, 'mark': 'g'})
         self.load(aura={'kind': 'yang', 'layers': 5, 'mark': 'dark'})
         self.load(aura={'kind': 'thunder', 'layers': 5, 'mark': 'd', 'survival': 'every member has more than 2,000,000 HP'})
@@ -80,7 +83,9 @@ class Schema(unittest.TestCase):
 
     def test_refusals(self):
         self.refuse('empty')
-        self.refuse('missing or unknown field', **{'l-shield': {'groups': 3, 'shape': 'T'}})
+        self.refuse('missing or unknown field', **{'l-shield': {'groups': 3, 'form': 'T'}})
+        for shape in ('t', 'X', '', '十'):
+            self.refuse('invalid type or value', **{'l-shield': {'groups': 1, 'shape': shape}})
         self.refuse('outside range', **{'l-shield': {'groups': 4}})
         self.refuse('one solver target per wave', **{'l-shield': {'groups': 3}}, spirit={'size': 3, 'colour': 'any', 'drain': 1})
         self.refuse('solved alone', mutate=lambda w: w.update(solver={'first-combos': '5+'}), **{'l-shield': {'groups': 3}})
@@ -253,6 +258,17 @@ class TurnRules(unittest.TestCase):
         self.assertEqual(mech.prepare({'l-shield': {'groups': 2, 'colour': 'wood'}}, {}).flags, ['--l-groups=2,g'])
         self.assertEqual(mech.prepare({'l-shield': {'groups': 3}}, {}).drop, ('beam', 'max-path'))
 
+    def test_the_shape_of_the_shield(self):
+        """Issue #192: L is the default and its call and its texts stay byte for byte; T and + go to --shape-groups."""
+        plain, named = (mech.prepare({'l-shield': shield}, {}) for shield in ({'groups': 2, 'colour': 'd'}, {'groups': 2, 'colour': 'd', 'shape': 'L'}))
+        self.assertEqual((plain.flags, plain.rules), (['--l-groups=2,d'], ['l-shield(groups>=2,Dark,first_batch_only,L=3+3_arms)']))
+        self.assertEqual((named.flags, named.rules), (plain.flags, plain.rules))
+        t = mech.prepare({'l-shield': {'groups': 2, 'shape': 'T'}}, {})
+        self.assertEqual((t.flags, t.rules, t.target, t.drop), (['--shape-groups=T,2'], ['l-shield(shape=T,groups>=2,first_batch_only)'], 'l-shield', ('beam', 'max-path')))
+        self.assertEqual(mech.prepare({'l-shield': {'groups': 1, 'shape': '+', 'colour': 'light'}}, {}).flags, ['--shape-groups=+,1,l'])
+        for shield, shown in (({'groups': 2}, 'l-shield]'), ({'groups': 2, 'shape': 'L'}, 'l-shield]'), ({'groups': 2, 'shape': 'T'}, 'l-shield T]')):
+            self.assertTrue(mech.note(dict(mechanics={'l-shield': shield})).endswith(shown), shield)
+
     def test_required_flow_stops_a_drag_that_cannot_damage(self):
         m = {'flow': {'required': 'water', 'scene': 10922}}
         with self.assertRaises(mech.Handoff) as caught:
@@ -304,6 +320,20 @@ class Verifier(unittest.TestCase):
         self.assertIn('l-shield:plan_unverified', str(caught.exception))
         rules = self.run_check({'l-shield': {'groups': 1}}, {}, types, path, '[TOS] L_GROUPS_RESULT=1/1 ok\n')
         self.assertEqual(rules, ['l-shield(groups=1/1,first_batch_only,ok)'])
+
+    def test_a_t_and_a_plus_are_verified_by_the_same_replay(self):
+        """Issue #192. The first batch has a T of Water and a + of Light."""
+        path, log = [(3, 0), (2, 0)], '[TOS] SHAPE_GROUPS_RESULT={}/1 ok\n'
+        types = mech.replay(list('wwwfgd' 'fwgdhf' 'dwhflg' 'gfdlll' 'hgfdlh'), path[::-1])
+        self.assertEqual([len(mech.shape_groups(mech.replay(types, path), mech.FIVES[shape])) for shape in 'LT+'], [0, 1, 1])
+        for shape, colour in (('T', 'water'), ('+', 'light')):
+            shield = {'groups': 1, 'shape': shape}
+            self.assertEqual(self.run_check({'l-shield': shield}, {}, types, path, log.format(1)), [f'l-shield(shape={shape},groups=1/1,first_batch_only,ok)'])
+            self.run_check({'l-shield': dict(shield, colour=colour)}, {}, types, path, log.format(1))
+            for wrong, text in ((dict(shield, colour='dark'), log.format(1)), (dict(shield, groups=2), log.format(1)), (shield, log.format(2)), (shield, log.format(1).replace('SHAPE', 'L')), (shield, '')):
+                with self.assertRaises(mech.Handoff) as caught:
+                    self.run_check({'l-shield': wrong}, {}, types, path, text)
+                self.assertIn('l-shield:plan_unverified', str(caught.exception))
 
     def test_a_log_that_claims_more_than_the_replay_shows_is_refused(self):
         types = solved_l(); types[0], types[1] = types[1], types[0]

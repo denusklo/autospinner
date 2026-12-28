@@ -40,6 +40,7 @@ CELLS = (
                                         (OP + '5/entry-4.png', 0, 0), (OP + '5/entry-7.png', 5, 0))),
     *(('lock', 'Heart', *at) for at in ((OP + '5/h8.png', 3, 2), (GO + 'start.png', 0, 0), (OP + '5/entry-7.png', 1, 1), ('celestial-20261204-0735/locks-ref.png', 2, 4), (OP + '5/s6.png', 1, 2), (OP + '5/b1.png', 1, 2),
                                          (GO + 'w1t1-post.png', 0, 0), (OP + '5/entry-1.png', 4, 2))),
+    ('lock', 'Light', OP + '5/e3.png', 3, 2),   # with the splash of 8/k8.ref.raw only the BLUE part of rune_light.ROUGH refuses it (issue #194)
     *(('splash', 'Light', LIGHT + name, 1, 3) for name in ('st-8.png', 'k8.ref.raw', 'phase/p00.png', 'phase/p24.png', 'phase/p25.png', 'phase/p26.png', 'phase/p31.png', 'phase/p43.png', 'st-5.png', 'pulse-18.raw', 'k7.ref.raw')),
     *(('splash', 'Water', WATER + name, 4, y) for name, y in (('phase/p03.png', 0), ('phase/p03.png', 1), ('phase/p03.png', 4), ('st-8.png', 0), ('n1.ref.raw', 1), ('phase/p10.png', 0), ('phase/p47.png', 4), ('st-6.png', 0),
                                                               ('s1.ref.raw', 4))),

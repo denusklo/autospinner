@@ -385,8 +385,9 @@ class TheNameOfTheRow(unittest.TestCase):
         self.assertTrue(SE.flag_reads('遥古獸·木', '遙古獸鳴‧木'))
         for flag, stage in (('印證無常南域', '印證無常北域'), ('激水狂飙中級', '激水狂飆初級'), ('光之試煉初級', '暗之試煉初級'), ('書寫命運卷宗', '書寫命運卷軸'), ('試煉之一', '試煉之二')):
             self.assertFalse(SE.flag_reads(flag, stage), (flag, stage))
-        for flag, stage in (('承檐罪孽的抱夢魔級', '承擔罪孽的擁抱夢魘級'), ('第一話境门', '第一話鏡門')):
-            self.assertFalse(SE.flag_reads(flag, stage), 'a confusion that is not listed (with its frame) is a stop, not a guess')
+        self.assertFalse(SE.flag_reads('第一話境门', '第一話鏡門'), 'a confusion that is not listed (with its frame) is a stop, not a guess')
+        self.assertTrue(SE.flag_reads('承檐罪孽的抱夢魔級', '承擔罪孽的擁抱夢魘級'), 'issue #178: both confusions are listed with their frames now')
+        self.assertFalse(SE.flag_reads('承檐罪孽的抱夢魔級', '承擔罪孽的擁抱地獄級'))
 
     def test_the_listed_pair_is_not_widened_to_the_traditional_glyph(self):
         self.assertTrue(SE.stage_reads('祭记永生果實', '祭祀永生果實'))
@@ -453,6 +454,31 @@ class TheNameOfTheRow(unittest.TestCase):
             self.assertIn(pair['ocr_text'], texts, 'the stored OCR boxes of the proof frame hold the text that the OCR gave')
             self.assertEqual(BOXES[pair['boxes']]['source'], pair['frame'])
             self.assertEqual(sum(1 for p in CONF['pairs'] if (p['wanted'], p['read']) == (pair['wanted'], pair['read'])), 1, 'one entry per pair')
+
+    def test_the_names_that_the_listed_pairs_open_read_as_no_other_stage(self):
+        """Issue #178: each stage name of the proof frames, as the OCR read it, is that stage and none of the others."""
+        names = {p['stage']: p['ocr_text'] for p in CONF['pairs']}
+        self.assertGreaterEqual(len(names), 12)
+        for stage, text in names.items():
+            self.assertEqual([other for other in names if SE.stage_reads(text, other)], [stage])
+        self.assertFalse(SE.stage_reads('日触之子地級', '月蝕之子 地獄級'))
+        self.assertFalse(SE.stage_reads('激水狂飄高級', '激水狂飆 初級'))
+
+    def test_the_network_error_is_a_dialog_with_a_name(self):
+        """Issue #178: recorded three times directly after 確定; the OCR reads 與伺服器连接中#3."""
+        boxes = [tuple(b) for b in BOXES['network_error']['boxes']]
+        self.assertEqual(len(boxes), 2)
+        for seen in (boxes, boxes[:1], boxes[1:]):
+            screen, why = SE.classify_boxes(seen, np.zeros((2340, 1080, 3), np.uint8))
+            self.assertEqual(screen, 'dialog')
+            self.assertIn('network error', why)
+
+    def test_the_same_list_with_and_without_its_fee(self):
+        """Issue #178: five fee stages, first as the list opened with its portrait (list_a), then after the back arrow of 戰鬥準備 (list_back)."""
+        fees, back = rows_of('list_a'), rows_of('list_back')
+        self.assertEqual([(r['fee'], r['battles'], r['extras']) for r in fees], [(200000, None, [])] * 5)
+        self.assertEqual([(r['fee'], r['battles'], r['extras']) for r in back], [(None, 5, [])] * 5)
+        self.assertEqual([r['name'] for r in fees], [r['name'] for r in back])
 
     def test_the_proof_frame_is_in_the_archive_and_is_a_stage_list(self):
         shots = Path(os.environ.get('TOS_SHOTS') or HERE.parents[3] / 'phone/screenshots')

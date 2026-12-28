@@ -94,7 +94,8 @@ Work order 127 (owner decisions of 2026-12-22, issues #16, #6, #3, #79):
   淨化印記 under --allow-kind purify_mark: the rune under the mark must be a CLEAN rune (marks.sign_over): a no-entry sign over it refuses by rule (gods-night/b c44-after.png).
 
 Work order 175 (issues #168, #169; the reader is rune_light.py): a plain rune with a light over it is never an enhanced one (_enhanced_notes). Locked runes: a plan on a board with locked runes carries
-AVOID_CLEAR_RESULT also when the node reader flags none of them (it calls a locked Fire rune plain), and its colour at each is the one of the saved rune that lies below the glow (_rune_states). Sticky
+AVOID_CLEAR_RESULT also when the node reader flags none of them (it calls a locked Fire rune plain), and its colour at each is the one of the saved rune that lies below the glow (_rune_states).
+Issue #194: a board with locked runes on which the node reader is sure of the outline of a shape (ABORT=puzzle_outline) is refused (known_marks). Sticky
 runes: no route enters a cell with the splash, in no phase of it and in no plan (_kinds: it refuses, it explains nothing); with STICKY_DECLARED each such cell must be a declared one (_sticky).
 
 Work order 160 (issue #144): the runes that the OWNER set in the app (OWNER_CELLS; the rules are in owner_cells.py). PreTouch._owner judges them on every capture and the rules above do not judge
@@ -517,6 +518,8 @@ class PreTouch:
         import marks
         self._refuse_blocked({(x, y): BLOCK_LABELS[label] for x, y, label in cells if label in BLOCK_LABELS})   # work order 116: the node reader names it
         found = marks.analyse(frame)
+        if found.locked and _ABORTS.get(_frame_key(frame)) == 'puzzle_outline':   # issue #194 (review 175, L1): the sure outline alone; the glow of many locked runes reads as `_uncertain`
+            raise Refused('The board has locked runes and the gold outline of a shape. The reader of the locked runes does not see a mark that only adds light, so nobody knows which cells the outline has. No touch.')
         if self._over_grid:   # work order 164: a skull lies above the green grid
             found.skulls = set(found.skulls) | self._over_grid
         seen = self._recognise(frame)
@@ -1094,11 +1097,25 @@ class PreTouch:
         cell looks shocked (the white test or lightning: that is another kind with another rule), the ring of each still names the planned colour, the plan letter is that colour, the user answered
         sticky, and the route never enters one of the cells (a touch stops the move: no start, no pass, no end). Returns the cells (they need no per-pixel answer). Replay-proven only (arena-1214
         b4w5 and b5w5, relic-run of 2026-12-09); NOT proven on the phone."""
+        import owner_cells
+        text = lambda cells: ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))   # noqa: E731
+        cells, route = set(self.sticky), set(self.route or ())
+        worn = {cell: colour for cell, colour in owner_cells.weathered(_small(frame)).items() if cell not in self.owner}   # issue #177: a touch on a weathered rune stops the move
+        if set(worn) & route:
+            raise Refused(f'The route enters weathered rune(s) {text(set(worn) & route)} (the white crack, 風化): the game stops the move at a touch. No touch.')
+        if worn and cells:   # the stop cells of the plan are these runes: turn.sticky_marks takes no board with sticky and weathered ones
+            if worn != self.sticky:
+                raise Refused(f'The weathered runes on {self._capture} are not the stop cells of the plan: {text(worn)}, planned {text(cells)}. Plan again from a new capture. No touch.')
+            for cell, colour in worn.items():
+                if self.letters.get(cell) not in (None, owner_cells.LETTER[colour]):
+                    raise Refused(f'The plan has {self.letters[cell]} at {cell} but the weathered rune there is {colour}. No touch.')
+            if self.route is None:
+                raise Refused(f'Weathered runes at {text(cells)} but no plan route was given. No touch.')
+            self._note(f'weathered runes {text(cells)}: each shows the saved look of its colour, the route enters none of them')
+            return cells
         if not self.sticky:
             return set()
         import marks
-        text = lambda cells: ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))   # noqa: E731
-        cells = set(self.sticky)
         if len(cells) > marks.STICKY_MAX:
             raise Refused(f'{len(cells)} sticky cells declared, at most {marks.STICKY_MAX} (2 per wave were seen). No touch.')
         self._stop_answer('sticky', cells)
@@ -1825,7 +1842,9 @@ def owner_look(frame, review=None):
     """Work order 160, for spin_one.py before the search: the set cells (OWNER_CELLS) judged on the planning capture as PreTouch judges them before the touch. Returns {cell: owner_cells.Look}; raises
     Refused. {} when the node reader stops on the board by itself (fog, 淨化印記, a dark board, the outline of a shape): the solver then stops with the text that it has without a set cell."""
     import marks
+    import owner_cells
     pre = PreTouch(None, review=review, sticky={})
+    owner_cells.CRACKED = frozenset(owner_cells.weathered(_small(frame))) & set(pre.owner) if pre.owner else frozenset()   # issue #177: no route enters a weathered rune that he set
     if not pre.owner:
         return {}
     cells = inspect(frame) or []

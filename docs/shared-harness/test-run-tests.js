@@ -896,6 +896,65 @@ test('issue 105: --only and --changed do not run or read an old copy of a test i
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// ---- Issue #176: the saved answers on a machine that is not the PC -------------------------------------------------------------------
+const sha256 = data => require('crypto').createHash('sha256').update(data).digest('hex');
+const without = (...names) => { const env = { ...process.env }; for (const name of names) delete env[name]; return env; };   // this file can itself run in a tier that has set them
+
+test('issue 176: a run on another machine gets its own copy of the saved answers with the names of that machine; the answers stay as they are; the copy goes at the end', () => withBase(async base => {
+  const main = path.join(base, 'main'), store = 'phone/datasets/review', shots = path.join(main, 'phone', 'screenshots');
+  const text = JSON.stringify({ cell: '1,2', files: { frame: 'C:\\Projects\\autospinner\\phone\\screenshots\\run1\\a.png' } });
+  put(main, `${store}/items/${sha256(text)}/item.json`, text);
+  put(main, `${store}/labels.csv`, `id,evidence,answer\n${sha256(text)},C:\\Projects\\autospinner\\phone\\screenshots\\run1\\a.png,Fire\n`);
+  const env = without('TOS_REVIEW', 'TOS_SHOTS', 'TOS_CELLS_DATA');
+  const all = () => fs.readdirSync(main, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => [path.join(e.parentPath, e.name), fs.readFileSync(path.join(e.parentPath, e.name), 'utf8')]);
+  const before = all();
+
+  const got = runner.savedAnswers({ platform: 'darwin', root: main, main, env, base });
+  assert.ok(got && got.review, JSON.stringify(got));
+  const [item] = fs.readdirSync(path.join(got.review, 'items'));
+  const now = fs.readFileSync(path.join(got.review, 'items', item, 'item.json'), 'utf8');
+  assert.deepStrictEqual([JSON.parse(now).files.frame, sha256(now)], [`${shots}/run1/a.png`, item]);
+  assert.match(fs.readFileSync(path.join(got.review, 'labels.csv'), 'utf8'), new RegExp(`^${item},.*Fire$`, 'm'));
+  assert.match(got.line, /^SAVED ANSWERS: every test reads a copy for this machine: 1 items and 0 question sheets .*, 1 answers/);
+  assert.deepStrictEqual(all(), before, 'the answers themselves are only read');
+  assert.strictEqual(path.dirname(path.dirname(path.dirname(got.review))), base, 'below a temp root of the run');
+  assert.deepStrictEqual(runner.interruptCleanup(), []);
+  assert.deepStrictEqual(fs.readdirSync(base), ['main'], 'the hook at the exit removes the copy');
+
+  for (const [why, options] of Object.entries({ 'the PC': { platform: 'win32' }, 'a worktree': { root: path.join(base, 'tree') }, 'the caller gives a store': { env: { ...env, TOS_REVIEW: 'x' } }, 'no answers': { root: base, main: base } })) {
+    assert.strictEqual(runner.savedAnswers({ platform: 'darwin', root: main, main, env, base, ...options }), null, why);
+  }
+  put(main, `${store}/labels.csv`, 'a sheet of another kind\n1\n');
+  assert.match(runner.savedAnswers({ platform: 'darwin', root: main, main, env, base }).problem, /^the copy of the saved answers did not get the names of this machine \(fix_store\.py: KeyError/);
+}));
+
+test('issue 176: main() gives the copy to every test on another machine and stops when it cannot be made; on the PC every test reads what it read before', () => {
+  const dir = tempDir('rt-answers-'), shared = path.join(dir, 'docs', 'shared-harness'), pc = process.platform === 'win32';
+  const run = () => { const r = spawnSync(NODE, [path.join(shared, 'run-tests.js'), '--only', 'test-mine.js', '--jobs', '1'], { cwd: dir, encoding: 'utf8', env: without('TOS_REVIEW') }); return { code: r.status, out: r.stdout + r.stderr }; };
+  try {
+    git(dir, 'init', '-q', '-b', 'master');
+    fs.mkdirSync(shared, { recursive: true });
+    for (const name of ['run-tests.js', 'check_test_classes.py', 'platform.js', 'per-test.js', 'tier-names.js']) fs.copyFileSync(path.join(__dirname, name), path.join(shared, name));
+    put(dir, 'docs/shared-harness/platform-skips.json', '{"skips": []}');
+    put(dir, 'docs/shared-harness/macrun/fix_store.py', "import os\nopen(os.path.join(os.environ['TOS_REVIEW'], 'marker'), 'w').write('repaired')\nprint('saved answers: a stand-in')\n");
+    put(dir, 'phone/datasets/review/labels.csv', 'id\n');
+    put(dir, 'test-mine.js', "const review = process.env.TOS_REVIEW || '';\nconsole.log(`ok   reads [${review}] ${review && require('fs').readFileSync(review + '/marker', 'utf8')}`);\nprocess.exit(review ? 1 : 0);\n");
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'base');
+    const first = run(), read = /reads \[(.*?)\] ?(\w*)/.exec(first.out);   // the runner prints the output of a file that failed, so on another machine the test ends with 1
+    if (pc) assert.deepStrictEqual([first.code, /SAVED ANSWERS/.test(first.out)], [0, false], first.out);
+    else {
+      assert.match(first.out, /^SAVED ANSWERS: every test reads a copy for this machine: a stand-in$/m);
+      assert.strictEqual(read && read[2], 'repaired', first.out);
+      assert.ok(!read[1].startsWith(dir) && !fs.existsSync(read[1]), 'the copy is gone after the run');
+    }
+    put(dir, 'docs/shared-harness/macrun/fix_store.py', "raise SystemExit('no answers today')\n");
+    const second = run();
+    assert.strictEqual(second.code, pc ? 0 : 2, second.out);
+    if (!pc) assert.match(second.out, /^RUN_TESTS ERROR: the copy of the saved answers did not get the names of this machine \(fix_store\.py: no answers today\)$/m);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('review M1: the runner, the tiers file and the CPU wrapper are global triggers', () => {
   const dir = makeRepo();
   for (const file of ['docs/shared-harness/run-tests.js', 'docs/shared-harness/test-tiers.json', 'docs/shared-harness/cpu_run.py', 'requirements.txt', 'docs/shared-harness/py_report.py',

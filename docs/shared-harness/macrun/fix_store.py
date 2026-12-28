@@ -1,8 +1,9 @@
 """Status: COMPLETE
-Purpose: on the second machine, in the caller's OWN copy of the saved answers (TOS_REVIEW, made by macrun.sh prep; issue #147): the pictures that the answers cite have the names of the PC.
+Purpose: on the second machine, in the caller's OWN copy of the saved answers (TOS_REVIEW, made by macrun.sh prep or by run-tests.js; issues #147 and #176): the pictures that the answers cite have the names of the PC.
 The same files stand below TOS_SHOTS, so the names are written again. An item has the hash of its JSON as its name: it gets its new name here and in the sheets. The tracked catalogue
-phone/datasets/labelled goes beside the copy, as on the PC. Nothing else changes, and no other store is ever touched.
-Usage (macrun.sh prep does it, in the working copy): python -B .scratch/fix_store.py
+phone/datasets/labelled goes beside the copy, as on the PC, and a link to the cell models (TOS_CELLS_DATA). Nothing else changes, and no other store is ever touched.
+NOT done: phone/tools/learn-hold.json is a tracked file with names of the PC, so an answer on hold would count in the copy. No answer is on hold (2026-12-28).
+Usage (macrun.sh prep and run-tests.js do it, in the working copy): python -B .scratch/fix_store.py
 Tests: test_macrun.py."""
 import csv
 import hashlib
@@ -76,10 +77,10 @@ def fix_questions(review, names, queue):
 def main():
     review, shots = Path(os.environ['TOS_REVIEW']), os.environ['TOS_SHOTS']
     if not (review.name == 'review' and review.parent.name.endswith('.data')):
-        sys.exit(f'fix_store.py: {review} is not the copy of macrun.sh prep')
+        sys.exit(f'fix_store.py: {review} is not the copy of macrun.sh prep or of run-tests.js')
     names = fix_items(review, shots)
     answers = fix_sheet(review / 'labels.csv', names, shots)
-    for path in review.glob('*.jsonl'):
+    for path in [*review.glob('*.jsonl'), *review.glob('labels-quarantine.csv')]:
         path.write_text(with_new_names(path.read_text(encoding='utf-8'), names), encoding='utf-8')
     sys.path.insert(0, 'phone/tools')
     import review_queue
@@ -87,6 +88,9 @@ def main():
     beside = review.parent / 'labelled'
     shutil.rmtree(beside, ignore_errors=True)
     shutil.copytree('phone/datasets/labelled', beside)
+    cells = review.parent / 'cells'
+    if os.name == 'posix' and os.environ.get('TOS_CELLS_DATA') and not cells.is_symlink():   # (Windows runs only the tests of this program, and a link needs a right there)
+        cells.symlink_to(os.environ['TOS_CELLS_DATA'], target_is_directory=True)
     print(f'saved answers: {len(names)} items and {asked} question sheets with the names of this machine, {answers} answers about them')
 
 

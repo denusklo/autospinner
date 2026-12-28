@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from functools import lru_cache
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -17,6 +18,7 @@ from review_queue import (BASES, HANDLING, ORDINARY, REVIEW, QuestionIndex, cano
 from rune_data import cells, frame
 
 HOLD_FILE = Path(__file__).resolve().with_name('learn-hold.json')   # the same file as learn.HOLD_FILE
+REVIEW = Path(os.environ.get('TOS_REVIEW') or REVIEW)   # the answers that the checks read: a copy that the caller names (issue #176, as board_answers.py), else the folder of this checkout
 
 
 def is_held(line):

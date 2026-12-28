@@ -50,7 +50,7 @@ The tool never sends BACK or a key event (they can leave a paid state), so after
 
 | Screen | Input | Why | Check |
 |---|---|---|---|
-| 戰鬥準備 of the stage (no dialog) | the round back arrow left of the title 戰鬥準備, about (108,293), ONE tap | the stage list is the only start of the tool; READY and a stop on the stage reading leave the phone on 戰鬥準備 | a capture before (戰鬥準備 of the stage, no dialog), a capture after: the stage list shows with the same row. Then start again in a NEW folder |
+| 戰鬥準備 of the stage (no dialog) | the round back arrow left of the title 戰鬥準備, about (108,293), ONE tap | the stage list is the only start of the tool; READY and a stop on the stage reading leave the phone on 戰鬥準備 | a capture before (戰鬥準備 of the stage, no dialog), a capture after: the stage list shows with the same row. Then start again in a NEW folder. A stage with a coin fee: tap the back arrow of the list too and open the list again with its portrait (this list hides the fee, see Limits) |
 
 Never: a tap on 確定 by hand (the paid button; the entry is the tool's `--confirm` run only), `enter.sh` (the old blind tap, with `FINAL` and `RESUME`), a tap in the lower third of 戰鬥準備, a second tap if the first one is not seen on the capture (ask the commander). A stop in steps 0 to 4 has no hand input: nothing was paid and the tool stops where the phone shows (a dialog is the user's to close).
 
@@ -73,6 +73,10 @@ The plan is bound to the stage: its `path` names `--stage` (and `--level`), its 
 
 * The members 2 to 5 of the team are not read (their portraits are too small for the match); you look at them (`--members-by-eye`). The label and the leader skill name are read by OCR; the leader portrait is a picture test only where the profile lists leader cards (1-28 yes, 1-29 no).
 * The lock icon of a stage row was never recorded: any other text on the row stops the entry.
+* **The coin fee can be hidden (issue #178, 671 recorded lists).** A list that you open with its portrait shows `所需金幣：N` on each fee row. After the back arrow of 戰鬥準備, and after 前往 of a task, the same rows show `戰鬥：N` (the number of battles) in that place, and the game takes the fee all the same (250,000 coins on 2026-12-13). So `戰鬥：N` is a stop. Go to the screen before the list, open the list with its portrait, and look again: a fee row shows its fee now. Still `戰鬥：N`? Then the stage has no fee: `--fee 0 --list-from-portrait`. A second attempt on a fee stage needs this way too.
+* **A stage name with a glyph that the OCR reads wrong** passes only with a pair of `fixtures/entry/ocr-confusions.json` (16 pairs, each with its frame; the names of the 100 stages that were read by eye on 2026-12-28 are the source). Another pair stops the entry and names the closest rows: add it with its frame.
+* **戰鬥準備 without the ABILITY bar is a stop.** The bar holds the ABILITY items of the account, and each real stage shows it since 2026-12-15. When it goes away (the event ends), no tool reads the wave list until somebody records a whole list without it.
+* **A network error** (`與伺服器連接中斷 #3`, one key 重新登入) was recorded three times, each time after 確定 in the arena. The entry stops and sends nothing. 重新登入 is the user's tap. In these cases the battle had not begun and no ticket was spent: look at the stamina and the coins.
 * The helper list: a helper that is a player (friend, guild) is found by the portrait against the card gallery (`phone/datasets/cards-export-*`); a card that is not in the gallery can only be found by an official name.
 * The coins and the stamina AFTER the entry are not on the battle screen: the SUMMARY says the expected values.
 * Not run on a phone before the first supervised live run: the checklist is in REPORT, section WO95.

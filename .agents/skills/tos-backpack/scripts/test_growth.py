@@ -11,6 +11,7 @@ import sys
 import unittest
 
 import cv2
+import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -27,6 +28,7 @@ RUN18 = next((p for p in (HERE.parents[3] / 'phone/screenshots/arena-task/run18'
                           Path(r'C:\Projects\autospinner\phone\screenshots\arena-task\run18')) if (p / 'e5.png').is_file()), None)
 need_frames = unittest.skipUnless(RUN18, 'run18 frames not present')
 _reads = {}
+ROW_400K = 1057   # the Exp text of the row 400,000 on sun-play/growth-read/06-scroll1.png
 
 
 def read(name):
@@ -118,6 +120,27 @@ class Reader(unittest.TestCase):
 
 
 class Digits(unittest.TestCase):
+    def test_a_wide_gap_between_two_digits_and_the_pack_icon(self):
+        """Issue #35: on the recorded scroll of the list a 12 was read as 2. Its digits are 8 px apart, the widest gap of all recorded ones; the icon is never nearer than 15 px."""
+        inked = lambda g: np.flatnonzero((g > .6 * g.max()).sum(0) >= 2)   # the ink columns as count_digits sees them: the gaps below are exact
+        glyph = {digit: template[:, inked(template)[0]:inked(template)[-1] + 1] for digit, template in growth_digits.templates()[:10]}
+        icon = np.ones((20, 25), np.float32)
+        for gap in range(3, 9):
+            for away in range(15, 21):
+                image = np.zeros((2340, 1080, 3), np.uint8)
+                x, top = gr.CENTERS[0] + 74, 1000 + gr.COUNT_BOX[1] + 4
+                for part, space in ((glyph[2], gap), (glyph[1], away), (icon, 0)):   # from the right to the left
+                    x -= part.shape[1]
+                    image[top:top + part.shape[0], x:x + part.shape[1]] = (part * 200)[:, :, None]
+                    x -= space
+                with self.subTest(digits=gap, icon=away):
+                    self.assertEqual(gr.read_count(image, gr.CENTERS[0], 1000), 12)
+
+    @unittest.skipUnless(RUN18 and (RUN18.parents[1] / 'sun-play/growth-read/06-scroll1.png').is_file(), 'the recorded scroll is not present')
+    def test_the_counts_of_a_recorded_row(self):
+        image = cv2.imread(str(RUN18.parents[1] / 'sun-play/growth-read/06-scroll1.png'))
+        self.assertEqual([gr.read_count(image, x, ROW_400K) for x in gr.CENTERS], [17, 16, 19, 10, 12])
+
     def test_templates_load_and_a_template_reads_itself(self):
         cells = growth_digits.templates()
         self.assertEqual([d for d, _ in cells][:10], list(range(10)))

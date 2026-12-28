@@ -318,20 +318,23 @@ class Cells(Pane):
         fog = tb.PLAIN.copy()
         te.cell_of(fog, 5, 0)[:] = cv2.resize(cv2.imread(str(HERE.parent / 'phone' / 'tools' / 'fixtures' / 'review-states' / 'fogged.png')), (90, 90), interpolation=cv2.INTER_AREA)
         for name, board, marks, phone in (('frozen', FROZEN, {'1,3': 'frozen'}, closed), ('a glow', GLOW, {'3,0': 'glow'}, closed), ('frozen Hearts that no reader names', HEARTS, dict.fromkeys(('1,2', '2,2', '3,2'), 'unclear'), closed),
-                                          ('the orange sign', SIGNED, {'2,3': 'dimmed'}, closed), ('fog', fog, {'5,0': 'fog'}, closed),
+                                          ('fog', fog, {'5,0': 'fog'}, closed),
                                           ('a mark that nobody names', SPOT, {'2,2': '?'}, of_before), ('a look without a name', WEATHERED, {'3,0': '?'}, of_before)):
             with self.subTest(name):
                 answer = self.asked(board)
                 self.assertEqual((answer['refused']['phone'], answer['reading']['marks']), (phone, marks), answer['refused'])
+        self.app.start()   # the orange sign: the reader names it (issue #177), and the PC waits for the answer of the user about this colour
+        answer = self.app.plan(tb.frame(SIGNED))
+        self.assertEqual((self.refused(answer, 'answer_missing')['phone'], answer['reading']['marks']), (core.PHONE['answer_missing'], {'2,3': 'no-entry'}))
         icon = self.app.start() or self.app.plan(tb.frame())['enemy_icon']
         self.app.post('session/wave', dict(step='same', mode='auto-wave', icon_read=icon))
         answer = self.refused_plan(FROZEN)
         self.assertEqual((answer['refused']['phone'], answer['auto']['code'], answer['auto']['phone']), (closed, 'unknown_rune', closed), answer)   # the stop of auto-wave has the same words
 
     def test_a_mark_that_the_tools_see_with_the_colour_of_the_owner(self):
-        """The orange no-entry sign on a Light rune (work order 160: `dimmed`). Where the PC reads Light itself, the pane has the word from the start. Where only the owner says Light, the answer with the
-        stop has it; what the PC reads by itself does not change, and the next answer says that again."""
-        for board, at, before in ((SIGNED, '2,3', {'2,3': 'dimmed'}), (DIMMED, '4,2', None)):
+        """The orange no-entry sign on a Light rune (issue #177: the reader names it), and a rune that is only darker (work order 160: `dimmed`). Where the PC sees the mark itself, the pane has the word from
+        the start. Where only the owner says Light, the answer with the stop has it; what the PC reads by itself does not change, and the next answer says that again."""
+        for board, at, word, before in ((SIGNED, '2,3', 'no-entry', {'2,3': 'no-entry'}), (DIMMED, '4,2', 'dimmed', None)):
             self.app.start()
             first = self.app.plan(tb.frame(board))
             self.assertEqual(first['reading']['rows'][int(at[2])][int(at[0])], 'l' if before else 'g')
@@ -341,12 +344,12 @@ class Cells(Pane):
                     answer = self.set(first, cell(at, 'l', touch))
                     refused = self.refused(answer, 'owner_cell_mark')
                     self.assertEqual((refused['cells'], refused['phone']), ([at], phone_texts.LATER['owner_cell_closed']))
-                    self.assertIn(f'owner_cell_mark:{at} dimmed: ', refused['text'])
-                    self.assertEqual(answer['reading'], dict(first['reading'], marks={**first['reading']['marks'], at: 'dimmed'}, cells=[cell(at, 'l', touch)]))
+                    self.assertIn(f'owner_cell_mark:{at} {word}: ', refused['text'])
+                    self.assertEqual(answer['reading'], dict(first['reading'], marks={**first['reading']['marks'], at: word}, cells=[cell(at, 'l', touch)]))
             other = self.set(first, cell(at, 'f'))   # directly after the stop, with another colour
-            if before:   # the sign is on the rune, and its picture is no known look: refused with that name (order 160 after review 161)
-                self.assertIn(f'owner_cell_mark:{at} unclear: ', self.refused(other, 'owner_cell_mark')['text'])
-                self.assertEqual(other['reading'], dict(first['reading'], marks={at: 'unclear'}, cells=[cell(at, 'f')]))
+            if before:   # the sign is on the rune: refused with its name for each colour
+                self.assertIn(f'owner_cell_mark:{at} {word}: ', self.refused(other, 'owner_cell_mark')['text'])
+                self.assertEqual(other['reading'], dict(first['reading'], marks={at: word}, cells=[cell(at, 'f')]))
             else:        # the tools take it, and the name of the stop before is gone (it would also keep the record of a played set away)
                 self.assertIn('plan', other, other)
                 self.assertEqual(other['reading'], dict(first['reading'], cells=[cell(at, 'f')]))

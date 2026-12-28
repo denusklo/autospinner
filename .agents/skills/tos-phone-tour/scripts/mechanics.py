@@ -9,9 +9,9 @@ Wave field (all keys optional, at least one):
   aura    {kind: cold|thunder|flame|yin|yang, layers: 5..30 step 5 (entry layers), mark: colour, survival: text (thunder only)}
   flow    {scene: 10922..10927, required: water|fire|wood|light|dark|non-white, casts: [caster attribute, ...], start: white|attribute (the flow on entry; required for casts in wave 2 or later)}
   replace {colour: w|f|g|l|d|h|random}
-  l-shield{groups: 1..3, colour: w|f|g|l|d|h (optional)}
+  l-shield{groups: 1..3, colour: w|f|g|l|d|h (optional), shape: L|T|+ (optional, L)}   L字限盾, T字限盾, 十字限盾 (issue #192)
   spirit  {size: 3|4, colour: w|f|g|l|d|h|any, drain: 1..10 layers per enemy attack}
-Solver targets (one per wave): aura (not flame) -> --colour-runes, l-shield -> --l-groups, spirit -> --squares (phone/mech-search.js).
+Solver targets (one per wave): aura (not flame) -> --colour-runes, l-shield -> --l-groups (L) or --shape-groups (T and +), spirit -> --squares (phone/mech-search.js).
 """
 import re
 
@@ -57,7 +57,8 @@ REQUIRED_TEXT = ('ES7935-7940 (脈流 - 弱攻): 「場上有水屬脈流 ⇒ �
 REPLACE_TEXT = ('ES7926 符石佑律: 「進場時、每回合結束時及每次發動主動技能 ⇒ 所有被移除及引爆的符石 ⇒ 以隨機種類符石代替」; ES7920-7925: 以水/火/木/光/暗/心符石代替. '
                 'It does NOT say that an ordinary dissolve, conversion or skill rerolls every cell.')
 L_TEXT = ('ES7281 L字盾【≥3組】: 「以【L】形首批消除 ≥3 組 5 粒符石 ⇒ 才能對敵人造成傷害 ⇒ 否則敵人承受傷害變為 1」 (7279/7280: one/two; 7284 水, 7287 火, 7290 木, 7293 光, 7296 暗). '
-          'L = two arms of 3 runes sharing the elbow (X../X../XXX, 4 rotations); each group one colour, the colours need not differ; cascades and bonus combos do not count.')
+          'L = two arms of 3 runes sharing the elbow (X../X../XXX, 4 rotations); each group one colour, the colours need not differ; cascades and bonus combos do not count. '
+          'T字限盾 and 十字限盾 have the same text with 【T】 (three in a row and two more from the middle, 4 rotations) and 【十】 (one rune with four neighbours): the field `shape`.')
 SPIRIT_TEXT = ('靈罩: 「以指定【正方 3×3】或【正方 4×4】形首批消除 ≥1 組 9 粒 / 16 粒指定種類符石，增加 1 重『靈罩』(上限 99 重)」; '
                'ES7800-7809: 「每當敵人發動攻擊 ⇒ 扣除 1 重『靈罩』」「當『靈罩』數量為 0 時 ⇒ 扣除召喚師 100% 生命力」 (higher IDs remove more). One layer per turn at most, not one per rune; no initial balance and no grace hit at zero is assumed.')
 
@@ -81,7 +82,7 @@ def schema(obj, arr, num, string, text):
         aura=obj(dict(kind=dict(type='string', enum=list(AURA)), layers=num(5, 30), mark=string(COLOUR_RE), survival=text), ['kind', 'layers', 'mark']),
         flow=obj(dict(scene=num(10922, 10927), required=dict(type='string', enum=list(ATTRS) + ['non-white']), casts=arr(dict(type='string', enum=list(ATTRS)), 1), start=dict(type='string', enum=['white'] + list(ATTRS))), []),
         replace=obj(dict(colour=string(r'(?:' + COLOUR_RE + r'|random)')), ['colour']),
-        **{'l-shield': obj(dict(groups=num(1, 3), colour=string(COLOUR_RE)), ['groups'])},
+        **{'l-shield': obj(dict(groups=num(1, 3), colour=string(COLOUR_RE), shape=dict(type='string', enum=['L', 'T', '+'])), ['groups'])},
         spirit=obj(dict(size=dict(type='integer', enum=[3, 4]), colour=string(r'(?:' + COLOUR_RE + r'|any)'), drain=num(1, 10)), ['size', 'colour', 'drain']),
     ), [])
 
@@ -256,6 +257,7 @@ def _rotations(shape):
 
 
 L_SHAPES = _rotations([(0, 0), (0, 1), (0, 2), (1, 2), (2, 2)])   # X.. / X.. / XXX
+FIVES = {'L': L_SHAPES, 'T': _rotations([(0, 0), (1, 0), (2, 0), (1, 1), (1, 2)]), '+': _rotations([(1, 0), (0, 1), (1, 1), (2, 1), (1, 2)])}   # issue #192: the shapes of five runes of a shield
 SQUARES = {k: {tuple(sorted((x, y) for y in range(k) for x in range(k)))} for k in (3, 4)}
 
 
@@ -380,7 +382,7 @@ def note(wave):
         parts.append('required flow ' + flow['required'])
     for key in ('aura', 'l-shield', 'spirit', 'replace'):
         if key in mech:
-            parts.append(key)
+            parts.append(key + (f' {mech[key]["shape"]}' if key == 'l-shield' and mech[key].get('shape', 'L') != 'L' else ''))
     return ' [mechanics: ' + '; '.join(parts) + ']'
 
 
@@ -410,9 +412,11 @@ class Turn:
         if 'l-shield' in mech:
             shield = mech['l-shield']
             colour = f',{letter(shield["colour"])}' if 'colour' in shield else ''
-            self.flags.append(f'--l-groups={shield["groups"]}{colour}')
+            shape = shield.get('shape', 'L')
+            self.flags.append(f'--l-groups={shield["groups"]}{colour}' if shape == 'L' else f'--shape-groups={shape},{shield["groups"]}{colour}')
             self.target = 'l-shield'
-            self.rules.append(f'l-shield(groups>={shield["groups"]}{"," + NAMES[letter(shield["colour"])] if "colour" in shield else ""},first_batch_only,L=3+3_arms)')
+            self.rules.append(f'l-shield({"" if shape == "L" else f"shape={shape},"}groups>={shield["groups"]}{"," + NAMES[letter(shield["colour"])] if "colour" in shield else ""},first_batch_only'
+                              + (',L=3+3_arms)' if shape == 'L' else ')'))
         if 'spirit' in mech:
             self._spirit(mech['spirit'])
         if 'replace' in mech:
@@ -481,10 +485,11 @@ class Turn:
         if 'l-shield' in mech:
             shield = mech['l-shield']
             colour = letter(shield['colour']) if 'colour' in shield else None
-            hits = l_groups(after, colour)
-            if len(hits) < shield['groups'] or not re.search(rf'^\[TOS\] L_GROUPS_RESULT={len(hits)}/{shield["groups"]} ok$', text, re.M):
-                raise Handoff(f'l-shield:plan_unverified: the replay of the route shows {len(hits)} L group(s), {shield["groups"]} needed, or the solver log does not say ok')
-            rules[self._index('l-shield', rules)] = f'l-shield(groups={len(hits)}/{shield["groups"]},first_batch_only,ok)'
+            shape = shield.get('shape', 'L')
+            hits = shape_groups(after, FIVES[shape], colour)
+            if len(hits) < shield['groups'] or not re.search(rf'^\[TOS\] {"L" if shape == "L" else "SHAPE"}_GROUPS_RESULT={len(hits)}/{shield["groups"]} ok$', text, re.M):
+                raise Handoff(f'l-shield:plan_unverified: the replay of the route shows {len(hits)} {shape} group(s), {shield["groups"]} needed, or the solver log does not say ok')
+            rules[self._index('l-shield', rules)] = f'l-shield({"" if shape == "L" else f"shape={shape},"}groups={len(hits)}/{shield["groups"]},first_batch_only,ok)'
         aura = mech.get('aura')
         if aura and self.target == 'aura':
             mark = letter(aura['mark'])

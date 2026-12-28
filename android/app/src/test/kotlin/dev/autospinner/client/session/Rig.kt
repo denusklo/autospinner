@@ -35,20 +35,24 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
             noRule = null
             held = false
             another = false
+            unanswered = false
+            number = 0
         }
+        // Issue #138: while a Use has no answer nothing leaves the app that leads to a path, and a Use names a number that none before it had
+        if (unanswered && (r.call in setOf("plan", "ticket", "confirm") || r.fields["mode"] == "auto-wave")) wrong += "${r.call} ${r.fields["mode"] ?: ""} while a Use has no answer"
+        (r.fields["use"] as Long?)?.let { if (it <= number) wrong += "Use $it after Use $number" else number = it }
         // Work order 153: `session/rules` carries rules only as the set of the tap on Use that is being done, one time. Without rules it only asks, and only after Rules, Plan or Auto.
         if (r.call == "session/rules") {
             val set = r.fields["flags"]
             val tap = tapped
-            val recovery = sent && !recovered && set != null && "wave" in r.fields && "use" in r.fields && (tap == Tap.Rules || tap == Tap.Plan || tap == Tap.Auto || tap is BoardTap.Use) // issue #138 (M1)
             if (views.lastOrNull()?.phase != Phase.SENDING) wrong += "session/rules in ${views.lastOrNull()?.phase}"
-            if (set != null && !recovery && !(tap is Tap.Use && tap.flags == set)) wrong += "session/rules with $set, and the last tap was ${tap?.button}"
+            if (set != null && !(tap is Tap.Use && tap.flags == set)) wrong += "session/rules with $set, and the last tap was ${tap?.button}"
             if (set == null && tap != Tap.Rules && tap != Tap.Plan && tap != Tap.Auto && tap !is BoardTap.Use) wrong += "session/rules that only asks, after ${tap?.button}"
-            if (sent && !recovery) wrong += "a second session/rules for one tap"
-            if (recovery) recovered = true
+            if (sent) wrong += "a second session/rules for one tap"
             sent = true
             if (set != null) another = false
-        } else if (r.call != "session/stop" && views.lastOrNull()?.phase in setOf(Phase.RULES, Phase.SENDING, Phase.BOARD)) wrong += "${r.call} in ${views.last().phase}" // End closes the session from each phase
+        } else if (unanswered && r.call == "result" && r.fields["touch"] == "not_sent" && views.lastOrNull()?.phase == Phase.SENDING) Unit // a word that was lost too: the service takes no set before it
+        else if (r.call != "session/stop" && views.lastOrNull()?.phase in setOf(Phase.RULES, Phase.SENDING, Phase.BOARD)) wrong += "${r.call} in ${views.last().phase}" // End closes the session from each phase
         // Work order 162: set cells go only with `plan`, together with the ID of a picture that the service has, never with a new one, and only in preview
         if ("cells" in r.fields && (r.call != "plan" || "frame" !in r.fields || r.frames.isNotEmpty() || auto)) wrong += "set cells in ${r.call} ${r.fields.keys} with ${r.frames.size} pictures, auto: $auto"
         if (r.call == "session/wave") {
@@ -70,7 +74,11 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
             asked = false
             held = icon != null
         }
-        act(i, r)
+        act(i, r).also { said ->
+            val taken = said is Act.Answer && said.status == 200 && "\"refused\": {" !in said.body
+            if (r.call == "session/rules" && "use" in r.fields) unanswered = !taken && (unanswered || said !is Act.Answer || said.status >= 500) // a refusal is no answer that opens the way
+            if (r.call == "session/wave" && r.fields["step"] == "next" && taken) unanswered = false
+        }
     }
     @Volatile private var word = false // the last tap permits ONE wave step: Yes, Use in a panel for the next wave, or Auto (or Plan, to leave auto, or to make the service forget a word about the enemy) while the wave is known
     @Volatile private var auto = false // the service is in auto
@@ -81,7 +89,8 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     @Volatile private var another = false // the bar has shown the question "Another enemy?" (`another_enemy`), and no step has answered it
     @Volatile private var tapped: Tap? = null // the last tap of the user that the state machine took
     @Volatile private var sent = false // that tap has had its `session/rules`
-    @Volatile private var recovered = false // that tap has had its recovery write (issue #138, M1)
+    @Volatile private var unanswered = false // issue #138: a Use with a number got no answer, and none after it was taken, in this wave
+    @Volatile private var number = 0L // the highest number of a Use in this session
     private var moved = false // that tap has had its move
     val views = ArrayList<View>()
     val phases get() = views.map { it.phase }.let { all -> all.filterIndexed { i, p -> i == 0 || p != all[i - 1] } } // a phase that is shown again counts once
@@ -180,7 +189,6 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         asked = tap == Tap.Yes && views.last().read == null
         tapped = tap
         sent = false
-        recovered = false
         moved = false
         assertTrue("${tap.button} in ${views.last().phase}: ${views.last().text}", turns.tap(tap))
     }
@@ -200,15 +208,17 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     companion object {
         val WAITING = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.OVER, Phase.READY, Phase.ASKING, Phase.RULES, Phase.BOARD)
 
-        /** Answers with the rows in their order. A request that is not the recorded one is an error of the app. */
+        /** Answers with the rows in their order. A request that is not the recorded one is an error of the app. A row with the status 0 is a request that got no answer (issue #138): the connection dies. */
         fun follow(rows: List<Row>, errors: MutableList<String>, change: (Int, Row) -> Act = { _, row -> Act.Answer(row.status, row.answer) }): (Int, Request) -> Act = { i, r ->
             val row = rows.getOrNull(i)
             val difference = if (row == null) "one call more" else difference(row, r)
             if (difference != null) {
                 errors += "call $i ${r.call}: $difference"
                 Act.Die
+            } else if (row!!.status == 0) {
+                Act.Die
             } else {
-                change(i, row!!)
+                change(i, row)
             }
         }
 

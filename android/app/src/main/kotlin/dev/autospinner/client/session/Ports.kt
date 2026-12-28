@@ -118,7 +118,7 @@ sealed class Tap(val button: Button) {
     /**
      * The key Strategy: opens the panel of the rules (work order 153). It counts at rest and only in a session whose service gave its list of options ([View.listed]). It sends no rule, and
      * it never starts a plan or a move:
-     * - [Phase.IDLE], [Phase.READY]: the panel with the rules of this wave. After a lost answer it first asks the service which rules count.
+     * - [Phase.IDLE], [Phase.READY]: the panel with the rules of this wave. After a lost answer it first asks the service which rules count. While a Use has no answer ([View.unanswered]) this tap is the one way on.
      * - [Phase.OVER], [Phase.CHANGED] (work order 157): the panel for the NEXT wave ([View.ahead]), without a mark: each wave starts with no rule. Nothing is sent before [Use].
      * - [Phase.UNSURE] (work order 157): nobody knows the wave, so the tap only asks "Still wave N?", as [Plan] and [Auto] do there. [Yes] makes that step and opens the panel.
      */
@@ -155,6 +155,9 @@ sealed class Tap(val button: Button) {
  * text of the app that names it.
  */
 const val STRATEGY = "Strategy"
+
+/** Issue #138: the bar while a Use has no answer ([View.unanswered]): what happened, and the one way on. */
+const val NO_ANSWER = "The PC did not answer to Use. Tap $STRATEGY, then Use."
 
 /**
  * Where the refusal `enemy_rule` leads on (issue #187). The service says it (`refused.icon` of bridge/PROTOCOL.md, "The enemy icon"), and the app guesses nothing: an answer without that field is [WORDS].
@@ -254,6 +257,8 @@ enum class Phase(val buttons: Set<Button>) {
  * The rules of a wave (work order 153). [listed]: the service of this session gave its list of options, so the bar has the key Strategy. [rules]: which rules count, in the words of the LAST
  * answer of the service that said it; null without a list. [unknown]: an answer of `session/rules` was lost, so nobody on the phone knows which rules count; [rules] is then what counted
  * before, and the bar does not show it. [panel]: the marks of the panel, in [Phase.RULES] only. They are no rules: the bar never shows them as rules.
+ * [unanswered] (issue #138, a service that numbers the Uses): a Use got no answer, and no later one was taken. That Use can still come there and change the rules, also after the app has read [rules] again. No plan and no
+ * auto starts: the way on is the key Strategy, then Use.
  *
  * Work order 157. [ahead]: this panel is for the NEXT wave (it was opened in [Phase.OVER] or [Phase.CHANGED]): Use makes the step to it. [news]: one line about the strategy with which a wave
  * begins (what was cleared, and which key sets a new one), one time, at the first rest of that wave; in a panel for the next wave: what is cleared. In [Phase.OVER] [rules] is null: no rule of the
@@ -275,6 +280,7 @@ class View(
     val listed: Boolean = false, val rules: dev.autospinner.client.net.Rules? = null, val unknown: Boolean = false, val panel: dev.autospinner.client.net.Draft? = null,
     val ahead: Boolean = false, val news: String? = null,
     val board: BoardNow? = null, val used: Boolean = false, val clears: dev.autospinner.client.net.Clears? = null, val go: GoNow = GoNow(), val icon: IconWay = IconWay.WORDS,
+    val unanswered: Boolean = false,
 ) {
     /**
      * True when [Turns] takes a tap on [button] while this view is on the screen (a tap that names a plan, an answer or a value of the panel has its own checks more). The bar asks this
@@ -295,7 +301,7 @@ class View(
     val pane: BoardDraft? get() = board?.draft
 
     /** This view one more time, after a tap that starts nothing (Fold, Unfold, a Stop at rest): the same phase, code and cells, with what that tap changed. [text] null: the same text. Without [clears]: a Fold and a Stop end that line. */
-    fun again(dropped: Boolean, word: Boolean, folded: Boolean, text: String? = null) = View(phase, text ?: this.text, code, cells, look, wave, auto, plan, read, dropped, said, word, folded, listed, rules, unknown, panel, ahead, news, board, used, go = go, icon = icon)
+    fun again(dropped: Boolean, word: Boolean, folded: Boolean, text: String? = null) = View(phase, text ?: this.text, code, cells, look, wave, auto, plan, read, dropped, said, word, folded, listed, rules, unknown, panel, ahead, news, board, used, go = go, icon = icon, unanswered = unanswered)
 
     /** True when this view names a reason: a refusal, a stop of auto, a fault, or "look at the game". A Stop at rest keeps such a view on the bar (work order 150, point 6). */
     val reasoned: Boolean get() = code != null || said != null || look

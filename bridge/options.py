@@ -250,7 +250,7 @@ TABLE = (
     dict(id='--dry', cls=C, where='service', does='Plans and does not touch.', why='The box NO TOUCH on the settings screen does it', comes='never'),
     dict(id='--no-final', cls=C, where='service', does='Takes no picture after the move.', why='The app always looks at the board after a move', comes='never'),
     dict(id='--team-incomplete-ok', cls=C, where='service', does='Takes a team whose text was not read in full.', why='A decision at the PC', comes='never'),
-    dict(id='--sticky', cls=C, where='service', does='The enemy text says sticky positions: the path keeps out of the glowing cells.', why='No live wave has proven it', comes='#3'),
+    dict(id='--sticky', cls=C, where='service', does='The enemy text says sticky positions: the path keeps out of the glowing cells.', why='Proven with `spin.sh` on 2026-12-28. The app finds such runes in another way, and nobody has played a path of that way', comes='#3'),
     dict(id='--one-touch', cls=C, where='service', does='The path enters no cell two times (enemy text: \u9ecf\u8150\u4e4b\u8ecc, the second touch of a rune ends the move).', why='No row in the panel yet, and no live wave has proven it', comes='#170'),
     dict(id='--shocked-series', cls=C, where='service', does='Reads the shocked runes from 4 to 8 pictures.', why='It names files of the PC', comes='never'),
 )

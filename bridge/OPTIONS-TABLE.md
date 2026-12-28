@@ -103,6 +103,6 @@ The last column says how many of the recorded commands have the option. A `-` is
 | `turned_runes` | The app has the room for the row `First runes turn` and knows how long it counts. | no | The app says it by itself. **Never** | - |
 | `long_list` | The app has a panel that scrolls (40 lines of keys) and knows a row with groups of keys, as `Shape alone`. | no | The app says it by itself. **Never** | - |
 | `--team-incomplete-ok` | Takes a team whose text was not read in full. | no | A decision at the PC. **Never** | 0 |
-| `--sticky` | The enemy text says sticky positions: the path keeps out of the glowing cells. | no | No live wave has proven it. **A live proof first: issue #3** | 0 |
+| `--sticky` | The enemy text says sticky positions: the path keeps out of the glowing cells. | no | Proven with `spin.sh` on 2026-12-28. The app finds such runes in another way, and nobody has played a path of that way. **A live proof first: issue #3** | 0 |
 | `--one-touch` | The path enters no cell two times (enemy text: 黏腐之軌, the second touch of a rune ends the move). | no | No row in the panel yet, and no live wave has proven it. **A live proof first, then a row: issue #170** | 0 |
 | `--shocked-series` | Reads the shocked runes from 4 to 8 pictures. | no | It names files of the PC. **Never** | 0 |

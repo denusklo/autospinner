@@ -183,19 +183,20 @@ def read(frame):
     return {(x, y): special_cells.badges_of(frame).accepted.get((x, y)) or names.get((x, y)) for y in range(5) for x in range(6)}
 
 
-def after_move(text, frame):
+def after_move(text, frame, grid=False):
     """After a move with turned runes: the line for the log (`compare`), from the plan log TEXT and FRAME, the picture of the board at rest. None without turned runes, or when one of the two cannot be read. The
-    settled board also holds what the enemy did to it, so a cell that differs can have that reason too: the numbers of the line say how many."""
+    settled board also holds what the enemy did to it, so a cell that differs can have that reason too: the numbers of the line say how many. GRID (issue #202, as shape_groups.landing): the plan is one for the
+    green grid, so only its first batch clears, also when FRAME does not show the grid (the owner had said that it is there)."""
     number, plan = plan_replay.turns(text), plan_replay.played(text)
     if not number or plan is None:
         return None
     import spin_one   # (it imports this module)
     try:
-        clean, grid = spin_one.take_grid(frame)
+        clean, shown = spin_one.take_grid(frame)
         seen = read(clean)
     except (turn.Stop, special_cells.Refused):
         return None
     if sum(letter is not None for letter in seen.values()) < 20:
         return None   # (a shape on the board, or a board full of marks: too little to say something)
     before, path, still_columns, dead = plan
-    return line(*compare(before, path, number, seen, plan_replay.twos(text), plan_replay.kind(text), still_columns, dead, last=1 if grid else None), seen)
+    return line(*compare(before, path, number, seen, plan_replay.twos(text), plan_replay.kind(text), still_columns, dead, last=1 if shown or grid else None), seen)

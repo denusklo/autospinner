@@ -230,6 +230,19 @@ class After(Turned):
         self.assertIn((4, 'not'), words)
         self.assertFalse({(5, 'not'), (4, 'fits'), (6, 'fits')} & set(words), words)
 
+    def test_the_line_knows_a_green_grid_that_he_named(self):
+        """Issue #202: `Green grid` in his rules, and no grid on the picture: only the first batch of the plan clears."""
+        for more, grid in (({}, False), ({'--overlay': 'grid'}, True)):
+            shot, asked = tb.raw(tb.filled(80, board=picture(ONE))), []
+            self.app.start(flags={CONVERT: 'start:5', **more})
+            plan = self.app.plan(shot)
+            plan = self.app.plan(*(tb.again(shot, n + 2) for n in range(plan['need']['frames']))) if 'need' in plan else plan   # (it asks for more pictures: the grid can be hidden for a moment)
+            self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.again(shot, 5)).get('go'), plan)   # noqa: B023  (called at once)
+            with patch.object(turned_runes, 'after_move', lambda *given: asked.append(given[2:])):
+                self.judged(plan['plan'], tb.raw(tb.filled(60, board=picture(game(cells(ONE), route(plan), 5, random.Random(4))))))
+                self.app.post('session/rules', dict(options='a request'))
+            self.assertEqual(asked, [(grid,)], more)
+
     def test_a_board_that_nobody_can_read_and_a_move_without_turned_runes(self):
         with patch.object(turned_runes, 'after_move', lambda *_: None):
             line, _ = self.played(5, random.Random(1))

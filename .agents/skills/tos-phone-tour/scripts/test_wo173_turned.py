@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import cv2
 import drag
@@ -254,6 +255,28 @@ class After(unittest.TestCase):
         self.assertRegex(text, r'^the board .* \| read [wfgldh]{5}\?/\S+ \| 4 turned: \d+ of \d+ runes that stay are in place, \S+ \| 5 turned: .* \| 6 turned: ')
         self.assertEqual(turned_runes.compare(before, path[:3], 5, before)[1], 'not decided: the route has only 2 moves')
         self.assertIsNone(turned_runes.after_move(log(BOARD, PATH, 0), None))   # a move without turned runes: no line
+
+    def test_a_green_grid_that_only_the_owner_named(self):
+        """Issue #202: under the grid only the first batch clears. When the picture did not show the grid, the line played the later batches too, and a good move did not fit its own number."""
+        dice, path, boards, fits, wrong = random.Random(202), '2,1 1,1 1,2 2,2 3,2 3,3 2,3 1,3 1,4 2,4', 0, 0, 0
+        while boards < 12:
+            rows = text_of({(x, y): dice.choice('wfgldh') for y in range(5) for x in range(6)})
+            left = plan_replay.moved(cells(rows), route(path), 3)
+            seen = plan_replay.fallen(left, plan_replay.in_line(left))   # the game under the grid: the first batch clears, and new runes fall in
+            if not plan_replay.in_line(seen):
+                continue   # without the grid a second batch would clear on the boards of this test
+            boards += 1
+            seen.update({(x, y): dice.choice('wfgldh') for x in range(6) for y in range(5) if (x, y) not in seen})
+            for shown, grid in ((None, True), ('the grid', False), (None, False)):
+                with patch.object(spin_one, 'take_grid', lambda frame: (frame, shown)), patch.object(turned_runes, 'read', lambda frame: seen):   # noqa: B023  (called at once)
+                    said = turned_runes.after_move(log(rows, path, 3), 'a picture', grid)
+                good = re.search(r' \| 3 turned: (\d+) of \1 runes that stay are in place', said) and 'does NOT fit' not in said
+                if shown or grid:
+                    self.assertTrue(good, said)
+                else:
+                    wrong += not good
+                fits += grid and said.startswith('the board fits 3 turned runes, and not 2 or 4')
+        self.assertGreater(min(fits, wrong), 6)   # (WRONG: what the line said without the word of the owner)
 
 
 class Places(unittest.TestCase):

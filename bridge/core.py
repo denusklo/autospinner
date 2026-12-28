@@ -1902,7 +1902,7 @@ class Bridge:
         self._turn_used(s, changed if facts.get('screen', 'battle') == 'battle' else None)   # (a dialog covers runes: they are other pixels, and no proof that the move was played. No `screen`: another board that is still)
         self._another_battle(s, frame)
         if played:
-            self._turned_after(s, m['name'], frame)
+            self._turned_after(s, m, frame)
         why = None if played or not board else 'the board did not change' if not changed else 'the app is not sure of its touch'   # issue #195, L1
         self._demands_after(s, m, frame if played else None, why, seen, 'the battle is over' if facts.get('battle_over') else f'wave {wave}')
         s.kept = {self.ids[-1]: ([shot], received)} if settled and stop is None else {}
@@ -1933,15 +1933,21 @@ class Bridge:
             self._doubt(s, f'after the move: {stop}')
         return dict(wave=wave, sub_wave=sub, settled=settled, board_changed=changed, why=[f'wave {wave}: {why_wave}', f'HP bar {sub}: {why_sub}'], enemy_hp=rules.hp_text(seen), **facts, auto=self._auto(s))
 
-    def _turned_after(self, s, name, frame):
+    @staticmethod
+    def _for_the_grid(plan):
+        """The path of PLAN is one for the green grid: only its first batch clears, also when the picture after the move does not show the grid (issues #195, L1, and #202)."""
+        return plan['grid_said'] or plan['call'].get('overlay') == 'grid'
+
+    def _turned_after(self, s, m, frame):
         """Work order 173 (轉化): after a played move in which the first N touched runes turn: a line in actions.log that says which number of turned runes the board fits (N, one less, one more), and how the board
         would look with each of them (turned_runes.after_move). A card can count otherwise than the owner thinks: some such lines show it, never one alone. It waits until the answer has left, and it stops nothing."""
-        text = self._log_text(s, name)
+        name, text = m['name'], self._log_text(s, m['name'])
         if not plan_replay.turns(text):
             return
+        grid = self._for_the_grid(m['plan'])
 
         def look():
-            said = turned_runes.after_move(text, frame)
+            said = turned_runes.after_move(text, frame, grid)
             self._log(s, f'{name} | turned runes | {said or "not decided: the board after the move could not be read"}')
         self.later.append((s, look))
 
@@ -1955,7 +1961,7 @@ class Bridge:
         if not needed:
             return
         text, before, after = self._log_text(s, m['name']), rules.hp_text(m['bars']) or '?', rules.hp_text(seen) or '?'
-        grid = plan['grid_said'] or plan['call'].get('overlay') == 'grid'   # issue #195, L1: only the first batch clears, also when the picture after the move does not show the grid
+        grid = self._for_the_grid(plan)
         lines = dict(shapes=lambda: shape_groups.after_move(text, frame, why, grid), shield=lambda: shield_counts.after_move(plan['asked'], text, frame, why, grid))
         for word in needed:
             def look(word=word):

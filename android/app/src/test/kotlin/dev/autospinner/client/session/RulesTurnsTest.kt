@@ -864,6 +864,60 @@ class RulesTurnsTest {
         assertEquals(listOf(1L to 1L, 1L to 2L, 2L to 3L), sent)
     }
 
+    @Test
+    fun `issue 187 - both Never clear and Not in 1st batch marked tells user to tap Strategy, and only Not in 1st batch names the row title`() {
+        val base = dev.autospinner.client.net.LongList.of(14)
+        val firstChoice = """,{"value":"first","label":"1st only"}"""
+        val list = base.replaceFirst(firstChoice, "").also { check(it != base && """"id":"--keep"""" in it) }
+        val bothFlags = mapOf("--keep" to "f", "--first-wave-no" to "w")
+        val bothRefusal = """{"refused": {"code": "enemy_rule", "text": "the enemy icon reads `wood_crest` (its rule: --first-wave-no=g) and the flags of this wave do not cover it", "cells": [], "again": "look", "phone": "The enemy has a rule that the settings do not cover. Read it."}, ${ByHand.now("keep: 火 · never 1st: 水", open = true)}, "auto": null}"""
+        script(
+            "session/start" to START,
+            "session/rules" to ByHand.ruled(bothFlags, "keep: 火 · never 1st: 水"),
+            "session/wave" to step(mode = "auto-wave", flags = """{"--keep": "f", "--first-wave-no": "w"}""", line = "keep: 火 · never 1st: 水", auto = GOES),
+            "plan" to bothRefusal,
+            "session/stop" to "{}",
+            list = list,
+        ) {
+            run(
+                start, rules, mark("--keep", "f"), mark("--first-wave-no", "w"), use, auto,
+                { v ->
+                    assertNull(v.read)
+                    val shown = bar(v)
+                    assertFalse(shown, "play this wave by hand" in shown)
+                    assertTrue(shown, Presenter.MARK_IN in shown)
+                    Tap.End
+                },
+            )
+        }
+
+        val onlyFirst = mapOf("--first-wave-no" to "w")
+        val keepFirstRefusal = """{"refused": {"code": "enemy_rule", "text": "the enemy icon reads `wood_crest` (its rule: --keep=g,first) and the flags of this wave do not cover it", "cells": [], "again": "look", "phone": "The enemy has a rule that the settings do not cover. Read it."}, ${ByHand.now("never 1st: 水", open = true)}, "auto": null}"""
+        script(
+            "session/start" to START,
+            "session/rules" to ByHand.ruled(onlyFirst, "never 1st: 水"),
+            "session/wave" to step(mode = "auto-wave", flags = """{"--first-wave-no": "w"}""", line = "never 1st: 水", auto = GOES),
+            "plan" to keepFirstRefusal,
+            "session/stop" to "{}",
+            list = list,
+        ) {
+            run(
+                start, rules, mark("--first-wave-no", "w"), use, auto,
+                { v ->
+                    assertNotNull(v.read)
+                    Tap.Enemy
+                },
+                { v ->
+                    assertEquals(Phase.ASKING, v.phase)
+                    assertTrue(v.text, "Not in 1st batch: \u6728" in v.text)
+                    assertFalse(v.text, "--keep=g,first" in v.text)
+                    Tap.No
+                },
+                end,
+            )
+        }
+    }
+
     private companion object {
         val TURN = recorded("uncertain") // start, plan, ticket, confirm, result (not settled), result (settled), stop
         val START = ByHand.with(TURN[0].answer)

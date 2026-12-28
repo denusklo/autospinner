@@ -166,7 +166,7 @@ class Presenter(private val clock: Clock) {
             // The ONE code with a text of the app in the place of the text of the answer. The short text of `enemy_rule` says "has a rule" also when the PC only cannot name the icon. Then the answer
             // of the app is "No rule", and the bar must not say the opposite.
             v.code == "enemy_rule" && v.read?.iconRead != null -> "$UNNAMED $THEN_TAP"
-            v.code in ENEMY -> "$short ${if (v.read == null) BY_HAND else THEN_TAP}"
+            v.code in ENEMY -> "$short ${if (v.read != null) THEN_TAP else if (v.listed) MARK_IN else BY_HAND}"
             short != null -> short
             v.code != null -> "${v.text} [${v.code}]"
             else -> v.text
@@ -357,6 +357,7 @@ class Presenter(private val clock: Clock) {
         private val ENEMY = setOf("enemy_rule", "read_defender")
         const val THEN_TAP = "Then tap Enemy read."
         const val BY_HAND = "No answer of the app fits: play this wave by hand."
+        const val MARK_IN = "Tap $STRATEGY and mark the type."
         const val UNNAMED = "The PC cannot name the enemy icon. Read the enemy text."
 
         /** [View.dropped]: the "no rule" of the user does not count any more. The next Auto asks again. [GONE]: the short form for a line that is too long. */

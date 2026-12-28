@@ -570,8 +570,16 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     private fun line(rules: Map<String, String>) = rules.entries.joinToString(" ") { (name, value) -> "$name=$value" }
 
-    /** A rule that the PC offers and that the wave does not have yet, so the service has no line for it: the title and the label of its list. A rule that the list does not have: the name of its option. */
-    private fun offered(rules: Map<String, String>) = rules.entries.joinToString(", ") { (name, value) -> options?.words(name, value) ?: "$name=$value" }
+    /**
+     * A rule that the PC offers and that the wave does not have yet, so the service has no line for it: the title and the label of its list. A rule that the list does not have: the name of its option.
+     * When `--first-wave-no` already has a mark in a list that separates it from `--keep`, `bridge/rules.py:offer` still sends `--keep=X,first`; map it to the title of `--first-wave-no` (issue #187).
+     */
+    private fun offered(rules: Map<String, String>) = rules.entries.joinToString(", ") { (name, value) ->
+        val o = options
+        o?.words(name, value)
+            ?: (if (o != null && name == KEEP && value.endsWith(FIRST_SUFFIX)) o.words(FIRST_WAVE_NO, value.removeSuffix(FIRST_SUFFIX)) else null)
+            ?: "$name=$value"
+    }
 
     /** The step after the word of the user, and the only call of `session/wave`. */
     private fun step(q: Question) {
@@ -1109,6 +1117,9 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val MOST_REFUSED = 20 // the longest `exclude`
         const val UNLISTED = "unlisted" // "I read the text, and the list of defenders has no entry for it" (defender_list.py)
         const val UNKNOWN = "unknown" // the label of an icon that the PC cannot name (defender.py)
+        const val KEEP = "--keep"
+        const val FIRST_WAVE_NO = "--first-wave-no"
+        const val FIRST_SUFFIX = ",first"
         const val READ_OFF = "Enemy read is OFF: you set the rules" // work order 159
         val OPEN_ICONS = setOf(UNKNOWN, "none")
         const val FRESH = "fresh_frame" // `refused.again`: the same plan, a new ticket and a new live frame

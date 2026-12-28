@@ -138,6 +138,9 @@ class PresenterTest {
         val shut = bar(view(Phase.IDLE, "x", "enemy_rule", look = true))
         assertEquals("W2 | Look at the game. $short ${Presenter.BY_HAND}", shut.status)
         assertNull(shut.enemy)
+        val listedShut = bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules("never: Fire", true)))
+        assertEquals("W2 \u00B7 strategy? never: Fire | Look at the game. $short ${Presenter.MARK_IN}", listedShut.status)
+        assertFalse("play this wave by hand" in listedShut.status)
         assertEquals("W2 | Look at the game. The enemy icon reads `x` [icon_rule]", bar(view(Phase.IDLE, "The enemy icon reads `x`", "icon_rule", look = true)).status)
     }
 

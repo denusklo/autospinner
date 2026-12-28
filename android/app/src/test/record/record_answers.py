@@ -18,6 +18,10 @@ them also writes options_twos.json, the answer of `GET /v1/options?twos_stay`.
 
 The scenes of 轉化 (work order 173): `turned_battle`, `turned_turn`, `turned_both`. They need a service with `turned_runes` in `features`. Each of them also writes options_turned.json, the answer of
 `GET /v1/options?twos_stay&turned_runes`.
+
+The scenes of a Use without an answer (issue #138): `use_lost`, `use_late`, `use_shield`, `use_step`, `use_over`, `use_owed`, `use_next`, `use_raw`, and those of the enemy icon beside the marks of the panel (issue #187): `icon_crest`,
+`icon_words`. They need a service with `use_count` in `features`, and an app that says each word of today. Each of them also writes options_long.json, the answer of `GET /v1/options?twos_stay&turned_runes&long_list`.
+A row with the status 0 is a request without an answer (`Talk.lose`).
 """
 import json
 from pathlib import Path
@@ -63,12 +67,22 @@ class Talk:
             fields = dict(session=self.session, **fields)
         # The time stamps come from the clock of the test service, which only the fixtures move (work order 157). With the real clock a fast machine was behind it, and a good live frame was `captured before its ticket`
         body = dict(fields, frames=[dict(bytes=len(f), format='recorder', stamp=fixtures.Http.clock.stamp()) for f in frames]) if frames else fields
+        status, answer = self.post(call, body, frames)
+        self.session = answer.get('session', self.session)
+        self.rows.append(dict(call=call, request=fields, frames=len(frames), status=status, answer=answer))
+        return answer
+
+    def post(self, call, body, frames=()):
         self.http.request('POST', '/v1/' + call, json.dumps(body).encode() + b'\n' + b''.join(frames), {'X-Bridge-Token': self.token})
         reply = self.http.getresponse()
-        answer = json.loads(reply.read())
-        self.session = answer.get('session', self.session)
-        self.rows.append(dict(call=call, request=fields, frames=len(frames), status=reply.status, answer=answer))
-        return answer
+        return reply.status, json.loads(reply.read())
+
+    def lose(self, call, **fields):
+        """Issue #138: the app sends this request, and no answer comes. Its row has the status 0 and an empty answer: the tests of the app close that connection (`Rig.follow`). The service does not have the
+        request yet. The function that comes back brings it there late, as its old connection does, and gives the answer that nobody reads: it is no row."""
+        fields = dict(session=self.session, **fields)
+        self.rows.append(dict(call=call, request=fields, frames=0, status=0, answer={}))
+        return lambda: self.post(call, fields)[1]
 
     def get(self, call):
         """A call without a body (`health`, `options`). It is no row: the app asks these apart from the calls of a conversation."""
@@ -1005,6 +1019,267 @@ def turned_both(t):
     t.say('session/stop')
 
 
+NEVER, NOT_FIRST, MUST, CLEAR = '--keep', '--first-wave-no', '--first-wave-have', '--clear-all'
+
+
+class Today:
+    """Issue #138: a session of the app that says each word of today, also `use_count`: each Use has the wave of the app and a number that grows. MORE: other fields of the start (Enemy read OFF)."""
+    def __init__(self, t, **more):
+        self.t, self.wave, self.number = t, 1, 0
+        listed = t.get('options?twos_stay&turned_runes&long_list')[1]
+        (OUT / 'options_long.json').write_text(json.dumps(listed, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
+        self.version = listed['options']['version']
+        t.start(flags={}, twos_stay=True, turned_runes=True, long_list=True, **more)
+
+    def set(self, flags):
+        self.number += 1
+        return dict(options=self.version, flags=flags, wave=self.wave, use=self.number)
+
+    def use(self, flags):
+        """Use, and the answer comes. An accepted set is never to check."""
+        said = self.t.say('session/rules', **self.set(flags))
+        assert 'refused' in said or (said['flags'], said['rules_now']['flags'], said['rules_now']['open']) == (flags, flags, False), said
+        return said
+
+    def lose(self, flags):
+        """Use, and no answer comes. The function that comes back brings the request late, and the service must refuse it: it changes no rule."""
+        late = self.t.lose('session/rules', **self.set(flags))
+
+        def come():
+            before, said = dict(self.t.bridge.session.flags), late()
+            assert (said['refused']['code'], said['refused']['phone'], self.t.bridge.session.flags) == ('rules_refused', fixtures.phone_texts.LATE_USE, before), said
+        return late, come
+
+    def ask(self):
+        """The question without rules: Plan, Auto and Strategy send it after a lost Use. It changes nothing."""
+        return self.t.say('session/rules', options=self.version)
+
+
+def today(t, **more):
+    """`Today`, or None: this service does not number the Uses."""
+    _, health = t.get('health')
+    if 'use_count' not in health.get('features', []):
+        return print('left out, this service does not number the Uses (`features` of health)', flush=True)
+    return Today(t, **more)
+
+
+def use_lost(t):
+    """Issue #138 (review AGY2 round 2, R2-M1). A live picture was refused, so the rule of the wave is to check. The owner takes its mark away, and that Use gets no answer. Auto and Plan only ask: the rule is still there and
+    still to check. He opens the strategy and says the same rule again: now it is his word. The lost Use comes after it and changes nothing. Then auto plays with the rule."""
+    now = today(t, enemy_read=False)
+    if not now:
+        return False
+    fire = {NOT_FIRST: 'f'}
+    now.use(fire)
+    refused = t.confirm(t.plan(raw(filled(80))), raw(filled(80), other(3)))   # another board without a move of the app: the enemy may be another one
+    assert refused['refused']['code'] == 'board_changed' and refused['rules_now']['open'], refused
+    _, come = now.lose({})
+    for _ in range(3):   # Auto, Plan, Strategy
+        said = now.ask()
+        assert (said['flags'], said['rules_now']['open']) == (fire, True), said
+    now.use(fire)
+    come()
+    t.step('same', 'auto-wave')
+    said = t.move(t.plan(raw(filled(80))), raw(filled(80)), frame(other(), **NEW_WAVE))
+    assert (said['wave'], said['rules_now']['flags']) == ('changed', fire), said
+    t.say('session/stop')
+
+
+def use_late(t):
+    """Issue #138 (review AGY2 round 1, M1). The lost Use comes to the service AFTER the app has asked for the rules, and before the next Use: the service takes it, because it is the newest one. So the answer to the question was
+    not the last word. The app has started nothing, and its next question shows the rules of now."""
+    now = today(t, enemy_read=False)
+    if not now:
+        return False
+    fire = {NOT_FIRST: 'f'}
+    now.use(fire)
+    late, _ = now.lose({})
+    assert now.ask()['flags'] == fire   # Auto
+    assert late()['flags'] == {}
+    for _ in range(2):   # Auto, Strategy
+        assert now.ask()['flags'] == {}
+    now.use(fire)
+    assert t.plan(raw(filled(80)))['rules_now']['flags'] == fire
+    t.say('session/stop')
+
+
+def use_shield(t):
+    """Issue #138 (R2-M2). The shield of Dark and Light: the rule of its icon comes as `d,l`, and a wave step takes it. The list has the order `l,d`, so `session/rules` refuses it as it was read. Strategy opens with the two
+    marks all the same, and Use says them in the order of the list."""
+    now = today(t)
+    if not now:
+        return False
+    shot = lambda: raw(with_icon(filled(80), 'shield_dl'))   # noqa: E731
+    assert t.plan(shot())['icon']['flags'] == {MUST: 'd,l'}
+    assert t.step('same', flags={MUST: 'd,l'})['rules_now']['flags'] == {MUST: 'd,l'}
+    _, come = now.lose({})
+    assert now.ask()['rules_now']['flags'] == {MUST: 'd,l'}   # Strategy
+    assert t.post('session/rules', dict(session=t.session, options=now.version, flags={MUST: 'd,l'}))[1]['refused']['option'] == MUST   # (no call of the app: why the set cannot go back as it was read)
+    now.use({MUST: 'l,d'})
+    come()
+    assert t.plan(shot())['icon']['code'] is None
+    t.say('session/stop')
+
+
+def use_step(t):
+    """Issue #138 (R2-M3), with the switch "no Go". The service waits for a wave step and the app does not know it (the scene puts the reason there, as the review did). A lost Use, and two taps on Plan only ask. Strategy, and the
+    next Use is refused: "The same enemy: tap Plan, then Yes." That Yes opens the strategy, and the Use after it is taken. Then one tap on Plan is one move."""
+    now = today(t, enemy_read=False)
+    if not now:
+        return False
+    fire = {NOT_FIRST: 'f'}
+    now.use(fire)
+    _, come = now.lose({})
+    t.bridge.session.need_step = fixtures.core.Why('hp_bar_ended', 'an enemy HP bar ended')
+    for _ in range(3):   # Plan, Plan, Strategy
+        assert now.ask()['flags'] == fire
+    refused = now.use({})['refused']
+    assert (refused['code'], refused['phone']) == ('wave_step', fixtures.phone_texts.LATER['hp_bar_ended']), refused
+    assert t.step('same')['flags'] == fire
+    now.use({})
+    come()
+    said = t.move(t.plan(raw(filled(80)), **ALONE), raw(filled(80)), raw(filled(60), other()), word=ALONE)
+    assert (said['wave'], said['sub_wave']) == ('same', 'same'), said
+    assert 'plan' in t.plan(frame=said['frame_ids'][-1])
+    t.say('session/stop')
+
+
+def use_over(t):
+    """Issue #138, the way of R2-M3 without help: the battle is over, and the answer of the plan that says it is lost. Then a Use is lost too, and the next one is refused: a wave step is asked. Strategy asks "Still wave 1?", the
+    service says that the battle is over, and the strategy for the next wave is one more tap."""
+    now = today(t, enemy_read=False)
+    if not now:
+        return False
+    now.use(TOTAL)
+    plan = t.plan(raw(filled(80)))
+    fixtures.Http.screen = dict(victory=True)
+    said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
+    assert t.plan(frame=said['frame_ids'][-1])['refused']['code'] == 'battle_over'   # the answer that the app does not get
+    fixtures.Http.screen = {}
+    _, come = now.lose({})
+    assert now.ask()['flags'] == TOTAL
+    assert now.use({})['refused']['code'] == 'wave_step'
+    come()
+    assert t.step('same')['refused']['code'] == 'battle_over'
+    assert t.step('next')['flags'] == {}
+    now.wave = 2
+    now.use({NOT_FIRST: 'f'})
+    assert 'plan' in t.plan(frame(other(2), **NEW_WAVE))
+    t.say('session/stop')
+
+
+def use_owed(t):
+    """Issue #138: the connection breaks at a GO. The app plays nothing, and its word `not_sent` is lost. Then a Use is lost too. The service still waits for the result of that move, and it takes no set before it
+    (`result_missing`). So the app says `not_sent` again before it asks for the rules."""
+    now = today(t, enemy_read=False)
+    if not now:
+        return False
+    now.use({NOT_FIRST: 'f'})
+    plan = t.plan(raw(filled(80)))
+    assert t.confirm(plan, raw(filled(80)))['go']   # the answer that the app does not get
+    t.lose('result', plan=plan['plan'], touch='not_sent')
+    late, _ = now.lose({})
+    assert late()['refused']['code'] == 'result_missing'
+    t.say('result', plan=plan['plan'], touch='not_sent')
+    assert now.ask()['flags'] == {NOT_FIRST: 'f'}
+    now.use({})
+    assert 'plan' in t.plan(raw(filled(80)))
+    t.say('session/stop')
+
+
+def use_next(t):
+    """Issue #138: a lost Use, then the step to the next wave: the answer of the step is the last word about the rules. (1) The lost Use comes after the step. The service takes no Use of another wave. (2) In the next wave a Use
+    with 2\u6d88 for the battle is lost, and it comes BEFORE the step. The service takes it, 2\u6d88 stays after the step, and the answer says so."""
+    now = today(t, enemy_read=False)
+    if not now:
+        return False
+    now.use({NOT_FIRST: 'f'})
+    _, come = now.lose({NOT_FIRST: 'w,f'})
+    assert t.step('next')['flags'] == {}
+    come()
+    now.wave = 2
+    late, _ = now.lose({TWO: 'h'})
+    assert late()['flags'] == {TWO: 'h'}
+    assert t.step('next')['rules_now']['flags'] == {TWO: 'h'}
+    assert t.plan(frame(other(), **NEW_WAVE))['rules_now']['flags'] == {TWO: 'h'}
+    t.say('session/stop')
+
+
+def use_raw(t):
+    """Issue #138 (R2-L2). `Not in 1st batch` has a mark for Water, and the icon is the round crest of Wood. The service offers its rule under the free name, and the wave then has two rules that are ONE row of the panel: `flags`
+    has them as they were sent, `rules_now.flags` as the panel marks them. After a lost Use the app reads both."""
+    now = today(t)
+    if not now:
+        return False
+    shot = lambda: raw(with_icon(filled(80), 'crest_g'))   # noqa: E731
+    now.use({NOT_FIRST: 'w'})
+    assert t.plan(shot())['icon']['flags'] == {NEVER: 'g,first'}
+    sent = {NOT_FIRST: 'w', NEVER: 'g,first'}
+    said = t.step('same', flags=sent)
+    assert (said['flags'], said['rules_now']['flags']) == (sent, {NOT_FIRST: 'w,g'}), said
+    _, come = now.lose({})
+    said = now.ask()
+    assert (said['flags'], said['rules_now']['flags']) == (sent, {NOT_FIRST: 'w,g'}), said
+    now.use({NOT_FIRST: 'w,g'})
+    come()
+    assert t.plan(shot())['icon']['code'] is None
+    t.say('session/stop')
+
+
+def two_icons(picture, first, second):
+    """PICTURE with two skill icons, one below the other, as a defender with two skills has them. Of the second one only the rows of its own box are there: above it stands the first one."""
+    picture, x = with_icon(picture, first), 88
+    icon, top = cv2.imread(str(fixtures.FIX / 'defender' / f'{second}.png'))[24:], defender.SLOT_TOP - defender.MARGIN + defender.SLOT2_DY + 24
+    left = x + defender.SLOT_LEFT - defender.MARGIN
+    picture[top:top + icon.shape[0], left:left + icon.shape[1]] = icon
+    return picture
+
+
+def asked(t, now, flags, shot):
+    """Issue #187: Use with FLAGS (None: no Use, the wave is plain), one tap on Auto, and the refusal about the icon on the picture SHOT."""
+    if flags is not None:
+        now.use(flags)
+    t.step('same', 'auto-wave')
+    refused = t.plan(shot)['refused']
+    assert refused['code'] == 'enemy_rule', refused
+    return refused['icon']
+
+
+def icon_crest(t):
+    """Issue #187: the round crest of Wood, and `Never clear` and `Not in 1st batch` both have a mark. No name of the rule is free, so the app has no key for it, and the service says that a rule opens the stop. The owner marks
+    Wood in the panel, and auto plays."""
+    now = today(t)
+    if not now:
+        return False
+    shot = lambda: raw(with_icon(filled(80), 'crest_g'))   # noqa: E731
+    icon = asked(t, now, {NEVER: 'f', NOT_FIRST: 'w'}, shot())
+    assert (icon['label'], icon['flags'], icon['code'], icon['stop']) == ('first_no:g', {NOT_FIRST: 'g'}, 'icon_uncovered', False), icon
+    now.use({NEVER: 'f', NOT_FIRST: 'w,g'})
+    t.step('same', 'auto-wave')
+    plan = t.plan(shot())
+    assert plan['auto']['may_continue'], plan
+    assert t.move(plan, shot(), frame(other(), **NEW_WAVE))['wave'] == 'changed'
+    t.say('session/stop')
+
+
+def icon_words(t):
+    """Issue #187 (review AGY2 round 2, R2-M4 and R2-L1): enemy icons for which `mark the type` is no way on, each in auto-wave. (1) Sticky runes: the PC always stops. (2) Sticky runes and the crest of Wood, one below the other,
+    with the marks of `icon_crest`: a rule of the wave opens the crest only. (3) The same with Wood marked too: it still stops. (4) The crest of Wood while Wood must clear in the first batch: its key is grey. (5) A number of
+    combos. (6) `Clear a colour` has the mark `most`, which makes a wish of the row: a type more in it is no rule. (7) The two icons of (2) in a plain wave: the app has the key for the rule, and auto stops all the same."""
+    now = today(t)
+    if not now:
+        return False
+    both, sticky = {NEVER: 'f', NOT_FIRST: 'w'}, lambda: raw(two_icons(filled(80), 'splash_grey', 'crest_g'))
+    seen = [asked(t, now, None, raw(with_icon(filled(80), 'splash_grey'))), asked(t, now, both, sticky()), asked(t, now, {NEVER: 'f', NOT_FIRST: 'w,g'}, sticky()),
+            asked(t, now, {MUST: 'g', **both}, raw(with_icon(filled(80), 'crest_g'))), asked(t, now, {'--total-combos': '5+'}, raw(with_icon(filled(80), 'combo8'))),
+            asked(t, now, {CLEAR: 'w,most'}, raw(with_icon(filled(80), 'flame'))), asked(t, now, {}, sticky())]
+    composite = 'sticky+first_no:g@slot2'
+    assert [(icon['label'], icon['code'], icon['stop'], icon['flags']) for icon in seen] == [
+        ('sticky', 'icon_stops', True, {}), (composite, 'icon_stops', True, {NOT_FIRST: 'g'}), (composite, 'icon_stops', True, {NOT_FIRST: 'g'}), ('first_no:g', 'icon_uncovered', False, {NOT_FIRST: 'g'}),
+        ('combo_floor:8', 'icon_uncovered', False, {'--total-combos': '8+'}), ('clear_all:f', 'icon_uncovered', False, {CLEAR: 'f'}), (composite, 'icon_stops', True, {NOT_FIRST: 'g'})], seen
+    t.say('session/stop')
+
+
 SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(filled(99), other())), auto_bar_unreadable=auto_end(lambda: frame(other(), bars=None)),
               auto_board_same=auto_end(lambda: raw(filled(60))), auto_text=auto_text, auto_refused=auto_refused, board_changed=board_changed, too_old=too_old, not_sent=not_sent, uncertain=uncertain,
               full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
@@ -1015,6 +1290,7 @@ SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(fi
               twos_turn=twos_turn, twos_rule=twos_rule, twos_end=twos_end, twos_lost=twos_lost, twos_end_lost=twos_end_lost,
               twos_go_lost=twos_go_lost, twos_unseen=twos_unseen, twos_other=twos_other)
 SCENES |= dict(turned_battle=turned_battle, turned_turn=turned_turn, turned_both=turned_both)
+SCENES |= dict(use_lost=use_lost, use_late=use_late, use_shield=use_shield, use_step=use_step, use_over=use_over, use_owed=use_owed, use_next=use_next, use_raw=use_raw, icon_crest=icon_crest, icon_words=icon_words)
 
 
 def live(folder):

@@ -97,6 +97,15 @@ object ByHand {
         }
     }
 
+    /** The calls without a body of the service of today (issue #138): each word of its `health`, and the list for a panel that scrolls, recorded with the scenes `use_*` and `icon_*`. */
+    val USES: (String) -> Act = { name ->
+        when (name) {
+            "health" -> Act.Answer(200, LongList.HEALTH.replace("\"long_list\"", "\"long_list\", \"use_count\""))
+            LongList.QUERY -> Act.Answer(200, ByHand::class.java.getResourceAsStream("/bridge/options_long.json")!!.reader().readText())
+            else -> Act.Answer(404, """{"error": "no such call"}""")
+        }
+    }
+
     /** The first warning of a preview plan of that service while the rules [line] are to check (`_rules_warning` in bridge/core.py, the short words of issue #138). `OptionsTest` compares it with the recorded one. */
     fun warning(line: String) = "rules to check ($line): the enemy may have changed"
 

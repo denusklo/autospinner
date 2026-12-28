@@ -105,8 +105,10 @@ class BridgeTest {
     fun `every recorded answer is read`() {
         val names = listOf("preview", "auto", "auto_bar_ended", "auto_bar_unreadable", "auto_board_same", "auto_text", "auto_refused", "board_changed", "too_old", "not_sent", "uncertain", "full_bar", "no_alternative", "marks", "arena", "enemy_read", "enemy_offer", "enemy_stop_icon", "enemy_text", "enemy_text_icon",
             "enemy_bar_ended", "enemy_bar_unknown", "enemy_not_same", "enemy_kept", "auto_again", "auto_again_end", "auto_again_slow", "first_live", "enemy_off", "enemy_off_arena", "rules", "rules_open", "rules_more",
+            "use_lost", "use_late", "use_shield", "use_step", "use_over", "use_owed", "use_next", "use_raw", "icon_crest", "icon_words",
         )
         for (row in names.flatMap(::recorded)) {
+            if (row.status == 0) continue // a request without an answer (issue #138)
             val a = row.fields
             if (a.has("refused")) continue
             when (row.call) {

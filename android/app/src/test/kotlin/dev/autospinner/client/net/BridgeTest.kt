@@ -302,7 +302,7 @@ class BridgeTest {
         val moves = judged(waits.with("\"code\":\"bar_hidden\",\"phone\":\"$looks\",\"after_ms\":400,\"try\":1,\"of\":3", "\"code\":\"board_moves\",\"phone\":\"The board still moves.\",\"after_ms\":1050"))
         assertEquals("a board that still moves has no number of tries", Again("board_moves", "The board still moves.", 1050, null, null), moves.again)
         assertNull("a service that does not say why", judged(waits.with("\"again\":{", "\"x\":{")).again)
-        val full = "The enemy HP bar is still full. Did the move do damage? Look at the game."
+        val full = "The enemy HP bar is still full. No damage: tap Auto. A NEW enemy: tap Next wave."
         val stopped = judged("""{"wave":"same","sub_wave":"unknown","settled":true,"board_changed":true,"why":["x"],"auto":{"may_continue":false,"reason":"the enemy HP bar is unknown: x","code":"no_damage","phone":"$full"}}""")
         assertEquals(listOf(null, Auto(false, "the enemy HP bar is unknown: x", "no_damage", full)), listOf(stopped.again, stopped.auto))
         // a code that is no code is no code: the app then decides as for a stop without one

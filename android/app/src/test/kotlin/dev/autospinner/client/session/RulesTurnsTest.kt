@@ -809,14 +809,26 @@ class RulesTurnsTest {
         // gone, the bar has the text of the answer, and the wave is not closed: Plan, Auto, Next wave and Rules wait for the owner.
         // Review 153, L9 (work order 157): two codes say that only a wave step opens the way, and nobody knows which one. Their text says "tap Plan, then Yes": that is true in UNSURE only, where Plan asks.
         // Before, the app rested in IDLE, and each tap on Plan sent the same plan again and got the same refusal.
-        val ended = "The enemy HP bar ended. Read the enemy, then tap Auto."
+        val ended = "The HP bar ended. The same enemy: tap Plan, then Yes. A new enemy: tap Next wave."
         for ((code, phase) in mapOf("hp_bar_ended" to Phase.UNSURE, "wave_unsure" to Phase.UNSURE, "a_code_of_next_year" to Phase.IDLE)) {
             val rig = script("session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to ByHand.refused(code, ended, line = "plain"), "session/stop" to "{}") {
-                run(start, auto, { v ->
-                    assertEquals(code, listOf(phase, code, ended, false, true, null), listOf(v.phase, v.code, v.said, v.auto, v.look, v.plan))
-                    assertEquals(code, listOf(true, true, true, true), listOf(Button.PLAN, Button.AUTO, Button.WAVE, Button.RULES).map { v.takes(it) })
-                    Tap.End
-                })
+                if (phase == Phase.UNSURE) {
+                    run(start, auto, { v ->
+                        assertEquals(code, listOf(phase, code, ended, false, true, null), listOf(v.phase, v.code, v.said, v.auto, v.look, v.plan))
+                        assertEquals(code, listOf(true, true, true, true), listOf(Button.PLAN, Button.AUTO, Button.WAVE, Button.RULES).map { v.takes(it) })
+                        Tap.Plan
+                    }, { v ->
+                        assertEquals(code, Phase.ASKING, v.phase)
+                        assertEquals(code, "Still wave 1? Yes makes a plan", v.text)
+                        Tap.End
+                    })
+                } else {
+                    run(start, auto, { v ->
+                        assertEquals(code, listOf(phase, code, ended, false, true, null), listOf(v.phase, v.code, v.said, v.auto, v.look, v.plan))
+                        assertEquals(code, listOf(true, true, true, true), listOf(Button.PLAN, Button.AUTO, Button.WAVE, Button.RULES).map { v.takes(it) })
+                        Tap.End
+                    })
+                }
             }
             assertEquals(code, listOf(1, 0), listOf(rig.captures, rig.plays.size))
         }

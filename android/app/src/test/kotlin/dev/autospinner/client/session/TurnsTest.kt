@@ -1404,7 +1404,7 @@ class TurnsTest {
         fun stops(code: String, phone: String) = "\"auto\": {\"may_continue\": false, \"reason\": \"a text for the log\", \"code\": \"$code\", \"phone\": \"$phone\"}"
         val turn = arrayOf(*word, "session/wave" to STEPPED, "plan" to PLANNED, "ticket" to TICKET, "confirm" to GO_ON)
         // auto stops after a move: the code and the short text of `auto`
-        val full = "The enemy HP bar is still full. Did the move do damage? Look at the game."
+        val full = "The enemy HP bar is still full. No damage: tap Auto. A NEW enemy: tap Next wave."
         val stop = script(*turn, "result" to SAME.replace("\"auto\": null", stops("no_damage", full)).replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"unknown\""), "session/stop" to "{}") { run(start(), plan, *auto) }
         assertEquals(listOf(Phase.IDLE, "no_damage", full, true), listOf(stop.last.phase, stop.last.code, stop.last.said, stop.last.dropped))
         // the wave changed

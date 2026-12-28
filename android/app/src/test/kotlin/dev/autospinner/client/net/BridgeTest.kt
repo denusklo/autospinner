@@ -108,8 +108,10 @@ class BridgeTest {
     fun `every recorded answer is read`() {
         val names = listOf("preview", "auto", "auto_bar_ended", "auto_bar_unreadable", "auto_board_same", "auto_text", "auto_refused", "board_changed", "too_old", "not_sent", "uncertain", "full_bar", "no_alternative", "marks", "arena", "enemy_read", "enemy_offer", "enemy_stop_icon", "enemy_text", "enemy_text_icon",
             "enemy_bar_ended", "enemy_bar_unknown", "enemy_not_same", "enemy_kept", "auto_again", "auto_again_end", "auto_again_slow", "first_live", "enemy_off", "enemy_off_arena", "rules", "rules_open", "rules_more",
+            "use_lost", "use_late", "use_shield", "use_step", "use_over", "use_owed", "use_next", "use_raw", "icon_crest", "icon_words",
         )
         for (row in names.flatMap(::recorded)) {
+            if (row.status == 0) continue // a request without an answer (issue #138)
             val a = row.fields
             if (a.has("refused")) continue
             when (row.call) {
@@ -225,16 +227,23 @@ class BridgeTest {
 
     @Test
     fun `what the service does not know about the enemy - its words of today, in the refusal and in the warning of a plan`() {
-        fun said(scene: String) = recorded(scene).filter { it.call == "plan" }.map { row ->
+        fun enemies(scene: String) = recorded(scene).filter { it.call == "plan" }.map { row ->
             val f = FakeService { _, _ -> Act.Answer(200, row.answer) }.use { service -> runCatching { service.bridge().plan(listOf(frame())) } }
             f.fold({ it.first!!.enemy }, { (it as Fault).enemy })
-        }.map { e -> e?.let { it.label to it.rule } }
+        }
+        fun said(scene: String) = enemies(scene).map { e -> e?.let { it.label to it.rule } }
         val unnamed = "unknown" to emptyMap<String, String>()
         assertEquals(listOf(unnamed, null, unnamed), said("enemy_read"))
         assertEquals(listOf("combo_floor:5" to mapOf("--total-combos" to "5+"), null, "combo_floor:5" to mapOf("--total-combos" to "5+")), said("enemy_offer"))
         assertEquals(List(2) { "time_cut+combo_floor:6@side" to mapOf("--total-combos" to "6+") }, said("enemy_stop_icon"))
         assertEquals("the arena: no label, the text must be read", listOf(null to emptyMap<String, String>(), null, null to emptyMap(), null), said("enemy_text"))
         assertEquals("a refusal for another reason asks nothing, and the plan after the step back to preview asks again", listOf(null, unnamed), said("auto_text").takeLast(2))
+        // issue #187: which question is open, and if the PC always stops for this icon. Only a refusal says it. The warning of a plan does not
+        fun asks(scene: String) = enemies(scene).map { e -> e?.let { it.asks to it.stop } }
+        val (stops, rule) = Pair("icon_stops" to true, "icon_uncovered" to false)
+        assertEquals(listOf(stops, stops, stops, rule, rule, rule, stops), asks("icon_words"))
+        assertEquals("a plan in preview", listOf(null to null, null), asks("use_shield"))
+        assertEquals("the refusal of an older service", listOf(null to null, null, null to null), asks("enemy_read"))
     }
 
     @Test
@@ -245,7 +254,7 @@ class BridgeTest {
             "the enemy icon reads" to "The enemy icon reads", "the enemy" to "x the enemy", "`clear_all" to "clear_all", "do not cover it" to "cover it", "--clear-all=w" to "--clear-all", "--clear-all=w" to "clear-all=w",
             "--clear-all=w" to "--clear-all=w=f", "--clear-all=w" to "--total-combos=5+", "(its rule: " to "(its rules: ",
         )) assertNull("$old > $new", Answers.icon(good.replace(old, new)))
-        assertNull(Answers.enemy("auto_stopped", good))
+        assertNull(Answers.enemy(Fields.of(mapOf("code" to "auto_stopped"), "refused"), good))
         // the text for the screen is cut, with its part for the app first: the offer comes from the whole text
         val long = "$good. ${"y".repeat(300)} In the app: look"
         val f = fault(Act.Answer(200, """{"refused":{"code":"enemy_rule","text":"$long","cells":[],"again":"look"},"auto":null}""")) { it.plan(listOf(frame())) }
@@ -305,7 +314,7 @@ class BridgeTest {
         val moves = judged(waits.with("\"code\":\"bar_hidden\",\"phone\":\"$looks\",\"after_ms\":400,\"try\":1,\"of\":3", "\"code\":\"board_moves\",\"phone\":\"The board still moves.\",\"after_ms\":1050"))
         assertEquals("a board that still moves has no number of tries", Again("board_moves", "The board still moves.", 1050, null, null), moves.again)
         assertNull("a service that does not say why", judged(waits.with("\"again\":{", "\"x\":{")).again)
-        val full = "The enemy HP bar is still full. Did the move do damage? Look at the game."
+        val full = "The enemy HP bar is still full. No damage: tap Auto. A NEW enemy: tap Next wave."
         val stopped = judged("""{"wave":"same","sub_wave":"unknown","settled":true,"board_changed":true,"why":["x"],"auto":{"may_continue":false,"reason":"the enemy HP bar is unknown: x","code":"no_damage","phone":"$full"}}""")
         assertEquals(listOf(null, Auto(false, "the enemy HP bar is unknown: x", "no_damage", full)), listOf(stopped.again, stopped.auto))
         // a code that is no code is no code: the app then decides as for a stop without one

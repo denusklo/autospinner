@@ -134,6 +134,9 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
      * so in the same two places. A service without the word gives the list of before.
      */
     @Volatile private var long = false
+    /** The service takes `wave` and `use` beside `flags` in `session/rules` (issue #138; `features` of `health` has `use_count`). */
+    @Volatile var useCount = false
+        private set
     private val packing = Packing()
 
     /**
@@ -153,6 +156,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             stays = false
             turned = false
             long = false
+            useCount = false
             board = BOARD in features
             strict = false
             return null
@@ -171,6 +175,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             stays = listed && STAYS in knows
             turned = listed && TURNED in knows
             long = listed && LONG in knows
+            useCount = listed && USE_COUNT in features
             board = BOARD in features
             strict = UNSEEN in features
         }
@@ -178,11 +183,17 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
 
     /**
      * `session/rules` (DESIGN-OPTIONS, section 4.3). [flags]: the WHOLE set of the rules of this wave (empty: the plain wave); the service takes all of it or nothing. Null: the call changes
-     * nothing and answers with the rules that count. [version]: the version of the list that the set was made from.
+     * nothing and answers with the rules that count. [version]: the version of the list that the set was made from. [wave] and [use]: sent beside [flags] only when `features` had `use_count` (issue #138).
      */
-    fun rules(flags: Map<String, String>?, version: String, stopped: () -> Boolean = NEVER): Ruled {
+    fun rules(flags: Map<String, String>?, version: String, wave: Int? = null, use: Int? = null, stopped: () -> Boolean = NEVER): Ruled {
         val fields = linkedMapOf<String, Any?>("session" to session, "options" to version)
-        flags?.let { fields["flags"] = it }
+        flags?.let {
+            fields["flags"] = it
+            if (useCount && wave != null && use != null) {
+                fields["wave"] = wave
+                fields["use"] = use
+            }
+        }
         return post("session/rules", fields, limits.session, stopped) { a -> Answers.ruled(a).also { whole(it.rules) } }
     }
 
@@ -356,7 +367,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             a.fieldsOrNull("refused")?.let { r ->
                 val text = r.text("text")
                 throw Fault(
-                    Fault.Kind.REFUSED, r.text("code"), short(text), r.text("again"), r.texts("cells").map(Cell::of), Answers.enemy(r.text("code"), text), Answers.phone(r), Answers.again(a),
+                    Fault.Kind.REFUSED, r.text("code"), short(text), r.text("again"), r.texts("cells").map(Cell::of), Answers.enemy(r, text), Answers.phone(r), Answers.again(a),
                     if (listed) Answers.rules(a) else null, if (board) Answers.reading(a) else null,
                 )
             }
@@ -444,6 +455,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         const val STAYS = "twos_stay" // the same list, the query of `options` and the field of `session/start` (bridge/PROTOCOL.md, "2消 for the battle or for one turn")
         const val TURNED = "turned_runes" // the same three places (bridge/PROTOCOL.md, "轉化 in the panel")
         const val LONG = "long_list" // the same three places (work order 178)
+        const val USE_COUNT = "use_count" // `features` of `health` (issue #138): `wave` and `use` beside `flags` in `session/rules`
         const val UNSEEN = "nobody_looks" // the same list, and the field of `plan` and `confirm` (bridge/PROTOCOL.md, 'The switch "no Go" of the app')
         const val OLD_SERVICE = "unknown field: enemy_read" // bridge/server.py, `parse`: the 400 of a service from before the switch Enemy read (work order 159)
 

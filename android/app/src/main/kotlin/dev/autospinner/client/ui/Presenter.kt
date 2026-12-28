@@ -7,6 +7,8 @@ import dev.autospinner.client.net.Plan
 import dev.autospinner.client.net.SetCell
 import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Clock
+import dev.autospinner.client.session.IconWay
+import dev.autospinner.client.session.NO_ANSWER
 import dev.autospinner.client.session.NO_LIST
 import dev.autospinner.client.session.Phase
 import dev.autospinner.client.session.STRATEGY
@@ -114,7 +116,7 @@ class Presenter(private val clock: Clock) {
             else -> began = null
         }
         // Brown also while the rules of the wave are to check or not known: the user looks at them before the next tap (DESIGN-OPTIONS, section 3.4). Not in the panel for the next wave: it has none yet.
-        val tone = if (view.phase == Phase.MOVING) Tone.MOVING else if (view.look || (view.listed && !view.ahead && (view.unknown || view.rules?.open == true))) Tone.LOOK else Tone.NORMAL
+        val tone = if (view.phase == Phase.MOVING) Tone.MOVING else if (view.look || (view.listed && !view.ahead && (view.unknown || toCheck(view)))) Tone.LOOK else Tone.NORMAL
         // The key Fold is alive only when the state machine takes its tap: while the app rests without a path and without a question, and as a Stop between a tap on Plan and its move without Go (work order
         // 172). Folded, no key of the bar is alive ([View.takes]).
         val fold = Key(FOLD, Tap.Fold.takeIf { view.phase != Phase.MOVING && view.takes(it.button) })
@@ -139,7 +141,7 @@ class Presenter(private val clock: Clock) {
                 PanelLine(line.first().part, line.map { c -> PanelKey(c.label, Tap.Mark(entry.id, c.value).takeIf { draft.takes(entry.id, c.value) }, draft.marked(entry.id, c.value)) }, line.indices.drop(1).filter { line[it].pick != line[it - 1].pick })
             })
         }
-        val counts = v.rules?.let { (if (it.open) "$CHECK " else "") + it.line } ?: "?"
+        val counts = v.rules?.let { (if (toCheck(v)) "$CHECK " else "") + it.line } ?: "?"
         val whose = if (v.ahead) "$STRATEGY for the next wave (${v.wave + 1}): " + (if (v.rules?.stays.isNullOrEmpty()) "it starts with none" else "what stays is marked") else "$STRATEGY of wave ${v.wave} | counts now: $counts"
         val head = "$whose | search: ${if (form.fast) "Fast" else "Full"}" + if (form.team.isEmpty()) "" else ", team ${form.team}"
         val short = "$whose | \u2026"
@@ -166,7 +168,10 @@ class Presenter(private val clock: Clock) {
             // The ONE code with a text of the app in the place of the text of the answer. The short text of `enemy_rule` says "has a rule" also when the PC only cannot name the icon. Then the answer
             // of the app is "No rule", and the bar must not say the opposite.
             v.code == "enemy_rule" && v.read?.iconRead != null -> "$UNNAMED $THEN_TAP"
-            v.code in ENEMY -> "$short ${if (v.read == null) BY_HAND else THEN_TAP}"
+            // Issue #187: only by the word of the service about this icon. In front of [MARK_IN] its longer words have no room
+            v.code == "enemy_rule" && v.icon == IconWay.STOP -> short.orEmpty()
+            v.code == "enemy_rule" && v.icon == IconWay.MARK && v.read == null -> MARK_IN
+            v.code in ENEMY -> if (v.read != null) "$short $THEN_TAP" else if (v.listed) short.orEmpty() else "$short $BY_HAND"
             short != null -> short
             v.code != null -> "${v.text} [${v.code}]"
             else -> v.text
@@ -183,6 +188,8 @@ class Presenter(private val clock: Clock) {
         // With NO TOUCH and another switch in front some lines of the test need a third line at this length: their capitals are wide. Two letters less for each of the others, only there
         val most = STATUS_MOST - (if (form.noTouch) 2 * listOf(!form.enemyRead, v.go.on).count { it } else 0) - letters(tail)
         val all = fronted(v, way(v, text)).let { if (v.go.on) it + it.last().replace(AT_THE_PATH, "") else it }
+        // Issue #138: the one way on is never cut for the line of the rules in front of it. What stands behind it can go
+        if (v.phase == Phase.IDLE && v.unanswered && head != null && letters(front(all.last())) + upTo(USE_FIRST, all.last()) > most) head = UNKNOWN
         text = all.firstOrNull { letters(front(it)) + letters(it) <= most } ?: all.last()
         text = fitted(v, text, most - letters(front(text)))
         val sure = v.plan?.takeIf { p -> v.phase == Phase.READY && p.chances.any { it in text } }
@@ -251,6 +258,9 @@ class Presenter(private val clock: Clock) {
         return if (word < 0) end else maxOf(end, close(word, '.', ':'))
     }
 
+    /** The letters of [text] up to the end of [words] in it, with the mark of a cut behind them. All of it when it does not have them. */
+    private fun upTo(words: String, text: String) = text.indexOf(words).let { if (it < 0) text.length else it + words.length }.let { letters(text.take(it)) + if (text.length > it) 1 else 0 }
+
     /** The letters of [text] up to that place, with the mark of a cut behind them. */
     private fun least(plan: Plan, text: String, check: Boolean) = end(plan, text, turn = false, check).let { letters(text.take(it)) + if (text.length > it) 1 else 0 }
 
@@ -274,6 +284,7 @@ class Presenter(private val clock: Clock) {
      * - CHANGED (review 137, L5): the bar must say why in each view. The service names the FIRST reason of its stop only (a touch that is not sure stands before the wave), and a later text in this
      *   phase (the PC is busy, Stopped) says nothing about the wave. The text of the app for the change itself begins with these words already.
      * - The names of the keys only in a session with the list: there the key Strategy is alive in these phases. In UNSURE it is for the same enemy, as Plan. A text that names a tap already is not made longer.
+     * - IDLE while a Use has no answer ([View.unanswered], issue #138): each text says the one way on, behind its own reason. In UNSURE the wave comes first: Plan, Auto and Strategy ask for it, and Yes opens the strategy.
      */
     private fun way(v: View, text: String): String {
         if (v.phase == Phase.OVER) return if (v.code == null || v.code == ENDED) "$OVER ${if (v.listed) NEW_BATTLE else ONLY_NEXT}" else join(OVER, text)
@@ -285,6 +296,7 @@ class Presenter(private val clock: Clock) {
             Phase.UNSURE -> join(said, if (v.unknown) WHICH_PLAN else WHICH)
             else -> said
         }
+        if (v.phase == Phase.IDLE && v.unanswered && !said.contains("ap $STRATEGY")) said = join(said, if (v.code == null) NO_ANSWER else USE_FIRST) // with a code the text has its own reason: perhaps the PC did answer the last Use, and said no
         return if (v.phase == Phase.IDLE && v.news != null) join(said, v.news) else said
     }
 
@@ -299,9 +311,12 @@ class Presenter(private val clock: Clock) {
         !v.listed || v.wave <= 0 || v.phase == Phase.OFF || v.phase == Phase.OVER || v.ahead -> null
         v.unknown -> UNKNOWN
         v.rules == null -> null
-        v.rules.open -> "$CHECK ${v.rules.line}"
+        toCheck(v) -> "$CHECK ${v.rules.line}"
         else -> v.rules.line
     }
+
+    /** The rules of this wave are to check before a path or auto: the service says it ([dev.autospinner.client.net.Rules.open]), or a Use without an answer can still change them ([View.unanswered]). */
+    private fun toCheck(v: View) = v.rules?.open == true || v.unanswered
 
     /**
      * Work order 150, point 4. Some short texts end with "Capturing again." (the table `PHONE` of the service, for a picture that was too old or could not be used). The app takes another picture
@@ -357,6 +372,7 @@ class Presenter(private val clock: Clock) {
         private val ENEMY = setOf("enemy_rule", "read_defender")
         const val THEN_TAP = "Then tap Enemy read."
         const val BY_HAND = "No answer of the app fits: play this wave by hand."
+        const val MARK_IN = "Tap $STRATEGY and mark the type."
         const val UNNAMED = "The PC cannot name the enemy icon. Read the enemy text."
 
         /** [View.dropped]: the "no rule" of the user does not count any more. The next Auto asks again. [GONE]: the short form for a line that is too long. */
@@ -439,8 +455,11 @@ class Presenter(private val clock: Clock) {
         const val MARKED = "Marked:"
         const val BACK = "Back"
 
-        /** In the status line, in front of the line of the rules: they are to check ([dev.autospinner.client.net.Rules.open]). */
+        /** In the status line, in front of the line of the rules: they are to check ([toCheck]). */
         const val CHECK = "strategy?"
+
+        /** The end of [NO_ANSWER], alone behind a text with a reason of its own. */
+        const val USE_FIRST = "Tap $STRATEGY, then Use."
 
         /** In the status line, in the place of the line of the rules, after a lost answer of `session/rules` ([View.unknown]). */
         const val UNKNOWN = "not known: tap $STRATEGY"

@@ -13,6 +13,8 @@ import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Button
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.GoNow
+import dev.autospinner.client.session.IconWay
+import dev.autospinner.client.session.NO_ANSWER
 import dev.autospinner.client.session.Phase
 import dev.autospinner.client.session.Tap
 import dev.autospinner.client.session.View
@@ -38,8 +40,8 @@ class PresenterTest {
     private fun view(
         phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false, read: WaveStep? = null, dropped: Boolean = false,
         said: String? = null, word: Boolean = false, folded: Boolean = false, listed: Boolean = false, rules: Rules? = null, unknown: Boolean = false, panel: Draft? = null,
-        go: GoNow = GoNow(),
-    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped, said, word, folded, listed, rules, unknown, panel, go = go)
+        go: GoNow = GoNow(), icon: IconWay = IconWay.WORDS, unanswered: Boolean = false, news: String? = null,
+    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped, said, word, folded, listed, rules, unknown, panel, news = news, go = go, icon = icon, unanswered = unanswered)
 
     private fun bar(v: View) = presenter.bar(v, Form(noTouch = false))
     private fun alive(v: View) = bar(v).keys.filter { it.tap != null }.map { it.label }
@@ -138,6 +140,21 @@ class PresenterTest {
         val shut = bar(view(Phase.IDLE, "x", "enemy_rule", look = true))
         assertEquals("W2 | Look at the game. $short ${Presenter.BY_HAND}", shut.status)
         assertNull(shut.enemy)
+        // issue #187: where the word of the service about the icon leads on. In a session with the list no text says that the wave is for the hand
+        val fire = Rules("never: Fire", true)
+        fun line(icon: IconWay, read: WaveStep? = null, listed: Boolean = true) = bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = listed, rules = fire.takeIf { listed }, icon = icon, read = read)).status
+        val head = "W2 \u00B7 strategy? never: Fire | Look at the game. "
+        assertEquals("$head${Presenter.MARK_IN}", line(IconWay.MARK))
+        assertEquals("the words of the service", head + short, line(IconWay.WORDS))
+        assertEquals("the words of the service", head + short, line(IconWay.STOP))
+        assertEquals("the key can add the rule: that is the shorter way", "$head$short ${Presenter.THEN_TAP}", line(IconWay.MARK, read = rule))
+        assertEquals("the key does not open such an icon", head + short, line(IconWay.STOP, read = rule))
+        assertEquals("a session without the list", "W2 | Look at the game. $short", line(IconWay.STOP, listed = false))
+        assertEquals("the PC cannot name it", "$head${Presenter.UNNAMED} ${Presenter.THEN_TAP}", line(IconWay.WORDS, read = noRule))
+        // the short words are whole behind the longest line of the rules, with each switch in front
+        val longLine = "2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8"
+        val tight = presenter.bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules(longLine, true), go = GoNow(on = true), icon = IconWay.MARK), Form(noTouch = true, enemyRead = false)).status
+        assertTrue(tight, tight.endsWith(Presenter.MARK_IN))
         assertEquals("W2 | Look at the game. The enemy icon reads `x` [icon_rule]", bar(view(Phase.IDLE, "The enemy icon reads `x`", "icon_rule", look = true)).status)
     }
 
@@ -209,9 +226,9 @@ class PresenterTest {
         assertEquals("W2 | Look at the game. ${Presenter.UNNAMED} ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "enemy_rule", look = true, read = noRule, said = hasRule)).status)
         assertEquals("with a rule to take, the text of the answer stands", "W2 | Look at the game. Another text. ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "enemy_rule", look = true, read = rule, said = "Another text.")).status)
         // a code that the table of the app does not have: the stop of auto after a move (`auto.phone`), and a wish for another capture (`again.phone`) in a busy phase
-        val full = "The enemy HP bar is still full. Did the move do damage? Look at the game."
-        assertEquals("W2 | $full", bar(view(Phase.IDLE, "Auto stopped: the enemy HP bar is unknown: an enemy HP bar was full before and after the move", "no_damage", look = true, said = full)).status)
-        assertEquals("W2 | ${Presenter.UNREAD} $full", bar(view(Phase.IDLE, "Auto stopped: x", "no_damage", look = true, dropped = true, said = full)).status)
+        val full = "The enemy HP bar is still full. No damage: tap Auto. A NEW enemy: tap Next wave."
+        assertEquals("W2 | Look at the game. $full", bar(view(Phase.IDLE, "Auto stopped: the enemy HP bar is unknown: an enemy HP bar was full before and after the move", "no_damage", look = true, said = full)).status)
+        assertEquals("W2 | Look at the game. ${Presenter.UNREAD} $full", bar(view(Phase.IDLE, "Auto stopped: x", "no_damage", look = true, dropped = true, said = full)).status)
         val looks = "Something is in front of an enemy HP bar. Looking again."
         for (phase in listOf(Phase.CHECKING, Phase.WATCHING, Phase.PLANNING)) assertEquals("$phase", "W2 | $looks", bar(view(phase, "x", said = looks)).status) // no plan was made here: no plan time
         // an answer without a short text (a service from before work order 130): the table of the app, and for a code that it does not have the text of the app with the code
@@ -588,6 +605,51 @@ class PresenterTest {
         assertEquals("W12 | " + "x".repeat(163) + "\u2026", bar(view(Phase.IDLE, "x".repeat(165), wave = 12)).status)
         assertEquals("a sign in the text counts as two letters too", "W12 | " + "\u706B".repeat(81) + "\u2026", bar(view(Phase.IDLE, "\u706B".repeat(90), wave = 12)).status)
         assertEquals("the end stays, and `look at the game` goes for more of the text", "W12 | " + "x".repeat(149) + "\u2026 (touch: late)", presenter.bar(view(Phase.IDLE, "x".repeat(165), look = true, wave = 12), Form(noTouch = false), "late").status)
+    }
+
+    @Test
+    fun `a Use without an answer - each rest says the one way on, whole in two lines, and the line of the rules gives way for it`() {
+        // Issue #138. The words of the owner stand behind each reason. The rules that the PC said last are in front with `strategy?`. Where there is no room for the two, "not known: tap Strategy" stands in their place
+        val said = "The PC did not answer to Use. Tap Strategy, then Use."
+        assertEquals(said, NO_ANSWER)
+        val fire = Rules("never 1st: \u706B", false)
+        fun held(text: String, code: String? = null, look: Boolean = false, unknown: Boolean = false, phone: String? = null, rules: Rules = fire, news: String? = null) = view(Phase.IDLE, text, code, look, said = phone, listed = true, rules = rules, unknown = unknown, unanswered = true, news = news)
+        val front = "W2 \u00B7 strategy? never 1st: \u706B | "
+        assertEquals(listOf("W2 \u00B7 not known: tap Strategy | Look at the game. $said", Tone.LOOK), bar(held("No connection. $said", "timeout", look = true, unknown = true, phone = said)).let { listOf(it.status, it.tone) })
+        assertEquals(listOf(front + said, Tone.LOOK), bar(held(said)).let { listOf(it.status, it.tone) })
+        assertEquals("a plain rest", front + said, bar(held("Wave 2")).status)
+        assertEquals("a rest with a text of its own", "${front}Stopped. $said", bar(held("Stopped")).status)
+        assertEquals("the PC did answer, and said no", "${front}The PC is still busy. Tap Strategy, then Use.", bar(held("x", "busy")).status)
+        assertEquals("a text that names the key already", "${front}The list of rules on the PC is new. Tap Strategy again.", bar(held("x", "options_changed", phone = ByHand.CHANGED)).status)
+        assertEquals("what was cleared stands behind it", "$front$said New wave. Cleared: total 5+.", bar(held(said, news = "New wave. Cleared: total 5+.")).status)
+        // the other phases have their own way on. The rules are to check in each of them
+        assertEquals("${front}Strategy: asking the PC", bar(view(Phase.SENDING, "Strategy: asking the PC", listed = true, rules = fire, unanswered = true)).status)
+        assertEquals("${front}Look at the game. Same enemy: tap Plan or Strategy. New enemy: tap Next wave.", bar(view(Phase.UNSURE, "Wave 2", look = true, listed = true, rules = fire, unanswered = true)).status)
+        assertEquals("${front}The wave has changed. New wave: tap Strategy or Next wave.", bar(view(Phase.CHANGED, "The wave has changed.", listed = true, rules = fire, unanswered = true)).status)
+        val panel = bar(view(Phase.RULES, "Strategy: tap the choices. Then Use", listed = true, rules = fire, unanswered = true, panel = Draft.of(options(), emptyMap())))
+        assertEquals("${front}Strategy: tap the choices. Then Use", panel.status)
+        assertTrue(panel.panel!!.head, panel.panel!!.head.startsWith("Strategy of wave 2 | counts now: strategy? never 1st: \u706B | "))
+        assertFalse("without such a Use nothing of it", "Use" in bar(listed(Phase.IDLE, "Wave 2", fire)).status || "strategy?" in bar(listed(Phase.IDLE, "Wave 2", fire)).status)
+
+        fun letters(text: String) = text.length + text.count { it > '\u2E80' }
+        val signs = "\u6C34\u706B\u6728\u5149\u5FC3"
+        val every = listOf("plain", "never 1st: \u706B", "never: Fire \u00B7 shield: keep 1 \u00B7 first 5+ \u00B7 +2".take(40), "must: $signs \u00B7 2\u6D88: $signs", "2\u6D88 1st: $signs (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8")
+        // the longest words of the PC about a Use: the title of the longest row, a pair of the list, and a Use that came late
+        val refusals = listOf("The PC does not take this rule: Enhanced runes, 1st batch. The rules did not change.", "One colour cannot be in 'Must clear, 1st batch' and in 'Not in 1st batch'.", "That Use came late or was for another wave: it changed no rule. Check the rules.")
+        var shown = 0
+        for (line in every) for (open in listOf(true, false)) for (dropped in listOf(true, false)) for (look in listOf(true, false)) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (noGo in listOf(true, false)) for (phone in refusals + null) {
+            val v = view(Phase.IDLE, "Wave 12", "rules_refused".takeIf { phone != null }, look, wave = 12, dropped = dropped, said = phone, listed = true, rules = Rules(line, open), unanswered = true, go = GoNow(noGo))
+            val status = presenter.bar(v, Form(noTouch = noTouch, enemyRead = enemyRead)).status
+            val switches = (if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + if (noGo) "no Go | " else ""
+            assertTrue(status, letters(status) <= Presenter.STATUS_MOST && lines(status) <= 2)
+            val ruled = status.startsWith("${switches}W12 \u00B7 strategy? $line | ")
+            assertTrue("the rules, or the way on in their place: $status", ruled || status.startsWith("${switches}W12 \u00B7 not known: tap Strategy | "))
+            if (phone == null) assertTrue("the words of the owner are whole: $status", status.endsWith(said))
+            else assertTrue("the way on: $status", status.endsWith(Presenter.USE_FIRST) || !ruled)
+            if (letters("${switches}W12 \u00B7 strategy? $line | ${if (dropped) "${Presenter.GONE} " else ""}${phone?.let { "$it ${Presenter.USE_FIRST}" } ?: said}") <= 166) assertTrue("the rules stay where there is room: $status", ruled)
+            if (ruled) shown++
+        }
+        assertEquals("lines with the rules in front, of 1,280", 672, shown)
     }
 
     @Test

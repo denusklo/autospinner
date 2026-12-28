@@ -190,7 +190,7 @@ class BoardPresenterTest {
         assertEquals("a service without the word board: the line of before this order", HandBoard.UNKNOWN, line("unknown_rune", HandBoard.UNKNOWN, board = null))
         // a decision, a shape, a skill, locked runes, no path, another board, the green grid: no word about a rune opens them
         assertEquals("the text of work order 157 for this code, and nothing behind it", "Shielded runes: tap Strategy and choose the shield rule.", line("shield_decision", "A text."))
-        for (code in listOf("shape_outline", "selection_prompt", "selection_prompt_maybe", "locked_runes_cleared", "no_plan", "board_changed", "same_move", "grid_with_mark")) assertEquals(code, "A text.", line(code, "A text."))
+        for (code in listOf("shape_outline", "selection_prompt", "selection_prompt_maybe", "locked_runes_cleared", "no_plan", "board_changed", "same_move", "grid_with_mark", "owner_cell_lock")) assertEquals(code, "A text.", line(code, "A text."))
         for (phase in listOf(Phase.UNSURE, Phase.CHANGED, Phase.OFF)) assertFalse("$phase", "Tap Board" in line("unknown_rune", HandBoard.UNKNOWN, phase = phase))
     }
 

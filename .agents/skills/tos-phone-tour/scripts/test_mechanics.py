@@ -572,7 +572,7 @@ class OneTurn(unittest.TestCase):
         return result, err.getvalue(), called
 
     def test_l_shield_wave_passes_its_flags_and_prints_plan_rule(self):
-        result, err, called = self.run_wave({'l-shield': {'groups': 1}}, ['--l-groups=1', '--max-moves=30'], '--max-turns', '1')
+        result, err, called = self.run_wave({'l-shield': {'groups': 1}}, ['--l-groups=1', '--max-moves=23'], '--max-turns', '1')   # (23: what the loop allows here)
         self.assertEqual(result['sent'], 1, result)   # the move was played; what stops the loop afterwards is the wave book (no next-wave reference in this fake)
         self.assertTrue(result['down_attempted'])
         flags = called.call_args_list[0].args[1]

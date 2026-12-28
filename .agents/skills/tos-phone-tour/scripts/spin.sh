@@ -27,7 +27,7 @@ while (( $# )); do
   arg=$1; shift
   key=${arg%%=*}
   case $key in
-    --no-final|--dry|--team-incomplete-ok|--arena|--use-team-ignores|--sticky|--one-touch) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;   # work order 127: --sticky (the enemy text says STICKY positions: the cells with the glow haze are read from the capture, each plays as its ring colour, the route never enters one)   # work order 90: --arena (an arena battle: the defender list and READ_DEFENDER apply; work order 118: seen on the capture too, so the option is not necessary), --use-team-ignores (the PROVEN ignores of --team, as turn.py)
+    --no-final|--dry|--team-incomplete-ok|--arena|--use-team-ignores|--one-touch|--sticky) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;   # work order 127: --sticky (the enemy text says STICKY positions: the cells with the glow haze are read from the capture, each plays as its ring colour, the route never enters one)   # work order 90: --arena (an arena battle: the defender list and READ_DEFENDER apply; work order 118: seen on the capture too, so the option is not necessary), --use-team-ignores (the PROVEN ignores of --team, as turn.py)
     --defender) pattern='^[^=]{1,240}$' ;;   # review 90 round 1: [[:cntrl:]] matches the bytes of a Chinese name under LC_ALL=C   # work order 90: the defender the operator read: a name or key of defender_list.py list, or unlisted
     --team) pattern='^[a-z0-9][a-z0-9-]{0,47}$' ;;   # work order 87: the team profile (teams/ID.json): route limit cap, default flags, move time default; one TEAM line
     --first-combos) pattern="^($target|max)$" ;;

@@ -595,7 +595,7 @@ def preview_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None
     if edge_miss(ref[120:503], frame[120:503]) > ARENA_LIMITS['enemy'] or edge_miss(ref[y:Y, x:X], frame[y:Y, x:X]) > PREVIEW_MISS:
         raise Stop('preview_enemy_changed: the picture of the enemy is another one')
     shift = hue_shift(ref[120:503], frame[120:503])
-    if shift is not None and shift > ENEMY_HUE:
+    if shift is None or shift > ENEMY_HUE:   # (None: hardly a coloured pixel, so this is not the field of the free stage)
         raise Stop('preview_enemy_changed: the field has other colours')
     if not arena_cd_unchanged(old_cd, new_cd, ref, frame):
         raise Stop('preview_enemy_changed: the CD of the enemy is not at its place')

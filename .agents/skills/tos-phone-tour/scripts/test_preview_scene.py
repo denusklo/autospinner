@@ -70,6 +70,12 @@ class TheScene(unittest.TestCase):
         self.assertIsNone(reason(self.plan, self.touch))
         self.assertIn('preview_enemy_changed: the picture of the enemy', reason(self.plan, other))
 
+    def test_a_field_without_colours_stops(self):
+        for frame in (self.plan, self.touch):
+            grey = cv2.cvtColor(frame[120:503], cv2.COLOR_BGR2GRAY)
+            frame[134:503] = grey[14:, :, None]   # (below the key)
+        self.assertIn('the field has other colours', reason(self.plan, self.touch))
+
     def test_a_dim_key_has_no_rule_of_its_own(self):
         """A dialog, the popup of the enemy and the banner of a wave dim the key. Then every pixel counts, as before."""
         for before, after in ((self.plan, screen_with(TOUCH, 'dim')), (screen_with(PLAN, 'dim'), self.touch)):

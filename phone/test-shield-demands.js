@@ -295,6 +295,12 @@ test('issue #205, L2: the wide beams run for one or two enhanced types too, and 
   const lines = (types, cells) => (autospin(ENHANCED, `--first-wave-have-enhanced=${types}`, `--enhanced-cell=${cells}`, '--total-combos=9+', '--max-moves=6').match(/^\[TOS\] WIDE_RUNG beam=6000 /gm) ?? []).length;
   assert.deepStrictEqual([lines('l,d', '0,2+1,2+4,0'), lines('l', '1,2'), lines('w,l,d', '0,2+1,2+4,0+2,0')], [1, 1, 0]);
 });
+test('issue #42: five enhanced types on a board on which every rune is enhanced (五屬強化盾, 2026-12-28: the version of that day found no path)', () => {
+  const rows = 'dhlwdh/gglhdf/lhhfwl/hdwhwg/wdfwll', every = [0, 1, 2, 3, 4].flatMap(y => [0, 1, 2, 3, 4, 5].map(x => `${x},${y}`)).join('+');
+  const text = autospin(rows, '--first-wave-have-enhanced=w,f,g,l,d', `--enhanced-cell=${every}`, '--max-moves=120'), first = played(moved(rows, path_(text)))[0];
+  assert.match(text, /^\[TOS\] FIRST_WAVE_HAVE_ENHANCED_RESULT=Water:\d,Fire:3,Wood:3,Light:\d,Dark:\d ok$/m);
+  assert.ok(groups(first, 'wfgld').every(n => n > 0), JSON.stringify(first));
+});
 test('autospin.js: two enhanced types that the beams miss: the ladder asks HaveSearch too', () => {   // (the beams alone end without a path after 1,000,000 states)
   const text = autospin(ENHANCED, '--first-wave-have-enhanced=l,d', '--enhanced-cell=0,2+1,2+4,0', '--max-moves=120');
   assert.match(text, /^\[TOS\] FIRST_WAVE_HAVE_ENHANCED_RESULT=Light:1,Dark:1 ok$/m);

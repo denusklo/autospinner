@@ -41,13 +41,13 @@ HELD = {
     # work order 179 (issue #183): the shields that count runes, groups or combos. Five entries: a live move of one of them proves nothing about the others. What proves one: ONE move of the app at an enemy with that
     # shield, whose line `shield` in actions.log says `met by the plan` and `the runes that stay are where the plan has them`, and the HP bar of the enemy fell, or he died by it (a shield that holds makes the damage 1). For
     # `most_combos` the number of combos that came must also be read on the screen: the runes that fall in count too, and no line can say it (issue #205, L1)
-    'rune_count': ('the solver got --first-runes: exactly N runes in the first batch, or N at least (replay-proven only; the owner sets it with the rule of the panel. An operator of the PC played such a count by hand)',
+    'rune_count': ('the solver got --first-runes: exactly N runes in the first batch, or N at least (ONE live move, with spin.sh: 2026-12-28, op-20261228/10b g1, 13 runes at 首消13粒數盾, and the enemy did not hit back. A row of PROVEN has two)',
                    'a rule for the number of runes'),
     'enhanced_runes': ('the solver got --first-wave-have-enhanced: the first batch clears an enhanced rune of each of these types (replay-proven only)', 'a rule for enhanced runes'),
     'type_runes': ('the solver got --type-runes: N runes of one type at least (replay-proven only)', 'a rule for many runes of one colour'),
     'equal_groups': ('the solver got --equal-groups: the first batch has the same number of groups of each of these types (replay-proven only)', 'a rule for the same number of groups'),
     'most_combos': ('the solver got --most-combos: N combos at most in the whole move (replay-proven only)', 'a rule for few combos'),
-    'owner_cells': ('the owner set the colour of a rune in the app for this plan (work order 161, issue #144; preview only: the service takes no set cell in auto-wave)', 'runes that you set'),
+    'owner_cells': ('the owner set the colour of a rune in the app for this plan (work order 161, issue #144; preview only: the service takes no set cell in auto-wave. ONE live move of the app: 2026-12-28, t011 of the run FREE, a Light rune that got its own type. No move yet with a rune that the PC does not know)', 'runes that you set'),
 }
 
 # The kinds whose live proof stands in a line of actions.log after the move (core.Bridge._demands_after), by the word of that line. Only for a kind that still needs its proof: the look at the board comes before the next

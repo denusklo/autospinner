@@ -2201,7 +2201,7 @@ def inspect_cells(frame, gallery, timeout, more=None, animated=None):
         animated.under_mark({**enhanced, **frozen, **shielded, **marked['exempt'], **marked.get('plain', {})})
     try:
         proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells', *([outline_play.NODE_FLAG] if special_cells.OUTLINE_IGNORED is not None else []),   # work order 90
-                       *[f for f in with_info_cells(merge_mark_cells(marked['flags'], {**enhanced, **frozen, **shielded}), extra) if f.startswith('--mark-cells=')]],
+                       *[f for f in with_info_cells(merge_mark_cells(marked['flags'], {**enhanced, **frozen, **shielded}), extra) if f.startswith(('--mark-cells=', '--avoid-clear='))]],   # (issue #184: the locked cells are those of the two options together, and their glow is no border of a shape)
                       input=frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout, check=False)
     except sp.TimeoutExpired as e:
         raise Stop('solver_timeout') from e

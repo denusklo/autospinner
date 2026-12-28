@@ -11,6 +11,7 @@
   wo175/cells.png         recorded cells, one beside the other, in the order of CELLS: for each colour the locked runes with the lowest and the highest numbers of all recorded ones (texture, light, colour of the
                           light), the same for the sticky runes, and what looks like one of the two
   wo175/NAME.png          boards of 540x450 pixels (BOARDS). A board with a second name in BOARDS is saved as its difference to that board: two captures of one still board are nearly equal
+  wo175/left-light.png    the first five pixels of each row of one more picture of the board `twenty` (LEFT_LIGHT): there the light of the locked runes on the wood passes for the border of a shape (issue #184)
 """
 import argparse
 from pathlib import Path
@@ -65,6 +66,8 @@ BOARDS = {
     'water-live': (WATER + 'phase/p47.png', 'water'),                              # of all recorded pairs the one with the most light in a neighbour (47 pixels of 3,4 by more than 60 levels)
 }
 
+LEFT_LIGHT = (OP + '5/h5.png', 5)
+
 
 def pictures(colour):
     """The saved pictures of the plain rune COLOUR."""
@@ -112,6 +115,13 @@ def saved_board(name):
     return picture if base is None else picture + saved_board(base)   # uint8: the sum runs over 255 as the difference did
 
 
+def lit_left(name):
+    """The board NAME with the light of LEFT_LIGHT on the wood at its left border."""
+    board = saved_board(name).copy()
+    board[:, :LEFT_LIGHT[1]] = cv2.imread(str(FOLDER / 'left-light.png'))
+    return board
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', type=Path, default=HERE / 'fixtures')
@@ -125,6 +135,7 @@ def main(argv=None):
         out['wo175/cells.png'] = np.vstack([np.hstack(tiles[i:i + 12]) for i in range(0, len(tiles), 12)])
         for name, (picture, base) in BOARDS.items():
             out[f'wo175/{name}.png'] = recorded(picture) - (0 if base is None else recorded(BOARDS[base][0]))
+        out['wo175/left-light.png'] = recorded(LEFT_LIGHT[0])[:, :LEFT_LIGHT[1]]
     else:
         out = {'light/saved-runes.png': sheet()}
     for name, picture in out.items():

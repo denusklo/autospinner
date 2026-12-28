@@ -151,7 +151,7 @@ def by_hand(service, frame, arena):
     s = service.bridge.session
     s.plan, s.stop, s.need_step = None, None, None
     s.move = dict(id='by-hand', name='by-hand', frame=frame, bars=bars_of(frame, arena), gate=s.folder / 'drag-gate-0.raw', rows=(), path=(), at=service.bridge.clock.monotonic(), seen=None, seen_stamp=None,
-                  plan=dict(touch=dict(ms=1000), limit_ms=4850), arena=arena, looks=0, unread=None, reading=None, gone=False, dark=None, prior=None)   # the keys of a real move (core.Bridge._gate): test_battle_over.py compares them
+                  plan=dict(call={}, first_live=[], touch=dict(ms=1000), limit_ms=4850), arena=arena, looks=0, unread=None, reading=None, gone=False, dark=None, prior=None)   # the keys of a real move (core.Bridge._gate): test_battle_over.py compares them
     if arena:
         wave_change.mark_touch(s.folder)
     return 'by-hand'

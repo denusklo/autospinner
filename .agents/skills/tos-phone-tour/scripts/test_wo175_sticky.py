@@ -119,6 +119,23 @@ class Planning(unittest.TestCase):
                     self.assertEqual(got, cells)
                     self.assertEqual(sum('the route never enters it' in line for line in lines), len(cells))
 
+    def test_the_number_of_the_enemy_text(self):
+        """Issue #3. A cell that the reader misses would be planned as a plain rune: with the number of the enemy text such a capture stops."""
+        board, one_gone = frame('water'), put(frame('water'), (4, 1), plain('Water'))
+        ordinary = put(put(one_gone.copy(), (4, 0), plain('Water')), (4, 4), plain('Water'))
+        self.assertEqual(set(answered(turn.sticky_marks, board, 3)[0]), set(WATER))
+        self.assertEqual(set(answered(turn.sticky_marks, one_gone, True)[0]), {(4, 0), (4, 4)})   # without the number, as before
+        self.assertEqual(answered(turn.sticky_marks, ordinary, True)[0], {})
+        for count, picture, words in ((2, board, '3 cells look sticky and the enemy text says 2'), (4, board, '3 cells look sticky and the enemy text says 4'), (3, one_gone, '2 cells look sticky'),
+                                      (3, ordinary, 'the enemy text says 3 sticky positions and no cell of this capture looks sticky')):
+            with self.subTest(words), self.assertRaisesRegex(Stop, 'sticky_count_differs.*' + words):
+                answered(turn.sticky_marks, picture, count)
+        for wrong in (['--sticky-count', '2'], ['--sticky', '--sticky-count', '0'], ['--sticky', '--sticky-count', str(marks.STICKY_MAX + 1)]):
+            run = Path(tempfile.mkdtemp())
+            cv2.imwrite(str(run / 'ref.png'), board)
+            with self.assertRaisesRegex(ValueError, '--sticky-count is a number'):
+                turn.options([str(run), '--wave-ref', str(run / 'ref.png'), *wrong])
+
     def test_not_declared_every_phase_stops_and_names_every_cell(self):
         for name, board, cells in PHASES:
             with self.subTest(name), self.assertRaisesRegex(Stop, 'sticky_look_unnamed:') as stop:
@@ -272,6 +289,17 @@ class Send(unittest.TestCase):
             self.assertTrue(path)
             self.assertEqual(path & set(named[planning][1]), set())
 
+    def test_both_tools_name_the_slime_to_the_reader_of_the_outline(self):
+        """Issue #207: its light on the wood passed for the border of a shape (phone/test-puzzle-outline.js has the recorded picture). The first look of turn.py asks the same reader."""
+        asked, real, named = [], turn.sp.run, '--lit-cells=4,0+4,1+4,4'
+        with patch.object(turn.sp, 'run', lambda cmd, *a, **k: asked.append(list(map(str, cmd))) or real(cmd, *a, **k)):
+            self.send(frame('water'), frame('water-live'), '--sticky')
+            self.assertEqual([named in cmd for cmd in asked if '--spin-frame' in cmd], [True])
+            asked.clear()
+            cells, lines = answered(turn.sticky_marks, frame('water'), True, cracks=True)
+            turn.inspect_cells(frame('water'), turn.atlas(), 60, animated=turn.Animated([], sticky=cells, lines=lines))
+        self.assertIn(named, next(cmd for cmd in asked if '--turn-frame' in cmd and '--cell-rgb' not in cmd))
+
     def test_without_the_option_nothing_is_sent(self):
         for name, board, _ in PHASES[:2]:
             touches, said, path = self.send(board, board)
@@ -298,17 +326,18 @@ class Send(unittest.TestCase):
 
         def dry(picture, flags, timeout, log, *more):
             self.assertIn('--stop-cell=4,0+4,1+4,4', flags)
+            self.assertIn('--lit-cells=4,0+4,1+4,4', flags)
             log.write_text(plan, encoding='utf-8')
             return route, board
 
-        def loop(live):
+        def loop(live, *more):
             run, text, raw = Path(tempfile.mkdtemp()), io.StringIO(), lambda image: cv2.cvtColor(image, cv2.COLOR_BGR2RGB).tobytes()
             cv2.imwrite(str(run / 'ref.png'), frame('water'))
             phone = fake_device.FakeDevice([fake_device.Scene('x', pre=[raw(frame('water'))], gate=raw(live), post=None)], advance_on_drag=False)
             with phone.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(text), contextlib.redirect_stderr(text), patch.object(turn, 'dry', dry), \
                     patch.object(turn, 'scan', lambda f, reader: dict(hud)), patch.object(turn.screen, 'engine', lambda: None), patch.object(turn, 'shadow', lambda image: None), \
                     patch.object(turn, 'ordinary', lambda *a, **kw: []), contextlib.suppress(fake_device.RecordingEnded):
-                answered(turn.main, [str(run), '--sticky', '--wave-ref', str(run / 'ref.png')])
+                answered(turn.main, [str(run), '--sticky', *more, '--wave-ref', str(run / 'ref.png')])
             return [event for d in phone.drags for event in d.events], text.getvalue()
         touches, said = loop(frame('water-live'))
         self.assertTrue(touches, said)
@@ -317,6 +346,15 @@ class Send(unittest.TestCase):
         touches, said = loop(moved)
         self.assertEqual(touches, [], said)
         self.assertIn('board_did_not_settle:sticky:1 pixels changed that no light of a sticky rune reaches, in the cells 0,2', said)
+        self.assertTrue(loop(frame('water-live'), '--sticky-count', '3')[0])   # issue #3
+        touches, said = loop(frame('water-live'), '--sticky-count', '2')
+        self.assertEqual(touches, [], said)
+        self.assertIn('sticky_count_differs:4,0 4,1 4,4', said)
+        gone = put(frame('water-live'), (4, 1), plain('Water'))   # issue #194 (review 175, L3): the comparison of the pixels does not look at the sticky cells, so they are read again on this capture
+        self.assertIsNone(glow_board.check_sticky(frame('water'), gone, set(WATER)))
+        touches, said = loop(gone)
+        self.assertEqual(touches, [], said)
+        self.assertIn('4,1', said)
 
 
 if __name__ == '__main__':

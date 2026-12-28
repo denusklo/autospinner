@@ -27,7 +27,7 @@ IDLE_S = 120               # an idle connection stays open this long
 FIELDS = {
     'session/start': {'team', 'stage', 'mode', 'flags', 'arena', 'defender', 'use_team_ignores', 'hp_floor', 'speed', 'enemy_read', 'twos_stay', 'turned_runes', 'long_list'},
     'session/wave': {'session', 'step', 'mode', 'flags', 'icon_read', 'defender', 'device', 'frames'},
-    'session/rules': {'session', 'options', 'flags'},
+    'session/rules': {'session', 'options', 'flags', 'wave', 'use'},
     'session/stop': {'session'},
     'plan': {'session', 'device', 'flags', 'wave_step', 'frame', 'exclude', 'cells', 'nobody_looks', 'frames'},
     'ticket': {'session', 'plan'},
@@ -39,8 +39,9 @@ WAVE_STEP = FIELDS['session/wave'] - {'session', 'device', 'frames'}
 # the battle or for one turn; an app that finds the word and knows the two asks GET /v1/options?twos_stay, and says `twos_stay: true` at the session start. `turned_runes` (work order 173): 轉化, a row more with a
 # number; an app that has the room for it asks GET /v1/options?twos_stay&turned_runes, and says both words at the session start. `nobody_looks` (work order 172): the field of that name in `plan` and `confirm`;
 # an app that does not find the word plays no path without Go. `long_list` (work order 177): the list for a panel that scrolls, with rows of the kind `picks`; an app that can show both asks
-# GET /v1/options?twos_stay&turned_runes&long_list, and says the three words at the session start
-FEATURES = ['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks', 'long_list']
+# GET /v1/options?twos_stay&turned_runes&long_list, and says the three words at the session start. `use_count` (issue #138): the fields `wave` and `use` of `session/rules`; an app that does not find the word
+# leaves them out
+FEATURES = ['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks', 'long_list', 'use_count']
 LISTS = {'/v1/options': {}, '/v1/options?twos_stay': dict(twos_stay=True), '/v1/options?twos_stay&turned_runes': dict(twos_stay=True, turned_runes=True),
          '/v1/options?twos_stay&turned_runes&long_list': dict(twos_stay=True, turned_runes=True, long_list=True)}   # each list has a version of its own
 SHARED = ipaddress.IPv4Network((100 << 24 | 64 << 16, 10))   # the shared range that private overlay networks (VPN) use

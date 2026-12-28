@@ -180,6 +180,13 @@ class Planning(unittest.TestCase):
         self.assertEqual(marked['exempt'], SEVEN)
         self.assertEqual([f for f in marked['flags'] if not f.startswith('--mark')], ['--avoid-clear=d,f,g,h', '--avoid-clear-penalty=99'])
 
+    def test_the_light_on_the_wood_is_no_shape_for_the_cell_reader(self):
+        """Issue #184: the reader of the cells did not get the locked ones, so turn.py stopped before it planned. Beside runes without a lock the same light stays the border of a shape: a stop."""
+        gallery = turn.atlas()
+        self.assertEqual(turn.inspect_cells(frame(light.made.lit_left('twenty')), gallery, 60), turn.inspect_cells(frame('twenty'), gallery, 60))
+        with self.assertRaisesRegex(Stop, 'ABORT=puzzle_outline_uncertain'):
+            turn.inspect_cells(frame(light.made.lit_left('wood6')), gallery, 60)
+
     def test_a_board_on_which_every_colour_is_locked_stops_before_the_search(self):
         """The first board of 弱化符石: all 30 runes are locked. The solver gave a path that clears nothing, or it took the glow for the outline of a shape (10 of 21 recorded pictures)."""
         board = frame('thirty')
@@ -287,14 +294,14 @@ class Send(unittest.TestCase):
     def enhanced(self, f, *a):
         return {(0, 1): 'h', (1, 2): 'h', (4, 2): 'w'}, []   # the three enhanced runes of the board: the cell classifier is no part of the repository
 
-    def spin(self, live, planning=None):
+    def spin(self, live, planning=None, more=()):
         run = Path(tempfile.mkdtemp())
         notes = {(0, 1): 'Heart', (1, 2): 'Heart', (4, 2): 'Water'}
         with patch.object(turn, 'enhanced_marks', self.enhanced), patch.object(turn, 'enhanced_letters', lambda framed, cells: {c: dict(name=notes[c]) for c in cells if c in notes}), \
                 patch.object(turn, 'enhanced_describe', lambda cell, note: 'a test'), patch.object(special_cells.PreTouch, '_enhanced', lambda self, f, flagged: set(notes) & flagged):
             def tool():
                 try:
-                    spin_one.run(run, 'x', SEARCH)
+                    spin_one.run(run, 'x', [*SEARCH, *more])
                 except Stop as stop:
                     print(stop)
             touches, said = self.send(tool, frame('wood6') if planning is None else planning, live)

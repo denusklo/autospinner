@@ -113,6 +113,16 @@ test('a fake child: running state while it runs, a heartbeat, ended state with t
   assert.strictEqual(state(dir, 'fake').status, 'ended');
 });
 
+test('issue 176: a child that cannot start tells it two times (`error`, then `close` with -2): the first one counts, also when the log is still open', async () => {
+  const { dir, env } = tmpEnv();
+  const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+  const done = runJob('late', ['x'], { env, spawn: () => child });
+  child.emit('error', new Error('spawn x ENOENT'));
+  child.emit('close', -2, null);
+  const final = await done;
+  assert.deepStrictEqual([final.exit, final.last_line, state(dir, 'late').exit], [127, 'could not start: spawn x ENOENT', 127]);
+});
+
 test('the state file is written whole (no temporary file stays)', () => {
   const { dir, env } = tmpEnv();
   cli(env, 'clean', '--', process.execPath, '-e', '0');

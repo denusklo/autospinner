@@ -6,6 +6,7 @@ start rune keeps its type and does not count; a rune that is entered again count
   still(frame, special)      which cells of the planning picture a turning touch may not enter: they go to the solver as `--no-turn-cell`. Every cell that is not surely a plain rune or a rune with the eye badge.
                              No recording shows what a turning touch does to a frozen, locked, shielded, enhanced or marked rune, or to one that the owner set
   counted(options, ...)      the second look at the finished plan, by code that is not the search (plan_replay.turned)
+  cut_short(text, rows)      after a move, with turned runes or without: is the board the one of a shorter route? (issue #170, 黏腐之軌)
   compare(before, ...)       after the move: which number of turned runes gives the board that the game shows: N, N-1 or N+1. A card can count otherwise than the owner thinks, and this line of the log shows it. One
                              line is no proof (new runes fall in, and nobody knows them): three lines for one number and none for another are
 """
@@ -141,6 +142,32 @@ def landed(before, path, seen, two='', when='all', still=(), dead='', last=None)
     return _explained(plan_replay.moved(before, path), seen, lambda board, arrive: _settled(board, two, when, still, dead, arrive, last))
 
 
+ENOUGH = 12   # so many runes that stay, for a word about a shorter route. Recorded: 3 of 511 moves without such a skill have the line, and each of the three boards fits a shorter route rune by rune (12, 12 and 15)
+
+
+def cut_short(text, rows, grid=False):
+    """Issue #170: one sentence when ROWS, the board at rest after the move of the plan log TEXT (five texts of six letters, `?`: a rune that nobody read), is not the one of the whole route, and it is the one of a shorter
+    route. Then the game ended the move early: the second touch of a rune under 黏腐之軌, or the end of the move time. No mark on the board says it. None: the whole route fits (also with one new rune that cleared on
+    its way), no shorter one does, or the log cannot be read again. GRID: only the first batch clears."""
+    plan = plan_replay.played(text)
+    if plan is None:
+        return None
+    before, path, still_columns, dead = plan
+    seen, number = {(x, y): None if rows[y][x] == '?' else rows[y][x] for y in range(5) for x in range(6)}, plan_replay.turns(text)
+
+    def fit(steps):
+        return _explained(plan_replay.moved(before, path[:steps + 1], number), seen, lambda board, arrive: _settled(board, plan_replay.twos(text), plan_replay.kind(text), still_columns, dead, arrive, 1 if grid else None))
+    steps = len(path) - 1
+    here, stay, fell, _ = fit(steps)
+    short = [] if fell is not None else [(n, found[1]) for n in range(1, steps) for found in [fit(n)] if found[2] == 0 and found[1] >= ENOUGH]
+    if not short:
+        return None
+    again, most = next((n for n in range(1, steps + 1) if path[n] in path[:n]), None), max(count for _, count in short)
+    first, last = min(n for n, _ in short), max(n for n, _ in short)
+    return (f'the board is not the one of the whole route ({steps} steps, {here} of {stay} runes that stay are in place), it is the one of its first {first if first == last else f"{first} to {last}"} steps ({most} of {most}): the move ended early'
+            + (f'. Step {again} is the first one that entered a cell a second time: 黏腐之軌 ends a move there' if again is not None and first <= again <= last + 1 else ''))
+
+
 def compare(before, path, number, seen, two='', when='all', still=(), dead='', last=None):
     """Which number of turned runes gives the board SEEN that the game shows after the move ({(x, y): letter, or None for a rune that was not read})? BEFORE: the board of the plan, PATH: the route, NUMBER: N of the
     rule. {count: `_explained`} for N - 1, N and N + 1, and one sentence: the board fits N and not the two others, it fits another number and not N, or this move does not say it. It is what this board fits, and no
@@ -183,19 +210,20 @@ def read(frame):
     return {(x, y): special_cells.badges_of(frame).accepted.get((x, y)) or names.get((x, y)) for y in range(5) for x in range(6)}
 
 
-def after_move(text, frame):
+def after_move(text, frame, grid=False):
     """After a move with turned runes: the line for the log (`compare`), from the plan log TEXT and FRAME, the picture of the board at rest. None without turned runes, or when one of the two cannot be read. The
-    settled board also holds what the enemy did to it, so a cell that differs can have that reason too: the numbers of the line say how many."""
+    settled board also holds what the enemy did to it, so a cell that differs can have that reason too: the numbers of the line say how many. GRID (issue #202, as shape_groups.landing): the plan is one for the
+    green grid, so only its first batch clears, also when FRAME does not show the grid (the owner had said that it is there)."""
     number, plan = plan_replay.turns(text), plan_replay.played(text)
     if not number or plan is None:
         return None
     import spin_one   # (it imports this module)
     try:
-        clean, grid = spin_one.take_grid(frame)
+        clean, shown = spin_one.take_grid(frame)
         seen = read(clean)
     except (turn.Stop, special_cells.Refused):
         return None
     if sum(letter is not None for letter in seen.values()) < 20:
         return None   # (a shape on the board, or a board full of marks: too little to say something)
     before, path, still_columns, dead = plan
-    return line(*compare(before, path, number, seen, plan_replay.twos(text), plan_replay.kind(text), still_columns, dead, last=1 if grid else None), seen)
+    return line(*compare(before, path, number, seen, plan_replay.twos(text), plan_replay.kind(text), still_columns, dead, last=1 if shown or grid else None), seen)

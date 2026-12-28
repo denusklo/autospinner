@@ -114,9 +114,12 @@ def classify(frame):
         return 'unknown', 'not 戰鬥準備 (anchor ' + ', '.join(bad) + ')'
     # Work order 98: the ABILITY bar is not on every 戰鬥準備 (earlier days and some stages have none): without it the panel is taller (it ends near y 2080, not 1958) and the walk's
     # geometry (PANEL, INNER, the proof of the end of a list) was recorded only with the bar. The screen is 戰鬥準備, but this layout is refused with its own reason.
+    # Issue #178: the bar holds the ABILITY items of the ACCOUNT, not of the stage: on 2026-12-14 the same stage with the same team has no bar at 18:00 (gods-run/84.png) and has it at 18:09 (gods-run/r5.png). Since
+    # 2026-12-15 all 1,311 recorded pictures of real stages have it, and only the free custom stage has none. The present form of the list without the bar is on 3 pictures of ONE wave (high-stages/09, 14, s1/p5-before),
+    # so nobody can prove there that the walk sees the last wave. It stays a stop until a whole list is recorded without the bar.
     no_layout = [r['name'] for r in prep if not r['ok'] and roles[r['name']] == 'layout']
     if no_layout:
-        return 'unknown', '戰鬥準備 without the ABILITY bar (anchor ' + ', '.join(no_layout) + '): the layout of the panel is not the recorded one'
+        return 'unknown', '戰鬥準備 without the ABILITY bar (anchor ' + ', '.join(no_layout) + '): the layout of the panel is not the recorded one. The bar shows the ABILITY items of the account: are they switched off or over? Read this stage by hand, with a picture after each scroll of the wave list'
     tab = tab_state(frame)
     # Work order 98: the colour test alone passed a frame with a popup over the panel (the stage-skill tooltip does not dim the screen). The tab bar must also be the undisturbed tab bar (art of the whole bar).
     tabs = {a['name']: match_anchor(frame, a) for a in anchors() if a['screen'] == 'tab'}

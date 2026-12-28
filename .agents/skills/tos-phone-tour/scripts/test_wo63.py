@@ -66,7 +66,7 @@ class Bars(unittest.TestCase):
         two = bar(bar(base, 70, 250, 100), 285, 460, 55)
         self.assertEqual(enemy.text_of(enemy.hp_stack(two)), '100%,55%')
         self.assertIsNone(enemy.hp_text(base))
-        self.assertEqual(enemy.hp_bars(cv2.resize(bar(base, 100, 440, 40), (1080, 2340))), [(100, 440, 40)])   # a native frame
+        self.assertEqual(enemy.hp_bars(cv2.resize(bar(base, 100, 440, 40), (1080, 2340), interpolation=cv2.INTER_NEAREST)), [(100, 440, 40)])   # a native frame. INTER_NEAREST: the default rounds in another way on a Mac (issue #176)
 
     def test_changed(self):
         base = np.full((1170, 540, 3), 45, np.uint8)

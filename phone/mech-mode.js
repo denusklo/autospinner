@@ -3,6 +3,7 @@
 //   --l-groups=N[,c]       first batch: at least N groups, each exactly an L of five runes (ES7279/7280/7281; ,c = the colour variants ES7284..7296). Work order 163, points 9 and 9b: then more combos in
 //                          the first batch beside them (moreCombos of mech-search.js): the leader skills of the game start at 5 combos. The first route stays when nothing better comes.
 //                          With no type a Heart group comes last (issue #155, L4): when the plan needs one, a second search looks for as many groups with fewer Heart ones (`withoutHeart`).
+//                          At the end the plan gives way to one with the same groups, as many combos and fewer corners in its route (issue #193, `straighter`).
 //   --shape-groups=S,N[,c] the same for another shape of five (work order 177, issue #180): S = T (three in a line and two more from the middle one, in each of the four directions) or + (T字限盾, 十字限盾).
 //                          The same searches, checks and budgets. L is not one of its shapes: it has its option.
 //   --squares=K,c|a        first batch: at least one group that is exactly a KxK square (K 3 or 4) of colour c (a = any colour): 靈罩 earns a layer
@@ -99,7 +100,7 @@ function run(args, cells, io) {
   if (five && !result.proven) {
     const room = { maxMoves, states: num(args, '--search-states', Math.min(MORE_STATES, (searchMs || DEFAULT_MS) * STATES_PER_MS)), used, limitMs, late, now, step: 0 };
     result = more(types, target, result, room, out);
-    if (result.path) result = withoutHeart(types, target, result, room, out);
+    if (result.path) result = straighter(types, target, withoutHeart(types, target, result, room, out), room, out);
   }
   if (!result.path) { out(`ABORT=mech-not-found ${of}${result.why} (no touch sent)`); return; }
   const path = result.path;
@@ -128,19 +129,32 @@ function run(args, cells, io) {
 // Work order 163, points 9 and 9b: the second phase of --l-groups and --shape-groups. RESULT: the answer of the first phase, with its route or without one. Returns it, or a plan with at least as many groups and
 // more combos in the first batch. The plan is proven here by code that is not the search: the swaps on a Board, and the first batch of BoardSimulator. HEARTS: the most groups that can be Heart ones (`withoutHeart`).
 function more(types, target, result, room, out, hearts = Infinity) {
-  const { maxMoves, states, used, limitMs, late, now } = room, began = now(), first = result.path ? result : null, name = PREFIX[target.kind], less = hearts < Infinity;
-  const line = (words, p, n) => { const sim = played(types, p.path); out(`${name}_STEP=${++room.step} ${words}: groups=${p.hits.length} first=${sim.firstCombos} combos=${sim.totalCombos} moves=${p.path.length - 1} states=${n}`); };
+  const { maxMoves, states, used, late, now } = room, began = now(), first = result.path ? result : null, name = PREFIX[target.kind], less = hearts < Infinity;
+  const line = (words, p, n) => stepLine(types, target, room, out, words, p, n);
   if (first) line('the first route with the groups', first, used);
   const { best, states: more, over } = mech.moreCombos(types, first, { shape: target.shape, count: target.count, colour: target.colour, hearts, maxMoves, states, late,
     onPlan: (p, by) => line(`${less ? 'fewer Heart groups, ' : ''}beam ${by.beam}`, p, by.states) });
   room.over = over;
   const cut = over === 'time' ? `the search for ${less ? 'fewer Heart groups' : 'more combos'}` : result.late ? 'the search for the groups, which has half of it' : null;
-  out(`${name}_WORK states=${more} of ${states} ms=${Math.round(now() - began)} ${cut ? `stopped_by=time (the time limit of ${limitMs} ms from the start of the program cut ${cut}: another run can find another plan)`
-    : `${over === 'states' ? 'stopped_by=states' : 'finished=all_rungs'} (the same plan on every machine)`}`);
+  workLine(target, room, out, `${more} of ${states}`, began, over, cut);
   if (!best) return { ...result, why: `${result.why}, and then ${more} states of the search that also counts the combos (${over === 'time' ? 'cut by the time limit' : over === 'states' ? 'its work budget is used' : 'all its rungs ended: more time changes nothing'})` };   // (issue #155, L3)
-  const sim = played(types, best.path), batch = sim.groups.slice(0, sim.firstCombos).map(g => g.cells.map(([x, y]) => y * 6 + x).sort((a, b) => a - b).join());
-  if (best.path.length - 1 > maxMoves || best.hits.length < target.count || !best.hits.every(h => batch.includes(h.cells.join())) || mech.heartsNeeded(best.hits, target.count) > hearts || sim.firstCombos < (first ? first.groups.length : 0)) throw Error(`--${target.kind}: the plan of the second phase failed its own replay (no touch sent)`);
+  checkPlan(types, target, best, maxMoves, target.count, hearts, first ? first.groups.length : 0);
   return best;
+}
+/** One line of the log for the plan P that a search found after N states. */
+function stepLine(types, target, room, out, words, p, n) {
+  const sim = played(types, p.path);
+  out(`${PREFIX[target.kind]}_STEP=${++room.step} ${words}: groups=${p.hits.length} first=${sim.firstCombos} combos=${sim.totalCombos} moves=${p.path.length - 1} states=${n}`);
+}
+/** One line of the log for the work of a search that began at BEGAN: STATES, and what ended it: OVER, and with CUT the time limit, in the middle of this search. */
+function workLine(target, room, out, states, began, over, cut) {
+  out(`${PREFIX[target.kind]}_WORK states=${states} ms=${Math.round(room.now() - began)} ${cut ? `stopped_by=time (the time limit of ${room.limitMs} ms from the start of the program cut ${cut}: another run can find another plan)`
+    : `${over === 'states' ? 'stopped_by=states' : 'finished=all_rungs'} (the same plan on every machine)`}`);
+}
+/** An Error when PLAN, played here, is longer than MAX_MOVES, does not have COUNT groups with at most HEARTS that must be Heart ones, or has fewer than LEAST combos in the first batch. */
+function checkPlan(types, target, plan, maxMoves, count, hearts, least) {
+  const sim = played(types, plan.path), batch = sim.groups.slice(0, sim.firstCombos).map(g => g.cells.map(([x, y]) => y * 6 + x).sort((a, b) => a - b).join());
+  if (plan.path.length - 1 > maxMoves || plan.hits.length < count || !plan.hits.every(h => batch.includes(h.cells.join())) || mech.heartsNeeded(plan.hits, count) > hearts || sim.firstCombos < least) throw Error(`--${target.kind}: the plan of the second phase failed its own replay (no touch sent)`);
 }
 // Issue #155, L4 (the owner agreed: the PC uses Heart last): PLAN has the groups that are asked for, but not without a Heart one, and nobody asked for a type. A second search looks for as many groups with fewer
 // Heart ones; never for fewer groups. It has the budget of the second phase, and what is left of the ONE time limit. PLAN stays when it finds none, and when the time cuts it (also behind a plan: that one can have few
@@ -160,6 +174,18 @@ function withoutHeart(types, target, plan, room, out) {
   }
   out(`${name}_HEART=${has(plan)} of ${count} groups: no path with fewer came`);
   return plan;
+}
+// Issue #193: the last search. When the groups and the number of combos are settled, one wide beam looks for a route with fewer corners to the same groups in the same places (mech.fewerCorners): the finger can lose a
+// corner, and then a group is broken. It takes no combo away. PLAN stays when nothing better comes; the time limit can only cut.
+function straighter(types, target, plan, room, out) {
+  const began = room.now(), count = plan.hits.length, corners = mech.cornersOf(plan.path), { best, states, over } = mech.fewerCorners(types, plan, { shape: target.shape, colour: target.colour, maxMoves: room.maxMoves, late: room.late });
+  if (best !== plan) {
+    checkPlan(types, target, best, room.maxMoves, count, mech.heartsNeeded(plan.hits, count), plan.groups.length);
+    stepLine(types, target, room, out, mech.cornersOf(best.path) < corners ? 'fewer corners' : 'as many corners, fewer moves', best, states);
+  }
+  workLine(target, room, out, states, began, over, over === 'time' && 'the search for fewer corners');
+  out(`${PREFIX[target.kind]}_CORNERS=${mech.cornersOf(best.path)} (before the search for fewer: ${corners})`);
+  return best;
 }
 function played(types, path) {
   const board = new Board(6, 5);

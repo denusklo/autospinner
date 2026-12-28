@@ -36,7 +36,7 @@ TOOLS = _by_code({
     'A shocked rune is on the board. Play this turn by hand.':
         'shocked shocked_maybe shocked_not_seen shocked_unnamed shocked_colour shocked_colour_unreadable shocked_colour_differs shocked_too_many shocked_under_mark shocked_series_other_board '
         'shocked_series_not_fresh shocked_refused plan_shocked_cell',
-    'Sticky runes are on the board. Play this turn by hand.': 'sticky_declared_not_seen sticky_under_mark sticky_with_shocked sticky_refused plan_sticky_cell',
+    'Sticky runes are on the board. Play this turn by hand.': 'sticky_declared_not_seen sticky_under_mark sticky_with_shocked sticky_with_weathered sticky_looks_locked sticky_count_differs sticky_refused plan_sticky_cell',
     'A shape and a special rune are on one board. Play this turn by hand.': 'outline_with_shocked_rune outline_with_sticky_rune',
     'The shape on the board is not clear. Play this turn by hand.': 'outline_ignored_refused',
     # work order 160: the runes that the owner set in the app. The tools have two such stops (`owner_cell_mark` is in LATER: the frozen interface of the board pane names it there)
@@ -48,7 +48,7 @@ TOOLS = _by_code({
     'Locked runes are on the board, and the plan does not say what it clears. Play by hand.': 'plan_does_not_report_locked_runes_cleared',
     'The enemy has a rule that the PC does not play. Play this wave by hand.':
         'defender_skill defender_skill_conflict defender_list_conflict',
-    'The PC cannot plan for this team. Choose another team, or play by hand.': 'team team_profile hand_route',
+    'The PC cannot plan for this team. Choose another team, or play by hand.': 'team team_profile',
     'A list on the PC has a fault. Play this wave by hand.': 'defenders',
     'The path is too long for the move time. Plan again.': 'route_too_slow max_moves_exceeded max_path_exceeded',
     'The PC counted the combos of this path two times, and the counts differ. Plan again.': 'two_match_count',   # work order 168 (spin_one.py): a plan with 2消
@@ -59,13 +59,14 @@ TOOLS = _by_code({
     'A rune that turns has a mark that the PC does not know. Play this turn by hand.': 'turned_mark',
     'A shape is on the board, and runes turn in this move. Play this turn by hand.': 'turned_with_outline',
     'The PC counted the shapes of this path two times, and the counts differ. Plan again.': 'shape_count',   # work order 177 (shape_groups.py): a plan for the shapes L, T or +
+    'The PC counted this path two times for the shield, and the counts differ. Plan again.': 'shield_count',   # work order 179 (shield_counts.py): a plan for a shield that counts runes, groups or combos
     'The answer of the search is not complete. Plan again.': 'missing_final_dry_marker missing_or_ambiguous_total_combos total_combos_below_minimum',
     # The loop of turn.py: the service does not run it. They have a text all the same, because they are names of the same tool.
     'The game is not on a still battle screen. Look at the game.':
         'warning_or_unreadable_scan dialog_or_menu wave_transition arena_unsettled board_did_not_settle not_a_settled_start starting_scene_unverified starting_wave_unverified wave_stage_or_dialog_changed '
         'unsettled_wave_transition final_board post_release incomplete_post_observation drag_not_confirmed',
     'The enemy may be another one. Look at the game before the next move.':
-        'arena_defender_changed next_wave_identity_unverified unconfirmed_wave_change unverified_wave_banner enemy_cd_limit enemy_cd_region_changed unknown_enemy_cd',
+        'arena_defender_changed next_wave_identity_unverified unconfirmed_wave_change unverified_wave_banner enemy_cd_limit enemy_cd_region_changed unknown_enemy_cd preview_enemy_changed preview_enemy_bar_changed',
     'The HP of the team is low, or it cannot be read. Look at the game.': 'low_team_hp unknown_team_hp hp_hud_changed hp_reading_changed_without_pixels',
     'The plan of this stage needs you. Play this wave by hand.': 'plan_handoff max_turns skill_rules aura spirit flow mech_read_not_needed mech_read_without_mechanics',
 })
@@ -82,6 +83,7 @@ LATER = {
     # the refusal). In every other case the refusal keeps its code and carries one of these texts (core.Bridge.confirm): what the user must tap
     # issue #151 (review 168B, L2): `no_plan` when its time ended the search: that says nothing about the rules. The sentence of core.PHONE stays for a search that looked at all that it can look at
     'no_plan_time': 'No path found in the time. Tap Plan again.',
+    'not_first_count': 'The second count of this path does not hold "Not in 1st batch". Plan again.',   # issue #191
     'too_old_go': 'The picture was too old. Tap Go again.',
     'too_old_plan': 'The picture was too old again. This plan is closed: tap Plan.',
     'too_old_auto': 'The picture was too old. Auto has stopped: tap Auto to go on.',
@@ -106,7 +108,9 @@ LATER = {
     # work order 161 (issue #144): a rune that the owner set carries a mark that the tools name (the tool gives the code), and a picture with the square of a window of the app on it
     'owner_cell_mark': "The PC sees a mark on a rune that you set. Tap Don't touch, or play this turn by hand.",
     'owner_cell_closed': 'The PC cannot play a rune with this mark. Play this turn by hand.',   # the same refusal for a cell that has `Don't touch` already, and for a mark that this box does not open (board_pane.box_helps)
+    'unknown_closed': 'The PC cannot play this rune. Tap Plan again. Still so? Play this turn by hand.',   # issue #153: `unknown_rune` at a rune that the owner cannot set (board_pane.no_word_helps, core.Bridge._by_lock)
     'owner_cell_grid': 'Under the green grid the PC takes no rune that you set. Clear them, then tap Plan.',   # `grid_with_mark` of the tools (work order 164) for a plan with set cells
+    'owner_cell_lock': 'A rune beside a locked one cannot be set. Clear it, then tap Plan.',   # issue #194: the light of a locked rune moves over it
     'overlay_on_frame': 'The board pane is on the picture. Close it, then tap Plan.',
     'line_on_frame': 'The line at the top of the screen is on the picture. Tap Plan again.',   # work order 172: the same code, for the line of what a plan clears (plan_result.square)
 }
@@ -134,6 +138,7 @@ STOPS = {
     'bar_unclear': 'An enemy HP bar is not where it was, or it rose. Look at the game.',
     # review 138 round 2 (R2-M1): a kill in ONE move with the next enemy behind it (the same bar place, a small picture) looks like a move without damage. The text names both readings and both keys
     'no_damage': 'The enemy HP bar is still full. No damage: tap Auto. A NEW enemy: tap Next wave.',
+    'shield_held': 'The HP bar did not fall. Does the shield still hold? Check Strategy, then tap Auto.',   # issue #173: a rule for L, T or + shapes, or for a shield that counts runes, groups or combos (work order 179)
     'picture_moved': 'The enemy picture changed. Is it the same enemy? Look at the game.',
     'count_stepped': 'The coin count went up: an enemy died. Look at the game.',
     'count_scene': 'The picture behind the coin count moved. Is it the same enemy? Look at the game.',
@@ -165,13 +170,15 @@ SAME_GO = 'Is it still the same enemy? The same one: tap Go. A new one: tap Next
 SAME_PLAN = 'Another enemy? New battle or wave: tap Next wave. The same enemy: tap Plan.'
 # Review 173P, L5: the words of the stop `first_live_kind` when the kind comes from a rule that the owner set himself (core.Bridge._planned). The text of the code speaks of a board, and of a path that is not on the screen then.
 NOT_YET = 'Auto does not play with {} yet. Tap Plan, look at the path, then tap Go.'
-OWN_KINDS = (('two_match', '2\u6d88'), ('turned_', '\u8f49\u5316'), ('t_shape', 'T shapes'), ('plus_shape', '+ shapes'))   # how the names in first_live.HELD begin, and the rule
+OWN_KINDS = (('two_match', '2\u6d88'), ('turned_', '\u8f49\u5316'), ('t_shape', 'T shapes'), ('plus_shape', '+ shapes'),   # how the names in first_live.HELD begin, and the rule
+             ('rune_count', 'a rune number'), ('enhanced_runes', 'enhanced runes'), ('type_runes', 'many of a colour'), ('equal_groups', 'equal groups'), ('most_combos', 'few combos'))   # work order 179
 
 
 def not_yet(kinds):
-    """The words for the phone when auto-wave holds for KINDS (first_live.kinds), or None: none of them comes from a rule of the owner."""
+    """The words for the phone when auto-wave holds for KINDS (first_live.kinds), or None: none of them comes from a rule of the owner. More rules than the line has room for are `these rules` (work order 179)."""
     own = [rule for begin, rule in OWN_KINDS if any(kind.startswith(begin) for kind in kinds)]
-    return NOT_YET.format(' and '.join(own)) if own else None
+    said = NOT_YET.format(' and '.join(own))
+    return None if not own else said if len(said) <= 90 else NOT_YET.format('these rules')
 
 
 # Work order 171: a line of `warnings` of each plan after the move that used 2消 for one turn up (`over`; `back`: the one of the battle counts again), or after a move that nobody saw played (`kept`):
@@ -179,6 +186,8 @@ def not_yet(kinds):
 TURN = dict(kept='Was the last move played? 2\u6d88 (1 turn) still counts.', over='2\u6d88 (1 turn) is over.',
             back='2\u6d88 (1 turn) is over: the 2\u6d88 of the battle counts again.')
 OTHER_BATTLE = 'Another battle has begun. Check 2\u6d88 (tap Strategy, then Use), then tap Auto.'
+# Issue #138, L3: the words of `rules_refused` for a set of rules that is not the newest word of the user (core.set_rules).
+LATE_USE = 'That Use came late or was for another wave: it changed no rule. Check the rules.'
 
 
 def _both(two, turned):
@@ -200,6 +209,12 @@ def pairs_left(signs):
     """Issue #151 (review 168A, M1): the line of `warnings` when runes of the colours SIGNS lie side by side on the board at rest after a move, and 2消 says that they clear in twos in the later batches too
     (core.Bridge._pairs_left). test_phone_texts.py holds it to the rules of the short texts."""
     return f'Pairs of {signs} did not clear. Does 2\u6d88 count in the 1st batch only? Tap Strategy.'
+
+
+def pairs_fit(clear, three):
+    """Issue #179: the line of `warnings` when the boards after the last moves do not fit the 2消 of the rules (core.Bridge._pairs_fit). CLEAR: the signs of the types that surely clear in twos. THREE: those of the
+    rules that surely do not. test_phone_texts.py holds it to the rules of the short texts."""
+    return f'The board fits pairs of {clear}{", not of " + three if three else ""}. Tap Strategy.' if clear else f'The board does not fit pairs of {three}. Tap Strategy.'
 
 
 # Work order 157: `again.phone` of a `result` while the screen after a move shows no board (dark, or one flat colour). The code of the wish stays `board_moves`; its own text says that the board
@@ -263,6 +278,12 @@ def _few_shapes(m):
     return f'This board has {_runes(re.search(m["of"] + r" (\d+)", m["has"])[1], m["of"])}, and {"an" if _shape(m) == "L" else "a"} {_shape(m)} shape needs five.'
 
 
+def _few_groups(found):
+    """Work order 179: the same number of groups cannot be, because of the colours FOUND [(colour, number of runes)]: they have too few runes for one group."""
+    texts = ([f'only {_runes(found[0][1], found[0][0])} can clear'] if len(found) == 1 else [f'only {", ".join(f"{number} {colour}" for colour, number in found)} can clear', f'too few {", ".join(colour for colour, _ in found)} runes', 'too few of these runes'])
+    return next(text for text in (f'Equal groups: {said}. {TAP_RULES}' for said in texts) if len(text) <= 90)
+
+
 _SHAPE = r'ABORT=mech-not-found (?:(?P<shape>[T+]) shape: )?'
 PROOFS = (
     (rf'CLEAR_ALL_INFEASIBLE=({_COLOUR}=\d+(?:,{_COLOUR}=\d+)*)', lambda m: _colours('Clear ALL', re.findall(rf'{_COLOUR}=(\d+)', m[1]), lambda colour, number: f'the board has {_runes(number, colour)}',
@@ -281,9 +302,22 @@ PROOFS = (
     # work order 170: the rune types that stay on the board (`Never clear`). Work order 177: the types of `Not in 1st batch` count in each of these lines too, so the words are true for one row and for both
     (r'ABORT=keep-all ', lambda m: f'No path: all six types are marked, so no rune can clear. {TAP_RULES}'),
     (r'ABORT=(?:keep-too-few|first-wave-no-too-few) ', lambda m: f'No path: the runes that can clear in the 1st batch are too few for a combo. {TAP_RULES}'),   # (the second one is the service itself: core.Bridge._clears)
+    # work order 179: the shields that count runes, groups or combos (phone/shield-demands.js). A number of runes in the first batch is a line of autospin.js from before
+    (rf'ABORT=type-runes-count (?P<want>\d+) {_COLOUR} runes must clear, and (?P<can>\d+) can at most(?P<by> with \d+ turned runes?)?', lambda m: f'{m[2]} >= {m["want"]} is not possible: '
+     + (f'{m["can"]} can clear at most{m["by"]}' if m['by'] else f'only {_runes(m["can"], m[2])} can clear') + f'. {TAP_RULES}'),   # (issue #205, L3: some runes of the board cannot clear, as the shielded ones with `clear none`)
+    (rf'ABORT=equal-groups-too-few .*?need \d {_COLOUR}, board has \d+', lambda m: _few_groups(re.findall(rf'need \d {_COLOUR}, board has (\d+)', m.string))),
+    (r'ABORT=most-combos-count --\S+ asks for (\d+) combos, and at most (\d+) may come', lambda m: f'{m[2]} combo{"" if m[2] == "1" else "s"} at most, and another rule asks for {m[1]}. {TAP_RULES}'),
+    (r'ABORT=most-combos-count (\d) types must clear in the first batch .*? at most (\d+) combo', lambda m: f'{m[1]} colours must clear: that is {m[1]} combos at least, and {m[2]} may come. {TAP_RULES}'),
+    (r'ABORT=most-combos-count ', lambda m: f'As many combos as possible, and few combos: both are not possible. {TAP_RULES}'),   # (a call of before: the panel does not let the user mark the two)
+    (rf'ABORT=demand-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --\S+ and --no-solvable', lambda m: f'No-entry sign: {m[1].replace(",", ", ")} cannot clear now. {TAP_RULES}'),
+    (rf'ABORT=demand-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both', lambda m: f'{m[1].replace(",", ", ")} cannot stay and clear in one move. {TAP_RULES}'),
+    (r'ABORT=first-runes .*?cannot be met: at most (\d+) runes can clear', lambda m: f'So many runes are not possible: {m[1]} can clear in the 1st batch at most. {TAP_RULES}'),
+    (r'ABORT=first-runes .*?cannot be met: a group needs (\d)', lambda m: f'So few runes are not possible: a combo needs {m[1]}. {TAP_RULES}'),
     (r'ABORT=keep-count at most (\d+) combo\(s\) (in the first batch|in all batches)', lambda m: f'With these rules only {m[1]} combo{"" if m[1] == "1" else "s"}{" in the 1st batch" if "first" in m[2] else ""} are possible at most. {TAP_RULES}' if m[1] != '1'
      else f'With these rules only 1 combo{" in the 1st batch" if "first" in m[2] else ""} is possible. {TAP_RULES}'),
     (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --keep and --shield-rule', lambda m: f'Shielded {m[1].replace(",", ", ")} runes must clear, and you keep them. {TAP_RULES}'),
+    (rf'ABORT=first-wave-no-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both --shield-rule', lambda m: next(text for text in (   # issue #191, L3: the same beside `Not in 1st batch`
+        f'Shielded {m[1].replace(",", ", ")} runes must clear in the 1st batch, and you keep them out. {TAP_RULES}', f'Shielded runes must clear in the 1st batch, and you keep their types out. {TAP_RULES}') if len(text) <= 90)),
     (rf'ABORT=keep-conflict ({_COLOUR}(?:,{_COLOUR})*) cannot be both', lambda m: f'{m[1].replace(",", ", ")} cannot stay and clear in one move. {TAP_RULES}'),   # a call of before (the panel does not let the user mark the two)
     (r'ABORT=total-combos-infeasible at most (\d+) combo', lambda m: f'So many combos are not possible: this board can make {m[1]} at most. {TAP_RULES}'),
     # the shapes of five runes L, T and + (work orders 158 and 177). A type that he marked is named

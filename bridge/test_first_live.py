@@ -7,6 +7,7 @@ The boards are the fixtures of the tools (fixtures/wo127 and fixtures/marks: 450
   Recorded  the three whole recorded boards (lock glow, sticky, GO/END on glass) plan, the two kinds of HELD with their mark: 3 tests, they skip without the local cell model (TOS_CELLS_DATA)
   Texts     what reaches the app never tells the user to run an option that the app cannot set (`--sticky`, `--shocked-series`)
   Kinds     first_live.kinds on made-up plans (the series path cannot come over HTTP), and the list itself
+  Sparks    issue #185: a spark of a locked rune over the rune beside it: one more picture for this plan, and a mark that stays is refused
   Proofs    work order 174: no entry leaves HELD without a row in PROVEN, and the live moves of each row (golden/live-proofs.json) played again with a replay that has no code of the tools
 """
 import itertools
@@ -26,18 +27,22 @@ import cv2  # noqa: E402
 import defender_list  # noqa: E402
 import enhanced  # noqa: E402
 import first_live  # noqa: E402
+import phone_texts  # noqa: E402
 import replay_session  # noqa: E402
 import rules  # noqa: E402
+import spin_one  # noqa: E402
 import turn  # noqa: E402
+import turned_runes  # noqa: E402
 
 FIX = tb.FIX
 SHOTS = replay_session.data_root()
 LETTER = dict(Light='l', Wood='g', Heart='h', Fire='f', Water='w', Dark='d')
 DATA = Path(os.environ.get('TOS_CELLS_DATA') or enhanced.DATA)
+recorded_runs = unittest.skipUnless(all((SHOTS / name).is_dir() for name in ('op-20261227', 'op-20261228')), 'the recordings of the main folder are not on this machine')
 model = unittest.skipUnless((DATA / 'models/ACTIVE').is_file() or (DATA / 'model.npz').is_file(), 'no cell model (set TOS_CELLS_DATA)')
-NAMES = ('lock_glow', 'sticky', 'shocked_series', 'shocked_cell', 'two_match', 'two_match_first', 'two_match_later', 'turned_runes', 'turned_number', 'turned_start',
-         't_shape', 'plus_shape', 'owner_cells')   # HELD. `t_shape`, `plus_shape`: work order 177, test_shape_row.py. The last one: work order 161, test_board_service.py; the three `turned_`: work order 173, test_turned.py
-GONE = ('no_entry_sign', 'glass_under_go_end', 'l_shield', 'grid')   # PROVEN (work order 174). The two rules L shapes and green grid play in auto-wave in test_bridge.py and test_grid.py
+NAMES = ('lock_spark', 'sticky', 'shocked_series', 'shocked_cell', 'two_match', 'two_match_first', 'two_match_later', 'turned_runes', 'turned_number', 'turned_start',
+         'rune_count', 'enhanced_runes', 'type_runes', 'equal_groups', 'most_combos', 'owner_cells')   # HELD. The five before the last one: work order 179, test_shield_rows.py. `t_shape`, `plus_shape`: work order 177, test_shape_row.py. The last one: work order 161, test_board_service.py; the three `turned_`: work order 173, test_turned.py
+GONE = ('no_entry_sign', 'glass_under_go_end', 'l_shield', 'grid', 'lock_glow', 't_shape', 'plus_shape')   # PROVEN (work order 174; the last three: 2026-12-28). The two rules L shapes and green grid play in auto-wave in test_bridge.py and test_grid.py
 LOCKED = [(0, 0), (3, 0), (0, 1), (3, 1), (1, 2), (4, 2), (5, 3), (4, 4)]   # the eight locked Wood runes of fixtures/marks/v2
 # kind -> (the recorded board, the flags of the wave, the special cells of the recorded board). The glass board needs the shield decision of its wave, as in spin.sh; the sticky cells in the
 # gallery board leave no plan of 5 first combos in the 20,000 states of these tests, so its wave has the combo policy off.
@@ -130,7 +135,7 @@ class Planned(tb.Http):
         self.goes('no_entry_sign')
 
     def test_a_lock_glow_board(self):
-        self.kind('lock_glow')
+        self.goes('lock_glow')
 
     def test_a_go_or_end_mark_on_a_glass_rune(self):
         self.goes('glass_under_go_end')
@@ -249,6 +254,71 @@ class Recorded(tb.Http):
         self.kind('glass_under_go_end')
 
 
+class Sparks(tb.Http):
+    """Issue #185: the light of a locked rune sparkles, and now and then a spark lies over the rune beside it (1 of 13 recorded pictures of one still board, 2026-12-27). The tools do not know such a rune.
+    golden/spark-beside-lock.png is that rune, a Heart of 90x90 pixels. The Heart 3,4 of the board stands beside the locked rune 4,4, and no locked rune touches 5,0."""
+    def picture(self, *cells, of='lock_glow', **look):
+        out = board(of) if of else tb.PLAIN.copy()
+        for x, y in cells:
+            out[90 * y:90 * y + 90, 90 * x:90 * x + 90] = cv2.imread(str(HERE / 'golden' / 'spark-beside-lock.png'))
+        return tb.frame(out, **look)
+
+    def refused(self, answer, *cells, text=phone_texts.LATER['unknown_closed']):
+        """TEXT: beside a locked rune he cannot set this one, so the text does not send him to the board pane (issue #153)."""
+        self.assertEqual((answer['refused']['code'], answer['refused']['cells'], answer['refused']['phone']), ('unknown_rune', list(cells), text), answer)
+
+    def test_one_more_picture(self):
+        for mode in ('preview', 'auto-wave'):
+            with self.subTest(mode):
+                self.app.start(mode=mode, **({} if mode == 'preview' else dict(enemy_read=False)))
+                answer = self.app.plan(self.picture((3, 4)))
+                self.assertEqual(answer.get('need'), dict(frames=2, gap_ms=400, code='lock_sparkle', phone=tb.wave_look.AGAIN['lock_sparkle'][2], why='unknown_or_special_cell:3,4'), answer)
+                self.assertEqual(answer['auto'], None if mode == 'preview' else dict(may_continue=True, reason=None))
+                plan = self.app.plan(self.picture(), self.picture())
+                self.assertEqual((plan.get('first_live_kind'), len(plan.get('path', ())) > 1), ('lock_spark', True), plan)   # no live move had a spark: auto-wave holds it, and preview shows it: his Go
+                self.assertEqual((plan['auto'] or {}).get('code'), None if mode == 'preview' else 'first_live_kind')
+                self.assertIn('plan looks again: lock_sparkle: unknown_or_special_cell:3,4', (self.session.folder / 'actions.log').read_text(encoding='utf-8'))
+                if mode == 'preview':   # the next plan of the same board had no spark
+                    self.assertNotIn('first_live_kind', self.app.plan(self.picture()))
+
+    def test_a_mark_that_stays(self):
+        """It asks one time for each plan. The next tap on Plan is another plan."""
+        self.app.start()
+        for _ in range(2):
+            self.assertEqual(self.app.plan(self.picture((3, 4)))['need']['code'], 'lock_sparkle')
+            self.refused(self.app.plan(self.picture((3, 4)), self.picture((3, 4))), '3,4')
+
+    def test_what_the_first_picture_said_goes_with_the_plan(self):
+        """A move without a result: the first picture after it says that the HP bar was full before and after. That line comes with the plan, also when the service asks for more pictures in between."""
+        full = dict(bars='one_a100')
+        self.app.start()
+        self.go(tb.frame(**full), tb.frame(**full))
+        self.assertEqual(self.app.plan(self.picture((3, 4), **full))['need']['code'], 'lock_sparkle')
+        plan = self.app.plan(self.picture(**full), self.picture(**full))
+        self.assertEqual(len([line for line in plan['warnings'] if 'was full before and after the move' in line]), 1, plan)
+
+    def test_every_other_unknown_rune_is_refused_at_once(self):
+        """No locked rune beside it, no locked rune on the board, a rune that the owner set (his word is about ONE picture), and another path for the same picture."""
+        self.app.start()
+        self.refused(self.app.plan(self.picture((5, 0))), '5,0', text=core.PHONE['unknown_rune'])
+        self.refused(self.app.plan(self.picture((3, 4), of=None)), '3,4', text=core.PHONE['unknown_rune'])
+        first = self.app.plan(self.picture((3, 4)))
+        self.assertEqual(first['need']['code'], 'lock_sparkle')
+        self.refused(self.app.plan(frame=first['frame_ids'][0], cells=[dict(cell='5,0', base='f', touch=True)]), '3,4')
+
+    def test_a_rune_that_he_set_beside_a_locked_one(self):
+        """Issue #194: such a path came, and then each Go was refused, because the light of the locked rune changes the pixels of the rune that he set. Now he reads it at once, and the board pane keeps its reading."""
+        self.app.start()
+        frame = self.app.plan(self.picture())['frame_ids'][0]
+        for cell, base, touch in (('3,4', 'h', True), ('5,1', 'l', False)):   # at a side of 4,4, and only at a corner of 4,2
+            answer = self.app.plan(frame=frame, cells=[dict(cell='5,0', base='f', touch=True), dict(cell=cell, base=base, touch=touch)])
+            self.assertEqual((answer['refused']['code'], answer['refused']['cells'], answer['refused']['phone'], answer['refused']['again']), ('owner_cell_lock', [cell], phone_texts.LATER['owner_cell_lock'], 'look'), answer)
+            self.assertEqual((answer['reading']['frame'], len(answer['reading']['cells'])), (frame, 2))
+        self.assertEqual((self.session.folder / 'actions.log').read_text(encoding='utf-8').count('| guarded spin '), 1)   # the first plan: no search for the others
+        plan = self.app.plan(frame=frame, cells=[dict(cell='5,0', base='f', touch=True)])   # no locked rune beside it
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: self.picture())['go'], plan)
+
+
 class Texts(tb.Http):
     def test_an_unnamed_glow_gives_the_phone_text_and_no_option_of_the_pc(self):
         picture = cv2.imread(str(FIX / 'wo127' / 'sticky-b4w5-board.png'))   # the butterfly-badge runes: the tools want --sticky from the operator
@@ -319,15 +389,19 @@ class Kinds(unittest.TestCase):
     def test_each_kind_by_its_own_sign(self):
         shields = '[TOS] SHIELD_CELLS=4,1 5,3 3,4 (a glass shield)\n'
         self.assertEqual(self.signs(['--no-solvable=w']), ['no_entry_sign'])
-        self.assertEqual(self.kinds(['--avoid-clear=g', '--avoid-clear-penalty=99']), ['lock_glow'])
+        self.assertEqual((self.signs(['--avoid-clear=g', '--avoid-clear-penalty=99']), self.kinds(['--avoid-clear=g'], spark=True)), (['lock_glow'], ['lock_spark']))   # a spark on the first picture (issue #185)
         self.assertEqual(self.kinds(animated=((2, 3), (1, 4))), ['sticky'])
         self.assertEqual(self.signs(['--start=3,4', '--end=0,0'], shields), ['glass_under_go_end'])
         self.assertEqual(self.signs(['--start=0,0', '--end=5,3'], shields), ['glass_under_go_end'])
         self.assertEqual(self.kinds(animated=((4, 4),), shocked=((4, 4),)), ['shocked_cell'])                                   # a shocked cell is no sticky cell
         self.assertEqual(self.kinds(animated=((4, 4),), shocked=((4, 4),), shocked_series=('frame',) * 6), ['shocked_series'])   # the series path: never over HTTP today
         self.assertEqual(self.signs(['--l-groups=3']), ['l_shield'])   # work order 158: a rule of the panel
-        self.assertEqual([self.kinds([f'--shape-groups={value}']) for value in ('T,1', 'T,3,w', '+,2', '+,1,h')], [['t_shape'], ['t_shape'], ['plus_shape'], ['plus_shape']])   # work order 177: a live move of one shape proves nothing about the other
+        self.assertEqual([self.signs([f'--shape-groups={value}']) for value in ('T,1', 'T,3,w', '+,2', '+,1,h')], [['t_shape'], ['t_shape'], ['plus_shape'], ['plus_shape']])   # work order 177: a live move of one shape proves nothing about the other
         self.assertEqual(self.kinds(['--l-groups=2,w']), [])   # an L of one type is the same shape
+        self.assertEqual([self.kinds([option]) for option in ('--first-runes=13', '--first-wave-have-enhanced=w,f', '--type-runes=w,6', '--equal-groups=w,f', '--most-combos=4')],   # work order 179: a live move of one of these shields proves nothing about the others
+                         [['rune_count'], ['enhanced_runes'], ['type_runes'], ['equal_groups'], ['most_combos']])
+        many = ['two_match', 'turned_runes', 'turned_number', 'turned_start', 'lock_glow', 'rune_count', 'type_runes', 'equal_groups', 'most_combos']
+        self.assertRegex(first_live.label(many), r'^[a-z][a-z_]{0,39}(\+[a-z][a-z_]{0,39}){0,7}$')   # KINDS of Answers.kt: a ninth name takes the plan away from the app
         self.assertEqual(self.kinds(['--2-match=h']), ['two_match'])   # work order 168: 2消, a rule of the panel, in three kinds: a live wave of one proves nothing about the others
         self.assertEqual([self.kinds(['--2-match=h', f'--2-match-when={when}']) for when in ('all', 'first', 'later')], [['two_match'], ['two_match_first'], ['two_match_later']])
         self.assertEqual(self.signs(['--no-solvable=w', '--avoid-clear=g'], animated=((0, 0),)), ['no_entry_sign', 'lock_glow', 'sticky'])
@@ -337,12 +411,14 @@ class Kinds(unittest.TestCase):
     def test_a_kind_with_a_live_proof_takes_no_other_kind_with_it(self):
         """Work order 174: each kind of PROVEN beside each one of HELD holds as that one alone, and all kinds of PROVEN together hold nothing."""
         shields = '[TOS] SHIELD_CELLS=0,0 (a glass shield)\n'
-        proven = {'no_entry_sign': (['--no-solvable=w'], {}), 'glass_under_go_end': (['--start=0,0', '--end=5,4'], {}), 'l_shield': (['--l-groups=3'], {}), 'grid': ([], dict(overlay='grid'))}
-        held = {'lock_glow': (['--avoid-clear=g'], {}), 'sticky': ([], dict(animated=((2, 3),))), 'shocked_cell': ([], dict(animated=((4, 4),), shocked=((4, 4),))),
+        proven = {'no_entry_sign': (['--no-solvable=w'], {}), 'glass_under_go_end': (['--start=0,0', '--end=5,4'], {}), 'l_shield': (['--l-groups=3'], {}), 'grid': ([], dict(overlay='grid')),
+                  'lock_glow': (['--avoid-clear=g'], {}), 't_shape': (['--shape-groups=T,2'], {}), 'plus_shape': (['--shape-groups=+,1'], {})}
+        held = {'lock_spark': ([], dict(spark=True)), 'sticky': ([], dict(animated=((2, 3),))), 'shocked_cell': ([], dict(animated=((4, 4),), shocked=((4, 4),))),
                 'shocked_series': ([], dict(animated=((4, 4),), shocked=((4, 4),), shocked_series=('frame',) * 6)), 'two_match': (['--2-match=h'], {}),
                 'two_match_first': (['--2-match=h', '--2-match-when=first'], {}), 'two_match_later': (['--2-match=h', '--2-match-when=later'], {}), 'owner_cells': ([], dict(owner_cells={(1, 1): ('w', False)})),
                 'turned_runes': (['--convert=start:10'], {}), 'turned_number': (['--convert=start:6'], {}), 'turned_start': (['--convert=start:10'], {}),   # work order 173: the last two come with the first one
-                't_shape': (['--shape-groups=T,2'], {}), 'plus_shape': (['--shape-groups=+,1'], {})}
+                'rune_count': (['--first-runes=13'], {}), 'enhanced_runes': (['--first-wave-have-enhanced=l,d'], {}), 'type_runes': (['--type-runes=w,6'], {}), 'equal_groups': (['--equal-groups=w,f'], {}),   # work order 179
+                'most_combos': (['--most-combos=4'], {})}
         self.assertEqual((tuple(proven), set(held)), (GONE, set(NAMES)))
         for name, (options, call) in proven.items():
             self.assertEqual((self.signs(options, shields, **call), self.kinds(options, shields, **call)), ([name], []))
@@ -350,6 +426,11 @@ class Kinds(unittest.TestCase):
                 log = shields + f"[TOS] CONVERT_RESULT=start:10 {'Fire' if other == 'turned_start' else 'Wood'} from 0,0: ok\n" * other.startswith('turned_')
                 self.assertEqual(self.kinds([*options, *more], log, **call, **with_it), [*['turned_runes'] * (other in ('turned_number', 'turned_start')), other], (name, other))
         self.assertEqual(self.kinds([o for options, _ in proven.values() for o in options], shields, overlay='grid'), [])
+
+    def test_each_kind_whose_proof_is_a_line_of_the_log(self):
+        """Issue #195, L2: the line after a move comes only for a kind of first_live.AFTER that still holds. So each demand of a shield that counts stands there, and each shape but the L."""
+        import shield_counts
+        self.assertEqual(first_live.AFTER, dict(shapes=tuple(self.signs([f'--shape-groups={shape},1'])[0] for shape in 'T+'), shield=tuple(self.kinds([f'{option}=x'])[0] for option in shield_counts.OPTIONS)))
 
     def test_the_texts_for_the_phone_name_no_option(self):
         for name in first_live.HELD:
@@ -408,6 +489,15 @@ def is_l(group):
     return any(group == {(x, y), (x + dx, y), (x + 2 * dx, y), (x, y + dy), (x, y + 2 * dy)} for x, y in group for dx in (1, -1) for dy in (1, -1))
 
 
+def t_stem(group):
+    """(dx, dy): the way of the stem of a T of five runes, from the middle of its bar; None: no T."""
+    return next(((dx, dy) for x, y in group for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)) if group == {(x, y), (x + dy, y + dx), (x - dy, y - dx), (x + dx, y + dy), (x + 2 * dx, y + 2 * dy)}), None)
+
+
+def is_plus(group):
+    return any(group == {(x, y), (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)} for x, y in group)
+
+
 class Move:
     """One move of golden/live-proofs.json, played by the rules of the game alone: the finger changes the rune it holds with the rune of the next cell, lines of three clear, runes fall. No code of the tools."""
 
@@ -421,16 +511,37 @@ class Move:
             assert max(abs(a[0] - b[0]), abs(a[1] - b[1])) == 1, (a, b)
             self.released[a], self.released[b] = self.released[b], self.released[a]
 
-    def play(self, never=None, first_only=False, fell=()):
-        """(the groups of each batch, the settled board). FELL: for each column the runes that fell in, the first one first."""
+    def play(self, never=None, first_only=False, fell=(), taken=(), ids=None):
+        """(the groups of each batch, the settled board). FELL: for each column the runes that fell in, the first one first. TAKEN: the cells of that board whose rune a combo of new runes took. IDS {cell: a name}: moved
+        with the runes."""
         cells, batches, new = dict(self.released), [], [iter(column) for column in fell or [''] * 6]
         while (gone := lines_of(cells, never)) and not (first_only and batches):
             batches.append(groups_of(cells, gone))
-            for x in range(6):
-                kept = [cells[x, y] for y in range(4, -1, -1) if (x, y) not in gone]
-                kept += [next(new[x], '?') for _ in range(5 - len(kept))]
-                cells.update({(x, 4 - n): c for n, c in enumerate(kept)})
+            self.fall(cells, gone, new)
+            if ids is not None:
+                self.fall(ids, gone, [iter(())] * 6)
+        if taken:
+            self.fall(cells, taken, [iter(())] * 6)
         return batches, cells
+
+    @staticmethod
+    def fall(cells, gone, new):
+        for x in range(6):
+            kept = [cells[x, y] for y in range(4, -1, -1) if (x, y) not in gone]
+            kept += [next(new[x], '?') for _ in range(5 - len(kept))]
+            cells.update({(x, 4 - n): c for n, c in enumerate(kept)})
+
+    def where(self, cells):
+        """{cell of CELLS: where its rune stands after the last batch of the plan, None: it cleared}"""
+        ids = {c: c for c in self.start}
+        for a, b in itertools.pairwise(self.route):
+            ids[a], ids[b] = ids[b], ids[a]
+        self.play(ids=ids)
+        at = {one: cell for cell, one in ids.items()}
+        return {cell: at.get(cell) for cell in cells}
+
+    def cells(self, name):
+        return [tuple(map(int, cell.split(','))) for cell in self.row.get(name, '').split()]
 
     def right(self, settled):
         """(the cells of SETTLED that can be known, those of them that the picture shows as they are)"""
@@ -438,7 +549,7 @@ class Move:
         return len(known), sum(settled[c] == self.after[c] for c in known)
 
     def rules(self):
-        return dict(never=self.row.get('never'), first_only='grid' in self.row['kinds'], fell=self.row.get('fell', '').split())
+        return dict(never=self.row.get('never'), first_only='grid' in self.row['kinds'], fell=self.row.get('fell', '').split(), taken=self.cells('taken'))
 
 
 class Proofs(unittest.TestCase):
@@ -485,7 +596,7 @@ class Proofs(unittest.TestCase):
                     known_then, right_then = whole.right(board_of_it)
                     self.assertEqual((name, known_then, right_then), {'L1': ('L1', 15, 13), 'o1': ('o1', 9, 8)}[name])
                     self.assertEqual(sorted(map(sorted, first[0])) == sorted(map(sorted, batches[0])), name == 'L1')
-        self.assertEqual(known, dict(n2=12, m2=11, h2=30, h4=10, L1=15, L2=15, L3=9, L4=9, L5=5, L6=6, L7=6, L8=6, L9=9, L10=6, o1=16))
+        self.assertEqual(known, dict(n2=12, m2=11, h2=30, h4=10, L1=15, L2=15, L3=9, L4=9, L5=5, L6=6, L7=6, L8=6, L9=9, L10=6, o1=16, t002=3, t003=4, t005=6, t006=4, t013=7, a3=12))
 
     def test_the_runes_with_the_no_entry_sign_stayed(self):
         lines = {}
@@ -511,6 +622,29 @@ class Proofs(unittest.TestCase):
         self.assertFalse(is_l({(0, 0), (1, 0), (2, 0), (1, 1), (1, 2)}))   # a T
         self.assertFalse(is_l({(0, 0), (1, 0), (2, 0), (0, 1), (0, 2), (0, 3)}))   # six runes
 
+    def test_a_t_and_a_plus_in_each_first_batch(self):
+        """Issue #180: at a T shield and at a + shield. The first batch of the plan has the shape, and the banner of the game has the number of its combos."""
+        stems = {}
+        for kind, there in (('t_shape', t_stem), ('plus_shape', is_plus)):
+            for name, move in self.played(kind).items():
+                first = move.play()[0][0]
+                hits = [there(group) for group in first if there(group)]
+                self.assertEqual((len(hits), len(first)), (1, self.MOVES[name]['batch']), name)
+                self.assertGreater(int(self.MOVES[name]['damage'].replace(',', '')), 10**11, name)   # the shield makes it 1 when the shape is not there
+                stems[name] = hits[0]
+        self.assertEqual(stems, dict(t002=(1, 0), t003=(0, -1), t005=True, t006=True))   # a T on its side and one upside down: before them each played T stood upright
+        self.assertEqual((t_stem({(0, 0), (0, 1), (0, 2), (1, 2), (2, 2)}), is_plus({(0, 0), (1, 0), (2, 0), (1, 1), (1, 2)})), (None, False))   # an L and a T
+
+    def test_the_plan_clears_no_locked_rune(self):
+        """Issue #168: each rune under the lock glow is followed through the route and the falls. None goes in a batch of the plan. In t013 a new Wood fell between two of them and took them."""
+        for name, move in self.played('lock_glow').items():
+            stand = move.where(move.cells('locked'))
+            self.assertEqual({move.start[cell] for cell in stand}, {'g'}, name)
+            self.assertNotIn(None, stand.values(), name)
+            self.assertLessEqual(set(move.cells('taken')), set(stand.values()), name)
+            settled = move.play(**move.rules())[1]
+            self.assertEqual(sum(letter == 'g' for letter in settled.values()), len(stand) - len(move.cells('taken')), name)
+
     def test_only_the_first_batch_cleared_under_the_grid(self):
         played = self.played('grid')
         self.assertTrue(all(self.MOVES[name]['combos'] == self.MOVES[name]['batch'] for name in played))   # the counter of the game stopped at the first batch
@@ -521,12 +655,33 @@ class Proofs(unittest.TestCase):
         known, right = played['L1'].right(settled)
         self.assertLess(right, known)
 
-    @unittest.skipUnless((SHOTS / 'op-20261227').is_dir(), 'the recordings of the main folder are not on this machine')
+    @recorded_runs
     def test_the_file_has_what_the_plan_logs_have(self):
         for name, row in self.MOVES.items():
             text = (SHOTS / row['run'] / row['log']).read_text(encoding='utf-8')
             board = [''.join(LETTER[re.match('[A-Za-z]+', cell)[0]] for cell in line.split(',')) for line in re.findall(r'^\[TOS\] BOARD_ROW[0-4]=(.*)$', text, re.M)]
             self.assertEqual((' '.join(board), re.search(r'^\[TOS\] PATH=(.*)$', text, re.M)[1].strip()), (row['start'], row['route']), name)
+
+    @recorded_runs
+    def test_the_picture_at_the_release_shows_the_board_of_the_plan(self):
+        """The whole route landed. The runes that dissolve on the picture have no name there."""
+        for name, row in self.MOVES.items():
+            if 'released' in row:
+                seen, board = turned_runes.read(spin_one.take_grid(tb.seam.decode((SHOTS / row['released']).read_bytes())[1])[0]), Move(row).released
+                named = {cell: letter for cell, letter in seen.items() if letter is not None}
+                self.assertEqual({cell: letter for cell, letter in named.items() if letter != board[cell]}, {}, name)
+                self.assertGreaterEqual(len(named), 13, name)   # 18 to 24 for the shapes
+
+    @recorded_runs
+    def test_the_file_has_what_the_pictures_after_the_moves_show(self):
+        """Issue #173 (review 174, F4): the board after each move, which was read by eye, is the one that the reader of the tools reads on the settled picture. It reads no rune with a mark (GO, END, glass, a badge)."""
+        for name, row in self.MOVES.items():
+            self.assertEqual('settled' in row, row['after'] is not None, name)
+            if row['after']:
+                frame, _ = spin_one.take_grid(tb.seam.decode((SHOTS / row['settled']).read_bytes())[1])
+                seen, board = turned_runes.read(frame), Move(row).after
+                self.assertEqual({cell: letter for cell, letter in seen.items() if letter not in (None, board[cell])}, {}, name)
+                self.assertGreaterEqual(sum(letter is not None for letter in seen.values()), 28 - len(Move(row).cells('marked')), name)
 
 
 if __name__ == '__main__':

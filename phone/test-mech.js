@@ -217,21 +217,23 @@ function plainBeam(types, config, o) {
     const left = new Set(f.flatMap((t, i) => (t === c ? [i] : [])));
     return sum + 6 * around.filter(i => f[i] === c).length + cells.reduce((n, t) => { const rune = [...left].sort((a, b) => far(t, a) - far(t, b) || a - b)[0]; left.delete(rune); return n + 10 * far(t, rune); }, 0);
   }, 0);
-  let states = Array.from({ length: 30 }, (_, p) => ({ f: types.slice(), path: [p] })), best = null, first = o.first, length = o.length, n = 0;
+  const bends = path => path.filter((q, i) => i > 1 && q - path[i - 1] !== path[i - 1] - path[i - 2]).length;   // the corners of a route (issue #193)
+  let states = Array.from({ length: 30 }, (_, p) => ({ f: types.slice(), path: [p] })), best = null, first = o.first, length = o.length, corners = o.corners, n = 0;
   const seen = new Set();
   for (let move = 1; move <= o.moves; move++) {
     const next = [];
     for (const s of states) for (const q of near(s.path[s.path.length - 1])) {
       const p = s.path[s.path.length - 1];
-      if (q === s.path[s.path.length - 2]) continue;
+      if (q === s.path[s.path.length - 2] || bends(s.path.concat(q)) > corners) continue;
       n++;
       const f = s.f.slice(), path = s.path.concat(q);
       [f[p], f[q]] = [f[q], f[p]];
       if (seen.has(f.join('') + q)) continue;
       seen.add(f.join('') + q);
       const combos = ownGroups(f).length;
-      if (parts.every(({ c, cells }) => cells.every(i => f[i] === c)) && (combos > first || (combos === first && move < length)) && o.proven(path)) [best, first, length] = [path, combos, move];
-      next.push({ f, path, score: score(f) });
+      const better = combos > first || (combos === first && (corners !== undefined && bends(path) !== corners ? bends(path) < corners : move < length));
+      if (parts.every(({ c, cells }) => cells.every(i => f[i] === c)) && better && o.proven(path)) [best, first, length, corners] = [path, combos, move, corners && bends(path)];
+      next.push({ f, path, score: score(f) - (o.price ?? 0) * bends(path) });
     }
     states = next.sort((a, b) => b.score - a.score).slice(0, o.beam);
   }
@@ -240,14 +242,14 @@ function plainBeam(types, config, o) {
 
 test('the quick beam of the second phase gives what a plain version of it gives: the route, the combos and the number of states', () => {
   let plans = 0;
-  for (const [types, count, k] of [[FIRST_L, 3, 0], [HARD_L, 3, 0], [FIRST_L, 2, 3], [HARD_L, 1, 7]]) {
+  for (const [types, count, k, more] of [[FIRST_L, 3, 0], [HARD_L, 3, 0], [FIRST_L, 2, 3], [HARD_L, 1, 7], [HARD_L, 3, 0, { corners: 26, price: 10 }], [FIRST_L, 2, 3, { corners: 30, price: 4 }], [HARD_L, 1, 7, { corners: 22, price: 10 }]]) {   // (issue #193: with the corners)
     const config = M.configurations(types, M.SHAPES.L, count, null, 60)[k];
-    const o = { beam: 40, moves: 45, first: 0, length: 0, most: 99, late: () => false, proven: path => ownGroups(replayOn(types, path.map(i => ({ x: i % 6, y: (i / 6) | 0 })))).filter(isL).length >= count };
+    const o = { beam: 40, moves: 45, first: 0, length: 0, most: 99, late: () => false, proven: path => ownGroups(replayOn(types, path.map(i => ({ x: i % 6, y: (i / 6) | 0 })))).filter(isL).length >= count, ...more };
     const quick = M.beamBeside(types, config, o), plain = plainBeam(types, config, o);
     assert.deepStrictEqual([quick.path, quick.first, quick.states], [plain.path, plain.first, plain.states], `${count} groups, configuration ${k}`);
     if (quick.path) plans++;
   }
-  assert.ok(plans >= 2, `${plans} of the four searches have a plan`);
+  assert.ok(plans >= 4, `${plans} of the seven searches have a plan`);
 });
 
 const beyond = (types, first, states, more = {}) => { const seen = []; const r = M.moreCombos(types, first, { ...FIRST_ROUTE, states, onPlan: (p, by) => seen.push({ ...p, states: by.states }), ...more }); return { ...r, seen }; };
@@ -355,15 +357,16 @@ const BEFORE_HEART = [
 const NEEDED_HEART = [   // the same, and the plan had fewer than N groups of the other types
   [2,1,'5 5 41 e5b04c5f8d'], [2,2,'3 5 39 f2d84a5315'], [2,3,'3 3 47 57c20aafb4'], [3,3,'4 4 59 bc7c725c63'], [7,2,'5 5 57 3a7b3ad825'], [7,3,'4 4 39 5420ea3aa9'],
   [8,2,'4 4 27 d4f5dfbdb8'], [8,3,'4 4 31 31b7dadd6b'], [12,2,'4 4 21 345e8aba6a'], [12,3,'3 3 32 5ef24bb6f0']];
+const NO_CORNERS = { fewerCorners: (types, plan) => ({ best: plan, states: 0, over: null }) };   // (the search of issue #193 comes after these ones, and here it does nothing)
 const heartless = (lines, name = 'L_GROUPS=') => lineOf(lines, name).slice(name.length).split(' ').filter(g => !g.startsWith('Heart@')).length;
 const planOf = lines => { const s = /moves=(\d+) first=(\d+) .* combos=(\d+)/.exec(lineOf(lines, 'SOLVE')); return `${s[2]} ${s[3]} ${s[1]} ${createHash('sha256').update(lineOf(lines, 'PATH=').slice(5)).digest('hex').slice(0, 10)}`; };
 const small = n => [`--l-groups=${n}`, '--max-moves=60', '--search-ms=0', '--search-states=60000'];
 
 test('Heart comes last (issue #155, L4): each L plan that needs no Heart L is the one of before, and one that needs it gives way to a plan with as many L and fewer Heart ones', () => {
-  for (const [seed, n, was] of BEFORE_HEART) { const lines = mode(randomBoard(seed), small(n)); assert.deepStrictEqual([planOf(lines), lineOf(lines, 'L_GROUPS_HEART')], [was, ''], `board ${seed}, ${n}`); }
+  for (const [seed, n, was] of BEFORE_HEART) { const lines = mode(randomBoard(seed), small(n), {}, NO_CORNERS); assert.deepStrictEqual([planOf(lines), lineOf(lines, 'L_GROUPS_HEART')], [was, ''], `board ${seed}, ${n}`); }
   let other = 0, kept = 0;
   for (const [seed, n, was] of NEEDED_HEART) {
-    const types = randomBoard(seed), lines = mode(types, small(n)), heart = lineOf(lines, 'L_GROUPS_HEART='), others = M.colourCounts(types).slice(0, 5).reduce((sum, c) => sum + Math.floor(c / 5), 0);
+    const types = randomBoard(seed), lines = mode(types, small(n), {}, NO_CORNERS), heart = lineOf(lines, 'L_GROUPS_HEART='), others = M.colourCounts(types).slice(0, 5).reduce((sum, c) => sum + Math.floor(c / 5), 0);
     if (planOf(lines) === was) { kept++; assert.match(heart, others < n ? /the other types have runes for \d at most$/ : /no path with fewer came$/); continue; }
     other++;
     assert.match(heart, /^L_GROUPS_HEART=\d of \d groups, in the place of [123] of \d \(first=\d for \d\)$/);
@@ -375,9 +378,9 @@ test('Heart comes last (issue #155, L4): each L plan that needs no Heart L is th
 });
 
 test('Heart comes last: a marked Heart is what he wants; the time limit is one for both searches, and a second search that it cuts leaves the first plan; never fewer groups', () => {
-  const [seed, n, was] = NEEDED_HEART.find(([s, k]) => planOf(mode(randomBoard(s), small(k))) !== NEEDED_HEART.find(x => x[0] === s && x[1] === k)[2]), types = randomBoard(seed);
-  const marked = [2, 7, 8, 9].map(s => randomBoard(s)).find(b => M.colourCounts(b)[H] >= 5), h = mode(marked, ['--l-groups=1,h', '--max-moves=60', '--search-ms=0', '--search-states=60000']);
-  assert.deepStrictEqual([lineOf(h, 'L_GROUPS_HEART'), h.filter(l => l.startsWith('L_GROUPS_WORK')).length, lineOf(h, 'L_GROUPS=').includes('Heart@')], ['', 1, true]);
+  const [seed, n, was] = NEEDED_HEART.find(([s, k]) => planOf(mode(randomBoard(s), small(k), {}, NO_CORNERS)) !== NEEDED_HEART.find(x => x[0] === s && x[1] === k)[2]), types = randomBoard(seed);
+  const marked = [2, 7, 8, 9].map(s => randomBoard(s)).find(b => M.colourCounts(b)[H] >= 5), h = mode(marked, ['--l-groups=1,h', '--max-moves=60', '--search-ms=0', '--search-states=60000'], {}, NO_CORNERS);
+  assert.deepStrictEqual([lineOf(h, 'L_GROUPS_HEART'), h.filter(l => l.startsWith('L_GROUPS_WORK')).length, lineOf(h, 'L_GROUPS=').includes('Heart@')], ['', 2, true]);   // (one for the combos, one for the corners)
   // the second search gets the options of the first one, the groups that its plan has, and what is left of the time
   const asked = [], real = M.moreCombos, spy = { moreCombos: (t, found, o) => { asked.push([o.count, o.hearts, o.states, o.late()]); return real(t, found, o); } };
   mode(types, small(n), {}, spy);
@@ -389,7 +392,7 @@ test('Heart comes last: a marked Heart is what he wants; the time limit is one f
   assert.match(cut.filter(l => l.startsWith('L_GROUPS_WORK'))[1], /^L_GROUPS_WORK states=0 of 60000 ms=\d+ stopped_by=time \(the time limit of 10000 ms from the start of the program cut the search for fewer Heart groups: /);
   assert.match(lineOf(cut, 'L_GROUPS_HEART='), /the time cut the second search, so the first plan stays$/);
   calls = 0;   // also when it had found one already
-  const late = mode(types, [`--l-groups=${n}`, '--max-moves=60', '--search-ms=2000', '--search-states=60000'], {}, { moreCombos: (t, found, o) => (++calls === 2 ? { ...real(t, found, o), over: 'time' } : real(t, found, o)) });
+  const late = mode(types, [`--l-groups=${n}`, '--max-moves=60', '--search-ms=2000', '--search-states=60000'], {}, { ...NO_CORNERS, moreCombos: (t, found, o) => (++calls === 2 ? { ...real(t, found, o), over: 'time' } : real(t, found, o)) });
   assert.deepStrictEqual([planOf(late), calls, late.some(l => l.includes('fewer Heart groups, beam'))], [was, 2, true]);
   for (const [groups, needed] of [[[W, H], 1], [[W, F], 0], [[H, H], 2], [[W, F, H], 0], [[W, H, H], 1]]) assert.strictEqual(M.heartsNeeded(groups.map(type => ({ type })), 2), needed);
   // two are asked, and by chance three came, two of them Heart: the second search asks for three, first without Heart and then with one
@@ -397,9 +400,63 @@ test('Heart comes last: a marked Heart is what he wants; the time limit is one f
   put(solved, L_CELLS.b(0, 0), W); put(solved, L_CELLS.c(3, 0), H); put(solved, L_CELLS.a(1, 2), H);
   const start = replayOn(solved, walk), path = walk.slice().reverse(), plan = { path, after: solved, states: 5, ...M.shapeGroups(solved, 'L') }, more = [];
   assert.deepStrictEqual([replayOn(start, path), plan.hits.length], [solved, 3]);
-  const lines = mode(start, small(2), {}, { planShapes: () => plan, moreCombos: (t, found, o) => { more.push([o.count, o.hearts]); return { best: found, states: 0, over: null }; } });
+  const lines = mode(start, small(2), {}, { ...NO_CORNERS, planShapes: () => plan, moreCombos: (t, found, o) => { more.push([o.count, o.hearts]); return { best: found, states: 0, over: null }; } });
   assert.deepStrictEqual(more, [[2, Infinity], [3, 0], [3, 1]]);
   assert.deepStrictEqual([lineOf(lines, 'L_GROUPS_HEART='), lineOf(lines, 'PATH=')], ['L_GROUPS_HEART=2 of 3 groups: no path with fewer came', 'PATH=' + path.map(p => `${p.x},${p.y}`).join(' ')]);
+});
+
+test('Heart comes last for T and + too (issue #195, L3): a plan that needs a Heart shape gives way to one with as many shapes of the other types; a marked type has one search', () => {
+  for (const [shape, n, seed] of [['T', 1, 2], ['T', 2, 8], ['+', 1, 8], ['+', 2, 12]]) {
+    const types = randomBoard(seed), limits = ['--max-moves=60', '--search-ms=0', '--search-states=60000'], lines = mode(types, [`--shape-groups=${shape},${n}`, ...limits], {}, NO_CORNERS), what = `${shape} x${n} on board ${seed}`;
+    assert.match(lineOf(lines, 'SHAPE_GROUPS_HEART='), new RegExp(`^SHAPE_GROUPS_HEART=0 of ${n} groups, in the place of 1 of ${n} \\(first=\\d for \\d\\)$`), what);
+    const route = lineOf(lines, 'PATH=').slice(5).split(' ').map(p => { const [x, y] = p.split(',').map(Number); return { x, y }; }), after = replayOn(types, route);
+    assert.ok(ownGroups(after).filter(g => at(g, shape) >= 0 && after[g[0]] !== H).length >= n, what);
+    assert.strictEqual(heartless(lines, 'SHAPE_GROUPS='), n, what);
+    assert.strictEqual(lineOf(mode(types, [`--shape-groups=${shape},1,h`, ...limits], {}, NO_CORNERS), 'SHAPE_GROUPS_HEART'), '', what);   // he marked Heart
+  }
+});
+
+// ----------------------------------------------------------------------------------------------------------- fewer corners (issue #193)
+const cornersOn = path => { let n = 0; for (let i = 2; i < path.length; i++) if ((path[i].x === path[i - 1].x) !== (path[i - 1].x === path[i - 2].x) || path[i].x - path[i - 2].x === 0 && path[i].y === path[i - 2].y) n++; return n; };   // (a step back would be a corner too)
+test('fewerCorners: the same shapes in the same places and as many combos, with fewer corners inside the route limit; the plan stays when no better one comes', () => {
+  assert.deepStrictEqual([[[0, 0]], [[0, 0], [1, 0]], [[0, 0], [1, 0], [2, 0]], [[0, 0], [1, 0], [1, 1]], [[0, 0], [1, 0], [1, 1], [2, 1], [3, 1], [3, 0]]].map(p => M.cornersOf(p.map(([x, y]) => ({ x, y })))), [0, 0, 0, 1, 3]);
+  let before = 0, now = 0, better = 0, plans = 0, longer = 0;
+  for (const [types, shape, count] of [[HARD_L, 'L', 3], [FIRST_L, 'L', 2], ...[21, 22, 23].flatMap(seed => [[randomBoard(seed), 'L', 1], [randomBoard(seed), 'T', 2], [randomBoard(seed), '+', 1]])]) {
+    const o = { shape, count, colour: null, maxMoves: 57 }, first = M.planShapes(types, { ...o, beam: 100, states: 240000 }), plan = M.moreCombos(types, first.path ? first : null, { ...o, states: 200000 }).best;
+    if (!plan) continue;
+    const { best, states, over } = M.fewerCorners(types, plan, { shape, maxMoves: 57 }), after = replayOn(types, best.path), own = ownGroups(after).map(g => g.join()), was = ownGroups(replayOn(types, plan.path));
+    assert.ok(plan.hits.every(h => own.includes(h.cells.join()) && after[h.cells[0]] === h.type), `${shape} x${count}: another shape`);
+    assert.ok(own.length >= was.length && best.path.length - 1 <= 57 && states > 0 && over === null, `${shape} x${count}: ${own.length} combos of ${was.length}`);
+    assert.deepStrictEqual([best.after, best.groups.length, best.hits.length >= plan.hits.length, M.cornersOf(best.path)], [after, own.length, true, cornersOn(best.path)]);
+    assert.ok(best === plan || cornersOn(best.path) < cornersOn(plan.path) || own.length > was.length || best.path.length < plan.path.length);
+    [before, now, better, plans] = [before + cornersOn(plan.path), now + cornersOn(best.path), better + (best !== plan), plans + 1];
+    assert.strictEqual(M.fewerCorners(types, best, { shape, maxMoves: 57, late: () => true }).best, best);   // the time is over: the plan stays
+    longer += best.path.length > plan.path.length;   // a route with fewer corners can be a longer one, and never one above the limit
+    assert.ok(M.fewerCorners(types, plan, { shape, maxMoves: plan.path.length - 1 }).best.path.length <= plan.path.length);
+  }
+  assert.ok(plans >= 9 && better >= 7 && longer >= 1 && now < 0.68 * before, `${plans} plans, ${longer} longer, ${better} with fewer corners: ${before} corners, now ${now}`);   // (287 and 183; with no price for a corner 210)
+  // a route without a corner stays: nothing is better
+  const solved = put(filler([F, G, D, H]), L_CELLS.a(1, 1), W), one = replayOn(solved, [{ x: 3, y: 4 }, { x: 3, y: 3 }]), plan = { path: [{ x: 3, y: 3 }, { x: 3, y: 4 }], after: solved, ...M.shapeGroups(solved, 'L') };
+  assert.deepStrictEqual([M.shapeGroups(one, 'L').hits.length, plan.hits.length], [0, 1]);
+  assert.strictEqual(M.fewerCorners(one, plan, { shape: 'L', maxMoves: 57 }).best, plan);
+});
+
+test('--l-groups and --shape-groups end with the search for fewer corners: its step, its work and the number of corners are in the log, and the route is the one with them', () => {
+  for (const option of ['--l-groups=3', '--shape-groups=T,1']) {
+    const lines = mode(HARD_L, [option, '--max-moves=57', '--search-ms=0', '--search-states=200000']), name = option.startsWith('--l') ? 'L_GROUPS' : 'SHAPE_GROUPS', old = mode(HARD_L, [option, '--max-moves=57', '--search-ms=0', '--search-states=200000'], {}, NO_CORNERS);
+    const route = l => lineOf(l, 'PATH=').slice(5).split(' ').map(p => { const [x, y] = p.split(',').map(Number); return { x, y }; }), said = new RegExp(`^${name}_CORNERS=(\\d+) \\(before the search for fewer: (\\d+)\\)$`).exec(lineOf(lines, name + '_CORNERS'));
+    assert.deepStrictEqual(said.slice(1).map(Number), [cornersOn(route(lines)), cornersOn(route(old))]);
+    assert.ok(+said[1] < +said[2], said[0]);
+    assert.match(lines.filter(l => l.startsWith(name + '_STEP=')).pop(), new RegExp(`^${name}_STEP=\\d+ fewer corners: groups=\\d first=\\d+ combos=\\d+ moves=${route(lines).length - 1} states=\\d+$`));
+    assert.match(lines.filter(l => l.startsWith(name + '_WORK')).pop(), new RegExp(`^${name}_WORK states=\\d+ ms=\\d+ finished=all_rungs \\(the same plan on every machine\\)$`));
+    const groups = l => ownGroups(replayOn(HARD_L, route(l))).length;
+    assert.ok(groups(lines) >= groups(old));
+  }
+  // the time limit cuts it: the plan of the searches before it stays, and the log says so
+  let looks = 0;
+  const real = M.fewerCorners, cut = mode(HARD_L, ['--l-groups=3', '--max-moves=57', '--search-ms=2000', '--search-states=200000'], { started: 0, now: () => looks }, { fewerCorners: (types, plan, o) => { looks = 1e6; return real(types, plan, o); } });
+  assert.match(cut.filter(l => l.startsWith('L_GROUPS_WORK')).pop(), /stopped_by=time \(the time limit of 10000 ms from the start of the program cut the search for fewer corners: another run can find another plan\)$/);
+  assert.strictEqual(lineOf(cut, 'PATH='), lineOf(mode(HARD_L, ['--l-groups=3', '--max-moves=57', '--search-ms=0', '--search-states=200000'], {}, NO_CORNERS), 'PATH='));
 });
 
 test('planShapes: a proof by colour counts is said as a proof, a search that ends is not', () => {

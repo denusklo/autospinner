@@ -4,8 +4,8 @@ The rule of the game (L字限盾, T字限盾, 十字限盾): N groups or more of
 with them takes the shape away. Each place and each direction counts.
 
   counted(options, text)     the second look at the finished plan, by code that is not the search (plan_replay): a plan without the shapes that were asked for is a Stop before any touch
-  after_move(text, frame)    after the move: which shapes were in the first batch, with their type and direction, and if the board that the game shows is the one of the plan. The line of actions.log that decides if a
-                             live move proves a shape (bridge/first_live.py)
+  after_move(text, frame)    after the move: which shapes were in the first batch, with their type and direction, and if the runes that stay are where the plan has them (`landing`). The line of actions.log that decides if
+                             a live move proves a shape (bridge/first_live.py)
 """
 import re
 
@@ -75,8 +75,8 @@ def counted(options, text):
         raise turn.Stop(f'shape_count: the shapes of the plan are counted in two ways, and they differ: {problem}')
 
 
-def after_move(text, frame):
-    """After a move for shapes: the line for the log, from the plan log TEXT and FRAME, the picture of the board at rest (None: there is none). None without such a target, or when the plan cannot be read again."""
+def after_move(text, frame, why=None, grid=False):
+    """After a move for shapes: the line for the log, from the plan log TEXT and FRAME, the picture of the board at rest (WHY, GRID: `landing`). None without such a target, or when the plan cannot be read again."""
     target = re.search(r'^\[TOS\] MECH_TARGET=(?:l|shape)-groups shape=([LT+]) groups=(\d) colour=(\w+)', text or '', re.M)
     if not target:
         return None
@@ -84,28 +84,33 @@ def after_move(text, frame):
     if problem or not groups:
         return None
     words = '; '.join(f'{NAMES[letter]}{" " + way if way else ""} at ' + ' '.join(f'{x},{y}' for x, y in cells) for letter, way, cells in groups)
-    return f'the first batch of the plan has {len(groups)} {target[1]} ({target[2]} asked for): {words} | {_landed(text, frame)}'
+    return f'the first batch of the plan has {len(groups)} {target[1]} ({target[2]} asked for): {words} | {landing(text, frame, why, grid)[0]}'
 
 
-def _landed(text, frame):
-    """Is the board on FRAME the one of the plan? The settled board also holds what the enemy did to it, so a cell that differs can have that reason too: the numbers say how many."""
+def landing(text, frame, why=None, grid=False):
+    """(words, how many new runes cleared on their way: 0, 1 or None: nobody can say it). Are the runes that stay where the plan has them on FRAME, the picture of the board at rest? That says nothing about the whole
+    path: a finger that stopped some steps early can leave the same runes (issue #195, L1). FRAME None: there is no such picture. WHY: other words for that. GRID: the plan is one for the green grid, so only its first
+    batch clears, also when FRAME does not show the grid (the owner had said that it is there). The settled board also holds what the enemy did to it, so a cell that differs can have that reason too: the numbers say
+    how many."""
+    if why or frame is None:
+        return why or 'no still board of a battle is on the picture after the move', None
     import spin_one   # (it imports this module)
     import special_cells
     import turned_runes
     plan = plan_replay.played(text)
-    if frame is None:
-        return 'no still board of a battle is on the picture after the move'
     if plan is None:
-        return 'not decided: the board of the plan cannot be read again'
+        return 'not decided: the board of the plan cannot be read again', None
     try:
-        clean, grid = spin_one.take_grid(frame)
+        clean, shown = spin_one.take_grid(frame)
         seen = turned_runes.read(clean)
     except (turn.Stop, special_cells.Refused):
-        return 'not decided: the board after the move could not be read'
+        return 'not decided: the board after the move could not be read', None
     if sum(letter is not None for letter in seen.values()) < 20:
-        return 'not decided: the board after the move could not be read'
+        return 'not decided: the board after the move could not be read', None
     before, path, still, dead = plan
-    here, stay, fell, _ = turned_runes.landed(before, path, seen, plan_replay.twos(text), plan_replay.kind(text), still, dead, last=1 if grid else None)
-    if fell is not None:
-        return f'the move went as planned: {here} of {stay} runes that stay are in place' + (', when one new rune cleared on its way' if fell else '')
-    return f'NOT proven that the move went as planned: {here} of {stay} runes that stay are in place (new runes cleared too, the enemy changed the board, or the finger went another way)'
+    here, stay, fell, _ = turned_runes.landed(before, path, seen, plan_replay.twos(text), plan_replay.kind(text), still, dead, last=1 if shown or grid else None)
+    if fell == 0:
+        return f'the runes that stay are where the plan has them: {here} of {stay}', fell
+    if fell == 1:
+        return f'the runes that stay are where the plan has them, when one new rune cleared on its way ({here} of {stay} without that)', fell
+    return f'NOT all runes that stay are where the plan has them: {here} of {stay} (new runes cleared too, the enemy changed the board, or the finger went another way)', None

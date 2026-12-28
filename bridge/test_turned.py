@@ -230,6 +230,19 @@ class After(Turned):
         self.assertIn((4, 'not'), words)
         self.assertFalse({(5, 'not'), (4, 'fits'), (6, 'fits')} & set(words), words)
 
+    def test_the_line_knows_a_green_grid_that_he_named(self):
+        """Issue #202: `Green grid` in his rules, and no grid on the picture: only the first batch of the plan clears."""
+        for more, grid in (({}, False), ({'--overlay': 'grid'}, True)):
+            shot, asked = tb.raw(tb.filled(80, board=picture(ONE))), []
+            self.app.start(flags={CONVERT: 'start:5', **more})
+            plan = self.app.plan(shot)
+            plan = self.app.plan(*(tb.again(shot, n + 2) for n in range(plan['need']['frames']))) if 'need' in plan else plan   # (it asks for more pictures: the grid can be hidden for a moment)
+            self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.again(shot, 5)).get('go'), plan)   # noqa: B023  (called at once)
+            with patch.object(turned_runes, 'after_move', lambda *given: asked.append(given[2:])):
+                self.judged(plan['plan'], tb.raw(tb.filled(60, board=picture(game(cells(ONE), route(plan), 5, random.Random(4))))))
+                self.app.post('session/rules', dict(options='a request'))
+            self.assertEqual(asked, [(grid,)], more)
+
     def test_a_board_that_nobody_can_read_and_a_move_without_turned_runes(self):
         with patch.object(turned_runes, 'after_move', lambda *_: None):
             line, _ = self.played(5, random.Random(1))
@@ -239,6 +252,20 @@ class After(Turned):
         self.judged(plan, tb.raw(tb.filled(60, board=tb.other_board())))
         self.app.post('session/rules', dict(options='a request'))
         self.assertNotIn('turned runes', self.log())
+
+    def test_a_move_that_the_game_ended_early(self):
+        """Issue #170 (黏腐之軌): the second touch of a rune ends the move, and no mark says it. The next plan reads the board after the move anyway, and the log then says that it is the one of a shorter route."""
+        for end, says in ((None, None), (6, r't\d+ \| route \| the board is not the one of the whole route \(\d+ steps, .* it is the one of its first ')):
+            self.app.start()
+            shot = tb.raw(tb.filled(80, board=picture(ONE)))
+            plan = self.app.plan(shot)
+            self.assertTrue(self.app.confirm(plan['plan'], lambda: tb.again(shot)).get('go'), plan)   # noqa: B023  (called at once)
+            answer = self.judged(plan['plan'], tb.raw(tb.filled(60, board=picture(game(cells(ONE), route(plan)[:end], 0, random.Random(5))))))
+            self.assertIn('plan', self.app.plan(frame=answer['frame_ids'][-1]))
+            lines = [line for line in self.log().splitlines() if '| route |' in line]
+            self.assertEqual(len(lines), 1 if says else 0, lines)
+            if says:
+                self.assertRegex(lines[0], says)
 
 
 class Ordinary(Turned):

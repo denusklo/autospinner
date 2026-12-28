@@ -213,6 +213,7 @@ class NoGoTest {
         val kept = recorded("twos_unseen").last { it.call == "plan" }.fields.texts("warnings").first { "(1 turn)" in it && "to check (" !in it } // in the words of the service
         class Case(val name: String, val why: WhyGo, val status: String, val change: (String) -> String)
         val path = "6 combos, first 5"
+        val stays = "\u706B stays 79%"
         val cases = listOf(
             Case("maybe a new enemy", WhyGo.WARNING, "plain | Read the warning before Go. $path. $still") { it.warn(still) },
             Case("a line that nobody knows, behind one that only informs", WhyGo.WARNING, "plain | Read the warning before Go. $path. A line of a later order. Grid: only the first batch clears.") { // the PC has them the other way round
@@ -243,6 +244,17 @@ class NoGoTest {
             Case("a first live use, and nobody saw if the last move was played", WhyGo.FIRST_LIVE, "plain | First live use (grid): look before Go. $path. $kept first live use (grid): look") {
                 "{\"first_live_kind\": \"grid\", " + it.warn("first live use (grid): look", kept).drop(1)
             },
+            // work order 179: a chance of the path stands directly behind the combos, whatever Go is necessary for and wherever the PC has it, and the word that a rule is to check directly behind the chance
+            Case("a chance, and maybe a new enemy", WhyGo.WARNING, "plain | Read the warning before Go. $path. $stays. $still") { it.warn(stays, still).replace("\"infos\": []", "\"infos\": [\"$stays\"]") },
+            Case("a chance, and what an earlier plan said and nobody has read", WhyGo.WARNING, "plain | Read the warning before Go. $path. $stays. $still") {
+                it.warn(stays).replace("\"infos\": []", "\"infos\": [\"$stays\"], \"unread\": [\"$still\"]")
+            },
+            Case("two chances behind the long sentence of a first live use, as a service of before has them", WhyGo.FIRST_LIVE, "plain | First live use (grid): look at the path before Go. $path. $stays. <= 4 holds 97%. first live use (grid): look") {
+                "{\"first_live_kind\": \"grid\", " + it.warn("first live use (grid): look", stays, "<= 4 holds 97%").replace("\"infos\": []", "\"infos\": [\"$stays\", \"<= 4 holds 97%\"]").drop(1)
+            },
+            Case("rules that are to check, a chance, and nobody saw if the last move was played: `tap Strategy` goes for this word", WhyGo.STRATEGY, "strategy? keep: \u706B | Check the strategy before Go. $path. $stays. Check it. $kept") {
+                it.warn("rules to check (keep: \u706B): the enemy may have changed", stays, kept).replace("\"rules_now\": {\"line\": \"plain\", \"open\": false", "\"rules_now\": {\"line\": \"keep: \u706B\", \"open\": true").replace("\"infos\": []", "\"infos\": [\"$stays\"]")
+            },
             Case("the PC asks about the enemy", WhyGo.ENEMY, "plain | Read the enemy before Go. $path. The enemy icon reads `unknown`. Auto needs Enemy read first") { it.warn(icon) },
             Case("a service that does not say which lines inform", WhyGo.OLD_PC, "plain | No Go needs a newer PC service: look at the path before Go. $path") { it.replace("\"infos\": [], ", "") },
             Case("an answer to that question that is none", WhyGo.OLD_PC, "plain | No Go needs a newer PC service: look at the path before Go. $path") { it.replace("\"infos\": []", "\"infos\": [1]") },
@@ -272,8 +284,23 @@ class NoGoTest {
     }
 
     @Test
+    fun `a refused Go and a chance - the path waits, and the chance is on the bar in this view too`() {
+        val stays = "\u706B stays 79%"
+        val old = recorded("too_old").first { it.call == "confirm" }.answer.replaceFirst("{", "{${AnyOrder.PLAIN}, ")
+        val rig = play(switch(false), AnyOrder(plan = { n, a -> if (n == 1) a.warn(stays).replace("\"infos\": []", "\"infos\": [\"$stays\"]") else a }, confirm = { n, a -> if (n == 1) old else a }), start, press("Plan"), { v ->
+            assertEquals("W1 \u00B7 plain | 6 combos, first 5. $stays", bar(v).status)
+            press("Go")(v)
+        }, { v ->
+            assertEquals(listOf(Phase.READY, "capture_too_old"), listOf(v.phase, v.code))
+            assertEquals("W1 \u00B7 plain | The picture was too old. Tap Go again. 6 combos, first 5. $stays", bar(v).status)
+            press("Go")(v)
+        }, { Tap.End })
+        assertEquals(1, rig.plays.size)
+    }
+
+    @Test
     fun `a line that only informs does not stop the move - as the PC names it, to the letter`() {
-        for (line in listOf("\u6C34\u706B 10/11", "\u706B stays 93%", "Grid: only the first batch clears.", "2\u6D88 (1 turn) is over.")) {
+        for (line in listOf("\u6C34\u706B 10/11", "\u706B stays 93%", "<= 4 holds 97%", "Grid: only the first batch clears.", "2\u6D88 (1 turn) is over.")) {
             fun change(info: String) = { n: Int, a: String -> if (n == 1) a.warn(line).replace("\"infos\": []", "\"infos\": [\"$info\"]") else a }
             assertEquals(line, 1, play(switch(true), AnyOrder(plan = change(line)), start, press("Plan"), { Tap.End }).plays.size)
             assertEquals("$line: almost the same line", 0, play(switch(true), AnyOrder(plan = change("$line ")), start, press("Plan"), { Tap.End }).plays.size)
@@ -453,7 +480,7 @@ class NoGoTest {
     @Test
     fun `a wish for another live picture is followed only inside the bounds of auto - else the path waits or the app rests, nothing is played by itself, and Re-plan is no answer`() {
         val cases = mapOf(
-            "a reason that this app does not know" to unclear(1, "glow_moves"), "the reason of a result, not of a confirm" to unclear(1, "board_moves"), "the reason of the green grid" to unclear(1, "grid_hidden"),
+            "a reason that this app does not know" to unclear(1, "glow_moves"), "the reason of a result, not of a confirm" to unclear(1, "board_moves"),
             "the count of the service is not the count of the app" to unclear(2), "this was the last try" to unclear(1, tries = "\"try\": 1, \"of\": 1"), "more tries than a plan can have" to unclear(1, tries = "\"try\": 1, \"of\": 6"),
             "no wish" to unclear(1, null),
         )

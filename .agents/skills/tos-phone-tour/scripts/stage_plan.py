@@ -15,6 +15,7 @@ FLAGS = {'first-combos': f'(?:max|{TARGET})', 'first-attr-combos': TARGET, 'firs
          'first-wave-no': COLORS, 'first-wave-have': COLORS, 'clear-all': COLORS,
          # Work order 61: enhanced colours that must clear in the first batch; rows where a touch ends the move (enemy shot rows).
          'first-wave-have-enhanced': COLORS, 'stop-rows': r'[0-4](?:,[0-4]){0,4}',
+         'one-touch': 'yes',   # issue #170 (黏腐之軌): the second touch of a rune ends the move, so the route enters no cell two times. Typed for spin.sh and turn.py: --one-touch, without a value
          'beam': r'[0-9]{2,4}', 'max-path': r'[0-9]{1,2}',
          # Work order 44: a colour the enemy blocks for this turn (never cleared, every batch); a colour of locked runes
          # to avoid clearing in every batch (soft, penalty per rune). turn.py also sets both itself from the marks it sees.
@@ -231,7 +232,7 @@ def fields_summary():
     out += ['  (move_time_ms is optional: the move time of the stage in ms, default 5000; with the touch profile it gives the route limit in cells, see touch_profile.max_moves)']
     out += ['  (team_profile is optional: the id of teams/ID.json, see team_profile.py; use_team_ignores is optional: true = relax the PROVEN ignores of that team, default strict)']
     out += ['  (skill_rules is optional: [{pattern, rule: locked|no_solvable|start_end, action}] maps enemy skill text to the rule of its mark; see rule_for)']
-    out += ['WAVE FIELDS (min_total_combos and mechanics are optional; mechanics: aura, flow, replace, l-shield, spirit, see mechanics.py and docs/game/mechanics-plan.md)']
+    out += ['WAVE FIELDS (min_total_combos and mechanics are optional; mechanics: aura, flow, replace, l-shield (its `shape`: L, T or +), spirit, see mechanics.py and docs/game/mechanics-plan.md)']
     out += [line(k, v) for k, v in WAVE['properties'].items()]
     out += ['SOLVER KEYS (string values): ' + ', '.join(FLAGS) + ' (shield-rule: a wave only, never defaults)', 'Validate: stage_plan.py [PLAN.json ...] (no path = all plans); --schema prints the JSON Schema.', '']
     return chr(10).join(out) + chr(10)

@@ -809,16 +809,110 @@ class RulesTurnsTest {
         // gone, the bar has the text of the answer, and the wave is not closed: Plan, Auto, Next wave and Rules wait for the owner.
         // Review 153, L9 (work order 157): two codes say that only a wave step opens the way, and nobody knows which one. Their text says "tap Plan, then Yes": that is true in UNSURE only, where Plan asks.
         // Before, the app rested in IDLE, and each tap on Plan sent the same plan again and got the same refusal.
-        val ended = "The enemy HP bar ended. Read the enemy, then tap Auto."
+        val ended = "The HP bar ended. The same enemy: tap Plan, then Yes. A new enemy: tap Next wave."
         for ((code, phase) in mapOf("hp_bar_ended" to Phase.UNSURE, "wave_unsure" to Phase.UNSURE, "a_code_of_next_year" to Phase.IDLE)) {
             val rig = script("session/start" to START, "session/wave" to step(mode = "auto-wave", auto = GOES), "plan" to ByHand.refused(code, ended, line = "plain"), "session/stop" to "{}") {
-                run(start, auto, { v ->
-                    assertEquals(code, listOf(phase, code, ended, false, true, null), listOf(v.phase, v.code, v.said, v.auto, v.look, v.plan))
-                    assertEquals(code, listOf(true, true, true, true), listOf(Button.PLAN, Button.AUTO, Button.WAVE, Button.RULES).map { v.takes(it) })
-                    Tap.End
-                })
+                if (phase == Phase.UNSURE) {
+                    run(start, auto, { v ->
+                        assertEquals(code, listOf(phase, code, ended, false, true, null), listOf(v.phase, v.code, v.said, v.auto, v.look, v.plan))
+                        assertEquals(code, listOf(true, true, true, true), listOf(Button.PLAN, Button.AUTO, Button.WAVE, Button.RULES).map { v.takes(it) })
+                        Tap.Plan
+                    }, { v ->
+                        assertEquals(code, Phase.ASKING, v.phase)
+                        assertEquals(code, "Still wave 1? Yes makes a plan", v.text)
+                        Tap.End
+                    })
+                } else {
+                    run(start, auto, { v ->
+                        assertEquals(code, listOf(phase, code, ended, false, true, null), listOf(v.phase, v.code, v.said, v.auto, v.look, v.plan))
+                        assertEquals(code, listOf(true, true, true, true), listOf(Button.PLAN, Button.AUTO, Button.WAVE, Button.RULES).map { v.takes(it) })
+                        Tap.End
+                    })
+                }
             }
             assertEquals(code, listOf(1, 0), listOf(rig.captures, rig.plays.size))
+        }
+    }
+
+    @Test
+    fun `use count grows with each Use and a late Use refusal shows the service text and the real rules in the panel`() {
+        val late = "That Use came late or was for another wave: it changed no rule. Check the rules."
+        val withUse: (String) -> Act = { name ->
+            when (name) {
+                "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "use_count"]}""")
+                "options" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "options": ${ByHand.LIST}}""")
+                else -> Act.Answer(404, """{"error": "no such call"}""")
+            }
+        }
+        val rig = script(
+            "session/start" to START,
+            "session/rules" to ByHand.ruled(fire, "never: Fire"),
+            "session/rules" to ByHand.refused("rules_refused", late, line = "never: Fire"),
+            "session/wave" to step(wave = 2, mode = "preview", flags = """{"--first-wave-no": "w"}""", line = "never: Water"),
+            "session/rules" to ByHand.ruled(mapOf("--first-wave-no" to "w", "--shield-rule" to "keep_one"), "never: Water \u00B7 shield: keep 1", wave = 2),
+            "session/stop" to "{}",
+            get = withUse,
+        ) {
+            run(
+                start, rules, mark("--first-wave-no", "f"), use,
+                rules, mark("--shield-rule", "keep_one"), use,
+                { v ->
+                    assertEquals(Phase.IDLE, v.phase)
+                    assertEquals("rules_refused", v.code)
+                    assertEquals(late, v.said)
+                    assertEquals("W1 \u00B7 never: Fire | Look at the game. $late", bar(v))
+                    Tap.Rules
+                },
+                { v ->
+                    assertEquals("panel shows the real rules after refusal", fire, v.panel!!.flags())
+                    Tap.Back
+                },
+                { _ -> Tap.Wave(WaveStep(next = true)) }, yes,
+                rules, mark("--shield-rule", "keep_one"), use,
+                end,
+            )
+        }
+        val sent = rig.service.seen.filter { it.call == "session/rules" }.map { it.fields["wave"] to it.fields["use"] }
+        assertEquals(listOf(1L to 1L, 1L to 2L, 2L to 3L), sent)
+    }
+
+    @Test
+    fun `L2 - Stop during the wave step of Use reserves its number so the next Use never reuses it`() {
+        val withUse: (String) -> Act = { name ->
+            when (name) {
+                "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "use_count"]}""")
+                "options" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "options": ${ByHand.LIST}}""")
+                else -> Act.Answer(404, """{"error": "no such call"}""")
+            }
+        }
+        lateinit var made: Rig
+        made = Rig(get = withUse) { i, r ->
+            when {
+                r.call == "session/start" -> Act.Answer(200, START)
+                r.call == "session/rules" && i == 1 -> Act.Answer(200, ByHand.ruled(fire, "never: Fire")) // Use 1 (wave 1, use=1)
+                r.call == "plan" -> Act.Answer(200, ByHand.refused("wave_step", "The wave changed.", line = "never: Fire")) // enters CHANGED (ahead == true)
+                r.call == "session/wave" -> Act.Answer(200, step(wave = 2, mode = "preview", line = "plain")).also { assertTrue("Stop counts in STEPPING", made.turns.tap(Tap.Stop)) }
+                r.call == "session/rules" -> Act.Answer(200, ByHand.ruled(fire, "never: Fire", wave = 2)) // next Use must be use=3 (use=2 was reserved before Stop)
+                else -> Act.Answer(200, "{}")
+            }
+        }
+        made.use { rig ->
+            rig.run(
+                start,
+                rules, mark("--first-wave-no", "f"), use, // use=1
+                plan, // wave_step -> CHANGED
+                rules, mark("--first-wave-no", "f"), use, // reserves use=2, Stop arrives during wave step, set is NOT sent
+                { v ->
+                    assertEquals(Phase.IDLE, v.phase)
+                    assertEquals(2, v.wave)
+                    assertEquals("Stopped", v.text)
+                    Tap.Rules
+                },
+                mark("--first-wave-no", "f"), use, // sends use=3 on wave 2
+                end,
+            )
+            val sent = rig.service.seen.filter { it.call == "session/rules" }.map { it.fields["wave"] to it.fields["use"] }
+            assertEquals(listOf(1L to 1L, 2L to 3L), sent)
         }
     }
 

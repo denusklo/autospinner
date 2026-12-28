@@ -27,7 +27,7 @@ while (( $# )); do
   arg=$1; shift
   key=${arg%%=*}
   case $key in
-    --no-final|--dry|--team-incomplete-ok|--arena|--use-team-ignores|--sticky) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;   # work order 127: --sticky (the enemy text says STICKY positions: the cells with the glow haze are read from the capture, each plays as its ring colour, the route never enters one)   # work order 90: --arena (an arena battle: the defender list and READ_DEFENDER apply; work order 118: seen on the capture too, so the option is not necessary), --use-team-ignores (the PROVEN ignores of --team, as turn.py)
+    --no-final|--dry|--team-incomplete-ok|--arena|--use-team-ignores|--one-touch|--sticky) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;   # work order 127: --sticky (the enemy text says STICKY positions: the cells with the glow haze are read from the capture, each plays as its ring colour, the route never enters one)   # work order 90: --arena (an arena battle: the defender list and READ_DEFENDER apply; work order 118: seen on the capture too, so the option is not necessary), --use-team-ignores (the PROVEN ignores of --team, as turn.py)
     --defender) pattern='^[^=]{1,240}$' ;;   # review 90 round 1: [[:cntrl:]] matches the bytes of a Chinese name under LC_ALL=C   # work order 90: the defender the operator read: a name or key of defender_list.py list, or unlisted
     --team) pattern='^[a-z0-9][a-z0-9-]{0,47}$' ;;   # work order 87: the team profile (teams/ID.json): route limit cap, default flags, move time default; one TEAM line
     --first-combos) pattern="^($target|max)$" ;;
@@ -39,6 +39,9 @@ while (( $# )); do
     --convert) pattern='^start:[1-9][0-9]?$' ;;   # work order 173: the first N touched runes turn into the type of the START rune (轉化), before the first batch
     --keep) pattern="^($letters|$color(,$color)*)$" ;;   # work order 170: the types that clear in NO batch of the move
     --prefer) pattern="^($letters|$color(,$color)*)$" ;;   # work order 170: a wish: many runes of these types should clear, and still good combos
+    --type-runes) pattern='^[wfgldh],([1-9]|[12][0-9]|30)$' ;;   # work order 179: at least N runes of one type clear in the whole move (≥N 粒 X 符石盾)
+    --equal-groups) pattern='^[wfgldh](,[wfgldh]){1,5}$' ;;   # work order 179: the first batch has the same number of groups of each type (連擊相等盾)
+    --most-combos) pattern='^([1-9]|1[0-9]|20)$' ;;   # work order 179: at most N combos in the whole move (≤N 連擊盾)
     --2-match) pattern="^($letters|$color(,$color)*)$" ;;   # work order 168: 2消, the colours that the team clears in twos
     --2-match-when) pattern='^(all|first|later)$' ;;   # work order 168: in every batch (without the option), in the first batch only, or in each batch but the first
     --shield-rule) pattern='^(clear_all|keep_one|keep:[1-9]|clear_none)$' ;;   # work order 74: the decision of the wave for the glass-shield (加護) runes
@@ -82,7 +85,7 @@ if has --2-match-when && ! has --2-match; then die 'Use --2-match-when with --2-
 mech=0; for k in --l-groups --shape-groups --squares --colour-runes; do if has "$k"; then mech=$((mech+1)); fi; done
 if (( mech > 1 )); then die 'Use one of --l-groups, --shape-groups, --squares, --colour-runes.'; fi
 if (( mech == 1 )); then
-  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --convert --keep --prefer --2-match --2-match-when --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky; do
+  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --convert --keep --prefer --type-runes --equal-groups --most-combos --2-match --2-match-when --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky --one-touch; do
     ! has "$k" || die "A mechanic target is solved alone: remove $k."
   done
 fi

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import cv2
 import drag
@@ -254,6 +255,133 @@ class After(unittest.TestCase):
         self.assertRegex(text, r'^the board .* \| read [wfgldh]{5}\?/\S+ \| 4 turned: \d+ of \d+ runes that stay are in place, \S+ \| 5 turned: .* \| 6 turned: ')
         self.assertEqual(turned_runes.compare(before, path[:3], 5, before)[1], 'not decided: the route has only 2 moves')
         self.assertIsNone(turned_runes.after_move(log(BOARD, PATH, 0), None))   # a move without turned runes: no line
+
+    def test_a_green_grid_that_only_the_owner_named(self):
+        """Issue #202: under the grid only the first batch clears. When the picture did not show the grid, the line played the later batches too, and a good move did not fit its own number."""
+        dice, path, boards, fits, wrong = random.Random(202), '2,1 1,1 1,2 2,2 3,2 3,3 2,3 1,3 1,4 2,4', 0, 0, 0
+        while boards < 12:
+            rows = text_of({(x, y): dice.choice('wfgldh') for y in range(5) for x in range(6)})
+            left = plan_replay.moved(cells(rows), route(path), 3)
+            seen = plan_replay.fallen(left, plan_replay.in_line(left))   # the game under the grid: the first batch clears, and new runes fall in
+            if not plan_replay.in_line(seen):
+                continue   # without the grid a second batch would clear on the boards of this test
+            boards += 1
+            seen.update({(x, y): dice.choice('wfgldh') for x in range(6) for y in range(5) if (x, y) not in seen})
+            for shown, grid in ((None, True), ('the grid', False), (None, False)):
+                with patch.object(spin_one, 'take_grid', lambda frame: (frame, shown)), patch.object(turned_runes, 'read', lambda frame: seen):   # noqa: B023  (called at once)
+                    said = turned_runes.after_move(log(rows, path, 3), 'a picture', grid)
+                good = re.search(r' \| 3 turned: (\d+) of \1 runes that stay are in place', said) and 'does NOT fit' not in said
+                if shown or grid:
+                    self.assertTrue(good, said)
+                else:
+                    wrong += not good
+                fits += grid and said.startswith('the board fits 3 turned runes, and not 2 or 4')
+        self.assertGreater(min(fits, wrong), 6)   # (WRONG: what the line said without the word of the owner)
+
+
+class Cut(unittest.TestCase):
+    """Issue #170: a move that the game ended early. No mark on the board says it."""
+    # Recorded on 2026-12-27 on the free stage under 黏腐之軌: the board and the route of the plan, and the board at rest after the move.
+    BOARD, SEEN = 'dwggdd/dwwlwf/hghlgh/wlgghh/ghlldd', 'dlhhfd/dwgldf/hhgdgh/wwlggh/gglgdd'
+    PATH = '4,3 3,3 3,2 3,1 2,1 1,1 1,2 2,2 2,3 1,3 1,2 0,2 0,1 0,0 1,0 1,1 1,2 1,3 1,4 2,4 2,3 3,3 3,2 4,2 4,3 4,4 5,4'
+
+    def test_the_recorded_move(self):
+        said = turned_runes.cut_short(log(self.BOARD, self.PATH, 0), self.SEEN.split('/'))
+        self.assertEqual(said, 'the board is not the one of the whole route (26 steps, 4 of 9 runes that stay are in place), it is the one of its first 9 to 11 steps (21 of 21): the move ended early. '
+                               'Step 10 is the first one that entered a cell a second time: 黏腐之軌 ends a move there')
+        unread = [row.replace('h', '?', 1) for row in self.SEEN.split('/')]   # runes that nobody read say nothing
+        self.assertRegex(turned_runes.cut_short(log(self.BOARD, self.PATH, 0), unread), r'its first 9 to 11 steps \((1[2-9]|20) of \1\)')
+        self.assertIsNone(turned_runes.cut_short(log(self.BOARD, self.PATH, 0), ['??????', '??????', *self.SEEN.split('/')[2:4], '??????']))   # too few runes for a word
+        self.assertIsNone(turned_runes.cut_short(log(self.BOARD, self.PATH, 0), self.BOARD.split('/')))   # another reason: nothing moved
+        self.assertIsNone(turned_runes.cut_short('no plan', self.SEEN.split('/')))
+
+    def test_played_games(self):
+        """A whole move never has the sentence; a move that ended early has it when enough runes stay, and the step at which it ended is among those that it names."""
+        dice, path, told = random.Random(170), '2,1 1,1 1,2 2,2 3,2 3,3 2,3 1,3 1,4 2,4 3,4 4,4 4,3 5,3 5,2 4,2', 0
+        for turn_ in range(120):
+            before, grid = {(x, y): dice.choice('wfgldh') for y in range(5) for x in range(6)}, turn_ % 4 == 0
+            steps = 15 if turn_ % 3 == 0 else dice.randrange(3, 14)
+            seen = plan_replay.moved(before, route(path)[:steps + 1])
+            while gone := plan_replay.in_line(seen):
+                seen = plan_replay.fallen(seen, gone)
+                seen.update({(x, y): dice.choice('wfgldh') for x in range(6) for y in range(5) if (x, y) not in seen})
+                if grid:
+                    break
+            said = turned_runes.cut_short(log(text_of(before), path, 0), text_of(seen).split('/'), grid)
+            if steps == 15:
+                self.assertIsNone(said)
+            elif said:
+                first, last = map(int, re.search(r'its first (\d+)(?: to (\d+))? steps', said).groups(default=re.search(r'its first (\d+)', said)[1]))
+                self.assertTrue(first <= steps <= last, (steps, said))
+                self.assertNotIn('second time', said)   # this route enters no cell two times
+                told += 1
+        self.assertGreater(told, 25)
+
+    def test_under_the_green_grid(self):
+        """Only the first batch clears there. Without that word the later batches are played too, and the board of a shorter route is not known again."""
+        dice, path, boards, told = random.Random(171), '2,1 1,1 1,2 2,2 3,2 3,3 2,3 1,3 1,4 2,4 3,4 4,4 4,3 5,3 5,2 4,2', 0, 0
+        while boards < 15:
+            before = {(x, y): dice.choice('wfgldh') for y in range(5) for x in range(6)}
+            left = plan_replay.moved(before, route(path)[:9])   # 8 of 15 steps
+            seen = plan_replay.fallen(left, plan_replay.in_line(left))
+            if not plan_replay.in_line(seen):
+                continue   # (a second batch would clear without the grid)
+            boards += 1
+            seen.update({(x, y): dice.choice('wfgldh') for x in range(6) for y in range(5) if (x, y) not in seen})
+            with_grid, without = (turned_runes.cut_short(log(text_of(before), path, 0), text_of(seen).split('/'), grid) for grid in (True, False))
+            told += with_grid is not None and without is None
+        self.assertGreater(told, 7)
+
+
+class OneTouch(unittest.TestCase):
+    """Issue #170 (黏腐之軌): `--one-touch` from the operator, or a stage plan, to the solver. The searches: phone/test-one-touch-170.js."""
+    def once(self, text):
+        path = route(re.search(r'^\[TOS\] PATH=(.*)$', text, re.M)[1])
+        self.assertRegex(text, r'(?m)^\[TOS\] ONE_TOUCH=on ')
+        self.assertRegex(text, rf'(?m)^\[TOS\] ONE_TOUCH_RESULT={len(path) - 1} moves, no cell two times ok$')
+        self.assertEqual(len(set(path)), len(path), text)
+
+    @unittest.skipUnless(shutil.which('bash'), 'no bash')
+    def test_spin_sh(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+
+        def said(*args):
+            done = subprocess.run([shutil.which('bash'), str(HERE / 'spin.sh'), str(tmp), 'once', *args, '--dry'], capture_output=True, text=True, encoding='utf-8', errors='replace', env=dict(os.environ, TOS_SERIAL='none'), timeout=60)
+            return done.stdout + done.stderr
+        self.assertNotRegex(said('--one-touch', '--first-combos=4+'), 'Unsupported spin option|Invalid value|solved alone')
+        self.assertIn('Unsupported spin option: --one-touch=yes', said('--one-touch=yes'))
+        self.assertIn('A mechanic target is solved alone: remove --one-touch', said('--l-groups=1', '--one-touch'))
+        self.assertIn('`--one-touch`', (HERE / 'help' / 'spin.txt').read_text(encoding='utf-8'))
+
+    def test_spin_one(self):
+        import test_wo175_lock as lock   # (its recorded pair of two captures, on the fake phone, up to the touch-down)
+        touches, said, text = lock.Send().spin(lock.frame('wood6-live'), more=['--one-touch'])
+        self.assertTrue(touches, said)
+        self.once(text)
+
+    def test_turn_py_and_a_stage_plan(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        frame, ref = Cells().frame(), tmp / 'ref.png'
+        cv2.imwrite(str(ref), frame)
+        typed = turn.options([str(tmp), '--wave-ref', str(ref), '--one-touch', '--first-combos=3+']).flags
+        self.assertEqual(typed, ['--first-combos=3+', '--one-touch=yes'])
+        plan, file = json.loads((turn.stage_plan.PLANS / 'momoyama.json').read_bytes()), tmp / 'plan.json'
+        wave = next(w for w in plan['waves'] if w['mode'] == 'ordinary')
+        for value in ('yes', 'no'):
+            wave['solver']['one-touch'] = value
+            file.write_text(json.dumps(plan), encoding='utf-8')
+            if value == 'yes':
+                self.assertIn('--one-touch=yes', turn.options([str(tmp), '--plan', str(file), '--wave', str(wave['wave']), '--wave-ref', str(ref)]).flags)
+            else:
+                self.assertRaises(ValueError, turn.stage_plan.load, file)
+        for name, flags in (('once', typed), ('plain', typed[:1])):
+            path, _ = turn.dry(frame, turn.solver_flags(flags, 57, 57, False, {}) + ['--search-ms=0', '--search-states=60000'], 60, tmp / name)
+            if name == 'once':
+                self.once((tmp / name).read_text(encoding='utf-8'))
+            else:
+                self.assertLess(len(set(path)), len(path))   # an ordinary route enters a cell again: the game would cut it there
 
 
 class Places(unittest.TestCase):

@@ -244,7 +244,7 @@
    "first_touched_to_start_type": 10,
    "touched_to_enhanced": true,
    "touched_to_race": "X",
-   "note": "One hand route h1 (Dark start, 11-cell snake over two rows) fits the rule (50 combos shown, more than a quadrillion damage) and its screen recording shows the runes of the route turn Dark with the badge one after the other. Work order 131 (replay only): the rule \"moves 1 to 10 turn the entered rune into the colour of the start rune, counted by move\" gives the settled board of the four other USB moves in all 30 cells and of two of the three Wi-Fi moves; the Wi-Fi move sun-play c1 is not reproduced with the planned route (docs/game/preset-teams.md, section The touch conversion of P2). The solver plans it on a typed board: autospin.js --board B --dry --convert start:10 --convert-link usb. Not tried live: no planned move was sent on the phone."
+   "note": "One hand route h1 (Dark start, 11-cell snake over two rows) fits the rule (50 combos shown, more than a quadrillion damage) and its screen recording shows the runes of the route turn Dark with the badge one after the other. Work order 131 (replay only): the rule \"moves 1 to 10 turn the entered rune into the colour of the start rune, counted by move\" gives the settled board of the four other USB moves in all 30 cells and of two of the three Wi-Fi moves; the Wi-Fi move sun-play c1 is not reproduced with the planned route (docs/game/preset-teams.md, section The touch conversion of P2). spin.sh plans it with --convert=start:10, which this profile adds (work order 173): on the nine recorded boards of this team 8 to 10 combos and 18 to 30 runes in the first batch. On a typed board with the bonus of the team: autospin.js --board B --dry --convert start:10 --convert-link usb. Not tried live: no planned move was sent on the phone."
   },
   "turn_end_conversion": {
    "status": "text only",
@@ -304,7 +304,7 @@
   "route_limit": null,
   "combo_policy": "auto",
   "solver": {},
-  "note": "The tools stop with hand_route for this team: the first 10 touched runes become the start type and the tools pass no option for that (work order 131: the solver plans it on a typed board only, autospin.js --convert start:10 --convert-link usb; replay-proven, not phone-proven). Hand route: start on a Dark rune, a snake of at least 11 cells over two adjacent rows so that the 11 start-type runes form one group (>= 10 runes cleared: ATK x10, +10 combos)."
+  "note": "The first 10 touched runes become the start type: spin.sh adds --convert=start:10 for this team (replay-proven, not phone-proven), turn.py stops. By hand: start on a Dark rune, a snake of at least 11 cells over two adjacent rows so that the 11 start-type runes form one group (>= 10 runes cleared: ATK x10, +10 combos)."
  },
  "actives": [
   {
@@ -434,8 +434,8 @@
  ],
  "never": [
   {
-   "rule": "Do not plan a move of this team with spin.sh or turn.py: the board after the touch is not the board the solver sees.",
-   "why": "the first 10 touched runes become the start type (hand_route stop in the tools).",
+   "rule": "Do not plan a move of this team without --team preset-tohka (or --convert=start:10), and not with turn.py: the board after the touch is another one.",
+   "why": "the first 10 touched runes become the start type.",
    "source": "phone/screenshots/preset-run/s2/TEAM-TEXT.md (frames phone/screenshots/preset-run/s2/team/, phone/screenshots/preset-run/s2/cmd/a0.png (the user's capture of the two pages that were missed), phone/screenshots/preset-run/13-after.png)"
   },
   {

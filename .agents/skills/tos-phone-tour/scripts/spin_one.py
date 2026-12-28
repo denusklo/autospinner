@@ -18,6 +18,7 @@ import route_limit
 import outline_play
 import plan_replay
 import shape_groups
+import shield_counts
 import special_cells
 import team_profile
 import turn
@@ -52,7 +53,7 @@ def route_flags(options, profile, sleep_ms=None, cap=None):
 def apply_team(flags):
     """Work order 87: FLAGS with `--team=ID` / `--team-incomplete-ok` taken out and the team profile applied: default solver flags and the move time of
     the team (both only where the operator typed nothing), `--combo-policy=off` when the profile says so. Returns (flags, profile or None, cap, line).
-    A stub, an incomplete profile (without --team-incomplete-ok) and a hand-route team raise team_profile.TeamError (a ValueError) BEFORE any device access."""
+    A stub and an incomplete profile (without --team-incomplete-ok) raise team_profile.TeamError (a ValueError) BEFORE any device access."""
     ids = [s.partition('=')[2] for s in flags if s.startswith('--team=')]
     ok = '--team-incomplete-ok' in flags
     rest = [s for s in flags if not s.startswith('--team=') and s != '--team-incomplete-ok']
@@ -704,7 +705,7 @@ def _run(folder, name, flags):
             if both:
                 raise turn.Stop('sticky_under_mark: ' + _cells_text(both) + ' is also read as a marked rune (shield, enhanced, frozen, GO/END): a sticky rune under another mark is not covered by any evidence. HAND')
             turn.sticky_without_locks(sticky, route_marked['marked'])   # work order 175
-            options = turn.sticky_flags(options, sticky)
+            options = turn.sticky_flags(options, sticky) + turn.lit_flag(sticky)   # (issue #207)
             special_cells.STICKY_DECLARED = dict(sticky)   # the gate of the send (PreTouch._sticky) judges exactly these cells on every capture; run() clears it
         if set(owner) & {*shocked, *sticky}:   # a cell that the operator named as shocked or that a declared glow covers has its own rules
             raise turn.Stop('owner_cell_mark:' + owner_rules.text(set(owner) & {*shocked, *sticky}) + ' glow: a rune that the owner set is a shocked or a sticky rune of this move')
@@ -724,8 +725,10 @@ def _run(folder, name, flags):
                 raise turn.Stop('turned_with_outline: runes that turn on a board with an outline that the team ignores: the outline must be the ONLY special thing; play this turn by hand')
             unturned = turned_runes.still(frame, [*owner, *enhanced, *dead, *frozen, *shielded, *route_marked['exempt'], *shocked, *sticky, *info], kept_colours(options) if only_first else '')
             options = options + turned_runes.flag(unturned)
+        options = shield_counts.bright(options, frame, [*owner, *frozen, *shielded, *route_marked['exempt'], *shocked, *sticky, *info], enhanced)   # work order 179: the enhanced runes, for a wave that asks for them
         grid_lines, floor, keep = [], None, kept_colours(options)
         if only_first:   # work order 164: a later batch clears nothing
+            options = shield_counts.first_batch(options)   # work order 179: the runes and the combos of a shield count in the first batch too
             options, floor, grid_lines = first_batch_options(prefer_first_batch(keep_first_batch(options)))
             grid_lines += [TWOS_LATER_LINE] if '--2-match-when=later' in options else []
             grid_lines += [] if grid else [GRID_UNSEEN_LINE]
@@ -765,6 +768,7 @@ def _run(folder, name, flags):
     prefer_counted(options, plan.read_text(encoding='utf-8-sig'))   # and one of a wave that wants many runes of some types
     turned_runes.counted(options, plan.read_text(encoding='utf-8-sig'), unturned, keep)   # work order 173: and one in which runes turn
     shape_groups.counted(options, plan.read_text(encoding='utf-8-sig'))   # work order 177: and one for the shapes L, T and +
+    shield_counts.counted(options, plan.read_text(encoding='utf-8-sig'))   # work order 179: and one for the shields that count runes, groups or combos
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:
@@ -781,7 +785,7 @@ def _run(folder, name, flags):
         raise turn.Stop(problem)
     before = drag.board(frame)
     accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **sticky, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
-                             spill=turn.spill_of(route_marked['marked']), dead=dead, owner=owner_plain, locked=(route_marked['marked'] or {}).get('locked', ()))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
+                             spill=turn.spill_of(route_marked['marked'], shocked), dead=dead, owner=owner_plain, locked=(route_marked['marked'] or {}).get('locked', ()))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
     turned_runes.looked_at(options, path, accepted)   # work order 173
     grid_rule = grid_cells(grid, frame, raw, labels, accepted) if grid else None
     keep_lines = keep_pictures(name, accepted, dead)

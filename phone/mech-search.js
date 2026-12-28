@@ -293,6 +293,7 @@ const HASH = (() => { let s = 163; return Array.from({ length: 2 }, () => Int32A
 /**
  * One beam towards one configuration. O: {beam, moves, first, length: the combos and the moves of the plan that must be beaten, most: no plan of this configuration has more combos,
  * proven(path): are the groups there?, late(): the time limit is reached}. Returns {path: [index, ...] or null, first, states, late}. The answer depends on the input alone (but for late).
+ * Issue #193: with O.corners (the corners of that plan) a plan with as many combos must have fewer corners (or as many, and fewer moves), no route has more, and each corner costs O.price points in the score.
  */
 function beamBeside(types, config, o) {
   const cellsOf = new Map();
@@ -305,13 +306,14 @@ function beamBeside(types, config, o) {
     return cost;
   };
   const B = Math.max(o.beam, SIZE), C = B * 4, make = (n, Kind = Int32Array) => new Kind(n);
-  let now = { flat: make(B * SIZE, Uint8Array), bits: make(B * 6), cost: make(B * S), combos: make(B * 6, Uint8Array), a: make(B), b: make(B), at: make(B, Int8Array), before: make(B, Int8Array), node: make(B) };
-  let then = { flat: make(B * SIZE, Uint8Array), bits: make(B * 6), cost: make(B * S), combos: make(B * 6, Uint8Array), a: make(B), b: make(B), at: make(B, Int8Array), before: make(B, Int8Array), node: make(B) };
-  const child = { from: make(C), to: make(C, Int8Array), score: make(C), a: make(C), b: make(C), costH: make(C), costT: make(C), combosH: make(C, Uint8Array), combosT: make(C, Uint8Array) }, order = make(C);
+  let now = { flat: make(B * SIZE, Uint8Array), bits: make(B * 6), cost: make(B * S), combos: make(B * 6, Uint8Array), a: make(B), b: make(B), at: make(B, Int8Array), before: make(B, Int8Array), node: make(B), turns: make(B) };
+  let then = { flat: make(B * SIZE, Uint8Array), bits: make(B * 6), cost: make(B * S), combos: make(B * 6, Uint8Array), a: make(B), b: make(B), at: make(B, Int8Array), before: make(B, Int8Array), node: make(B), turns: make(B) };
+  const child = { from: make(C), to: make(C, Int8Array), score: make(C), a: make(C), b: make(C), costH: make(C), costT: make(C), combosH: make(C, Uint8Array), combosT: make(C, Uint8Array), turns: make(C) }, order = make(C);
   const parentOf = make(B * (o.moves + 1)), cellOf = make(B * (o.moves + 1), Int8Array);   // the kept states of all moves: the route is read backwards from here
-  const buckets = make(4096), TOP = 10 * COMBO_POINTS;   // a score is at most TOP (10 combos) and at least -1500 (15 target cells x 90, 25 runes beside them x 6)
+  const price = o.price ?? 0, straight = o.corners !== undefined;   // issue #193
+  const buckets = make(4096 + price * (o.corners ?? 0)), TOP = 10 * COMBO_POINTS;   // a score is at most TOP (10 combos) and at least -1500 (15 target cells x 90, 25 runes beside them x 6), less the price of the corners
   const slots = 1 << Math.ceil(Math.log2(B * 3 * o.moves * 2)), seenA = make(slots), seenB = make(slots), used = make(slots, Uint8Array);
-  let nodes = 0, count = SIZE, states = 0, best = null, first = o.first, length = o.length;
+  let nodes = 0, count = SIZE, states = 0, best = null, first = o.first, length = o.length, corners = o.corners;
   for (let p = 0; p < SIZE; p++) {
     now.flat.set(types, p * SIZE);
     types.forEach((t, i) => { now.bits[p * 6 + t] |= 1 << i; now.a[p] ^= HASH[0][i * 7 + t]; now.b[p] ^= HASH[1][i * 7 + t]; });
@@ -326,11 +328,13 @@ function beamBeside(types, config, o) {
     let made = 0;
     for (let s = 0; s < count; s++) {
       const p = now.at[s], held = now.flat[s * SIZE + p];
-      let score = 0;
+      let score = -price * now.turns[s];
       for (let c = 0; c < 6; c++) score += COMBO_POINTS * now.combos[s * 6 + c];
       for (let k = 0; k < S; k++) score -= now.cost[s * S + k];
       for (const n of NEIGHBORS[p]) {
         if (n === now.before[s]) continue;
+        const turns = now.turns[s] + (now.before[s] >= 0 && n - p !== p - now.before[s] ? 1 : 0);   // the corners of the route to this child
+        if (straight && turns > corners) continue;
         states++;
         const other = now.flat[s * SIZE + n], swap = (1 << p) | (1 << n), same = held === other;
         let a = now.a[s], b = now.b[s];
@@ -343,20 +347,20 @@ function beamBeside(types, config, o) {
         const bitsH = now.bits[s * 6 + held] ^ (same ? 0 : swap), bitsT = now.bits[s * 6 + other] ^ (same ? 0 : swap), kH = slot[held], kT = slot[other];
         const costH = kH < 0 ? 0 : same ? now.cost[s * S + kH] : costOf(kH, bitsH), costT = kT < 0 ? 0 : same ? now.cost[s * S + kT] : costOf(kT, bitsT);
         const combosH = same ? now.combos[s * 6 + held] : combosOf(bitsH), combosT = same ? now.combos[s * 6 + other] : combosOf(bitsT);
-        let value = score;
+        let value = score - price * (turns - now.turns[s]);
         if (!same) value += COMBO_POINTS * (combosH - now.combos[s * 6 + held] + combosT - now.combos[s * 6 + other]) - (kH < 0 ? 0 : costH - now.cost[s * S + kH]) - (kT < 0 ? 0 : costT - now.cost[s * S + kT]);
         let stands = true;   // the runes of the configuration are in their cells
         for (let k = 0; k < S && stands; k++) { const c = colours[k]; stands = ((c === held ? bitsH : c === other ? bitsT : now.bits[s * 6 + c]) & wanted[k]) === wanted[k]; }
         if (stands) {
           let combos = combosH + (same ? 0 : combosT);
           for (let c = 0; c < 6; c++) if (c !== held && c !== other) combos += now.combos[s * 6 + c];
-          if (combos > first || (combos === first && move < length)) {
+          if (combos > first || (combos === first && (straight && turns !== corners ? turns < corners : move < length))) {
             const path = routeTo(now.node[s], n);
-            if (o.proven(path)) { [best, first, length] = [path, combos, move]; if (combos >= o.most) return { path: best, first, states, late: false }; }
+            if (o.proven(path)) { [best, first, length, corners] = [path, combos, move, turns]; if (combos >= o.most) return { path: best, first, states, late: false }; }
           }
         }
         child.from[made] = s; child.to[made] = n; child.score[made] = value; child.a[made] = a; child.b[made] = b;
-        child.costH[made] = costH; child.costT[made] = costT; child.combosH[made] = combosH; child.combosT[made] = combosT;
+        child.costH[made] = costH; child.costT[made] = costT; child.combosH[made] = combosH; child.combosT[made] = combosT; child.turns[made] = turns;
         made++;
       }
     }
@@ -364,7 +368,7 @@ function beamBeside(types, config, o) {
     // the best children first, equal ones in the order in which they were made (as the stable sort of beamToConfiguration)
     buckets.fill(0);
     for (let c = 0; c < made; c++) buckets[TOP - child.score[c]]++;
-    for (let v = 0, sum = 0; v < 4096; v++) { const n = buckets[v]; buckets[v] = sum; sum += n; }
+    for (let v = 0, sum = 0; v < buckets.length; v++) { const n = buckets[v]; buckets[v] = sum; sum += n; }
     for (let c = 0; c < made; c++) order[buckets[TOP - child.score[c]]++] = c;
     count = Math.min(made, o.beam);
     for (let r = 0; r < count; r++) {
@@ -380,7 +384,7 @@ function beamBeside(types, config, o) {
         if (slot[held] >= 0) then.cost[r * S + slot[held]] = child.costH[c];
         if (slot[other] >= 0) then.cost[r * S + slot[other]] = child.costT[c];
       }
-      then.a[r] = child.a[c]; then.b[r] = child.b[c]; then.at[r] = n; then.before[r] = p; then.node[r] = nodes;
+      then.a[r] = child.a[c]; then.b[r] = child.b[c]; then.at[r] = n; then.before[r] = p; then.node[r] = nodes; then.turns[r] = child.turns[c];
       parentOf[nodes] = now.node[s]; cellOf[nodes] = n; nodes++;
     }
     [now, then] = [then, now];
@@ -419,6 +423,22 @@ function moreCombos(types, found, opt) {
     if (r.late) return { best, states: used, over: 'time' };
   }
   return { best, states: used, over: null };
+}
+
+// ---------------------------------------------------------------------------------------------------------------- fewer corners
+// Issue #193 (the owner, 2026-12-27): the finger can lose a corner of the route (2 of 2,229 recorded ones), then one rune lies in another place, and a shape needs each of its five. So of the plans with the same
+// shapes and the same number of combos the one with the fewest corners is the best. One wide beam looks for it, with the shapes of PLAN in their places, after the number of combos is settled: it can only
+// take corners away. Measured on 60 recorded boards, L, T and + with 1 to 3 groups, 57 steps at most: 533 plans had 32.2 corners and have 26.7, with the same shapes and no combo less. It takes 1.1 million states.
+const CORNER_BEAM = 10000, CORNER_PRICE = 10, CORNER_MORE = 20;   // (a route with fewer corners can be so many steps longer than the plan. Measured with a limit of 120 steps: more room brings no corner less)
+const cornersOf = path => path.filter((p, i) => i > 1 && (p.x - path[i - 1].x !== path[i - 1].x - path[i - 2].x || p.y - path[i - 1].y !== path[i - 1].y - path[i - 2].y)).length;
+/** {best, states, over: 'time' | null}: PLAN {path, after, hits, groups}, or one with its shapes, as many first-batch combos (or more) and fewer corners (or as many, and fewer moves). OPT: shape, colour, maxMoves, late. */
+function fewerCorners(types, plan, opt) {
+  const o = { colour: null, maxMoves: 30, late: () => false, ...opt, count: plan.hits.length }, walk = path => path.map(i => ({ x: i % WIDTH, y: (i / WIDTH) | 0 }));
+  const own = { placements: plan.hits.map(h => ({ cells: h.cells })), colours: plan.hits.map(h => h.type) };   // its shapes, in their places
+  const r = beamBeside(types, own, { beam: CORNER_BEAM, price: CORNER_PRICE, moves: Math.min(o.maxMoves, plan.path.length - 1 + CORNER_MORE), first: plan.groups.length, length: plan.path.length - 1, corners: cornersOf(plan.path), most: Infinity, late: o.late,
+    proven: path => holds(replay(types, walk(path)), { ...o, hearts: heartsNeeded(plan.hits, o.count) }) });
+  const path = r.path && walk(r.path), after = r.path && replay(types, path);
+  return { best: r.path ? { path, after, ...shapeGroups(after, o.shape, o.colour) } : plan, states: r.states, over: r.late ? 'time' : null };
 }
 
 // ---------------------------------------------------------------------------------------------------------------- colour count
@@ -478,4 +498,4 @@ function planColourRuns(types, opt) {
   return { path, matched: firstCount(after, colour), cap, states: used, after };
 }
 
-module.exports = { SHAPES, HEART, heartsNeeded, holds, placements, firstGroups, shapeGroups, firstCount, planShapes, moreCombos, configurations, beamBeside, COMBO_POINTS, planColourRuns, replay, colourCounts, LETTERS, NAMES, WIDTH, HEIGHT, SIZE };
+module.exports = { SHAPES, HEART, heartsNeeded, holds, placements, firstGroups, shapeGroups, firstCount, planShapes, moreCombos, fewerCorners, cornersOf, configurations, beamBeside, COMBO_POINTS, planColourRuns, replay, colourCounts, LETTERS, NAMES, WIDTH, HEIGHT, SIZE };

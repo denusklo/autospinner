@@ -193,7 +193,7 @@ class Loader(unittest.TestCase):
     def put(self, profile):
         (Path(self.tmp.name) / f'{profile["id"]}.json').write_text(json.dumps(profile, ensure_ascii=False), encoding='utf-8')
 
-    def test_missing_stub_incomplete_and_hand_route_are_refused(self):
+    def test_missing_stub_and_incomplete_are_refused(self):
         with self.assertRaises(tp.TeamError) as e:
             tp.resolve('nothing')
         self.assertIn('team_profile.py new', str(e.exception))
@@ -211,20 +211,19 @@ class Loader(unittest.TestCase):
             tp.for_tools('half')
         self.assertIn('page 3 not read', str(e.exception))
         self.assertEqual(tp.for_tools('half', allow_incomplete=True)['id'], 'half')
-        hand = synthetic(id='hand')
-        hand['board_rules']['touch_conversion'].update(first_touched_to_start_type=10, touched_to_enhanced=True)
-        self.put(hand)
-        with self.assertRaises(tp.TeamError) as e:
-            tp.for_tools('hand', allow_incomplete=True)
-        self.assertTrue(str(e.exception).startswith('hand_route'))
-        self.assertIn('START rune', str(e.exception))
 
-    def test_the_real_tohka_profile_is_a_hand_route(self):
+    def test_the_team_that_turns_runes_has_its_option(self):
+        """Issue #5: P2 turns the first 10 touched runes into the type of the start rune. spin.sh plans that (work order 173); its profile is not read in full, so it still needs the word of the commander."""
+        import spin_one
         with patch.object(tp, 'TEAMS', HERE.parent / 'teams'):
-            with self.assertRaises(tp.TeamError) as e:
-                tp.for_tools('preset-tohka', allow_incomplete=True)
-            self.assertTrue(str(e.exception).startswith('hand_route'))
-            self.assertIn('--convert TYPE:N', str(e.exception))
+            with self.assertRaisesRegex(tp.TeamError, 'incomplete'):
+                spin_one.apply_team(['--team=preset-tohka'])
+            flags, _, _, line = spin_one.apply_team(['--team=preset-tohka', '--team-incomplete-ok', '--first-wave-no=f'])
+            self.assertEqual(flags, ['--first-wave-no=f', '--convert=start:10'])
+            self.assertIn(' | flags=--convert=start:10 | ', line)
+            self.assertIn('first 10 touched -> start type (text only; spin.sh plans it, turn.py does not)', line)
+            self.assertEqual(spin_one.apply_team(['--team=preset-tohka', '--team-incomplete-ok', '--convert=start:5'])[0], ['--convert=start:5'])   # what is typed wins
+            self.assertEqual([name for name in tp.ids() if 'convert' in tp.solver_flags(tp.load(tp.path_of(name)))], ['preset-tohka'])
             self.assertEqual(tp.for_tools('1-28')['id'], '1-28')
             with self.assertRaises(tp.TeamError):
                 tp.for_tools('preset-holyfruit')
@@ -302,12 +301,11 @@ class Tools(unittest.TestCase):
         with self.assertRaises(turn.Stop) as e:
             self.opts('--team', 'stubbed')
         self.assertIn('stub', str(e.exception))
-        hand = synthetic(id='hand')
-        hand['board_rules']['touch_conversion'].update(first_touched_to_start_type=10)
-        self.put(hand)
-        with self.assertRaises(turn.Stop) as e:
-            self.opts('--team', 'hand')
-        self.assertTrue(str(e.exception).startswith('hand_route'))
+        turning = synthetic(id='turning')
+        turning['board_rules']['touch_conversion'].update(first_touched_to_start_type=10)
+        self.put(turning)
+        with self.assertRaisesRegex(turn.Stop, r'^team_profile:team turning turns the first touched runes into the type of the start rune\. .*: play each move with spin\.sh --team turning$'):   # issue #5: no second look here
+            self.opts('--team', 'turning')
         half = synthetic(id='half')
         half['read'].update(text_complete=False, gaps=['x'])
         self.put(half)

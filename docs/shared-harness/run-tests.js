@@ -28,7 +28,8 @@ Gap warning (work order 102, issue #71): a job of the slow tier (test-tiers.json
 Temp roots (work order 106, issue #74): every test child (every file, every shard, every retry run) gets its OWN temp root: a new folder `run-tests-XXXXXX` under the temp folder of the runner, and TEMP, TMP and TMPDIR of the child point to it. Why per child and not per run: a leak is attributed to its file, the disk never holds the leaks of the whole run at once (the root goes when its file ends), and parallel files cannot touch each other's folders. The runner removes the root when the child has ended: after a pass, a failure, a timeout (after killTree: the process tree of its own child has ended first) and when the run is interrupted (SIGINT, SIGTERM, SIGHUP: it ends the process trees of its own children by PID, then removes the roots; a last 'exit' hook removes what is left). It removes ONLY the roots it created itself (it keeps the list; a path is never built by a pattern, never a folder that is not a direct `run-tests-` child of the temp folder). The removal is BOUNDED (review 106): `rm` itself never retries (maxRetries 0, its retries nest per folder level) and the runner makes 3 tries 300 ms apart per root, so a held root costs about 1 s however deep the held file lies. A root that cannot be removed (a process still holds something below it) gets a `WARNING temp root NAME of FILE ...` line at once, is kept in a list, gets one more bounded round at the end of the run (a second WARNING if it stays), and is named in the last temp line. After a HARD end of the runner itself (taskkill of the runner, a crash without the exit hook) the roots of the running children stay in the temp folder with no record: remove such `run-tests-XXXXXX` folders by their exact name, only when no run is active. Before the removal it counts the entries (top level, and all files and folders) and the bytes. The run prints ONE line: `TEMP: tests left N entries (M files and folders, S MB) in their temp roots, removed by the runner; ten largest: file n (size), ...; TEMP LEFT BEHIND: 0` (or the names of the roots that could not be removed). A leaking test is seen by that line. Env RUN_TESTS_KEEP_TEMP is not offered: the roots always go.
 Work order 109 (issue #72): (1) a root that a late process makes AGAIN after its removal is found at the end of the run (exact paths of the run, one bounded removal): a `WARNING temp root ... was made again` line, and the temp line says `RECREATED AFTER THE REMOVAL by a late process: ...`. (2) The limit of a file scales with the load: when the limit comes and the machine was 90 % busy or more during the run of the file (all programs), the limit is raised ONCE (x2 at 90 %, x3 at 95 %; review 109 L7: the runner's own default load is about 87 %), with an `EXTENDED file: ...` line; a recorded time cannot do that (it only lowers a limit). A file that runs out of the raised limit is still retried alone. (3) A failure whose output holds `solver_timeout` or `wall-clock guard of the replay` (the replay rig reached the solver limit of turn.py under load) is retried alone like a TimeoutExpired. (4) killTree: exit 128 of taskkill is worded as what it says (a process of the tree had already ended; it is also the answer when taskkill ended the tree) and the child is ended once more through its handle (child.kill()) when it still runs.
 Every run ends with the 10 slowest files and one line about the machine load. Worktree mode: in a builder worktree (no .venv, no local data) the main folder's venv is used and
-TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and phone/datasets/cells (read only). The test processes run with
+TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and phone/datasets/cells (read only). On a machine that is not the PC a run in the main folder reads its own copy
+of the saved answers, with the names of that machine (issue #176, `SAVED ANSWERS` line, savedAnswers below). The test processes run with
 FREEZE_CACHE=strict: a stale subprocess cache FAILS with a clear message instead of starting the real solver (slow, and a wall-clock search
 budget that fails under load). Regenerate with `node docs/shared-harness/regen-test-caches.js`.
 Single tests (work order 135, issue #86): every Python file runs through py_report.py, which writes the result of each test; the lines of a JavaScript file are read from its output (per-test.js).
@@ -189,6 +190,25 @@ function testEnv(tempRoot) {
     if (!env.TOS_CELLS_DATA) env.TOS_CELLS_DATA = path.join(main, 'phone', 'datasets', 'cells');
   }
   return env;
+}
+
+// ---- Issue #176: the saved answers on a machine that is not the PC ---------------------------------------------------------------
+// An answer counts only with its evidence, and its evidence has the paths of the PC. So in the clone on the second machine no such answer counted, and 57 tests were red there in every run
+// for that one reason. Now a run in the main folder of such a machine makes its OWN copy with the names of that machine (macrun/fix_store.py, as macrun.sh prep does), below a temp root of
+// the run, and every test reads it (TOS_REVIEW). The folder itself is only read, and nothing is sent back. Nothing happens on the PC, in a worktree, without saved answers, or when the
+// caller gives TOS_REVIEW. Returns null, {problem} or {review, line}. The hook at the exit removes the root (interruptCleanup). options: tests only.
+function savedAnswers(options = {}) {
+  const { platform = process.platform, root = ROOT, main = mainFolder(), env = process.env, base = realBase(os.tmpdir()) } = options;
+  const from = path.join(main, 'phone', 'datasets', 'review');
+  if (platform === 'win32' || main !== root || env.TOS_REVIEW || !fs.existsSync(path.join(from, 'labels.csv'))) return null;
+  const own = makeTempRoot(base);
+  tempState.active.add({ root: own, base });
+  const review = path.join(own, 'answers.data', 'review');   // fix_store.py takes only a folder `review` below a folder `*.data`: never the store itself
+  fs.cpSync(from, review, { recursive: true });
+  const done = spawnSync(pythonCommand(), ['-B', 'docs/shared-harness/macrun/fix_store.py'], { cwd: ROOT, encoding: 'utf8', env: { ...env, PYTHONUTF8: '1', TOS_REVIEW: review,
+    TOS_SHOTS: env.TOS_SHOTS || path.join(main, 'phone', 'screenshots'), TOS_CELLS_DATA: env.TOS_CELLS_DATA || path.join(main, 'phone', 'datasets', 'cells') } });
+  if (done.status !== 0) return { problem: `the copy of the saved answers did not get the names of this machine (fix_store.py: ${String(done.stderr || done.error).trim().split('\n').pop()})` };
+  return { review, line: `SAVED ANSWERS: every test reads a copy for this machine: ${done.stdout.trim().replace(/^saved answers: /, '')}` };
 }
 
 // ---- Work order 78: priority, job count, per-file limits -------------------------------------------------------------------------
@@ -911,6 +931,9 @@ async function main() {
   const options = { priority, cpu: argv.includes('--cpu') };
   resetTempState();
   installInterruptCleanup();
+  const answers = savedAnswers();   // issue #176
+  if (answers && answers.problem) { console.error(`RUN_TESTS ERROR: ${answers.problem}`); return 2; }
+  if (answers) { process.env.TOS_REVIEW = answers.review; console.log(answers.line); }   // testEnv gives it to every child
   const git = target ? perTest.gitState(ROOT) : null;
   const started = Date.now();
   const before = machineTimes();
@@ -956,6 +979,6 @@ async function main() {
 
 if (require.main === module) main().then(code => process.exit(code), error => { console.error(error); process.exit(1); });
 module.exports = {
-  isTestPath, jobNames, discover, plan, loadTiers, loadTimings, schedule, pythonCommand, testEnv, runOne, runAll, retryTimeouts, table, statusOf,
+  isTestPath, jobNames, discover, plan, loadTiers, loadTimings, schedule, pythonCommand, testEnv, savedAnswers, runOne, runAll, retryTimeouts, table, statusOf,
   priorityLevel, setPriority, defaultJobs, REMOVE_TRIES, RM_OPTIONS, tempState, resetTempState, interruptCleanup, installInterruptCleanup, makeTempRoot, isOwnRoot, measureTree, removeRoot, retryPending, recheckRoots, tempLine, TEMP_PREFIX, retryable, fileLimitSec, missingTimings, killTree, loadFactor, busyBetween, LOAD_STEPS, checkTestClasses, changedFiles, buildGraph, selectChanged, printChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
 };

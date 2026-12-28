@@ -5,7 +5,8 @@ Two enemy skills lay a light on a rune, and the light moves, so no two pictures 
   splash   黏腐之地, 黏附 (a sticky rune; a touch on it ends the move): a splash of green slime with a hot middle. It comes again every 10 to 15 s and fades in between
 
 WHAT ALL PICTURES HAVE IN COMMON: BOTH LIGHTS ONLY ADD. The plain rune lies below, whole: no pixel is darker than the same pixel of the saved plain rune. So the picture itself says which rune it is
-(`under`), and that nothing else lies on it: a skull, a sign, ice, a badge, another rune, the white symbol of an enhanced rune make pixels darker, and then this reader names nothing. What is left when the
+(`under`), and that no mark lies on it that is darker somewhere: a skull, a sign, ice, a badge, another rune, the white symbol of an enhanced rune make pixels darker, and then this reader names nothing. A mark
+that only adds light is NOT seen (the gold outline of a shape reads as a lock on 262 of 385 locked runes, review 175, L1). What is left when the
 saved rune is taken off is the light, and its texture says which of the two it is: the glow of a lock is smooth, the slime has hard edges (`grain`).
 
 Measured on 1,094 pictures of cells (recorded 2026-12-04, 2026-12-09 and 2026-12-27, of the recorder and of phone pictures that were made smaller): 852 locked runes of all six colours, 247 sticky ones

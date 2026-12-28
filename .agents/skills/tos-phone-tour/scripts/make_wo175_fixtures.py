@@ -11,6 +11,7 @@
   wo175/cells.png         recorded cells, one beside the other, in the order of CELLS: for each colour the locked runes with the lowest and the highest numbers of all recorded ones (texture, light, colour of the
                           light), the same for the sticky runes, and what looks like one of the two
   wo175/NAME.png          boards of 540x450 pixels (BOARDS). A board with a second name in BOARDS is saved as its difference to that board: two captures of one still board are nearly equal
+  wo175/left-light.png    the first five pixels of each row of one more picture of the board `twenty` (LEFT_LIGHT): there the light of the locked runes on the wood passes for the border of a shape (issue #184)
 """
 import argparse
 from pathlib import Path
@@ -40,6 +41,7 @@ CELLS = (
                                         (OP + '5/entry-4.png', 0, 0), (OP + '5/entry-7.png', 5, 0))),
     *(('lock', 'Heart', *at) for at in ((OP + '5/h8.png', 3, 2), (GO + 'start.png', 0, 0), (OP + '5/entry-7.png', 1, 1), ('celestial-20261204-0735/locks-ref.png', 2, 4), (OP + '5/s6.png', 1, 2), (OP + '5/b1.png', 1, 2),
                                          (GO + 'w1t1-post.png', 0, 0), (OP + '5/entry-1.png', 4, 2))),
+    ('lock', 'Light', OP + '5/e3.png', 3, 2),   # with the splash of 8/k8.ref.raw only the BLUE part of rune_light.ROUGH refuses it (issue #194)
     *(('splash', 'Light', LIGHT + name, 1, 3) for name in ('st-8.png', 'k8.ref.raw', 'phase/p00.png', 'phase/p24.png', 'phase/p25.png', 'phase/p26.png', 'phase/p31.png', 'phase/p43.png', 'st-5.png', 'pulse-18.raw', 'k7.ref.raw')),
     *(('splash', 'Water', WATER + name, 4, y) for name, y in (('phase/p03.png', 0), ('phase/p03.png', 1), ('phase/p03.png', 4), ('st-8.png', 0), ('n1.ref.raw', 1), ('phase/p10.png', 0), ('phase/p47.png', 4), ('st-6.png', 0),
                                                               ('s1.ref.raw', 4))),
@@ -63,6 +65,8 @@ BOARDS = {
     'water': (WATER + 'phase/p00.png', None),                                      # three sticky Water runes, 4,0 4,1 4,4
     'water-live': (WATER + 'phase/p47.png', 'water'),                              # of all recorded pairs the one with the most light in a neighbour (47 pixels of 3,4 by more than 60 levels)
 }
+
+LEFT_LIGHT = (OP + '5/h5.png', 5)
 
 
 def pictures(colour):
@@ -111,6 +115,13 @@ def saved_board(name):
     return picture if base is None else picture + saved_board(base)   # uint8: the sum runs over 255 as the difference did
 
 
+def lit_left(name):
+    """The board NAME with the light of LEFT_LIGHT on the wood at its left border."""
+    board = saved_board(name).copy()
+    board[:, :LEFT_LIGHT[1]] = cv2.imread(str(FOLDER / 'left-light.png'))
+    return board
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', type=Path, default=HERE / 'fixtures')
@@ -124,6 +135,7 @@ def main(argv=None):
         out['wo175/cells.png'] = np.vstack([np.hstack(tiles[i:i + 12]) for i in range(0, len(tiles), 12)])
         for name, (picture, base) in BOARDS.items():
             out[f'wo175/{name}.png'] = recorded(picture) - (0 if base is None else recorded(BOARDS[base][0]))
+        out['wo175/left-light.png'] = recorded(LEFT_LIGHT[0])[:, :LEFT_LIGHT[1]]
     else:
         out = {'light/saved-runes.png': sheet()}
     for name, picture in out.items():

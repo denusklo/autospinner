@@ -200,11 +200,8 @@ def resolve(team_id, allow_incomplete=False):
 
 
 def for_tools(team_id, allow_incomplete=False):
-    """The profile for turn.py and spin_one.py: missing file, stub, a team that no tool can plan (hand route) and, unless ALLOW_INCOMPLETE, an incomplete text all raise TeamError."""
+    """The profile for turn.py and spin_one.py: missing file, stub and, unless ALLOW_INCOMPLETE, an incomplete text all raise TeamError."""
     profile = resolve(team_id, allow_incomplete=True)
-    reason = hand_route_reason(profile)
-    if reason:
-        raise TeamError(reason)
     if not profile['read']['text_complete'] and not allow_incomplete:
         raise TeamError(f'team profile {team_id!r} is incomplete ({"; ".join(profile["read"]["gaps"])[:300]}): read the rest in full first. Only the commander may decide to pass --team-incomplete-ok (unread rules may apply; the TEAM line then names every unread rule)')
     return profile
@@ -212,8 +209,10 @@ def for_tools(team_id, allow_incomplete=False):
 
 # ---- what the tools take from a profile ---------------------------------------------------------------------------------------------
 def solver_flags(profile):
-    """The default solver flags of the team as a dict flag -> value (lowest priority: below the plan defaults, the wave solver block and typed flags)."""
-    return dict(profile['defaults']['solver'])
+    """The default solver flags of the team as a dict flag -> value (lowest priority: below the plan defaults, the wave solver block and typed flags). A team that turns the first N touched runes into the type of the
+    START rune (board_rules.touch_conversion) has `--convert=start:N` among them (work order 173, issue #5)."""
+    n = profile['board_rules']['touch_conversion']['first_touched_to_start_type']
+    return {**profile['defaults']['solver'], **({'convert': f'start:{n}'} if n else {})}
 
 
 TARGETS = ('first-combos', 'first-attr-combos', 'first-runes', 'total-combos')   # the target of the first batch (or of the move): one only
@@ -236,18 +235,6 @@ def route_limit(profile):
     return profile['defaults']['route_limit']
 
 
-def hand_route_reason(profile):
-    """None, or why the tools cannot plan this team: the touch rule `first N touched runes become the START type` needs the start rune of the route, which the
-    solver does not model (autospin.js --convert takes ONE fixed type). Then the tool stops with `hand_route` and says so (work order 87)."""
-    t = profile['board_rules']['touch_conversion']
-    n = t['first_touched_to_start_type']
-    if n > 0:
-        return (f'hand_route: team {profile["id"]} turns the first {n} touched runes into the type of the START rune (and every touched rune into an enhanced race rune). '
-                'The solver models a fixed type only (autospin.js --convert TYPE:N), not the type of the start rune of the route, so its plan is wrong about the board after the touch. '
-                f'Play this team by a hand route (docs/game/preset-teams.md); no tool plans it. ({t["note"]})')
-    return None
-
-
 def rules_in_force(profile):
     b = profile['board_rules']
     out = []
@@ -256,7 +243,7 @@ def rules_in_force(profile):
         out.append(f'move time +{bonus["value"]} s ({bonus["status"]}; NOT added to the tool move time)')
     t = b['touch_conversion']
     if t['first_touched_to_start_type']:
-        out.append(f'touch: first {t["first_touched_to_start_type"]} touched -> start type ({t["status"]}; HAND ROUTE)')
+        out.append(f'touch: first {t["first_touched_to_start_type"]} touched -> start type ({t["status"]}; spin.sh plans it, turn.py does not)')
     if t['touched_to_enhanced']:
         out.append(f'touch: touched -> enhanced{" " + t["touched_to_race"] + " race" if t["touched_to_race"] else ""} ({t["status"]})')
     e = b['turn_end_conversion']
@@ -300,7 +287,7 @@ def team_line(profile, use_ignores=False, relaxed=()):
              f'text_complete={str(profile["read"]["text_complete"]).lower()}',
              f'move_time={"%d ms (team default)" % d["move_time_ms"] if d["move_time_ms"] else "tool default"}',
              f'route_limit={d["route_limit"] if d["route_limit"] else "room of the move time"}',
-             'flags=' + (' '.join(f'--{k}={v}' for k, v in d['solver'].items()) or 'none'),
+             'flags=' + (' '.join(f'--{k}={v}' for k, v in solver_flags(profile).items()) or 'none'),
              f'combo_policy={d["combo_policy"]}',
              'rules: ' + ('; '.join(rules_in_force(profile)) or 'none'),
              'ignores: proven(the tools relax it with the flag, a lone greyed icon only)=[' + (', '.join(proven_split(profile)[0]) or '-') + '] proven(INFORMATION ONLY, never relaxed: play the colours)=['

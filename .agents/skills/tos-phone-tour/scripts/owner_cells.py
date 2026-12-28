@@ -13,7 +13,8 @@ finished plan and PreTouch proves it again before the touch. The rune can still 
 What it is not:
   * a word about a MARK. A set cell that the route may touch carries no mark that a reader of the tools NAMES (MARKS); with "Don't touch" only the marks that say so there. No evidence: refused.
     A look that no reader names is no proof that nothing is there (review 161, High: a frozen Heart was read as `Dark+`, and the plan counted on it). So the picture of the whole rune must be one of the
-    looks that are known as harmless, for any colour: plain, enhanced, weathered, also with a race badge (`look_of`). Every other look has the name `unclear`.
+    looks that are known as harmless, for any colour: plain, enhanced, weathered, also with a race badge (`look_of`). Every other look has the name `unclear`. A weathered one
+    clears as its colour, and the route keeps out of it, also when the owner lets it be touched (issue #177, CRACKED).
   * a word about the BOARD. A selection prompt, fog, 淨化印記, a dark board and the outline of a shape stop before or in the solver as without a set cell; a black-and-white board and a dragon board
     with a cell that nothing reads are refused by `whole_board`, also with 30 set cells.
   * a word about ANOTHER cell. turn.ordinary judges the other cells as on a board with an ordinary rune in the place of each set one: a set cell counts on no side of its limits (its argument `owner`).
@@ -26,6 +27,7 @@ import re
 import numpy as np
 
 NAMES = dict(w='Water', f='Fire', g='Wood', l='Light', d='Dark', h='Heart')
+LETTER = {name: letter for letter, name in NAMES.items()}
 RIM_PLAIN = 0.35   # the glass-shield rim score up to which a rim is no glass: the number of special_cells.POSITION_SHIELD_MAX (order 107). Work order 160, 61 recorded boards: 82 shielded cells 0.58 to 1.00
 #                    (the 30 enhanced Hearts of gods-night/b/m51 have 0.58 to 0.61, and no other reader names their shield); 1,107 cells without a mark 0.07 to 0.28, 37 weathered 0.05 to 0.18, 32 with a
 #                    skull 0.05 to 0.32. Three runes under the grid of 結界地型 have 0.38 to 0.47: refused too.
@@ -69,6 +71,7 @@ KINDS = {'frozen': 'frozen', 'iced': 'iced', 'unclear_ice': 'ice', 'blessed': 's
 # What it does not see: a foreign sign under these limits (a disc with a radius of about 4 pixels in the core, 7 in the rest, 8 in the corner of the 90 x 90 picture).
 LOOKS, LOOK_DIFF = ('plain', 'enhanced', 'weathered'), 40
 CORE_MAX, CORNER_MAX, REST_MAX = 0.03, 0.12, 0.06
+CORE_WIDE = 3 * CORE_MAX   # the core with the glow of the brackets: the widest limit of a set cell (`named`), and the one of the last look at the route (`crossed`)
 BADGE_DARK, BADGE_WHITE = 0.27, 0.03
 _yy, _xx = np.mgrid[:90, :90]
 _BADGE = np.hypot(_yy - 22, _xx - 73)
@@ -107,9 +110,12 @@ def colours(owner):
     return {cell: NAMES[letter] for cell, (letter, _) in (owner or {}).items()}
 
 
+CRACKED = frozenset()   # issue #177: the set cells that are weathered on the planning capture of this move (special_cells.owner_look writes it)
+
+
 def untouched(owner):
-    """The set cells that the route must keep out of."""
-    return in_order(cell for cell, (_, touch) in (owner or {}).items() if not touch)
+    """The set cells that the route must keep out of: those that the owner set so, and the weathered ones (CRACKED): a touch on a weathered rune stops the move, whatever he chose."""
+    return in_order(cell for cell, (_, touch) in (owner or {}).items() if not touch or cell in CRACKED)
 
 
 def line(owner):
@@ -117,9 +123,53 @@ def line(owner):
     return 'OWNER_CELLS=' + ' '.join(f'{x},{y}:{owner[(x, y)][0]}' + ('' if owner[(x, y)][1] else '!') for x, y in in_order(owner))
 
 
-def look_of(tile):
-    """Shown of the 90x90 picture TILE of a cell: the harmless look that its core is nearest to, after the best shift of up to 2 pixels (turn.cell_difference, the comparison of the cell check), and how far
-    each part of the rune is from it. `named` judges the numbers."""
+# Issue #177: a WEATHERED rune (風化符石, the white crack over the symbol) stops the move at a touch, so no route may enter it (turn.sticky_marks, special_cells.PreTouch). Its picture stands still: 32 cells of six
+# colours on 12 recorded boards have at most 0.0006 (core), 0.022 (corner) and 0.003 (rest) against the saved look of their colour. With a skull or a thorn on it the rest has 0.40 and more: such a rune is not named.
+WEATHERED_CORE, WEATHERED_CORNER, WEATHERED_REST = 0.01, 0.04, 0.02
+
+
+def weathered(frame):
+    """{(x, y): colour name} of the runes of FRAME (540x1170) that are weathered and carry no other mark: the picture is the saved weathered look of that colour."""
+    import marks
+    board, out = marks.board(frame), {}
+    if not _KNOWN:
+        look_of(marks.cell_of(board, 0, 0))   # reads the saved looks
+    small = np.stack([picture[_BOX][::4, ::4] for _, _, picture in _KNOWN]).astype(np.int16)
+    for y in range(5):
+        for x in range(6):
+            tile = marks.cell_of(board, x, y)
+            if _KNOWN[int(np.abs(small - tile[_BOX][::4, ::4]).mean(axis=(1, 2, 3)).argmin())][0] != 'weathered':
+                continue
+            shown = look_of(tile)
+            if shown.look == 'weathered' and shown.core <= WEATHERED_CORE and shown.corner <= WEATHERED_CORNER and shown.rest <= WEATHERED_REST:
+                out[(x, y)] = NAMES[shown.letter]
+    return out
+
+
+def cracked(frame, cells):
+    """The ones of CELLS, runes that the owner set, that are weathered on FRAME (540x1170): their nearest look is the weathered one, however far it is (issue #206, L2). `named` accepts more difference than
+    `weathered` does, and a set rune between the two limits stayed open for the route. A cell that `named` refuses stops the board anyway."""
+    import marks
+    board = marks.board(frame)
+    return frozenset(cell for cell in cells if look_of(marks.cell_of(board, *cell)).look == 'weathered')
+
+
+def crossed(frame, route):
+    """{cell: colour name} of the cells of ROUTE that show a weathered rune on FRAME (540x1170), for the last look before the touch (review of the join, B-M1): the game can crack a rune after the plan, and on a board
+    with a light that moves (shocked runes) the comparison of the two captures allows many changed pixels in each cell. `weathered` wants nearly the saved picture, so a small spot on such a rune took its name away. Here the CORE decides, where the crack is and where no badge and no skull
+    reaches, with the widest limit of a set cell (CORE_WIDE); a nearest look that is farther away names nothing. Measured on 1,488 recorded captures before a touch (44,640 cells): the 36 weathered runes have 0.005 at
+    most, three of them with a skull, and none lies on a route; the nearest other rune has 0.138 (with 1,296 planning pictures), and without a limit 357 cells of the routes would stop."""
+    import marks
+    board, out = marks.board(frame), {}
+    for cell in dict.fromkeys(map(tuple, route)):
+        core, (look, letter, _) = nearest(marks.cell_of(board, *cell))
+        if look == 'weathered' and core <= CORE_WIDE:
+            out[cell] = NAMES[letter]
+    return out
+
+
+def nearest(tile):
+    """(how far, (look, letter, picture)): the harmless look that the CORE of the 90x90 picture TILE is nearest to, after the best shift of up to 2 pixels (turn.cell_difference, the comparison of the cell check)."""
     import cv2
     import turn
     if tile.shape != (90, 90, 3):
@@ -136,15 +186,22 @@ def look_of(tile):
             best = share, one
         if share <= 0.02:
             break
-    core, (look, letter, example) = best
+    return best
+
+
+def look_of(tile):
+    """Shown of the 90x90 picture TILE of a cell: the harmless look that it is `nearest` to, and how far each part of the rune is from it. `named` judges the numbers."""
+    import cv2
+    import turn
+    core, (look, letter, example) = nearest(tile)
     far, hsv = turn.cell_difference(tile, example) > LOOK_DIFF, cv2.cvtColor(tile, cv2.COLOR_BGR2HSV)[_BADGE <= 18]
     badge = float((hsv[:, 2] < 70).mean()) >= BADGE_DARK and float(((hsv[:, 2] > 200) & (hsv[:, 1] < 60)).mean()) >= BADGE_WHITE
     return Shown(core, look, letter, 0.0 if badge else float(far[CORNER].mean()), float(far[REST].mean()))
 
 
 def dimmed(frame, cell):
-    """True when the LIGHT rune at CELL is dimmed: the value of its disc is below marks.CLEAN_V (170; work order 127, marks.sign_over). The orange no-entry sign does that, and no other reader names it
-    (marks.find_noentry knows the grey sign). Measured: 7 signed cells 135 to 146 (gods-night/b c44-after.png and m144); without the sign, on 61 recorded boards: 129 plain Light runes 182 to 203, 56 enhanced
+    """True when the LIGHT rune at CELL is dimmed: the value of its disc is below marks.CLEAN_V (170; work order 127, marks.sign_over). The orange no-entry sign does that. marks.find_noentry
+    reads the sign itself since issue #177 (`no-entry`); under another mark, or on a board with few bright runes, it does not. Measured: 7 signed cells 135 to 146 (gods-night/b c44-after.png and m144); without the sign, on 61 recorded boards: 129 plain Light runes 182 to 203, 56 enhanced
     225 to 244, 3 weathered 188, 6 under a grid 188 to 199, one under the red tint of 血浴地型 has 174. Below the limit too, but with another name first (`named`): a burning position 163, a dim board 150 to 160 (all with a shield), a sealed column 109 to 133.
     For Light only: clean runes of another colour have other values (Wood 168 to 181)."""
     import marks
@@ -189,7 +246,7 @@ def named(cell, label, *, found, seen, rim, look, badge='', enhanced=(), shocked
     # Nobody named a mark that refuses the cell: then the whole picture of the rune must be a known harmless look, but for the room of a skull or of the brackets. And a `+` without a name, the colour of a
     # shield signature on a rim that is no glass, is a reader that is not sure: only the weathered look explains it (14 recorded cells)
     skull, brackets = 'skull' in out, 'brackets' in out
-    strange = (look.core > CORE_MAX * (3 if brackets else 1) or (look.corner > CORNER_MAX * (2 if skull else 1) and not brackets) or (look.rest > REST_MAX and not (skull or brackets)))
+    strange = (look.core > (CORE_WIDE if brackets else CORE_MAX) or (look.corner > CORNER_MAX * (2 if skull else 1) and not brackets) or (look.rest > REST_MAX and not (skull or brackets)))
     if (strange and not out - {'skull', 'brackets'}) or ('+' in label and look.look != 'weathered' and not out):
         out.add('unclear')
     return tuple(name for name in MARKS if name in out)
@@ -231,14 +288,14 @@ def without(marked, owner):
 
 def plan_problem(owner, labels, path):
     """`owner_cell_board:C,R ...` when the finished plan (LABELS: its 30 colour names, PATH: its cells) does not play a set cell as the owner's colour or enters one that it must not touch, else None."""
-    steps = {tuple(p) for p in path}
+    steps, closed = {tuple(p) for p in path}, untouched(owner)
     for cell in in_order(owner):
-        letter, touch = owner[cell]
+        letter, _ = owner[cell]
         x, y = cell
         if labels[y * 6 + x] != NAMES[letter]:
             return f'owner_cell_board:{x},{y} the plan plays {labels[y * 6 + x]} there, the owner set {NAMES[letter]}'
-        if not touch and cell in steps:
-            return f'owner_cell_board:{x},{y} the route enters a rune that the owner set as not to be touched'
+        if cell in closed and cell in steps:
+            return f'owner_cell_board:{x},{y} the route enters a rune that the owner set as not to be touched, or a weathered one'
     return None
 
 
@@ -249,6 +306,6 @@ def log_lines(owner, looks, plain):
         letter, touch = owner[cell]
         look = looks[cell]
         read = plain.get(cell) or look.label if look.label == 'plain' else look.label + (' (not sure)' if look.label in NAMES.values() else '')   # a colour that is far from every known one is flagged too
-        out.append(f'OWNER_CELL {cell[0]},{cell[1]} {NAMES[letter]}{"" if touch else " (not touched)"}: set by the owner in the app, for this plan only; the PC reads {read}'
+        out.append(f'OWNER_CELL {cell[0]},{cell[1]} {NAMES[letter]}{"" if touch and cell not in CRACKED else " (not touched)" if not touch else " (weathered: not touched)"}: set by the owner in the app, for this plan only; the PC reads {read}'
                    + (f', marks: {", ".join(look.marks)}' if look.marks else ''))
     return out

@@ -61,8 +61,10 @@ class Stepped(val wave: Int, val mode: String, val flags: Map<String, String>, v
 /**
  * What the service does not know about the enemy of this wave: a person must read its text. [label]: how the PC reads the skill icon (`unknown`: it cannot name it); null: the arena, where the service first
  * wants to hear that the user read the text. [rule]: the solver options that this icon asks for, as the service offers them.
+ * [asks]: which question of the service is open, by its code (`refused.icon.code`: `icon_uncovered`, `icon_stops`, `icon_unnamed`). [stop]: the PC always stops for this kind of icon (`refused.icon.stop`). Null: the answer does
+ * not say it (the warning of a plan, an older service).
  */
-class Enemy(val label: String?, val rule: Map<String, String> = emptyMap())
+class Enemy(val label: String?, val rule: Map<String, String> = emptyMap(), val asks: String? = null, val stop: Boolean? = null)
 
 /** The service wants [frames] captures of the same board, [gapMs] apart (GO and END marks; in auto-wave also an enemy HP bar that something hides: then [phone] is the short text for the bar). */
 class Need(val frames: Int, val gapMs: Int, val phone: String? = null)
@@ -92,6 +94,12 @@ class Plan(
     val brief: String get() = "$combos combos, first $firstCombos"
 
     /**
+     * The chances of this path against the runes that fall in, as the PC says them in [warnings] (bridge/PROTOCOL.md): `火 stays 93%` for what never clears, `<= 4 holds 97%` for a number of combos. The bar keeps them
+     * whole, directly behind the combos (work order 179).
+     */
+    val chances: List<String> = warnings.filter(CHANCE::matches)
+
+    /**
      * What stands beside the plan before Go when no live wave has proven its kind of board, in the words of the service ("first live use (NAME)"). It goes in front: the end of a long line can be cut.
      * With runes of the owner the bar begins with them ("Your runes: ..."), so their own kind ([OWNER]) is not named a second time, and another
      * kind has shorter words.
@@ -103,6 +111,7 @@ class Plan(
 
     private companion object {
         const val OWNER = "owner_cells" // `first_live.HELD` of the service: the board has runes that the owner set
+        val CHANCE = Regex("(?:[\\u2E80-\\uFFFF]{1,6} stays?|<= \\d{1,2} holds) \\d{1,3}%") // `_rune_lines` in bridge/core.py
     }
 }
 
@@ -173,11 +182,22 @@ internal object Answers {
 
     private fun must(a: Fields, listed: Boolean): Rules? = if (!listed) null else rules(a) ?: throw Broken("the answer does not say which rules count")
 
-    /** The question of the service about the enemy, in the refusal [code] with its whole [text]. */
-    fun enemy(code: String, text: String): Enemy? = if (code == "read_defender") Enemy(null) else if (code == "enemy_rule") icon(text) else null
+    /** The question of the service about the enemy, in the refusal [r] with its whole [text]. */
+    fun enemy(r: Fields, text: String): Enemy? = when (r.text("code")) {
+        "read_defender" -> Enemy(null)
+        "enemy_rule" -> icon(text)?.let { said(it, r) }
+        else -> null
+    }
+
+    /** [e] with what the object `icon` of the refusal [r] says about it. An object of another form says nothing: the bar then has the words of the refusal, and that is no fault of the answer. */
+    private fun said(e: Enemy, r: Fields): Enemy = try {
+        r.fieldsOrNull("icon")?.let { Enemy(e.label, e.rule, it.textOrNull("code"), it.flagOrNull("stop")) } ?: e
+    } catch (_: Broken) {
+        e
+    }
 
     /**
-     * The words of `_icon` in bridge/core.py: the refusal `enemy_rule` and the warning of a preview plan begin with them. The service has no field for the label and the rule.
+     * The words of `_icon` in bridge/core.py: the refusal `enemy_rule` and the warning of a preview plan begin with them. The label and the rule come from here, also from a service without the object `icon`.
      * Null: other words. Then the app offers no answer, and the wave stays closed for auto.
      */
     fun icon(text: String): Enemy? {

@@ -106,21 +106,28 @@ class After(unittest.TestCase):
     """The one line that says after a live move which shapes cleared."""
     ROWS = 'lllwfg/gldfwd/wldgfh/fdgwdf/dwfhgw'
 
-    def line(self, text, seen, grid=None):
-        with patch.object(spin_one, 'take_grid', lambda frame: (frame, grid)), patch.object(turned_runes, 'read', lambda frame: seen):
-            return shape_groups.after_move(text, 'a picture')
+    def line(self, text, seen, frame='a picture', **more):
+        with patch.object(spin_one, 'take_grid', lambda frame: (frame, None)), patch.object(turned_runes, 'read', lambda frame: seen):
+            return shape_groups.after_move(text, frame, **more)
 
     def test_the_line(self):
         text = solved(BOARD, '--shape-groups=T,2')
         before, path, still, dead = plan_replay.played(text)
         rest = turned_runes._settled(plan_replay.moved(before, path), '', 'all', still, dead, lambda x, n: 'wfgldh'[(x * 5 + n * 7) % 6])   # new runes that make no line of their own here
         said = self.line(text, rest)
-        self.assertRegex(said, r'^the first batch of the plan has 2 T \(2 asked for\): \w+ (upright|upside down|on its side) at (\d,\d ?){5}; \w+ (upright|upside down|on its side) at (\d,\d ?){5} \| the move went as planned: (?P<n>\d+) of (?P=n) runes that stay are in place')
-        wrong = dict(before)   # the runes did not move at all
-        self.assertRegex(self.line(text, wrong), r'\| NOT proven that the move went as planned: \d+ of \d+ runes')
+        self.assertRegex(said, r'^the first batch of the plan has 2 T \(2 asked for\): \w+ (upright|upside down|on its side) at (\d,\d ?){5}; \w+ (upright|upside down|on its side) at (\d,\d ?){5} \| the runes that stay are where the plan has them: (?P<n>\d+) of (?P=n)$')
+        wrong = self.line(text, dict(before))   # the runes did not move at all
+        self.assertRegex(wrong, r' \| NOT all runes that stay are where the plan has them: \d+ of \d+ \(')
+        self.assertNotIn('as planned', said + wrong)   # issue #195, L1: a finger that stopped some steps early can leave the same runes, so the line says nothing about the whole path
         self.assertIn('not decided: the board after the move could not be read', self.line(text, {cell: None for cell in rest}))
         for letter, way, some in shape_groups.found(text, 'T')[1]:
             self.assertIn(f'{shape_groups.NAMES[letter]} {way} at ' + ' '.join(f'{x},{y}' for x, y in some), said)
+
+    def test_a_picture_that_decides_nothing(self):
+        """Issue #195, L1: the words say why. Nobody looks at the picture then."""
+        text = solved(BOARD, '--shape-groups=T,1')
+        self.assertRegex(self.line(text, None, None), r'^the first batch of the plan has 1 T \(1 asked for\): .* \| no still board of a battle is on the picture after the move$')
+        self.assertRegex(self.line(text, None, None, why='the board did not change'), r'^the first batch of the plan has 1 T \(1 asked for\): .* \| the board did not change$')
 
     def test_a_move_without_such_a_target_has_no_line(self):
         self.assertIsNone(self.line(solved(BOARD, '--squares=3,l'), {}))

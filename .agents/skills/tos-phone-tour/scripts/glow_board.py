@@ -10,7 +10,9 @@ It leaves out the light and nothing else: a pixel that the light does not reach 
      So a locked rune of another colour, one without its glow, a new one, one less and two cells that changed places are refused.
   2. THE PIXELS of every cell that is not locked. The farther from a locked cell, the less may change (QUIET, STILL); near it at most as many pixels as on the recorded pairs (SPARKLES).
   A locked cell itself is judged by point 1 alone (its pixels: `drag.compare_boards`, at most 2,025 that changed by more than 60, stays as it is). Point 1 is strict: the plain rune must lie below the light
-  whole, so a mark on it (a skull, a sign, ice, a badge) is another picture there.
+  whole, so a mark on it that is darker somewhere (a skull, a sign, ice, a badge) is another picture there.
+  NOT seen (review 175, L1): a mark that only ADDS light. The gold outline of a shape, laid on 385 recorded locked runes, still reads as `locked` on 262. On the live capture the gate of drag.py stops when the
+  node reader is sure of an outline (special_cells.PreTouch.known_marks); the fast loop of turn.py does not ask that reader again there.
 `check_sticky`: a board with sticky runes. Point 2 alone (SLIME_QUIET, SLIME): `special_cells.PreTouch._sticky` reads the runes under the slime again on the live capture (the same cells, the same colours).
 After each of the two the gate judges the live capture with all its rules (special_cells.PreTouch.veto).
 

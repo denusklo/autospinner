@@ -43,7 +43,8 @@ class BoardPresenterTest {
     private fun reading(cells: List<SetCell> = emptyList(), known: List<String> = emptyList(), marks: Map<String, String> = mapOf("3,1" to "?")) =
         Reading.of(Fields.of(Json.parse(HandBoard.reading(cells = cells.map { HandBoard.cell("${it.cell.column},${it.cell.row}", it.base, it.touch) }, known = known, marks = marks)), "reading"))
 
-    private fun plan(runes: List<SetCell>, kind: String? = "owner_cells") = Plan("p1", 2, "f1", listOf(Cell(0, 0), Cell(1, 0), Cell(1, 1)), emptyList(), 5, 7, emptyList(), null, null, null, kind, reading = reading(runes))
+    private fun plan(runes: List<SetCell>, kind: String? = "owner_cells", warnings: List<String> = emptyList()) =
+        Plan("p1", 2, "f1", listOf(Cell(0, 0), Cell(1, 0), Cell(1, 1)), emptyList(), 5, 7, warnings, null, null, null, kind, reading = reading(runes))
 
     private fun view(
         phase: Phase, text: String = "x", board: BoardNow? = BoardNow(reading(), null), read: WaveStep? = null, listed: Boolean = true, cells: List<Cell> = emptyList(), code: String? = null, said: String? = null, look: Boolean = false,
@@ -189,7 +190,7 @@ class BoardPresenterTest {
         assertEquals("a service without the word board: the line of before this order", HandBoard.UNKNOWN, line("unknown_rune", HandBoard.UNKNOWN, board = null))
         // a decision, a shape, a skill, locked runes, no path, another board, the green grid: no word about a rune opens them
         assertEquals("the text of work order 157 for this code, and nothing behind it", "Shielded runes: tap Strategy and choose the shield rule.", line("shield_decision", "A text."))
-        for (code in listOf("shape_outline", "selection_prompt", "selection_prompt_maybe", "locked_runes_cleared", "no_plan", "board_changed", "same_move", "grid_with_mark")) assertEquals(code, "A text.", line(code, "A text."))
+        for (code in listOf("shape_outline", "selection_prompt", "selection_prompt_maybe", "locked_runes_cleared", "no_plan", "board_changed", "same_move", "grid_with_mark", "owner_cell_lock")) assertEquals(code, "A text.", line(code, "A text."))
         for (phase in listOf(Phase.UNSURE, Phase.CHANGED, Phase.OFF)) assertFalse("$phase", "Tap Board" in line("unknown_rune", HandBoard.UNKNOWN, phase = phase))
     }
 
@@ -243,6 +244,18 @@ class BoardPresenterTest {
             val status = bar(ready(runes, "owner_cells+turned_runes+turned_number+turned_start", all, go = if (noGo) GoNow(true, why = WhyGo.RUNES) else GoNow()), false, enemyRead).status
             val caution = if (noGo && !enemyRead) "(First live use: l|L)ook before Go" else "First live use: look before Go"
             assertTrue(status, status.startsWith((if (enemyRead) "" else "no ER | ") + (if (noGo) "no Go | " else "") + "W2 \u00B7 strategy? ${all.line} | ") && Regex("(Your r|R)unes: $n\\. $caution\\. 7 combos, first 5").containsMatchIn(status) && status.endsWith(" | 12.3 s"))
+            assertTrue("two lines of the bar: $status", wide(status) <= 1_810)
+        }
+        // work order 179: a chance of the path is whole behind the combos, and the line about the runes takes only the room beside it
+        val stays = listOf("\u6C34\u706B\u6728\u5149\u6697 stay 100%")
+        for (n in listOf(1, 2, 9, 30)) for (kind in listOf("owner_cells", "owner_cells+no_entry_sign")) for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (rules in listOf(plain, longest, all)) {
+            val p = plan(Reading.CELLS.take(n).mapIndexed { i, c -> SetCell(c, "wfgldh"[i % 6], i % 3 != 0) }, kind, stays)
+            val text = listOfNotNull(p.caution, p.brief, stays[0], "Check it: tap Strategy".takeIf { rules.open }, "the enemy icon reads `unknown`. Auto needs Enemy read first").joinToString(". ")
+            presenter.bar(view(Phase.PLANNING), Form(noTouch = false))
+            now += 12_340
+            val status = bar(view(Phase.READY, text, BoardNow(p.reading, null), plan = p, rules = rules), noTouch, enemyRead).status
+            assertTrue(status, " | Your runes: " in status || " | Runes: $n. " in status)
+            assertTrue("the combos and the chance: $status", "7 combos, first 5. ${stays[0]}${if (rules.open) ". Check it" else ""}" in status)
             assertTrue("two lines of the bar: $status", wide(status) <= 1_810)
         }
         // the four forms of the line

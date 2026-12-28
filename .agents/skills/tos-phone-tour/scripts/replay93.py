@@ -28,7 +28,7 @@ def main_shots():
 
 
 SHOTS = main_shots()
-REVIEW = SHOTS.parent / 'datasets' / 'review' if SHOTS else None
+REVIEW = Path(os.environ.get('TOS_REVIEW') or SHOTS.parent / 'datasets' / 'review') if SHOTS else None   # TOS_REVIEW: a copy of the saved answers (the second machine, issue #176)
 
 
 def raw_frame(path):
@@ -47,7 +47,7 @@ def route_of(plan_text):
 
 def use_main_classifier():
     """The cell classifier lives in the main folder (a builder worktree has none)."""
-    os.environ['TOS_CELLS_DATA'] = str(REVIEW.parent / 'cells')
+    os.environ['TOS_CELLS_DATA'] = str(SHOTS.parent / 'datasets' / 'cells')
     real = special_cells._REAL_INSPECT
     special_cells.inspect = lambda frame, timeout=120, detail=False: real(frame, timeout=max(timeout, 120), detail=detail)
 

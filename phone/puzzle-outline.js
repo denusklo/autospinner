@@ -46,12 +46,23 @@ function isNearGold([r, g, b]) {   // recorded: r 62 to 178, g 45 to 146, b 23 t
 // cell is OWNED by the bracket. Owned edges never start an outline: a frame whose only gold edges are owned has no outline (unless they
 // close one loop of their own, which stays an outline: the stricter side). They are used only to COMPLETE a loop that other edges
 // started, so a real outline next to a bracket cell is still found, and when it cannot be completed it is refused, never hidden.
-function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
+//
+// Issue #184: the glow of a LOCKED rune (弱化符石) lies on the brown wood beside it too, and lit wood passes the gold test: 29 of 155 recorded readings of boards with locked runes had such an edge, most of them on
+// the left border of the board, where only 4 points are read, and the plan stopped with `puzzle_outline_uncertain`. `locked` has the cell indexes of the locked runes that the caller names. An edge of such a cell
+// is judged by what lit wood does not have: the bright lines of the metal (`shines`). A light only adds, so a border below it shines too, a gold one and a silver one: its edge counts, also when the light took it
+// out of the gold range, and a real outline on a board with locked runes still stops. The lower border of the board lies on the metal frame of the board, which shines everywhere: there the gold test stays, and
+// an edge of a locked cell starts no outline (as one that a bracket owns). Issue #207: the slime of a sticky rune lights the wood in the same way (3 of 57 recorded pictures of such boards had such an edge), so the caller
+// names these cells too.
+const SHINE = 110;       // red and green of the brightest pixel at each anchor. Recorded: a border has 147 or more (gold or silver; below the glow 141; 73 where a skull covers it), the wood of a still board with locked runes 81 or less
+const SHINE_REACH = 4;   // so many pixels on each side of the edge line are looked at
+function detectOutline(pixel, { allowMissing = false, brackets = null, locked = null } = {}) {
   if (typeof pixel !== 'function') {
     throw new Error('Puzzle outline pixel must be a function');
   }
   const owners = brackets instanceof Set ? brackets : new Set(brackets || []);
   const owned = (column, row) => owners.has(row * BOARD_COLUMNS + column);
+  const locks = new Set(locked || []);
+  const lit = (column, row) => column >= 0 && column < BOARD_COLUMNS && locks.has(row * BOARD_COLUMNS + column);
 
   const cache = new Map();
   function goldAt(x, y) {
@@ -63,11 +74,26 @@ function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
     return cache.get(key);
   }
 
+  function shines(column, row, across) {   // the edge from the corner COLUMN, ROW on, to the right (ACROSS) or down
+    return EDGE_ANCHORS.every(anchor => {
+      for (let far = -SHINE_REACH; far <= SHINE_REACH; far++) {
+        const x = column * CELL_SIZE + (across ? anchor : far), y = BOARD_TOP + row * CELL_SIZE + (across ? far : anchor);
+        if (x >= 0 && x < SCREEN_WIDTH && Math.min(...pixel(x, y).slice(0, 2)) >= SHINE) return true;
+      }
+      return false;
+    });
+  }
+
   const edges = [];
   const weak = [];   // issue #132
   function addEdge(points, ax, ay, bx, by, isOwned) {
+    const beside = ay === by ? lit(ax, ay - 1) || lit(ax, ay) : lit(ax - 1, ay) || lit(ax, ay);   // issue #184
+    if (beside && (ay !== by || ay < BOARD_ROWS)) {
+      if (shines(ax, ay, ay === by)) edges.push({ a: `${ax},${ay}`, b: `${bx},${by}`, owned: !!isOwned });
+      return;
+    }
     const rest = points.filter(([x, y]) => !goldAt(x, y));
-    if (rest.length === 0) edges.push({ a: `${ax},${ay}`, b: `${bx},${by}`, owned: !!isOwned });
+    if (rest.length === 0) edges.push({ a: `${ax},${ay}`, b: `${bx},${by}`, owned: !!isOwned || beside });
     else if (points.length - rest.length >= GOLD_WEAK && rest.every(([x, y]) => isNearGold(pixel(x, y)))) weak.push({ a: `${ax},${ay}`, b: `${bx},${by}` });
   }
 

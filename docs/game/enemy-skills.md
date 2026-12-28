@@ -48,8 +48,8 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 ### T字限盾 and 十字限盾 (T and + shields)
 - Text (the skill list of the stage editor): 「以【T】形首批消除 ≥N 組 5 粒符石 ⇒ 才能對敵人造成傷害 ⇒ 否則敵人承受傷害變為 1」, N = 1, 2 or 3, and the same with 【十】. Each of the three shapes also exists for one type: 水T字限盾, 火十字限盾, 木, 光, 暗. No text names a direction.
 - Shapes: T = three runes in a line and two more from the middle one; + = one rune and its four neighbours. Exactly five runes: a sixth one that clears with them takes the shape away.
-- Move: `--shape-groups=T,N[,type]` or `--shape-groups=+,N[,type]`; in the app the row "Shape alone, 1st batch". Auto holds at both until one live move of each shape has proven it (`bridge/first_live.py`).
-- Seen on the phone, all played by hand on 2026-12-17 (`story-1217`): a + of Light at 十字限盾 killed the enemy; an upright T of Light at T字限盾 took 100 to 69 percent, and a second one killed; two upright T did damage where two were asked for. A T on its side in the type of a card that attacks: never played.
+- Move: `--shape-groups=T,N[,type]` or `--shape-groups=+,N[,type]`; in the app the row "Shape alone, 1st batch". Auto plays both (their live moves: `bridge/first_live.py`).
+- Seen on the phone, all played by hand on 2026-12-17 (`story-1217`): a + of Light at 十字限盾 killed the enemy; an upright T of Light at T字限盾 took 100 to 69 percent, and a second one killed; two upright T did damage where two were asked for. On 2026-12-28 the app played a T of Water on its side (38 percent of the bar), one upside down (it killed) and two + of Water (5 and 83 percent).
 
 ### 結界地型 (green grid)
 - Text, 希望吞蝕 ‧ 潘朵拉, seen on the phone 2026-12-26: 「【結界地型】 6x5 個位置出現結界地型 / 地型內只能首批消除符石 / 地型內的符石 ⇒ 不能轉化或引爆」. The same grid lay over the board of 二人一體的暴風之舞 bar 2 on 2026-12-16.
@@ -68,12 +68,12 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - **Phone-proven**: a hand route that never touched the four cells, and no Fire in the first batch, killed 馬杜克. Flag: `--first-wave-no f`; the red cells need a hand route (new marks need `ask_user`).
 
 ### 黏腐之地 and 黏腐之軌 (sticky runes; free custom stage, 2026-12-27)
-- 黏腐之地 has one variant for each rune type. It begins at the END of turn 1: the first board is an ordinary one (a move over ten Light cells landed whole). On the next board each rune of its type was sticky (Light: one, Water: three). Look: a splash of green slime with a hot middle, again every 10 to 15 s. Tools: `--sticky` (work orders 127 and 175): the route keeps out of each sticky rune, in each phase of the splash. Replay-proven, NOT proven on the phone: [rune-states.md](rune-states.md), Sticky and Work order 175.
-- 黏腐之軌, text: 「敵人會黏附移動符石時所觸碰的符石，被黏附的符石一經觸碰，即時停止移動符石」. A rune is sticky at once when the finger touches it, so **the second touch of a rune ends the move**: a route of 26 steps was cut at step 10, a route of 4 steps without a second touch was whole. The board shows no mark, and the tools do not know the skill (issue #170): play a route that enters each cell one time.
+- 黏腐之地 has one variant for each rune type. It begins at the END of turn 1: the first board is an ordinary one (a move over ten Light cells landed whole). On the next board each rune of its type was sticky (Light: one, Water: three). Look: a splash of green slime with a hot middle, again every 10 to 15 s. Tools: `--sticky` (work orders 127 and 175): the route keeps out of each sticky rune, in each phase of the splash. Phone-proven on 2026-12-28 with `spin.sh --sticky`: two whole routes, 6 sticky Light runes and 3 Water ones. More than 6 are a stop (issue #207), and Auto of the app holds on such a board: [rune-states.md](rune-states.md), Sticky and Work order 175.
+- 黏腐之軌, text: 「敵人會黏附移動符石時所觸碰的符石，被黏附的符石一經觸碰，即時停止移動符石」. A rune is sticky at once when the finger touches it, so **the second touch of a rune ends the move**: a route of 26 steps was cut at step 10, a route of 4 steps without a second touch was whole. The board shows no mark. `spin.sh` and `turn.py` have an option for it (issue #170): `--one-touch`, in a stage plan `"one-touch": "yes"`; the app has no row yet. The route enters no cell two times, the start included (29 steps at most, 17 in the mean). It costs combos: each of 60 recorded boards has such a path, with 5.1 combos in the first batch and 5.7 in all; an ordinary path of at most 29 steps has 6.1 and 7.2 (20 boards; 1 million states for each). After a move the service writes a line `route` into `actions.log` when the board is the one of a shorter route (`turned_runes.cut_short`: the recorded move reads `the one of its first 9 to 11 steps`). Replay-proven; NOT proven on the phone.
 
 ### 弱化圍城 with 弱化符石 (locked runes; free custom stage, 2026-12-27)
 - All 30 runes are locked at the entry (the lock glow). **A locked rune stays locked until it dissolves**; the runes that fall in are plain. After the turn the enemy locked the runes of its type (seen with the Wood variant). Each locked rune that dissolves takes 10% of the attack of that turn: ten of them made it 0. (千變靈狐・稻荷 in the arena locks the Wood runes before each move: 20% for each one.) A locked rune can be moved.
-- Look: a soft glow with sparkles that drift. Tools (work order 175): the glow is read for all six types; a plan never clears a locked rune and stops when no other type has runes enough ([rune-states.md](rune-states.md), Work order 175). Replay-proven; the send with `spin.sh` is NOT proven on the phone.
+- Look: a soft glow with sparkles that drift. Tools (work order 175): the glow is read for all six types; a plan never clears a locked rune and stops when no other type has runes enough ([rune-states.md](rune-states.md), Work order 175). Phone-proven on 2026-12-28 with locked Wood runes: one move of the app, one of `spin.sh`. The other types: replay-proven.
 
 ## Status and damage over time
 
@@ -179,6 +179,33 @@ One launch of 攻略 (a tap on a glowing portrait with 心動值 100 or more, se
 ## Facts of 2026-12-16 and 2026-12-17 (work order 96, issue #51)
 
 Status words as above. Sources (local, not in Git): RS = `phone/screenshots/arena-task/RELIC-SHEETS-1216.md`; H16 = `phone/screenshots/arena-task/HANDOVER-1216.md`; H17 = `phone/screenshots/arena-task/HANDOVER-1217.md`; the logs `gods-night/b/actions.log` (commander sends, "exception move"), `arena-1216/actions.log`, `arena-1217/actions.log`, `story-1217/actions.log`; `m` = the move number of the commander log. Team 1-29 = the 心動值 team with the official 十香; see [teams/1-29.json](../../.agents/skills/tos-phone-tour/teams/1-29.json).
+
+### Shields that count runes, groups or combos (work order 179, issue #183; the paths are replay-proven, NOT phone-proven)
+Texts of the skill list of the stage editor. In each one the enemy takes damage 1 when the demand is not met.
+
+| Shield | Text | What the path must do | Option of `spin.sh` |
+|---|---|---|---|
+| 首消 N 粒數盾 (N = 13 to 25 seen) | 首批消除 N 粒符石 | exactly N runes in the first batch (the next section) | `--first-runes 13` (`13+`: at least) |
+| 光暗, 三原屬, 五屬強化盾, also 指定 2, 3, 4 種屬性 | 同時消除 … 強化符石 | the first batch clears an enhanced rune of each colour | `--first-wave-have-enhanced l,d` |
+| ≥N 粒 X 符石盾 (N = 5, 6, 9, 10, 12, 15, 20, 25, 30; Heart to 20) | 消除 ≥N 粒 X 符石 | N runes of the colour at least. The text does not say 首批: all groups and batches count together. 2026-12-14 (`arena-1214c/b3/m1.log`): 7 Hearts in two groups (4 and 3) killed the enemy with ≥6 粒心符石盾 | `--type-runes h,6` |
+| 連擊相等盾 (2 to 5 types, also Heart) | 同時首批消除相同組數的 … 符石 | the first batch has the same number of groups of each type, one at least | `--equal-groups w,f` |
+| ≤N 連擊盾 (N = 1 to 20) | 達成 ≤N 連擊 (Combo) | N combos at most in the whole move, and the runes that fall in count too | `--most-combos 4` |
+
+**New runes make combos.** After an ordinary path one more combo or more came in 35 % of the played falls (one combo of three runes) to 60 % (four combos), and two or more in 12 to 28 %. So a path with exactly N combos breaks ≤N 連擊盾 in about every second move. `--most-combos` looks for fewer combos and for places where new runes find no neighbour. The price is `BoardSimulator.mostPrice`: a combo more is worth 5 % of risk. 30 recorded boards, one beam, 1500 falls of another seed for each path:
+
+| N | price 5: combos, the number holds | price 10 | **price 20 (used)** | price 40 |
+|---|---|---|---|---|
+| 1 | 1.0, 95 % | 1.0, 95 % | **1.0, 95 %** | 1.0, 95 % |
+| 2 | 2.0, 90 % | 1.0, 99 % | **1.0, 99 %** | 1.0, 99 % |
+| 3 | 2.9, 83 % | 2.0, 99 % | **2.0, 99 %** | 2.0, 99 % |
+| 4 | 3.0, 96 % | 3.0, 97 % | **2.9, 97 %** | 2.0, 100 % |
+| 5 | 4.0, 93 % | 4.0, 93 % | **3.1, 99 %** | 3.0, 99 % |
+| 6 | 5.0, 88 % | 4.4, 95 % | **4.0, 99 %** | 3.4, 100 % |
+| 8 | 6.3, 87 % | 6.0, 93 % | **5.1, 99 %** | 5.0, 99 % |
+
+**More combos beside it (issue #205).** With a number for the whole move too (`--total-combos 5+` beside at most 6) the search asks for exactly the lower number when its first look misses it. 20 recorded boards, 300,000 states: with the same number in both, or one less, a path on 119 of 120 (before: on none). The number holds less often then: in 55 to 72 % with the same number, in 77 to 88 % with one less.
+
+Not known: combos that a skill of the team adds, and a 天降 of the team (more runes of one type): `--fall-chances` of `autospin.js` for a dry run.
 
 ### Count shields, counters and freezing (team 1-29, phone-proven on 12-16)
 - **A count shield (首消 N 粒數盾 - 反擊) wants EXACTLY N runes in the first batch.** The gap counts both ways: 30 runes against N = 23 gave 7 counters plus the attack (暴風之舞 W5, m361, video g354). A wrong count is safe only when the move KILLS the enemy. (RS, "Proven facts")

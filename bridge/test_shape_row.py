@@ -21,6 +21,7 @@ import phone_texts  # noqa: E402
 import rules  # noqa: E402
 import seam  # noqa: E402
 import server  # noqa: E402
+import shape_groups  # noqa: E402
 import turn  # noqa: E402
 
 ROW, L = '--shape-groups', '--l-groups'
@@ -29,6 +30,7 @@ LIST = 'options?twos_stay&turned_runes&long_list'
 VALUES = [','.join((shape, number, *kind)) for shape in 'LT+' for number in '123' for kind in ('', *'wfgldh')]   # each value that the keys can make: 63
 ALONE = 'A shape goes alone: clear the other rules first.'
 GOES_WITH = {'--overlay': 'grid', '--move-time-ms': '2500'}
+LATER = ('--first-runes', '--first-wave-have-enhanced', '--type-runes', '--equal-groups', '--most-combos')   # the rows of work order 179, below those of this order
 # The shapes as a person draws them. No code of the tools.
 DRAWN = {'L': ('XXX/X../X..', 'XXX/..X/..X', 'X../X../XXX', '..X/..X/XXX'), 'T': ('XXX/.X./.X.', '.X./.X./XXX', 'X../XXX/X..', '..X/XXX/..X'), '+': ('.X./XXX/.X.',)}
 DRAWN = {shape: {frozenset((x, y) for y, row in enumerate(text.split('/')) for x, c in enumerate(row) if c == 'X') for text in texts} for shape, texts in DRAWN.items()}
@@ -91,9 +93,10 @@ class Lists(unittest.TestCase):
                            *({'value': v, 'label': sign, 'pick': 'type', 'part': 'rune type'} for v, sign in types)]}
         at = [r['id'] for r in old['wave']].index(L)
         self.assertEqual(json.loads(json.dumps(new['wave'][at])), row)
-        self.assertEqual([r for r in new['wave'] if r['id'] != ROW], [r for r in old['wave'] if r['id'] != L])
+        self.assertEqual([r['id'] for r in new['wave'][-len(LATER):]], list(LATER))   # work order 179: below the rows of before (test_shield_rows.py)
+        self.assertEqual([r for r in new['wave'] if r['id'] not in (ROW, *LATER)], [r for r in old['wave'] if r['id'] != L])
         swap = lambda pair: {**pair, 'ids': [ROW if name == L else name for name in pair['ids']], 'phone': ALONE if L in pair['ids'] else pair['phone']}   # noqa: E731
-        self.assertEqual(sorted(json.dumps(p) for p in new['not_together']), sorted(json.dumps(swap(p)) for p in old['not_together']))
+        self.assertEqual(sorted(json.dumps(p) for p in new['not_together'] if not set(LATER) & set(p['ids'])), sorted(json.dumps(swap(p)) for p in old['not_together']))
         self.assertEqual((new['session'], new['presets']), (old['session'], old['presets']))
         self.assertEqual(len({old['version'], new['version']}), 2)
 
@@ -145,7 +148,7 @@ class Sets(unittest.TestCase):
         for r in options.wave_rows(**KNOWS):
             if r['id'] == ROW:
                 continue
-            value = 'start:5' if r['kind'] == 'number' else GOES_WITH.get(r['id'], r['choices'][0]['value'])
+            value = f'{r["before"]}{r["begin"]}' if r['kind'] == 'number' else {'--type-runes': 'w,6', '--equal-groups': 'w,f'}.get(r['id']) or GOES_WITH.get(r['id'], r['choices'][0]['value'])
             for mine in ('L,2', 'T,1,h', '+,3'):
                 self.assertEqual(refusal({ROW: mine, r['id']: value}, **KNOWS), None if r['id'] in GOES_WITH else (ROW, ALONE), r['id'])
         for flags in ({ROW: 'T,1', '--first-combos': '5+'}, {ROW: 'T,1', L: '1'}, {ROW: '+,1', '--squares': '3,w'}):
@@ -206,16 +209,16 @@ class Http(base.Http):
 
 class Plans(Http):
     def test_each_shape_with_a_number_and_a_type(self):
-        for value, name in (('T,2', 't_shape'), ('+,1', 'plus_shape'), ('T,1,l', 't_shape'), ('L,2', None), ('L,1,w', None)):
+        for value in ('T,2', '+,1', 'T,1,l', 'L,2', 'L,1,w'):
             with self.subTest(value):
                 plan = self.planned(value)
                 hits = self.holds(plan, value)
-                self.assertEqual(plan.get('first_live_kind'), name)
+                self.assertNotIn('first_live_kind', plan)   # each shape has its live proof (T and +: 2026-12-28)
                 solver = rules.typed({ROW: value})
                 self.assertEqual({r['rule']: r['value'] for r in plan['rules'] if r['source'] == 'the user, this wave'}, solver)
                 self.assertEqual(plan['results'], {('L' if value[0] == 'L' else 'SHAPE') + '_GROUPS_RESULT': f'{len(hits)}/{value[2]} ok'})
                 self.assertEqual(plan['rules_now']['line'], options.line({ROW: value}, **KNOWS))
-                self.assertEqual([w for w in plan['warnings'] if 'first live' in w], [first_live.warning([name])] if name else [])
+                self.assertEqual([w for w in plan['warnings'] if 'first live' in w], [])
                 self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])   # he looked, and tapped Go
         with patch.object(seam.spin_one.shape_groups, 'found', return_value=(None, [])):   # the second count, before any touch
             self.use({ROW: 'T,1'})
@@ -230,9 +233,11 @@ class Plans(Http):
         old = self.app.plan(self.shot())
         self.assertEqual((new['path'], new['results'], new.get('first_live_kind')), (old['path'], old['results'], old.get('first_live_kind')))
 
-    def test_auto_plays_an_l_and_holds_at_a_t_and_a_plus(self):
-        for value, name, words in (('L,1', None, None), ('T,1', 't_shape', 'T shapes'), ('+,1', 'plus_shape', '+ shapes')):
-            with self.subTest(value):
+    def test_auto_plays_each_shape_and_holds_at_one_without_a_live_proof(self):
+        """T and + have their live proof since 2026-12-28. A shape whose entry comes back (after a wrong live move) holds at once, with its own words."""
+        back = {**first_live.HELD, 't_shape': ('it went wrong on the phone', 'a rule for T shapes')}
+        for value, held, name in (('L,1', first_live.HELD, None), ('T,1', first_live.HELD, None), ('+,1', first_live.HELD, None), ('T,1', back, 't_shape')):
+            with self.subTest(value, name=name), patch.object(first_live, 'HELD', held):
                 self.app.start(mode='auto-wave', enemy_read=False, flags={ROW: value}, **KNOWS)
                 self.app.post('session/wave', dict(step='same', mode='auto-wave'))
                 plan = self.app.plan(self.shot())
@@ -241,7 +246,7 @@ class Plans(Http):
                 answer = self.app.confirm(plan['plan'], self.shot)
                 self.assertEqual((answer['go'], (answer.get('refused') or {}).get('code')), (name is None, 'auto_stopped' if name else None), answer)
                 if name:
-                    said = f'Auto does not play with {words} yet. Tap Plan, look at the path, then tap Go.'
+                    said = 'Auto does not play with T shapes yet. Tap Plan, look at the path, then tap Go.'
                     self.assertEqual((plan['auto']['phone'], answer['refused']['phone']), (said, said))
                     self.assertLessEqual(len(said), 90)
 
@@ -276,11 +281,14 @@ class Plans(Http):
             answer = self.judged(plan['plan'], after)
             self.app.post('session/rules', {})   # (the line is written when the answer has left: the next call on this connection waits for it)
             return plan, answer, [line.partition(' | ')[2] for line in self.log().splitlines() if ' | shapes | ' in line]
-        plan, _, lines = moved('T,1', self.shot(40, base.other_board()))
+        with patch.object(first_live, 'HELD', {**first_live.HELD, 't_shape': ('it went wrong on the phone', 'a rule for T shapes')}):   # (since 2026-12-28 T and + have their live proof)
+            plan, _, lines = moved('T,1', self.shot(40, base.other_board()))
         self.assertEqual(len(lines), 1)
-        self.assertRegex(lines[0], r'^t\d+ \| shapes \| the first batch of the plan has \d T \(1 asked for\): (Water|Fire|Wood|Light|Dark|Heart) (upright|upside down|on its side) at \d,\d .* \| .*(went as planned|not decided).* \| enemy HP \d+% -> \d+% \(wave same\)$')
-        _, _, lines = moved('L,1', self.shot(40, base.other_board()))   # an L has it too
-        self.assertIn('the first batch of the plan has 1 L (1 asked for): ', lines[0])
+        self.assertRegex(lines[0], r'^t\d+ \| shapes \| the first batch of the plan has \d T \(1 asked for\): (Water|Fire|Wood|Light|Dark|Heart) (upright|upside down|on its side) at \d,\d .* \| NOT all runes that stay are where the plan has them: \d+ of \d+ \(.*\) \| enemy HP \d+% -> \d+% \(wave same\)$')
+        for value in ('L,1', 'T,1', '+,1'):   # issue #195, L2: a shape with its live proof. No line, and no look at the board before the next search
+            with patch.object(shape_groups, 'landing') as looked:
+                _, _, lines = moved(value, self.shot(40, base.other_board()))
+            self.assertEqual((lines, looked.called), ([], False), value)
         self.app.start(**KNOWS)   # a move without a shape: no line
         plan = self.app.plan(self.shot())
         self.app.confirm(plan['plan'], self.shot)
@@ -291,7 +299,7 @@ class Plans(Http):
 
 class Calls(Http):
     def test_the_word_and_the_list(self):
-        self.assertEqual(self.app.get('health')['features'], ['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks', 'long_list'])
+        self.assertEqual(self.app.get('health')['features'], ['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks', 'long_list', 'use_count'])
         self.assertEqual(self.app.get(LIST)['options'], json.loads(json.dumps(options.listing('full', **KNOWS))))
         for wrong in ('options?long_list', 'options?twos_stay&long_list', 'options?twos_stay&long_list&turned_runes', 'options?twos_stay&turned_runes&long_list=1'):
             with self.subTest(wrong), self.assertRaisesRegex(ValueError, '^404'):
@@ -338,13 +346,13 @@ class Grid(grid.Grid):
     def test_under_the_green_grid(self):
         """The first batch is the only one that clears there, and the shapes speak of the first batch already."""
         self.service.bridge.speeds['full'] = (('--search-ms=0', '--search-states=300000'), None)
-        for value, name in (('T,1', 't_shape'), ('+,1', 'plus_shape'), ('L,1', None)):
+        for value in ('T,1', '+,1', 'L,1'):
             with self.subTest(value):
                 self.app.start(flags={ROW: value}, **KNOWS)
                 plan = self.app.plan(grid.picture(0.4))
                 self.assertIn('plan', plan, plan)
                 Http.holds(self, plan, value)
-                self.assertEqual((plan.get('first_live_kind'), grid.FIRST in plan['warnings']), (name, True), plan)
+                self.assertEqual((plan.get('first_live_kind'), grid.FIRST in plan['warnings']), (None, True), plan)
 
 
 if __name__ == '__main__':

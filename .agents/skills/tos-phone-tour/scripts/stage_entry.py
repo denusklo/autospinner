@@ -1,7 +1,7 @@
 """Enter a stage: one checked sequence from the stage row to the 確定 tap (work order 95, issue #63). Replaces the hand-made entry script of the stone run.
 
   stage_entry.py --out NEWDIR --stage NAME --stamina N --fee N --team ID --helper NAME[,NAME...] --members-by-eye (--plan PLAN | --no-sheet) [--level L] [--replay] [--dry] [--confirm]
-                 [--serial S] [--prefer official,friend,guild] [--require-official] [--select-team X,Y] [--reading FILE] [--team-incomplete-ok]
+                 [--serial S] [--prefer official,friend,guild] [--require-official] [--select-team X,Y] [--reading FILE] [--team-incomplete-ok] [--list-from-portrait]
 
 START: the stage list (選擇關卡) with the row of the stage in view. One attempt = one new, EMPTY --out folder (no state of an earlier attempt is ever read; there is no resume). END: without --confirm on
 戰鬥準備 with every check passed, last look included (`READY: all checks passed`, no 確定 tap); with --confirm the 確定 tap and the first wave of the battle. Every stop is ONE line
@@ -12,7 +12,7 @@ THE STEPS (in this order; the first thing that is not as expected stops the entr
             its cost is --stamina and --fee, and its play sheet is complete (`stage_plan.py check PLAN --entry` without the stage reading). --no-sheet (degraded mode) skips the plan and says NO SHEET.
   1 row     the stage name read by OCR reads as --stage (dropped glyphs are tolerated, also the last one except an element glyph; a substituted glyph reads only as a LISTED pair of ocr-confusions.json; two rows that read
             are ambiguous unless one is an exact read; no glyph is ever added), it reads as a name of the plan's path, the
-            status is NEW (a CLEAR row needs --replay), the stamina of the row equals --stamina, the coin fee equals --fee (0 = no fee line), the header coins and stamina are enough, nothing else is on
+            status is NEW (a CLEAR row needs --replay), the stamina of the row equals --stamina, the coin fee equals --fee (0: the row shows 戰鬥：N and --list-from-portrait says how the list was opened, see HIDDEN_FEE), the header coins and stamina are enough, nothing else is on
             the row (a lock or a note stops it; with --level L a text of the row equals L). --dry stops here: it reads the screen, sends NO input.
   2 tap     tap the row (600, row y). The next screen must be 戰鬥準備. A dialog (背包上限已滿, 體力不足 with refill offers, a network error, a purchase), the helper list or anything
             else stops at once: the dialog text is in the line, no tap follows (the incident of 2026-12-17: the old script tapped on over 背包上限已滿).
@@ -82,9 +82,18 @@ MAX_SCROLLS = 10
 BATTLE_HP = re.compile(r'\d{4,}\s*/\s*\d{4,}')
 STA = re.compile(r'[體体]力\s*[:：]\s*(\d+)')
 FEE = re.compile(r'所需.{0,2}金.{0,2}\s*[:：]\s*([\d,]+)')
+BATTLES = re.compile(r'[戰战]?[鬥鬪斗門门]\s*[:：]\s*(\d{1,2})')   # 戰鬥：N, the number of battles (the OCR reads 門：5): it stands where the coin fee stands
 HELPER_FACE_FILE = 'helper-face.png'
+NETWORK = re.compile(r'[連连]接中|重新登入')   # issue #178: the dialog 與伺服器連接中斷 #3 with the one key 重新登入
+NETWORK_WHY = ('network error. Recorded three times, each time directly after 確定 in the arena (2026-12-08 and 2026-12-15); 重新登入 went back to the city, the battle had not begun and no ticket was spent. '
+               '重新登入 is the tap of the user; look at the stamina and the coins after it. Dialog: ')
 HAND_BACK = ('HAND INPUT (the tool never sends it): to start again from the stage list, tap the round back arrow left of the title 戰鬥準備 ONCE (about 108,293), with a capture before (戰鬥準備 of the stage, '
-             'no dialog) and a capture after (the stage list with the same row). Never tap 確定 by hand, never use enter.sh, never tap in the lower third of 戰鬥準備. Then start again in a NEW folder.')
+             'no dialog) and a capture after (the stage list with the same row). A stage with a coin fee: this list shows 戰鬥：N in the place of the fee now, so tap its back arrow ONCE too and open the list again with its '
+             'portrait. Never tap 確定 by hand, never use enter.sh, never tap in the lower third of 戰鬥準備. Then start again in a NEW folder.')
+# Issue #178, from the 671 recorded stage lists (1,315 rows): the list of a fee stage shows its fee ONLY when it was opened with its portrait (遺跡特許). After the back arrow of 戰鬥準備, or 前往 of a task, the same rows show
+# 戰鬥：N there (14 stages have both; the line did not change on any list that stayed open for 4 to 29 s). The game takes the fee all the same: 250,000 coins on 2026-12-13. So 戰鬥：N alone does not say that a stage is free.
+HIDDEN_FEE = ('the row shows 戰鬥：{} in the place of a coin fee. A list that was opened with the back arrow of 戰鬥準備 or with 前往 of a task hides the fee, and the game takes it all the same. Go to the screen before the list '
+              '(its back arrow), open the list with its portrait and look again')
 
 
 def ROW_DROPS(stage):
@@ -165,6 +174,8 @@ def classify_boxes(boxes, frame):
     facts = screen_reader.parse(boxes, [], [])
     if kind == 'helper-dialog':
         return 'helper_dialog', '選擇戰友 card dialog'
+    if any(NETWORK.search(t) for t, s, x, y in boxes):
+        return 'dialog', NETWORK_WHY + (dialog_text(boxes) or 'no text read')
     if kind == 'dialog' or (kind != 'list' and (facts['warnings'] or '取消' in facts['buttons'])):
         return 'dialog', 'dialog: ' + (dialog_text(boxes) or 'no text read')
     if kind == 'list':
@@ -316,7 +327,8 @@ def judge_rows(rows, wanted):
 
 
 def read_rows(boxes):
-    """The stage rows of the stage list: [{name, y, sta, fee, status, extras}]. A row is anchored on its 體力 line (the name line is 70 px above); the band of a row is y-60 to y+110 around the name line."""
+    """The stage rows of the stage list: [{name, y, sta, fee, battles, status, extras}]. A row is anchored on its 體力 line (the name line is 70 px above); the band of a row is y-60 to y+110 around the name line.
+    The third field of the 體力 line is the coin fee or 戰鬥：N (`battles`), never both (HIDDEN_FEE)."""
     rows = []
     for box in boxes:
         t, s, x, y = box
@@ -330,18 +342,21 @@ def read_rows(boxes):
         ny = int(name[3])
         band = [b for b in boxes if ny - 60 <= b[3] < ny + 110]
         used = {id(name)}
-        fee, status = None, None
+        fee, status, battles = None, None, None
         for b in band:
             ft = FEE.fullmatch(re.sub(r'\s', '', b[0]))
             if ft and abs(b[3] - y) < 30:
                 fee = int(ft.group(1).replace(',', ''))
+                used.add(id(b))
+            elif BATTLES.fullmatch(re.sub(r'\s', '', b[0])) and abs(b[3] - y) < 30 and 560 < b[2] < 800:
+                battles = int(BATTLES.fullmatch(re.sub(r'\s', '', b[0]))[1])
                 used.add(id(b))
             elif b[0].strip().upper() in ('NEW', 'CLEAR') and abs(b[3] - y) < 30 and b[2] > 800:
                 status = b[0].strip().upper()
                 used.add(id(b))
         used.add(id(box))
         extras = [b[0] for b in band if id(b) not in used]
-        rows.append(dict(name=name[0], y=ny, sta=int(m.group(1)), fee=fee, status=status, extras=extras, fee_line=fee is not None))
+        rows.append(dict(name=name[0], y=ny, sta=int(m.group(1)), fee=fee, status=status, extras=extras, fee_line=fee is not None, battles=battles))
     return rows
 
 
@@ -606,6 +621,13 @@ class Entry:
             self.stop(EXIT_STOP, f'the row {row["name"]} is {row["status"]}, only NEW stages are entered ({"--replay allows a CLEAR row" if row["status"] == "CLEAR" else "unknown status"}); nothing was sent', shot)
         if row['sta'] != a.stamina:
             self.stop(EXIT_STOP, f'the row shows stamina {row["sta"]}, expected --stamina {a.stamina}; nothing was sent', shot)
+        if not row['fee_line']:   # issue #178
+            if row['battles'] is None:
+                self.stop(EXIT_STOP, f'the row of {row["name"]} shows neither a coin fee nor 戰鬥：N: that field is not read; nothing was sent', shot)
+            if a.fee:
+                self.stop(EXIT_STOP, HIDDEN_FEE.format(row['battles']) + f' (expected --fee {a.fee}); nothing was sent', shot)
+            if not a.list_from_portrait:
+                self.stop(EXIT_STOP, HIDDEN_FEE.format(row['battles']) + '. Still 戰鬥：N there? Then the stage has no fee: run again with --list-from-portrait; nothing was sent', shot)
         shown = row['fee'] if row['fee_line'] else 0
         if shown != a.fee:
             self.stop(EXIT_STOP, f'the row shows a coin fee of {row["fee"] if row["fee_line"] else "none"}, expected --fee {a.fee}; nothing was sent', shot)
@@ -626,7 +648,7 @@ class Entry:
         """`expect` of the row tap: the same row reads the same in the fresh frame."""
         def check(frame):
             again = [r for r in read_rows(self.eyes.ocr(frame)) if stage_reads(r['name'], self.a.stage) and abs(r['y'] - row['y']) <= 6]
-            return len(again) == 1 and again[0]['status'] == row['status'] and again[0]['sta'] == row['sta'] and again[0]['fee'] == row['fee']
+            return len(again) == 1 and again[0]['status'] == row['status'] and again[0]['sta'] == row['sta'] and again[0]['fee'] == row['fee'] and again[0]['battles'] == row['battles']
         return check
 
     # ---- step 2
@@ -929,7 +951,7 @@ class Entry:
 
     def run(self):
         a = self.a
-        self.say('FLAGS ' + ' '.join(f'{k}={v}' for k, v in sorted(vars(a).items()) if k in ('team_incomplete_ok', 'replay', 'select_team', 'reading', 'no_sheet', 'confirm', 'dry', 'require_official', 'members_by_eye', 'prefer') and v))
+        self.say('FLAGS ' + ' '.join(f'{k}={v}' for k, v in sorted(vars(a).items()) if k in ('team_incomplete_ok', 'replay', 'select_team', 'reading', 'no_sheet', 'list_from_portrait', 'confirm', 'dry', 'require_official', 'members_by_eye', 'prefer') and v))
         self.step0_plan()
         self.at(1, 'row', 'the 選擇關卡 stage list')
         shot = self.p.look()
@@ -967,7 +989,8 @@ def build_parser():
     ap.add_argument('--stage', required=True, help='the name of the stage as the row shows it (the OCR may drop a glyph)')
     ap.add_argument('--level', help='the level text that must be on the row (for example "Lv. 1")')
     ap.add_argument('--stamina', type=int, required=True, help='the stamina cost on the row')
-    ap.add_argument('--fee', type=int, required=True, help='the coin fee on the row (0 = no fee line)')
+    ap.add_argument('--fee', type=int, required=True, help='the coin fee on the row (0 = no fee: only with --list-from-portrait)')
+    ap.add_argument('--list-from-portrait', action='store_true', help='you opened this list with its portrait directly before this call, and the row still shows 戰鬥：N: only then does that line say that the stage has no fee')
     ap.add_argument('--team', required=True, help='team profile id (teams/ID.json), for example 1-28')
     ap.add_argument('--helper', required=True, help='dialog name(s) of the wanted helper, comma separated, best first (the full name: 公主 ‧ 夜刀神十香)')
     ap.add_argument('--prefer', default='official,friend,guild', help='order of the marks when several rows have the wanted name')

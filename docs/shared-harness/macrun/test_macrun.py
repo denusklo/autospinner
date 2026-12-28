@@ -110,6 +110,7 @@ class World:
         write(store / 'labels.csv', f'id,evidence,answer\n{item},{OLD}run1\\a.png,Fire\n')
         write(store / 'questions/question-old.md', f'- 1,2: [crop](../items/{item}/crop.png) | [highlighted screen](http://127.0.0.1:8765/?id={item}). What is it?\n')
         write(store / 'log.jsonl', json.dumps({'id': item}) + '\n')
+        write(store / 'labels-quarantine.csv', f'{item},a reason\n')
         return item
 
     def call(self, *args, **env):
@@ -198,7 +199,11 @@ class TheWay(unittest.TestCase):
         self.assertIn(f'../items/{folder.name}/crop.png', question.read_text())
         self.assertNotEqual(question.name, 'question-old.md')
         self.assertEqual(json.loads((copy / 'log.jsonl').read_text())['id'], folder.name)
+        self.assertEqual((copy / 'labels-quarantine.csv').read_text(), f'{folder.name},a reason\n')
         self.assertEqual((copy.parent / 'labelled/labels.csv').read_text().strip(), 'the tracked catalogue')
+        if not WINDOWS:   # issue #176: beside the copy as beside the answers on the PC, also when the copy is made again
+            self.assertEqual(os.readlink(copy.parent / 'cells'), f'{w.there}/code/me/clone/phone/datasets/cells')
+            self.assertEqual(w.call('prep', 'wo4')[0], 0)
         done = subprocess.run([sys.executable, str(HERE / 'fix_store.py')], cwd=w.here, env={**w.env, 'TOS_REVIEW': str(store), 'TOS_SHOTS': 'x'}, capture_output=True, text=True)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn('is not the copy of macrun.sh prep', done.stderr)

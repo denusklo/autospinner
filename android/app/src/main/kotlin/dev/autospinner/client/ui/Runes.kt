@@ -94,14 +94,12 @@ object Runes {
     }
 
     /**
-     * The [text] of the bar with this line in front, in READY with runes of the owner only. The line takes only the room that is left beside the text up to the combos of the plan: "First live use", the
-     * path and the combos are never cut away for it (review 153, M1). [most]: the longest text.
+     * The [text] of the bar with this line in front, in READY with runes of the owner only. The line takes only the room that is left beside the text up to the combos of the plan and its chances: "First live use", the
+     * path, the combos and a chance are never cut away for it (review 153, M1; work order 179). [most]: the longest text. [least]: the letters of the text that stay, with the mark of a cut behind them.
      */
-    fun first(v: View, text: String, most: Int): String {
+    fun first(v: View, text: String, most: Int, least: Int): String {
         val plan = v.plan?.takeIf { v.path != null && it.runes.isNotEmpty() } ?: return text
-        val least = text.indexOf(plan.brief).let { if (it < 0) text.length else it + plan.brief.length }
-        val mark = if (text.length > least) 1 else 0 // what stands behind the combos can be cut, and the mark of a cut takes one place
-        return "${line(plan.runes, most - least - mark - 2)}. $text"
+        return "${line(plan.runes, most - least - 2)}. $text"
     }
 
     /**
@@ -118,8 +116,8 @@ object Runes {
         else -> ""
     }
 
-    /** The refusals with cells that no word about a rune opens: a decision about the shield, a shape, a skill that waits, locked runes, no path, another board, the green grid (PROTOCOL-NOTES-BOARD, the last rows of section 4). */
-    private val OTHER = setOf("shield_decision", "shape_outline", "selection_prompt", "selection_prompt_maybe", "locked_runes_cleared", "no_plan", "board_changed", "same_move", "grid_with_mark")
+    /** The refusals with cells that no word about a rune opens: a decision about the shield, a shape, a skill that waits, locked runes, no path, another board, the green grid, a rune set beside a locked one (PROTOCOL-NOTES-BOARD, the last rows of section 4; issue #194). */
+    private val OTHER = setOf("shield_decision", "shape_outline", "selection_prompt", "selection_prompt_maybe", "locked_runes_cleared", "no_plan", "board_changed", "same_move", "grid_with_mark", "owner_cell_lock")
 
     /** The end of a text of the PC for which the pane has no answer. "Tap Don't touch, or play this turn by hand." is no such text. */
     private const val BY_HAND = "Play this turn by hand."

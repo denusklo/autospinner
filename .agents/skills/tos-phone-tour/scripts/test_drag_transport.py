@@ -241,10 +241,17 @@ class Schedules(unittest.TestCase):
 
     @unittest.skipUnless(which('bash'), 'needs bash')
     def test_pacer_test_command_against_a_local_shell(self):
+        """Not the shortest gap (the test above looks at each one): on a full machine one late stamp makes the next gap short, and this test was red in 10 of 23 runs there for no fault (issue #176)."""
         sink = 'while IFS= read -r l; do echo $l $(date +%s%N); done'
-        argv = [which('bash'), '--noprofile', '--norc', '-c', drag.PACER_LOOP + ' | ' + sink]
-        stats = drag.pacer_test(argv, 20, 12)
-        self.assertEqual(stats['lines'], 12); self.assertGreaterEqual(stats['gap_ms_min'], 18)
+        shell = lambda text: [which('bash'), '--noprofile', '--norc', '-c', text]   # noqa: E731
+        stamps, stats_of = [], drag.pacer_stats
+        with patch.object(drag, 'pacer_stats', side_effect=lambda times, pause: stamps.extend(times) or stats_of(times, pause)):
+            stats = drag.pacer_test(shell(drag.PACER_LOOP + ' | ' + sink), 20, 12)
+        self.assertEqual(stats['lines'], 12); self.assertGreaterEqual(stats['gap_ms_median'], 18)
+        self.assertGreaterEqual((stamps[-1] - stamps[0]) / 1e6, 11 * 18)
+        # No clock finds a lost pause where a program start takes longer than the pause (the PC: 25 ms). So a `sleep` that only tells: each pause comes, with its length, before its line.
+        told = subprocess.run(shell('sleep() { echo "slept $1"; }; ' + drag.PACER_LOOP), input=b's0.020\nm 0 0 0 100\n' * 12, stdout=subprocess.PIPE, timeout=120)
+        self.assertEqual(told.stdout.decode().splitlines(), ['slept 0.020', 'm 0 0 0 100'] * 12)
 
 
 class DeviceSend(unittest.TestCase):

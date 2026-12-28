@@ -2672,6 +2672,8 @@ async function mainSolve() {
       !['--turn-frame', '--dry', '--inspect-cells'].every(f => args.includes(f)))) {
     throw Error('Use --cell-rgb only with --turn-frame --dry --inspect-cells');
   }
+  const loud = args.find(a => /^--[^=]*[A-Z]/.test(a));   // issue #195, L7: nobody read such a rule (--SHAPE-GROUPS=T,1), and an ordinary path came without a word
+  if (loud) throw Error(`${loud}: no option has this name, all of them have small letters only`);
   let turnCells;
   const spinFrame = args.includes('--spin-frame');
   if (args.some(s => s.startsWith('--turn-frame') || s.startsWith('--spin-frame'))) {

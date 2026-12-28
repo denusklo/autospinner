@@ -405,6 +405,17 @@ test('Heart comes last: a marked Heart is what he wants; the time limit is one f
   assert.deepStrictEqual([lineOf(lines, 'L_GROUPS_HEART='), lineOf(lines, 'PATH=')], ['L_GROUPS_HEART=2 of 3 groups: no path with fewer came', 'PATH=' + path.map(p => `${p.x},${p.y}`).join(' ')]);
 });
 
+test('Heart comes last for T and + too (issue #195, L3): a plan that needs a Heart shape gives way to one with as many shapes of the other types; a marked type has one search', () => {
+  for (const [shape, n, seed] of [['T', 1, 2], ['T', 2, 8], ['+', 1, 8], ['+', 2, 12]]) {
+    const types = randomBoard(seed), limits = ['--max-moves=60', '--search-ms=0', '--search-states=60000'], lines = mode(types, [`--shape-groups=${shape},${n}`, ...limits], {}, NO_CORNERS), what = `${shape} x${n} on board ${seed}`;
+    assert.match(lineOf(lines, 'SHAPE_GROUPS_HEART='), new RegExp(`^SHAPE_GROUPS_HEART=0 of ${n} groups, in the place of 1 of ${n} \\(first=\\d for \\d\\)$`), what);
+    const route = lineOf(lines, 'PATH=').slice(5).split(' ').map(p => { const [x, y] = p.split(',').map(Number); return { x, y }; }), after = replayOn(types, route);
+    assert.ok(ownGroups(after).filter(g => at(g, shape) >= 0 && after[g[0]] !== H).length >= n, what);
+    assert.strictEqual(heartless(lines, 'SHAPE_GROUPS='), n, what);
+    assert.strictEqual(lineOf(mode(types, [`--shape-groups=${shape},1,h`, ...limits], {}, NO_CORNERS), 'SHAPE_GROUPS_HEART'), '', what);   // he marked Heart
+  }
+});
+
 // ----------------------------------------------------------------------------------------------------------- fewer corners (issue #193)
 const cornersOn = path => { let n = 0; for (let i = 2; i < path.length; i++) if ((path[i].x === path[i - 1].x) !== (path[i - 1].x === path[i - 2].x) || path[i].x - path[i - 2].x === 0 && path[i].y === path[i - 2].y) n++; return n; };   // (a step back would be a corner too)
 test('fewerCorners: the same shapes in the same places and as many combos, with fewer corners inside the route limit; the plan stays when no better one comes', () => {

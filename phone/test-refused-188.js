@@ -74,6 +74,13 @@ test('#201: a number of runes and a number of combos are two targets of the firs
   for (const alone of ['--first-runes=9+', '--first-combos=3+', '--first-attr-combos=2+']) assert.match(run(OWNER, alone), /DRY_RUN=1/, alone);   // each one alone has its path
 });
 
+test('#195, L7: the name of an option in capital letters is refused: nobody would read the rule', () => {
+  for (const name of ['--SHAPE-GROUPS=T,1', '--L-GROUPS=1', '--Keep=f', '--First-combos=5+']) for (const more of [[], ['--combo-policy=auto']]) {
+    assert.deepStrictEqual(refused(OWNER, name, ...more), [`[TOS] ERROR=${name}: no option has this name, all of them have small letters only`]);
+  }
+  assert.match(run(OWNER, '--shape-groups=T,1'), /ABORT=mech-combined T shape: --workers=2 /);   // in small letters it is read
+});
+
 let finished = false;
 process.on('exit', () => { fs.rmSync(dir, { recursive: true, force: true }); if (!finished) { console.log('FAIL the test file ended before all tests ran'); process.exitCode = 1; } });
 let failed = 0;

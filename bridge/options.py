@@ -173,8 +173,8 @@ TABLE = (
          does='The first batch makes at least N groups that are each exactly this shape of five runes: L, T or + (enemy text: L\u5b57\u9650\u76fe, T\u5b57\u9650\u76fe, \u5341\u5b57\u9650\u76fe), in any direction. With a rune type each of them has this type (\u6c34T\u5b57\u9650\u76fe).',
          why='One shape at a time. Without a rune type each group can have another one, and Heart comes last: only when the other types do not make the shapes. It goes alone: beside any other rule about the enemy or the team its '
              'keys are grey (clear the others first). Only `Green grid` and `Move time` can stand beside it. It needs a board without marks, also without shielded runes. One or two groups are found with each `Move time` '
-             'from 1.5 s. Three need a longer path: with 2.5 s they are found nearly always, with 2 s three + on 3 of 4 boards, with 1.5 s three T on about half of the boards and three + on 1 of 5. L is proven on the '
-             'phone. T and + are not: Auto holds, and you look at the path and tap Go. An app from before 2026-12-29 has the row `L shapes alone, 1st batch` in its place'),
+             'from 1.5 s. Three need a longer path: with 2.5 s they are found nearly always, with 2 s three + on 3 of 5 boards, with 1.5 s three T on about half of the boards and three + on 1 of 7. L is proven on the '
+             'phone. T and + are not: Auto holds, and you look at the path and tap Go. An app without this row has the row `L shapes alone, 1st batch` in its place'),
     dict(id='--overlay', cls=A, where='wave', title='Green grid \u7d50\u754c\u5730\u578b', group='enemy', kind='one', word='overlay', choices=[dict(value='grid', label='only 1st batch clears', short='grid')],
          does='Only the first batch clears: the path is made for the most combos of the first batch, and a number for the whole move counts for the first batch (enemy text: \u7d50\u754c\u5730\u578b).',
          why='The PC sees the green grid on the picture by itself and does the same without this rule. Set it when the enemy text names the grid and the PC does not see it. It goes with every other rule'),

@@ -1756,9 +1756,9 @@ class WaveRules(Http):
                 self.assertEqual((plan.get('first_live_kind'), plan['results'].get('KEEP_RESULT')), ('two_match' if '--2-match' in flags else None, None if 'first' in flags['--keep'] else f'kept {",".join(keep)} ok'), plan)
                 if 'first' in flags['--keep']:
                     self.assertNotIn('kept', plan)
-                else:   # 天降: the share of the played falls in which they stay, as a field and as a line behind the others (never the word `safe`)
+                else:   # 天降: the share of the played falls in which they stay, as a field and as a line (never the word `safe`)
                     self.assertEqual((plan['kept']['types'], plan['kept']['falls'], 0 <= plan['kept']['stays'] <= 100), (keep, 400, True), plan)
-                    self.assertEqual(plan['warnings'][-1], f'{options.signs(keep)} stay{"s" if len(keep) == 1 else ""} {plan["kept"]["stays"]}%')
+                    self.assertEqual(plan['warnings'][0], f'{options.signs(keep)} stay{"s" if len(keep) == 1 else ""} {plan["kept"]["stays"]}%')   # in front of each other line (work order 179)
                     self.assertNotIn('safe', ' '.join(plan['warnings']).lower())
                 self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
         for six in ('w,f,g,l,d,h', 'w,f,g,l,d,h,first'):   # nothing blocks the six marks, and the answer comes without a search
@@ -1779,7 +1779,7 @@ class WaveRules(Http):
 
     def test_many_runes_of_a_colour(self):
         """Work order 170 (issue #158, `most` of the row `Clear a colour`): a wish. The solver gets `--prefer`, the answer says how many runes of the colours the route clears (the count of plan_replay.py on the board
-        and the route), and the line for the status stands behind the other warnings. No hold, no doubt, no refusal: without `most` the same colours can end with `No path`."""
+        and the route), and the line for the status stands in front of the other warnings. No hold, no doubt, no refusal: without `most` the same colours can end with `No path`."""
         import plan_replay
         for flags, types, line in (({'--clear-all': 'w,d,most'}, 'wd', 'most: \u6c34\u6697'), ({'--clear-all': 'w,f,g,l,d,h,most'}, 'wfgldh', 'most: all 6'), ({'--clear-all': 'f,most', '--keep': 'l'}, 'f', 'keep: \u5149 \u00b7 most: \u706b')):
             with self.subTest(flags):
@@ -1794,8 +1794,8 @@ class WaveRules(Http):
                     left = plan_replay.fallen(left, batch.cells)
                 want = dict(types=types, cleared=sum(cleared), of=sum(row.count(c) for row in plan['board'] for c in types), first_batch=cleared[0])
                 self.assertEqual((plan['preferred'], 'first_live_kind' in plan), (want, False), plan)
-                lines = [f'{options.signs(types)} {want["cleared"]}/{want["of"]}'] + ([f'\u5149 stays {plan["kept"]["stays"]}%'] if '--keep' in flags else [])
-                self.assertEqual(plan['warnings'][-len(lines):], lines, plan)
+                lines = ([f'\u5149 stays {plan["kept"]["stays"]}%'] if '--keep' in flags else []) + [f'{options.signs(types)} {want["cleared"]}/{want["of"]}']
+                self.assertEqual(plan['warnings'][:len(lines)], lines, plan)
                 self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
         with patch.object(seam.spin_one.plan_replay, 'prefers', return_value='3 of 8 runes clear by the second count'):   # numbers that are not true, before any touch
             refused = self.app.plan(self.shot())['refused']

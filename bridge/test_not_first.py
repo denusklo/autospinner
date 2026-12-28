@@ -246,7 +246,7 @@ class Plans(Http):
                 self.assertEqual((plan['results']['KEEP_RESULT'], plan['results']['FIRST_WAVE_NO_RESULT'][-3:], plan['kept']['types']), (f'kept {never} ok', ' ok', never.replace(',', '')), plan)
                 self.assertEqual(plan['rules_now']['line'], options.line(flags, **KNOWS))
                 signs = options.signs(never)
-                self.assertEqual(plan['warnings'][-1], f'{signs} stay{"s" if len(signs) == 1 else ""} {plan["kept"]["stays"]}%')
+                self.assertEqual(plan['warnings'][0], f'{signs} stay{"s" if len(signs) == 1 else ""} {plan["kept"]["stays"]}%')
                 self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
         self.use({KEEP: 'f', NO: 'w'})
         with patch.object(seam.spin_one.plan_replay, 'keeps', return_value='batch 2 clears runes that must stay: Light'):   # the second count, before any touch

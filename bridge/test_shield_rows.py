@@ -237,16 +237,22 @@ class Plans(Http):
                     self.assertNotIn('at_most', plan)
                 self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])   # he looked, and tapped Go
 
-    def test_the_chances_stand_in_front_of_the_long_sentence(self):
-        """The bar of the app shows the caution, the combos and then `warnings`, and it cuts the end. The sentence of a first live kind is long: behind it he never saw `<= 4 holds 97%`. The sentence about rules that are
-        to check stays the first line: an app reads it by its place."""
-        flags = {'--keep': 'h', '--clear-all': 'w,most', MOST: '4'}
-        short = lambda plan: [f'\u6c34 {plan["preferred"]["cleared"]}/{plan["preferred"]["of"]}', f'\u5fc3 stays {plan["kept"]["stays"]}%', f'<= 4 holds {plan["at_most"]["holds"]}%']   # noqa: E731
-        plan = self.planned(flags, enemy_read=False)
-        self.assertEqual((plan['warnings'], plan['infos']), ([*short(plan), first_live.warning(['most_combos'])], short(plan)))
-        self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
-        plan = self.app.plan(self.shot(40, base.other_board()))   # no result came, so this is the frame after the move, and the rules are to check
-        self.assertEqual((plan['rules_now']['open'], plan['warnings'][:5]), (True, [f'rules to check ({options.line(flags, **KNOWS)}): the enemy may have changed', *short(plan), first_live.warning(['most_combos'])]), plan)
+    def test_the_chances_stand_in_front_of_every_other_line(self):
+        """The bar of the app shows the caution, the combos and then `warnings`, and it cuts the end. The sentence of a first live kind is long: behind it he never saw `<= 4 holds 97%`, nor `\u706b stays 79%` beside
+        2\u6d88 (his battle of 2026-12-27). The sentence about rules that are to check stays the first line: an app reads it by its place."""
+        def short(plan):
+            kept, most, wished = plan['kept'], plan.get('at_most'), plan.get('preferred')
+            return [f'\u5fc3 stays {kept["stays"]}%', *([f'<= 4 holds {most["holds"]}%'] if most else []), *([f'\u6c34 {wished["cleared"]}/{wished["of"]}'] if wished else [])]
+        for flags, kind in (({'--keep': 'h', '--clear-all': 'w,most', MOST: '4'}, 'most_combos'), ({'--keep': 'h', '--2-match': 'w'}, 'two_match'), ({'--keep': 'h'}, None)):
+            with self.subTest(flags):
+                sentence = [first_live.warning([kind])] if kind else []
+                plan = self.planned(flags, enemy_read=False)
+                self.assertEqual((plan['warnings'], plan['infos']), ([*short(plan), *sentence], short(plan)))
+                self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
+                plan = self.app.plan(self.shot(40, base.other_board()))   # no result came, so this is the frame after the move, and the rules are to check when one of them is about the enemy
+                head = [f'rules to check ({options.line(flags, **KNOWS)}): the enemy may have changed']
+                self.assertEqual((plan['rules_now']['open'], plan['warnings'][:len(short(plan)) + 1]), (True, head + short(plan)), plan)
+                self.assertEqual([line for line in plan['warnings'] if line.startswith('first live use')], sentence)
 
     def test_a_wave_without_them_is_as_before(self):
         self.app.start(**KNOWS)

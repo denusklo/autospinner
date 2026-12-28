@@ -1,8 +1,10 @@
 """Work order 179 (issue #183): the demands of five shields (`--first-runes`, `--first-wave-have-enhanced`, `--type-runes`, `--equal-groups`, `--most-combos`) in the tools around the solver.
 
 Count: shield_counts.counted on logs of the real solver (typed boards), and each lie about them. The enhanced runes that the tools read for the solver. The green grid, the line after a move, spin.sh, the replay of a
-session. The searches: phone/test-shield-demands.js. Through the service: bridge/test_shield_rows.py. No device, no recording.
+session. The searches: phone/test-shield-demands.js. Through the service: bridge/test_shield_rows.py. No device. The class Recorded has a recorded picture (op-20261228/10d) and skips without it; the others need no recording.
 """
+import contextlib
+import io
 import os
 from pathlib import Path
 import re
@@ -13,6 +15,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import fake_device
 import plan_replay
 import replay_session
 import shield_counts
@@ -168,6 +171,28 @@ class Bright(unittest.TestCase):
     def test_spin_one_asks_it_before_the_solver(self):
         source = (HERE / 'spin_one.py').read_text(encoding='utf-8')
         self.assertLess(source.index('shield_counts.bright(options, frame'), source.index("cmd = ['node'"))
+
+
+FIVE = [Path(os.environ.get('TOS_SHOTS') or turn.PHONE / 'screenshots') / 'op-20261228/10d' / name for name in ('p1.ref.raw', 'drag-gate-1798438900604995000.raw')]
+
+
+@unittest.skipUnless(all(file.is_file() for file in FIVE), 'the recording op-20261228/10d is not on this machine (TOS_SHOTS)')
+class Recorded(unittest.TestCase):
+    """五屬強化盾 on the free stage, 2026-12-28 (issue #42): the first batch must clear an enhanced rune of each of five types. All 30 runes of the board are enhanced (the eye badge). That day the tools named every
+    rune, and then the search ended without a path. FIVE: the picture of that plan, and the one before the touch of the move that was played (with another option)."""
+    def test_five_enhanced_types_from_the_picture_to_the_end_of_the_route(self):
+        run, said = Path(tempfile.mkdtemp()), io.StringIO()
+        self.addCleanup(shutil.rmtree, run, True)
+        phone = fake_device.FakeDevice([fake_device.Scene('x', pre=FIVE[:1], gate=FIVE[1], post=None)], advance_on_drag=False)
+        with phone.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(said), contextlib.redirect_stderr(said), contextlib.suppress(fake_device.RecordingEnded):
+            spin_one.run(run, 'x', ['--first-wave-have-enhanced=w,f,g,l,d', '--search-ms=0', '--search-states=600000'])
+        text = (run / 'x.log').read_text(encoding='utf-8-sig')
+        self.assertRegex(text, r'(?m)^\[TOS\] FIRST_WAVE_HAVE_ENHANCED_RESULT=Water:\d,Fire:3,Wood:3,Light:\d,Dark:\d ok$')
+        board, route, _, _ = plan_replay.played(text)
+        self.assertEqual(''.join(board[x, y] for y in range(5) for x in range(6)), 'dhlwdh' 'gglhdf' 'lhhfwl' 'hdwhwg' 'wdfwll')   # read by eye that day
+        self.assertEqual(len(re.search(r'(?m)^\[TOS\] ENHANCED_CELLS=(.*?) \(', text)[1].split()), 30)
+        self.assertLessEqual(set('wfgld'), {letter for letter, _ in plan_replay.first_batch(text)[1]})   # (every rune is an enhanced one, so any group counts)
+        self.assertEqual([cell for d in phone.drags for cell in d.cells()], route, said.getvalue()[-800:])   # the finger went down, and it took the whole route
 
 
 class After(unittest.TestCase):

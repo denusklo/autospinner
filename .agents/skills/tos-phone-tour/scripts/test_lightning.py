@@ -1,9 +1,13 @@
-"""Issue #12: the lightning of a shocked rune (電擊) over the plain runes beside it. The board is a recorded one (pot-1217/w2g3_1.png): 3,1 Wood and 0,2 Light are shocked, and the lightning of 3,1 lies over 2,1."""
+"""Issue #12: the lightning of a shocked rune (電擊) over the plain runes beside it. The board is a recorded one (pot-1217/w2g3_1.png): 3,1 Wood and 0,2 Light are shocked, and the lightning of 3,1 lies over 2,1.
+The last class has a whole recorded series of another board (op-20261228/9g/k). It skips without the recordings."""
 import contextlib
 import io
+import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -11,7 +15,9 @@ import cv2
 import numpy as np
 
 import scratch
+import drag
 import fake_device
+import plan_replay
 import spin_one
 import turn
 
@@ -119,6 +125,59 @@ class SpinOne(unittest.TestCase):
         self.assertFalse(path & set(SHOCKED))
         real = turn.spill_of
         self.assertRegex(self.planned(lambda marked, shocked=(): real(marked))[1], 'unknown_or_special_cell:(3,0|2,1)')   # without the shocked runes: a stop, as before
+
+
+RECORDED = Path(os.environ.get('TOS_SHOTS') or turn.PHONE / 'screenshots') / 'op-20261228/9g/k'
+SERIES = [RECORDED / f'w{n}.raw' for n in range(1, 7)]
+
+
+@unittest.skipUnless(all(file.is_file() for file in (*SERIES, RECORDED / 'ws.ref.raw')), 'the recorded series op-20261228/9g/k is not on this machine (TOS_SHOTS)')
+class Series(unittest.TestCase):
+    """電擊之木 on the free stage, 2026-12-28: six captures of one still board, about 1.5 s apart. Its two Wood runes are shocked, and lightning lies over the plain runes beside them. That day `spin.sh --shocked-series`
+    named both runes and their colour, and then the cell check stopped at the Water rune 1,1. Here the same captures go through both tools up to the end of the route on the fake phone. No live move has proven it."""
+    ROWS = 'dllwff gwddhh lwdhhf hhgwfh wwldlf'   # read by eye that day
+    SHOCKED = {(0, 1), (2, 3)}
+
+    def sent(self, tool, planning, live, spill_of=turn.spill_of):
+        """(the cells that the finger entered, what the tool said, the plan log) of a move that is planned on the capture PLANNING; LIVE is the capture before the touch."""
+        run, said, stop = Path(tempfile.mkdtemp()), io.StringIO(), ''
+        phone = fake_device.FakeDevice([fake_device.Scene('x', pre=[RECORDED / planning], gate=RECORDED / live, post=None)], advance_on_drag=False, clock=fake_device.FakeClock(wall=time.time()))
+        files = [Path(shutil.copy(file, run)) for file in SERIES]
+        for n, file in enumerate(files):
+            os.utime(file, (phone.clock.time() - 9 + n,) * 2)   # taken just before this move
+
+        def loop():
+            cv2.imwrite(str(run / 'ref.png'), drag.raw_frame((RECORDED / planning).read_bytes()))
+            hud = dict(hp=[120, 200], enemy_cd=[2], cd_complete=True, warnings=[], buttons=[], dialog=[], transition=False, result=False)   # (the words on the screen are read by OCR: other tests)
+            with patch.object(turn, 'scan', lambda *a: dict(hud)), patch.object(turn.screen, 'engine', lambda: None), patch.object(turn, 'shadow', lambda image: None):
+                turn.main([str(run), '--wave-ref', str(run / 'ref.png'), '--shocked-series', ','.join(map(str, files)), '--max-turns', '1', '--solver-seconds', '120'])
+        with patch.object(turn, 'spill_of', spill_of), phone.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(said), contextlib.redirect_stderr(said), contextlib.suppress(fake_device.RecordingEnded):
+            try:
+                if tool == 'turn':
+                    loop()
+                else:
+                    spin_one.run(run, 'x', ['--shocked-series=' + ','.join(map(str, files)), '--search-ms=0', '--search-states=60000'])
+            except (turn.Stop, SystemExit) as e:
+                stop = str(e)
+        logs = [file.read_text(encoding='utf-8-sig') for file in (run / 'x.log', *run.glob('turn-loop-*/*.log')) if file.is_file()]
+        return [cell for d in phone.drags for cell in d.cells()], said.getvalue() + stop, next((text for text in logs if '[TOS] PATH=' in text), '')
+
+    def test_both_tools_play_the_board_and_touch_no_shocked_rune(self):
+        for tool, planning, live in (('spin_one', 'ws.ref.raw', 'w6.raw'), ('spin_one', 'w1.raw', 'w4.raw'), ('turn', 'w2.raw', 'w5.raw')):
+            with self.subTest(tool, planning=planning):
+                cells, said, text = self.sent(tool, planning, live)
+                self.assertEqual(re.findall(r'SHOCK_COLOUR (\d,\d) (\w+)', said), [('0,1', 'Wood'), ('2,3', 'Wood')])
+                self.assertTrue(cells, said[-800:])   # the finger went down
+                board, route, _, _ = plan_replay.played(text)
+                self.assertEqual(''.join(board[x, y] for y in range(5) for x in range(6)), self.ROWS.replace(' ', ''))
+                self.assertEqual(cells, route)
+                self.assertFalse(set(cells) & self.SHOCKED)   # a touch on one of them ends the move
+
+    def test_without_the_names_of_the_shocked_runes_it_is_the_stop_of_that_day(self):
+        real = turn.spill_of
+        cells, said, _ = self.sent('spin_one', 'ws.ref.raw', 'w6.raw', lambda marked, shocked=(): real(marked))
+        self.assertEqual(cells, [])
+        self.assertIn('unknown_or_special_cell:1,1', said)
 
 
 if __name__ == '__main__':

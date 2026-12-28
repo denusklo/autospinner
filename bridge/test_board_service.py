@@ -894,6 +894,14 @@ def record():
     print(len(cases), 'cases in', GOLDEN.name)
 
 
+# Issue #196: keep each class in one shard so Pane.setUpClass runs once per class.
+SHARD_GROUPS = [
+    ['Cells'],
+    ['Records', 'Square'],
+    ['Merged', 'Reading', 'Grid', 'Golden'],
+]
+
+
 if __name__ == '__main__':
     if sys.argv[1:] == ['--record']:
         sys.exit(record())

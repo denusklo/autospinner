@@ -1118,7 +1118,13 @@ def soft_masks(soft):
 
 SPILL_DEPTH = 45        # pixels (90x90 cell): how far the burst of a GO tag and the sparks of an END mark reach into a neighbour
 SPILL_MAX = 450         # more new pixels of the spill colours than this in the strip are no spill (a real glow or a blob is not excused); recorded: 73 to 335 strong pixels in the strip, all of them in the colours of the mark
-SPILL_KINDS = ('go', 'end')
+SPILL_KINDS = ('go', 'end', 'shock')
+# Issue #12: the lightning of a SHOCKED rune (電擊) reaches into the runes beside it: on 80 recorded boards with shocked runes the cell check refused 377 of 614 neighbours that the reader calls plain. The
+# lightning is ADDED light that is blue or white (shock_light). On the 32 of these boards with plain runes (381 neighbours) nearly all strong differences of a neighbour are such light (at most 45 others on 379
+# of them), they lie in the 30 pixels at the shocked rune (farther away 29 pixels at most in one cell), and one cell has 1,205 of them at most. Everything else in the cell is judged as before.
+SHOCK_DEPTH = 30
+SHOCK_MAX = 1250
+SHOCK_BLUE = 225          # a blue channel that is full: the light adds nothing to it on a Water rune or in the white core of an arc
 # Work order 110 (issues #10, #9, #40): the colour mask above fails where the rune has the colour of the sparks (a Water or Wood gem under the green burst of GO, a Dark or Heart gem under the red
 # sparks of END: `theirs` then covers the whole rune and nothing is excused; 17 of 88 recorded GO/END references stopped at a neighbour for this reason). A spark is a thin SLIVER of ADDED LIGHT: a
 # connected patch of strong differences (against the exemplar of the label) in the facing strip, at most SLIVER_AREA pixels, at most SLIVER_WIDTH wide (the short side of its rotated box), whose
@@ -1169,6 +1175,13 @@ def spark_slivers(cell, example, strip, kind):
     return out
 
 
+def shock_light(cell, example):
+    """The pixels of CELL (boolean 90x90) that are the EXAMPLE of the rune with blue or white light added: no channel is darker, one is much brighter, and blue gained as much as the others or is full."""
+    delta = cell.astype(np.int16) - example.astype(np.int16)
+    blue = (delta[..., 0] >= delta[..., 1:].max(axis=2) - 20) | (cell[..., 0] >= SHOCK_BLUE)
+    return (delta.min(axis=2) >= -SLIVER_DARKER) & (delta.max(axis=2) >= SLIVER_DARKER) & blue
+
+
 def spill_palette(cell, kind):
     """The pixels of CELL in the colours of the GO burst (lime and green sparks) or of the END sparks (red and orange)."""
     h, s, v = (c.astype(int) for c in cv2.split(cv2.cvtColor(cell, cv2.COLOR_BGR2HSV)))
@@ -1194,9 +1207,9 @@ def spill_masks(spill, left_out=None):
             for dy in (-1, 0, 1):
                 nx, ny = sx + dx, sy + dy
                 if (dx or dy) and 0 <= nx < 6 and 0 <= ny < 5 and (nx, ny) not in spill:
-                    strip = np.zeros((90, 90), bool)
-                    rows = slice(90 - SPILL_DEPTH, 90) if dy == -1 else slice(0, SPILL_DEPTH) if dy == 1 else slice(0, 90)   # the mark is below (dy = -1 for the neighbour: sy - ny = -dy)
-                    cols = slice(90 - SPILL_DEPTH, 90) if dx == -1 else slice(0, SPILL_DEPTH) if dx == 1 else slice(0, 90)
+                    strip, deep = np.zeros((90, 90), bool), SHOCK_DEPTH if kind == 'shock' else SPILL_DEPTH
+                    rows = slice(90 - deep, 90) if dy == -1 else slice(0, deep) if dy == 1 else slice(0, 90)   # the mark is below (dy = -1 for the neighbour: sy - ny = -dy)
+                    cols = slice(90 - deep, 90) if dx == -1 else slice(0, deep) if dx == 1 else slice(0, 90)
                     strip[rows, cols] = True
                     parts.setdefault((nx, ny), []).append((strip, kind))
     out = {}
@@ -1205,6 +1218,10 @@ def spill_masks(spill, left_out=None):
             def fn(frame_cell, example):
                 found, left = np.zeros((90, 90), bool), 0
                 for strip, kind in items:
+                    if kind == 'shock':   # issue #12
+                        new = shock_light(frame_cell, example) & strip
+                        found |= new if int((new & (cell_difference(frame_cell, example) > CELL_STRONG)).sum()) <= SHOCK_MAX else False
+                        continue
                     mine = spill_palette(frame_cell, kind) & strip
                     theirs = cv2.dilate(spill_palette(example, kind).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
                     new = mine & ~theirs
@@ -1229,10 +1246,10 @@ def both_masks(first, second):
     return lambda cell, example: resolve_mask(first, cell, example) | resolve_mask(second, cell, example)
 
 
-def spill_of(marked):
-    """{cell: kind} of the GO and END cells of a mark_info result (none when the board has no start/end marks)."""
+def spill_of(marked, shocked=()):
+    """{cell: kind} of the GO and END cells of a mark_info result (none when the board has no start/end marks), and of the SHOCKED cells of the move (issue #12): the picture has proven each of them."""
     route = marked.get('route') if marked else None
-    return {route[0]: 'go', route[1]: 'end'} if route else {}
+    return {**{tuple(cell): 'shock' for cell in shocked}, **({route[0]: 'go', route[1]: 'end'} if route else {})}
 
 
 def unused_answer(answers, cell):
@@ -2188,7 +2205,7 @@ def inspect_cells(frame, gallery, timeout, more=None, animated=None):
     if len(labels) != 30:
         raise Stop('incomplete_cell_inspection')
     labels = [re.sub(r'#$', '', v) if (i % 6, i // 6) in frozen else re.sub(r'\+$', '', v) if (i % 6, i // 6) in shielded else v for i, v in enumerate(labels)]   # work order 73: the label of a frozen mark is its colour; the cell is not compared with the gallery (work order 74: the same for a glass shield, `Dark+`)
-    ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **extra, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked),
+    ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **extra, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked, animated.shocked if animated is not None else ()),
              locked=marked['locked'])
     return tuple(labels)
 
@@ -3036,7 +3053,7 @@ def _run_turns(a, adb, output, profile, session):
             ref=initial; a.wave_ref=wave_id.library_path(a.plan,a.stage)/f'w{n}/reference.json'
         else: raise Stop('starting_scene_unverified')
         book=WaveBook(a,ref,library); book.inspect(initial,data)
-        inspect_cells(initial,gallery,a.solver_seconds,more=more,animated=animated_cells(a,initial,a.flags,output/'starting-wave.png'))  # A later capture cannot clear a transient unsafe tile.
+        inspect_cells(initial,gallery,a.solver_seconds,more=more,animated=animated_cells(a,initial,[*a.flags,*(['--dissolve-later='+a.dissolve_later] if a.dissolve_later else [])],output/'starting-wave.png'))  # A later capture cannot clear a transient unsafe tile.
     elif a.stage and a.stage['kind']=='arena':
         drag.capture_ready(adb); initial=drag.raw_frame(drag.capture_raw(adb)); save_png(output/'arena-start.png',initial)
         data=scan(initial,reader)
@@ -3256,7 +3273,7 @@ def _run_turns(a, adb, output, profile, session):
                         except special_cells.Refused as e:
                             raise Stop('shield_refused:' + str(e)[:300]) from e
                         record['shield_gate'] = shield_notes
-                    accepted = ordinary(board, labels, gallery, {**marked['exempt'], **animated.colours, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked),
+                    accepted = ordinary(board, labels, gallery, {**marked['exempt'], **animated.colours, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked, animated.shocked),
                                         locked=marked['locked'])
                     if accepted:
                         record['cell_rules'] = accepted

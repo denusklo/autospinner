@@ -544,6 +544,18 @@ class TurnTests(unittest.TestCase):
             corrupt=w4.copy(); corrupt[pixel]^=1; self.frames=[corrupt]; self.write.reset_mock()
             r=self.independent_cli(); self.assertEqual(r['sent'],0,r); self.assertIn(reason,r['reason']); self.write.assert_not_called()
 
+    def test_auto_start_knows_the_shocked_cell_that_the_operator_named(self):
+        """Issue #12: the start of an arena plan had `--dissolve-later`, the start of a stage plan did not and stopped on the named cell."""
+        from test_wave_id import evidence
+        s,_,clean=evidence('penance',1); clean[620:1070]=self.frame[620:1070]
+        plan=self.dir/'plan.json'; plan.write_text(json.dumps(s)); turn.wave_id.record(plan,s,1,clean,skill='1926',x=82)
+        self.args=[str(self.dir),'--plan',str(plan),'--dissolve-later','2,1']; self.solver(); self.frames=[clean]; seen=[]
+        def look(a,frame,flags,image,*rest):
+            seen.append((image.name,flags)); raise turn.Stop('looked')
+        with patch.object(turn,'animated_cells',look): r=self.independent_cli()
+        self.assertEqual((r['exit'],r['sent'],r['reason']),(2,0,'looked'),r)
+        self.assertEqual(seen[0][0],'starting-wave.png'); self.assertIn('--dissolve-later=2,1',seen[0][1])
+
     def test_auto_start_transient_frozen_tile_stops_before_down(self):
         from test_wave_id import evidence
         s,_,clean=evidence('penance',1); clean[620:1070]=self.frame[620:1070]

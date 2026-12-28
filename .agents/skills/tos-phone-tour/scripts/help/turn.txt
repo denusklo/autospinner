@@ -163,7 +163,8 @@ CELLS THE ROUTE KEEPS OUT OF, AND THE GATE DECISIONS OF 2026-12-22 (work order 1
   that no longer exists; nothing was changed).
 - **A glass rune under GO or END** keeps its shield mark in the plan (`SHIELD_CELLS` lists the mark cell, so `--shield-rule` counts it). The shield reader and the mark reader must name one colour,
   else `shield_colour_differs_under_mark:C,R`.
-- **Shocked runes in the fast loop (`--dissolve-later`, `--shocked-series`).** `turn.py RUN ... --max-turns 1 --dissolve-later C,R --first-wave-no X` now plays the move: the named cell must look
+- **Shocked runes in the fast loop (`--dissolve-later`, `--shocked-series`).** The lightning over the plain runes beside a named cell does not stop the turn (issue #12: blue or white light
+  that is added, in the 30 pixels at the shocked rune; `spill_masks`). `turn.py RUN ... --max-turns 1 --dissolve-later C,R --first-wave-no X` now plays the move: the named cell must look
   shocked on the capture (`shocked_not_seen ... capture again`), every shocked-looking cell must be named (`shocked_unnamed`), the cell plays as colour X, the route never enters it, and the capture
   before the touch must show it shocked again (`shocked_refused:...`: no move, run again). `--shocked-series F1,...,F8` (4 to 8 captures of THIS board in RUN_DIR, taken with
   `drag.py --capture-ref RUN_DIR/shN.raw` after the last move; needs `--max-turns 1`) is the path of spin.sh with every check: the cells and colours from the series, `shocked_maybe`,

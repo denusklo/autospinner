@@ -14,6 +14,7 @@ import dev.autospinner.client.net.Judged
 import dev.autospinner.client.net.Need
 import dev.autospinner.client.net.Options
 import dev.autospinner.client.net.Plan
+import dev.autospinner.client.net.Reading
 import dev.autospinner.client.net.Ruled
 import dev.autospinner.client.net.Rules
 import dev.autospinner.client.net.SetCell
@@ -387,18 +388,29 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         }
     }
 
+    /** Where the refusal about the icon of [enemy] leads on (issue #187). The service says it ([Enemy.asks], [Enemy.stop]). Without its word the bar has the text of the refusal and nothing else. */
+    private fun iconWay(): IconWay = when {
+        enemy?.asks == STOPS -> IconWay.STOP
+        enemy?.asks == UNCOVERED && enemy?.stop == false && markable(enemy!!.rule) -> IconWay.MARK
+        else -> IconWay.WORDS
+    }
+
     /**
-     * True when [e] has a rule for a `set` row of the list (a rune type), the wave already has a value for that row, and marking
-     * the type in Strategy can open the stop (issue #187, M2). False for `icon_stops` (no rule) and `one` rows (like combo counts).
+     * True when the owner can say the [rule] of the icon with marks for rune types: the panel, as it opens now, takes a tap on each type that is missing. False when one of them is grey beside another mark, when the rule is
+     * another one than a set of types (a number of combos), and when the row has a mark that is no type (`most` makes a wish of `Clear a colour`): nobody on the phone knows what a type more says there.
      */
-    private fun typeConflict(e: Enemy?): Boolean {
-        val o = options ?: return false
-        if (e == null || e.label == null || e.label == UNKNOWN || e.rule.isEmpty()) return false
-        return e.rule.entries.all { (name, value) ->
-            val row = o.entry(name)?.takeIf { it.set } ?: return false
-            val current = flags[name] ?: return false
-            current != value && value.split(row.join).any { it !in current.split(row.join) }
+    private fun markable(rule: Map<String, String>): Boolean {
+        val list = options ?: return false
+        val now = Draft.of(list, flags, numbers)
+        var then = now
+        for ((name, value) in rule) {
+            if (flags[name] == value) continue // the wave has it
+            val row = list.entry(name)?.takeIf { it.set } ?: return false
+            val types = value.split(row.join)
+            if ((types + flags[name]?.split(row.join).orEmpty()).any { it.singleOrNull()?.let { c -> c in Reading.TYPES } != true }) return false
+            for (type in types) if (!then.marked(name, type)) then = then.tap(name, type) ?: return false
         }
+        return then !== now && then.conflict == null
     }
 
     /**
@@ -1126,7 +1138,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             pending = null
             if (still) stop = false
             // [folded] is true here only after a fault in the app while the bar is folded: the handle stays, and the view of the unfold says what happened.
-            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null, folded, options != null, rules, !known && !over, panel, panel != null && ahead, first, board.now, used, outcome.of(next, plan), now, why?.code == "enemy_rule" && read == null && typeConflict(enemy)).also { seen = it; reads = it.takes(Button.BOARD) }
+            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null, folded, options != null, rules, !known && !over, panel, panel != null && ahead, first, board.now, used, outcome.of(next, plan), now, if (why?.code == "enemy_rule") iconWay() else IconWay.WORDS).also { seen = it; reads = it.takes(Button.BOARD) }
         }
         try {
             screen.show(view)
@@ -1145,6 +1157,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val MOST_REFUSED = 20 // the longest `exclude`
         const val UNLISTED = "unlisted" // "I read the text, and the list of defenders has no entry for it" (defender_list.py)
         const val UNKNOWN = "unknown" // the label of an icon that the PC cannot name (defender.py)
+        const val UNCOVERED = "icon_uncovered" // `refused.icon.code` (bridge/PROTOCOL.md, "The enemy icon"): the icon has a rule, and the flags of the wave answer it
+        const val STOPS = "icon_stops" // the same field: no flag and no word opens this icon
         const val READ_OFF = "Enemy read is OFF: you set the rules" // work order 159
         val OPEN_ICONS = setOf(UNKNOWN, "none")
         const val FRESH = "fresh_frame" // `refused.again`: the same plan, a new ticket and a new live frame

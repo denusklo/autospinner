@@ -367,7 +367,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
             a.fieldsOrNull("refused")?.let { r ->
                 val text = r.text("text")
                 throw Fault(
-                    Fault.Kind.REFUSED, r.text("code"), short(text), r.text("again"), r.texts("cells").map(Cell::of), Answers.enemy(r.text("code"), text), Answers.phone(r), Answers.again(a),
+                    Fault.Kind.REFUSED, r.text("code"), short(text), r.text("again"), r.texts("cells").map(Cell::of), Answers.enemy(r, text), Answers.phone(r), Answers.again(a),
                     if (listed) Answers.rules(a) else null, if (board) Answers.reading(a) else null,
                 )
             }

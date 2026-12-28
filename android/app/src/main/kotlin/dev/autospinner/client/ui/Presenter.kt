@@ -7,6 +7,7 @@ import dev.autospinner.client.net.Plan
 import dev.autospinner.client.net.SetCell
 import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Clock
+import dev.autospinner.client.session.IconWay
 import dev.autospinner.client.session.NO_LIST
 import dev.autospinner.client.session.Phase
 import dev.autospinner.client.session.STRATEGY
@@ -166,7 +167,9 @@ class Presenter(private val clock: Clock) {
             // The ONE code with a text of the app in the place of the text of the answer. The short text of `enemy_rule` says "has a rule" also when the PC only cannot name the icon. Then the answer
             // of the app is "No rule", and the bar must not say the opposite.
             v.code == "enemy_rule" && v.read?.iconRead != null -> "$UNNAMED $THEN_TAP"
-            v.code == "enemy_rule" && v.read == null && v.typeConflict -> MARK_IN
+            // Issue #187: only by the word of the service about this icon. In front of [MARK_IN] its longer words have no room
+            v.code == "enemy_rule" && v.icon == IconWay.STOP -> short.orEmpty()
+            v.code == "enemy_rule" && v.icon == IconWay.MARK && v.read == null -> MARK_IN
             v.code in ENEMY -> if (v.read != null) "$short $THEN_TAP" else if (v.listed) short.orEmpty() else "$short $BY_HAND"
             short != null -> short
             v.code != null -> "${v.text} [${v.code}]"

@@ -13,6 +13,7 @@ import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Button
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.GoNow
+import dev.autospinner.client.session.IconWay
 import dev.autospinner.client.session.Phase
 import dev.autospinner.client.session.Tap
 import dev.autospinner.client.session.View
@@ -38,8 +39,8 @@ class PresenterTest {
     private fun view(
         phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false, read: WaveStep? = null, dropped: Boolean = false,
         said: String? = null, word: Boolean = false, folded: Boolean = false, listed: Boolean = false, rules: Rules? = null, unknown: Boolean = false, panel: Draft? = null,
-        go: GoNow = GoNow(), typeConflict: Boolean = false,
-    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped, said, word, folded, listed, rules, unknown, panel, go = go, typeConflict = typeConflict)
+        go: GoNow = GoNow(), icon: IconWay = IconWay.WORDS,
+    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped, said, word, folded, listed, rules, unknown, panel, go = go, icon = icon)
 
     private fun bar(v: View) = presenter.bar(v, Form(noTouch = false))
     private fun alive(v: View) = bar(v).keys.filter { it.tap != null }.map { it.label }
@@ -138,15 +139,21 @@ class PresenterTest {
         val shut = bar(view(Phase.IDLE, "x", "enemy_rule", look = true))
         assertEquals("W2 | Look at the game. $short ${Presenter.BY_HAND}", shut.status)
         assertNull(shut.enemy)
-        val listedShut = bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules("never: Fire", true), typeConflict = true))
-        assertEquals("W2 \u00B7 strategy? never: Fire | Look at the game. ${Presenter.MARK_IN}", listedShut.status)
-        assertFalse("play this wave by hand" in listedShut.status)
+        // issue #187: where the word of the service about the icon leads on. In a session with the list no text says that the wave is for the hand
+        val fire = Rules("never: Fire", true)
+        fun line(icon: IconWay, read: WaveStep? = null, listed: Boolean = true) = bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = listed, rules = fire.takeIf { listed }, icon = icon, read = read)).status
+        val head = "W2 \u00B7 strategy? never: Fire | Look at the game. "
+        assertEquals("$head${Presenter.MARK_IN}", line(IconWay.MARK))
+        assertEquals("the words of the service", head + short, line(IconWay.WORDS))
+        assertEquals("the words of the service", head + short, line(IconWay.STOP))
+        assertEquals("the key can add the rule: that is the shorter way", "$head$short ${Presenter.THEN_TAP}", line(IconWay.MARK, read = rule))
+        assertEquals("the key does not open such an icon", head + short, line(IconWay.STOP, read = rule))
+        assertEquals("a session without the list", "W2 | Look at the game. $short", line(IconWay.STOP, listed = false))
+        assertEquals("the PC cannot name it", "$head${Presenter.UNNAMED} ${Presenter.THEN_TAP}", line(IconWay.WORDS, read = noRule))
+        // the short words are whole behind the longest line of the rules, with each switch in front
         val longLine = "2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8"
-        val tight = presenter.bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules(longLine, true), go = GoNow(on = true), typeConflict = true), Form(noTouch = true, enemyRead = false)).status
+        val tight = presenter.bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules(longLine, true), go = GoNow(on = true), icon = IconWay.MARK), Form(noTouch = true, enemyRead = false)).status
         assertTrue(tight, tight.endsWith(Presenter.MARK_IN))
-        val unopenable = bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules("first 5+", true), typeConflict = false))
-        assertEquals("W2 \u00B7 strategy? first 5+ | Look at the game. $short", unopenable.status)
-        assertFalse(Presenter.MARK_IN in unopenable.status)
         assertEquals("W2 | Look at the game. The enemy icon reads `x` [icon_rule]", bar(view(Phase.IDLE, "The enemy icon reads `x`", "icon_rule", look = true)).status)
     }
 

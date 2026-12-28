@@ -1,6 +1,6 @@
 # The states of the phone client
 
-`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service), for the rules of a wave `RulesTurnsTest` (R) and `OptionsTest` (O), and for the end of a battle and the key Strategy `BattleOverTest` (E) and `StrategyBarTest` (S). For the pane "Board": `BoardTurnsTest` (W) and `ReadingTest` (D). `Board.kt` has the taps, the draft and the memory of that pane. For the switch Enemy read OFF: `EnemyReadOffTest` (F). For the switch "no Go": `NoGoTest` (N). For the line at the top of the screen: `OutcomeTest` (P).
+`Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B), `LiveServiceTest` (L: by hand, against the real service), for the rules of a wave `RulesTurnsTest` (R) and `OptionsTest` (O), for the bar at an enemy icon beside the marks of the panel `EnemyIconTest` (I), and for the end of a battle and the key Strategy `BattleOverTest` (E) and `StrategyBarTest` (S). For the pane "Board": `BoardTurnsTest` (W) and `ReadingTest` (D). `Board.kt` has the taps, the draft and the memory of that pane. For the switch Enemy read OFF: `EnemyReadOffTest` (F). For the switch "no Go": `NoGoTest` (N). For the line at the top of the screen: `OutcomeTest` (P).
 
 **The word of the user.** `session/wave` has one call, in `Turns.step`. Only a tap of the user reaches it:
 
@@ -19,6 +19,15 @@ These taps are the word of the user for the WAVE, never for the enemy: `Tap.Auto
 | the same, but the wave has another value for an option of the rule, or it has the rule already | null: no answer fits |
 | the icon reads LABEL, without a rule | null |
 | `read_defender` | `defender: unlisted`, with a new picture |
+
+**What the bar says at an icon that stops auto (issue #187).** The refusal `enemy_rule` has the object `icon` (bridge/PROTOCOL.md, "The enemy icon"), and the app reads two fields of it: `code`, the question that is open, and `stop`, a kind for which the PC always stops (`Enemy.asks`, `Enemy.stop`). `Turns.iconWay` makes `View.icon` from them. The app never guesses from the rule alone where the refusal leads on:
+
+| `icon` | `View.icon` | The bar | Test |
+|---|---|---|---|
+| `icon_stops` | STOP | the words of the service alone, also while the key Enemy read can add a rule (two icons, and one of them is a stop): no mark, no word and no key opens such an icon | I `the real service - an icon that marking a type does not open - ...` |
+| `icon_uncovered` with `stop: false`, the rule is one of rune types, and the panel takes a tap on each type that is missing | MARK | "Tap Strategy and mark the type.", when `View.read` is null (the wave has another value for each name of that rule). The short text stands alone, because the words of the service in front of it leave no room | I `the real service - the crest of Wood beside two rows with a mark - ...`; `PresenterTest`, `an enemy with a rule that the app cannot answer - ...` |
+| the same, but a type is grey beside another mark, the rule is a number of combos, or the row has a mark that is no type (`most`) | WORDS | the words of the service | I `the real service - an icon that marking a type does not open - ...` |
+| no such object (an older service), another code, no `stop`, another form | WORDS | the words of the service | I `only the word of the service leads to mark the type - ...`, B `what the service does not know about the enemy - ...` |
 
 **"No rule" is the word about ONE enemy in ONE phase (work order 132 round 2; review 132, the Medium).** Each HP bar of an enemy is a phase. The app keeps the word (`icon` in `Turns`) only while nothing says that the enemy may be another one or in another phase. At each such sign it drops the word (`doubt`):
 
@@ -560,7 +569,7 @@ With OFF the service asks nothing about the enemy icon (`bridge/PROTOCOL.md`, "E
 | PLANNING | the service wants more pictures because something hides an enemy HP bar (`need` with `phone`) | PLANNING, one time; `said` says why | `the bar gets the short text of each answer - ...` |
 | PLANNING | a refusal | IDLE; `wave_step`: CHANGED. "No rule" stays or is gone by the code (the table above) | `auto stops - the service refuses the first plan`, `a plan that the service refuses because the wave changed ...`, `each refusal code of the service - ...` |
 | PLANNING | the refusal `enemy_rule` or `read_defender`, and the app has an answer | IDLE with `look` and `read` | `the PC cannot name the enemy icon - ...`, `the arena - the read goes with a new picture, ...` |
-| PLANNING | the refusal `enemy_rule`, and no answer fits | IDLE without `read`: a tap on Enemy read is dropped | `an icon for which the PC always stops - ...`, `a rule of the icon is added ...` |
+| PLANNING | the refusal `enemy_rule`, and no answer fits | IDLE without `read`: a tap on Enemy read is dropped. `icon` says where the refusal leads on ("What the bar says at an icon that stops auto") | `an icon for which the PC always stops - ...`, `a rule of the icon is added ...`, I |
 | PLANNING | preview: a path, and the warning that the rules do not cover the icon | READY with `read`. Go stays free. An older "no rule" is gone (`dropped`), and the answer with the rule does not say it | `the PC offers the rule of the icon - ...`, `a preview plan with a warning ...`, `the PC names the icon now - ...` |
 | PLANNING | auto, after a read in the arena: the PC names the icon | IDLE `icon_rule`, auto off, no ticket | `the arena - the user said no rule, ...`, `the arena - a read whose answer is lost ...` |
 | PLANNING | Enemy read OFF: a plan with an icon that the PC names (also in the arena after its read), or that it cannot name | as a plan without an icon: READY without `read`; auto: CHECKING | F `OFF on a stage - ...`, `OFF in the arena - ...` |

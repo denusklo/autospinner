@@ -452,7 +452,8 @@ The PC reads the skill icon of the enemy. The examples of this reader come from 
 |---|---|---|
 | cannot name the icon (`unknown`) | No rule | the user read the text, and it has no rule for this wave (`icon_read`) |
 | names the icon and its rule | Use rule | the rule is one more rule of this wave. The question shows it in the words of the panel, for example `Combos, whole move: at least 5` (without the list of the rules: `--total-combos=5+`) |
-| names an icon for which the app has no answer (a puzzle, sticky runes, a time cut and others) | there is no key | nothing. The bar says "No answer of the app fits: play this wave by hand." |
+| names an icon for which it always stops (a puzzle, sticky runes, a time cut and others) | there is no key, or Use rule when a second icon has a rule. That rule does not open Auto | nothing. The bar says "Auto does not play an enemy with this icon. Plan each turn, or play by hand." |
+| names the icon and its rule, and the wave has other rune types in that row (for example "Never clear" and "Not in 1st batch" both have a mark) | there is no key | nothing. The bar says "Tap Strategy and mark the type.": mark the type of the icon beside the others, tap Use, then Auto. When its key is grey beside another mark, or the rule is a number of combos, the bar has the words of the PC: "The enemy icon has a rule that the settings do not have. Read it and set the rule." |
 | sees a new enemy in the arena | No rule | the read of the arena, with a new picture. With the dialog open: "The read did not count" |
 
 - **The enemy has a rule, and the key says "No rule": tap Back and play this wave by hand.** The app cannot type a rule or the name of an enemy.

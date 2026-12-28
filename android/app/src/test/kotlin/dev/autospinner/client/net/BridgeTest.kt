@@ -224,16 +224,23 @@ class BridgeTest {
 
     @Test
     fun `what the service does not know about the enemy - its words of today, in the refusal and in the warning of a plan`() {
-        fun said(scene: String) = recorded(scene).filter { it.call == "plan" }.map { row ->
+        fun enemies(scene: String) = recorded(scene).filter { it.call == "plan" }.map { row ->
             val f = FakeService { _, _ -> Act.Answer(200, row.answer) }.use { service -> runCatching { service.bridge().plan(listOf(frame())) } }
             f.fold({ it.first!!.enemy }, { (it as Fault).enemy })
-        }.map { e -> e?.let { it.label to it.rule } }
+        }
+        fun said(scene: String) = enemies(scene).map { e -> e?.let { it.label to it.rule } }
         val unnamed = "unknown" to emptyMap<String, String>()
         assertEquals(listOf(unnamed, null, unnamed), said("enemy_read"))
         assertEquals(listOf("combo_floor:5" to mapOf("--total-combos" to "5+"), null, "combo_floor:5" to mapOf("--total-combos" to "5+")), said("enemy_offer"))
         assertEquals(List(2) { "time_cut+combo_floor:6@side" to mapOf("--total-combos" to "6+") }, said("enemy_stop_icon"))
         assertEquals("the arena: no label, the text must be read", listOf(null to emptyMap<String, String>(), null, null to emptyMap(), null), said("enemy_text"))
         assertEquals("a refusal for another reason asks nothing, and the plan after the step back to preview asks again", listOf(null, unnamed), said("auto_text").takeLast(2))
+        // issue #187: which question is open, and if the PC always stops for this icon. Only a refusal says it. The warning of a plan does not
+        fun asks(scene: String) = enemies(scene).map { e -> e?.let { it.asks to it.stop } }
+        val (stops, rule) = Pair("icon_stops" to true, "icon_uncovered" to false)
+        assertEquals(listOf(stops, stops, stops, rule, rule, rule, stops), asks("icon_words"))
+        assertEquals("a plan in preview", listOf(null to null, null), asks("use_shield"))
+        assertEquals("the refusal of an older service", listOf(null to null, null, null to null), asks("enemy_read"))
     }
 
     @Test
@@ -244,7 +251,7 @@ class BridgeTest {
             "the enemy icon reads" to "The enemy icon reads", "the enemy" to "x the enemy", "`clear_all" to "clear_all", "do not cover it" to "cover it", "--clear-all=w" to "--clear-all", "--clear-all=w" to "clear-all=w",
             "--clear-all=w" to "--clear-all=w=f", "--clear-all=w" to "--total-combos=5+", "(its rule: " to "(its rules: ",
         )) assertNull("$old > $new", Answers.icon(good.replace(old, new)))
-        assertNull(Answers.enemy("auto_stopped", good))
+        assertNull(Answers.enemy(Fields.of(mapOf("code" to "auto_stopped"), "refused"), good))
         // the text for the screen is cut, with its part for the app first: the offer comes from the whole text
         val long = "$good. ${"y".repeat(300)} In the app: look"
         val f = fault(Act.Answer(200, """{"refused":{"code":"enemy_rule","text":"$long","cells":[],"again":"look"},"auto":null}""")) { it.plan(listOf(frame())) }

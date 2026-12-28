@@ -156,6 +156,20 @@ sealed class Tap(val button: Button) {
  */
 const val STRATEGY = "Strategy"
 
+/**
+ * Where the refusal `enemy_rule` leads on (issue #187). The service says it (`refused.icon` of bridge/PROTOCOL.md, "The enemy icon"), and the app guesses nothing: an answer without that field is [WORDS].
+ */
+enum class IconWay {
+    /** The bar has the words of the service, and nothing in their place. */
+    WORDS,
+
+    /** A rule of rune types opens the icon, and the panel of the rules takes a tap on each type that is missing: mark it there. */
+    MARK,
+
+    /** The PC always stops for this kind of icon, whatever the rules are. The words of the service stand alone: the key "Enemy read" does not open it either. */
+    STOP,
+}
+
 /** The code of the first view of a session whose service has a list of rules that this app cannot show (issue #134): there is no key [STRATEGY]. Its brown bar is not about the game. */
 const val NO_LIST = "list_unshown"
 
@@ -253,13 +267,14 @@ enum class Phase(val buttons: Set<Button>) {
  * while the finger moves. Null: no line. It is never on a folded bar: a fold ends it.
  *
  * [go] (work order 172): the switch "no Go", if a tap on Plan is on its way to its move, and why a path needs Go all the same.
+ * [icon]: where the refusal `enemy_rule` leads on ([IconWay]). It says something only beside that [code].
  */
 class View(
     val phase: Phase, val text: String, val code: String?, val cells: List<Cell>, val look: Boolean, val wave: Int, val auto: Boolean, val plan: Plan?,
     val read: dev.autospinner.client.net.WaveStep? = null, val dropped: Boolean = false, val said: String? = null, val word: Boolean = false, val folded: Boolean = false,
     val listed: Boolean = false, val rules: dev.autospinner.client.net.Rules? = null, val unknown: Boolean = false, val panel: dev.autospinner.client.net.Draft? = null,
     val ahead: Boolean = false, val news: String? = null,
-    val board: BoardNow? = null, val used: Boolean = false, val clears: dev.autospinner.client.net.Clears? = null, val go: GoNow = GoNow(), val typeConflict: Boolean = false,
+    val board: BoardNow? = null, val used: Boolean = false, val clears: dev.autospinner.client.net.Clears? = null, val go: GoNow = GoNow(), val icon: IconWay = IconWay.WORDS,
 ) {
     /**
      * True when [Turns] takes a tap on [button] while this view is on the screen (a tap that names a plan, an answer or a value of the panel has its own checks more). The bar asks this
@@ -280,7 +295,7 @@ class View(
     val pane: BoardDraft? get() = board?.draft
 
     /** This view one more time, after a tap that starts nothing (Fold, Unfold, a Stop at rest): the same phase, code and cells, with what that tap changed. [text] null: the same text. Without [clears]: a Fold and a Stop end that line. */
-    fun again(dropped: Boolean, word: Boolean, folded: Boolean, text: String? = null) = View(phase, text ?: this.text, code, cells, look, wave, auto, plan, read, dropped, said, word, folded, listed, rules, unknown, panel, ahead, news, board, used, go = go, typeConflict = typeConflict)
+    fun again(dropped: Boolean, word: Boolean, folded: Boolean, text: String? = null) = View(phase, text ?: this.text, code, cells, look, wave, auto, plan, read, dropped, said, word, folded, listed, rules, unknown, panel, ahead, news, board, used, go = go, icon = icon)
 
     /** True when this view names a reason: a refusal, a stop of auto, a fault, or "look at the game". A Stop at rest keeps such a view on the bar (work order 150, point 6). */
     val reasoned: Boolean get() = code != null || said != null || look

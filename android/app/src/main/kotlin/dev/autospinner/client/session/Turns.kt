@@ -141,7 +141,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      */
     private class Question(
         val step: WaveStep, val mode: String, val turns: Boolean, val read: String? = null, val panel: Boolean = false, val set: Map<String, String>? = null,
-        val first: Next = Next(null),
+        val first: Next = Next(null), val use: Int? = null,
     )
 
     /** Go on with a plan: on the frame that the service has, or (null) on a new one. [cells]: the runes that the owner set on that frame, after Use only; null: this plan is not the one of a Use. [yes]: the user said Yes to "Still wave N? Yes makes a plan". */
@@ -480,15 +480,16 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      */
     private fun use() {
         val set = draft!!.flags()
+        val number = ++uses // reserve the number when the app accepts Use, so a Stop during a wave step never reuses it (issue #138, L2)
         draft = null
         plan = null
         refused = emptyList()
-        if (ahead) step(Question(WaveStep(next = true), PREVIEW, turns = false, set = set)) else put(set)
+        if (ahead) step(Question(WaveStep(next = true), PREVIEW, turns = false, set = set, use = number)) else put(set, number)
     }
 
     /** The set of [use] for the wave of now. */
-    private fun put(set: Map<String, String>) {
-        val said = ruled(set) ?: return
+    private fun put(set: Map<String, String>, use: Int? = null) {
+        val said = ruled(set, use) ?: return
         news = null // the wave has the strategy that the user chose for it
         strange = false // and it is for the enemy that stands there now
         doubt()
@@ -541,9 +542,9 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
      * was taken. An answer with rules that is lost is not sent again: [known] is false until the service has said which rules count.
      * Null: the service refused with `wave_step`, and the view of that rest is on the screen (UNSURE: the wave is not known). Each other refusal and fault is thrown.
      */
-    private fun ruled(set: Map<String, String>?): Ruled? {
+    private fun ruled(set: Map<String, String>?, useNumber: Int? = null): Ruled? {
         show(Phase.SENDING, if (set == null) "$STRATEGY: asking the PC" else "$STRATEGY: sending")
-        val use = if (set != null) ++uses else null
+        val use = if (set != null) useNumber ?: ++uses else null
         val said = try {
             bridge.rules(set, options!!.version, wave, use) { ended() }
         } catch (f: Fault) {
@@ -648,7 +649,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         if (step.next) news = begins(battle, had)
         if (q.panel || q.set != null) {
             if (halted()) throw stopped() // a Stop during the step, which it does not cut: nothing follows. The bar has the rules of the answer
-            return if (q.set == null) panel() else put(q.set)
+            return if (q.set == null) panel() else put(q.set, q.use)
         }
         if (!q.turns) return rest("Wave $wave" + (q.read?.let { ". Enemy read: $it" } ?: ""))
         if (q.mode == AUTO && said.auto?.mayContinue != true) hold(said.auto)

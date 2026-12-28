@@ -1026,6 +1026,46 @@ class RulesTurnsTest {
         assertTrue(old.service.seen.filter { it.call == "session/rules" }.all { "use" !in it.fields && "wave" !in it.fields })
     }
 
+    @Test
+    fun `L2 - Stop during the wave step of Use reserves its number so the next Use never reuses it`() {
+        val withUse: (String) -> Act = { name ->
+            when (name) {
+                "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "use_count"]}""")
+                "options" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "options": ${ByHand.LIST}}""")
+                else -> Act.Answer(404, """{"error": "no such call"}""")
+            }
+        }
+        lateinit var made: Rig
+        made = Rig(get = withUse) { i, r ->
+            when {
+                r.call == "session/start" -> Act.Answer(200, START)
+                r.call == "session/rules" && i == 1 -> Act.Answer(200, ByHand.ruled(fire, "never: Fire")) // Use 1 (wave 1, use=1)
+                r.call == "plan" -> Act.Answer(200, ByHand.refused("wave_step", "The wave changed.", line = "never: Fire")) // enters CHANGED (ahead == true)
+                r.call == "session/wave" -> Act.Answer(200, step(wave = 2, mode = "preview", line = "plain")).also { assertTrue("Stop counts in STEPPING", made.turns.tap(Tap.Stop)) }
+                r.call == "session/rules" -> Act.Answer(200, ByHand.ruled(fire, "never: Fire", wave = 2)) // next Use must be use=3 (use=2 was reserved before Stop)
+                else -> Act.Answer(200, "{}")
+            }
+        }
+        made.use { rig ->
+            rig.run(
+                start,
+                rules, mark("--first-wave-no", "f"), use, // use=1
+                plan, // wave_step -> CHANGED
+                rules, mark("--first-wave-no", "f"), use, // reserves use=2, Stop arrives during wave step, set is NOT sent
+                { v ->
+                    assertEquals(Phase.IDLE, v.phase)
+                    assertEquals(2, v.wave)
+                    assertEquals("Stopped", v.text)
+                    Tap.Rules
+                },
+                mark("--first-wave-no", "f"), use, // sends use=3 on wave 2
+                end,
+            )
+            val sent = rig.service.seen.filter { it.call == "session/rules" }.map { it.fields["wave"] to it.fields["use"] }
+            assertEquals(listOf(1L to 1L, 2L to 3L), sent)
+        }
+    }
+
     private companion object {
         val TURN = recorded("uncertain") // start, plan, ticket, confirm, result (not settled), result (settled), stop
         val START = ByHand.with(TURN[0].answer)

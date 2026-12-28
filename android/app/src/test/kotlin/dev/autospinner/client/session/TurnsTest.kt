@@ -2174,7 +2174,7 @@ class TurnsTest {
         }
         assertEquals(Phase.CHANGED, needRig.last.phase)
         assertEquals(1, needRig.plays.size)
-        assertEquals(2, needRig.service.seen.filter { it.call == "plan" }[1].frames.size)
+        assertEquals(2, needRig.service.seen.filter { it.call == "plan" }.last().frames.size)
 
         val heldPhone = "The HP bar did not fall. Does the shield still hold? Check Strategy, then tap Auto."
         val heldResult = SAME.replace("\"auto\": null", """"auto": {"may_continue": false, "reason": "no enemy HP bar is lower than before the move", "code": "shield_held", "phone": "$heldPhone"}""").replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"unknown\"")

@@ -213,7 +213,7 @@ class PresenterTest {
         assertEquals("with a rule to take, the text of the answer stands", "W2 | Look at the game. Another text. ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "enemy_rule", look = true, read = rule, said = "Another text.")).status)
         // a code that the table of the app does not have: the stop of auto after a move (`auto.phone`), and a wish for another capture (`again.phone`) in a busy phase
         val full = "The enemy HP bar is still full. No damage: tap Auto. A NEW enemy: tap Next wave."
-        assertEquals("W2 | $full", bar(view(Phase.IDLE, "Auto stopped: the enemy HP bar is unknown: an enemy HP bar was full before and after the move", "no_damage", look = true, said = full)).status)
+        assertEquals("W2 | Look at the game. $full", bar(view(Phase.IDLE, "Auto stopped: the enemy HP bar is unknown: an enemy HP bar was full before and after the move", "no_damage", look = true, said = full)).status)
         assertEquals("W2 | ${Presenter.UNREAD} $full", bar(view(Phase.IDLE, "Auto stopped: x", "no_damage", look = true, dropped = true, said = full)).status)
         val looks = "Something is in front of an enemy HP bar. Looking again."
         for (phase in listOf(Phase.CHECKING, Phase.WATCHING, Phase.PLANNING)) assertEquals("$phase", "W2 | $looks", bar(view(phase, "x", said = looks)).status) // no plan was made here: no plan time

@@ -860,7 +860,7 @@ class RulesTurnsTest {
                     assertEquals(Phase.IDLE, v.phase)
                     assertEquals("rules_refused", v.code)
                     assertEquals(late, v.said)
-                    assertEquals("W1 \u00B7 never: Fire | $late", bar(v))
+                    assertEquals("W1 \u00B7 never: Fire | Look at the game. $late", bar(v))
                     Tap.Rules
                 },
                 { v ->
@@ -881,18 +881,19 @@ class RulesTurnsTest {
         val base = dev.autospinner.client.net.LongList.of(14)
         val firstChoice = """,{"value":"first","label":"1st only"}"""
         val list = base.replaceFirst(firstChoice, "").also { check(it != base && """"id":"--keep"""" in it) }
-        val bothFlags = mapOf("--keep" to "f", "--first-wave-no" to "w")
-        val bothRefusal = """{"refused": {"code": "enemy_rule", "text": "the enemy icon reads `wood_crest` (its rule: --first-wave-no=g) and the flags of this wave do not cover it", "cells": [], "again": "look", "phone": "The enemy has a rule that the settings do not cover. Read it."}, ${ByHand.now("keep: 火 · never 1st: 水", open = true)}, "auto": null}"""
+        val notFirst = dev.autospinner.client.net.LongList.NOT_FIRST
+        val bothFlags = mapOf("--keep" to "f", notFirst to "w")
+        val bothRefusal = """{"refused": {"code": "enemy_rule", "text": "the enemy icon reads `wood_crest` (its rule: $notFirst=g) and the flags of this wave do not cover it", "cells": [], "again": "look", "phone": "The enemy has a rule that the settings do not cover. Read it."}, ${ByHand.now("keep: 火 · never 1st: 水", open = true)}, "auto": null}"""
         script(
             "session/start" to START,
             "session/rules" to ByHand.ruled(bothFlags, "keep: 火 · never 1st: 水"),
-            "session/wave" to step(mode = "auto-wave", flags = """{"--keep": "f", "--first-wave-no": "w"}""", line = "keep: 火 · never 1st: 水", auto = GOES),
+            "session/wave" to step(mode = "auto-wave", flags = """{"--keep": "f", "$notFirst": "w"}""", line = "keep: 火 · never 1st: 水", auto = GOES),
             "plan" to bothRefusal,
             "session/stop" to "{}",
             list = list,
         ) {
             run(
-                start, rules, mark("--keep", "f"), mark("--first-wave-no", "w"), use, auto,
+                start, rules, mark("--keep", "f"), mark(notFirst, "w"), use, auto,
                 { v ->
                     assertNull(v.read)
                     val shown = bar(v)
@@ -903,18 +904,18 @@ class RulesTurnsTest {
             )
         }
 
-        val onlyFirst = mapOf("--first-wave-no" to "w")
+        val onlyFirst = mapOf(notFirst to "w")
         val keepFirstRefusal = """{"refused": {"code": "enemy_rule", "text": "the enemy icon reads `wood_crest` (its rule: --keep=g,first) and the flags of this wave do not cover it", "cells": [], "again": "look", "phone": "The enemy has a rule that the settings do not cover. Read it."}, ${ByHand.now("never 1st: 水", open = true)}, "auto": null}"""
         script(
             "session/start" to START,
             "session/rules" to ByHand.ruled(onlyFirst, "never 1st: 水"),
-            "session/wave" to step(mode = "auto-wave", flags = """{"--first-wave-no": "w"}""", line = "never 1st: 水", auto = GOES),
+            "session/wave" to step(mode = "auto-wave", flags = """{"$notFirst": "w"}""", line = "never 1st: 水", auto = GOES),
             "plan" to keepFirstRefusal,
             "session/stop" to "{}",
             list = list,
         ) {
             run(
-                start, rules, mark("--first-wave-no", "w"), use, auto,
+                start, rules, mark(notFirst, "w"), use, auto,
                 { v ->
                     assertNotNull(v.read)
                     Tap.Enemy

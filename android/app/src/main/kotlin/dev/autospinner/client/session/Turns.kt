@@ -572,13 +572,21 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     /**
      * A rule that the PC offers and that the wave does not have yet, so the service has no line for it: the title and the label of its list. A rule that the list does not have: the name of its option.
-     * When `--first-wave-no` already has a mark in a list that separates it from `--keep`, `bridge/rules.py:offer` still sends `--keep=X,first`; map it to the title of `--first-wave-no` (issue #187).
+     * When the service sends a key form from before a row was split (issue #187), look up the remaining value in the next `set` row that shares the same `join` and choices.
      */
     private fun offered(rules: Map<String, String>) = rules.entries.joinToString(", ") { (name, value) ->
         val o = options
-        o?.words(name, value)
-            ?: (if (o != null && name == KEEP && value.endsWith(FIRST_SUFFIX)) o.words(FIRST_WAVE_NO, value.removeSuffix(FIRST_SUFFIX)) else null)
-            ?: "$name=$value"
+        o?.words(name, value) ?: (o?.let { byNextRow(it, name, value) }) ?: "$name=$value"
+    }
+
+    private fun byNextRow(o: Options, name: String, value: String): String? {
+        val row = o.entry(name)?.takeIf { it.set } ?: return null
+        val known = row.choices.map { it.value }.toSet()
+        val parts = value.split(row.join)
+        val kept = parts.filter { it in known }
+        if (kept.isEmpty() || kept.size == parts.size) return null
+        val next = o.wave.getOrNull(o.wave.indexOf(row) + 1)?.takeIf { it.set && it.join == row.join && it.choices.map { c -> c.value }.toSet() == known } ?: return null
+        return o.words(next.id, kept.joinToString(next.join))
     }
 
     /** The step after the word of the user, and the only call of `session/wave`. */
@@ -1117,9 +1125,6 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val MOST_REFUSED = 20 // the longest `exclude`
         const val UNLISTED = "unlisted" // "I read the text, and the list of defenders has no entry for it" (defender_list.py)
         const val UNKNOWN = "unknown" // the label of an icon that the PC cannot name (defender.py)
-        const val KEEP = "--keep"
-        const val FIRST_WAVE_NO = "--first-wave-no"
-        const val FIRST_SUFFIX = ",first"
         const val READ_OFF = "Enemy read is OFF: you set the rules" // work order 159
         val OPEN_ICONS = setOf(UNKNOWN, "none")
         const val FRESH = "fresh_frame" // `refused.again`: the same plan, a new ticket and a new live frame

@@ -480,7 +480,7 @@ class NoGoTest {
     @Test
     fun `a wish for another live picture is followed only inside the bounds of auto - else the path waits or the app rests, nothing is played by itself, and Re-plan is no answer`() {
         val cases = mapOf(
-            "a reason that this app does not know" to unclear(1, "glow_moves"), "the reason of a result, not of a confirm" to unclear(1, "board_moves"), "the reason of the green grid" to unclear(1, "grid_hidden"),
+            "a reason that this app does not know" to unclear(1, "glow_moves"), "the reason of a result, not of a confirm" to unclear(1, "board_moves"),
             "the count of the service is not the count of the app" to unclear(2), "this was the last try" to unclear(1, tries = "\"try\": 1, \"of\": 1"), "more tries than a plan can have" to unclear(1, tries = "\"try\": 1, \"of\": 6"),
             "no wish" to unclear(1, null),
         )

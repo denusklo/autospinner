@@ -116,8 +116,8 @@ object Runes {
         else -> ""
     }
 
-    /** The refusals with cells that no word about a rune opens: a decision about the shield, a shape, a skill that waits, locked runes, no path, another board, the green grid (PROTOCOL-NOTES-BOARD, the last rows of section 4). */
-    private val OTHER = setOf("shield_decision", "shape_outline", "selection_prompt", "selection_prompt_maybe", "locked_runes_cleared", "no_plan", "board_changed", "same_move", "grid_with_mark")
+    /** The refusals with cells that no word about a rune opens: a decision about the shield, a shape, a skill that waits, locked runes, no path, another board, the green grid, a rune set beside a locked one (PROTOCOL-NOTES-BOARD, the last rows of section 4; issue #194). */
+    private val OTHER = setOf("shield_decision", "shape_outline", "selection_prompt", "selection_prompt_maybe", "locked_runes_cleared", "no_plan", "board_changed", "same_move", "grid_with_mark", "owner_cell_lock")
 
     /** The end of a text of the PC for which the pane has no answer. "Tap Don't touch, or play this turn by hand." is no such text. */
     private const val BY_HAND = "Play this turn by hand."

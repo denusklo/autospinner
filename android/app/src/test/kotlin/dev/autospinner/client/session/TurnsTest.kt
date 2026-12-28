@@ -2141,6 +2141,61 @@ class TurnsTest {
         assertEquals(Phase.READY, rig.last.phase)
         assertEquals(1, rig.plays.size)
     }
+
+    @Test
+    fun `grid_hidden and grid_doubt take one more live picture in auto, and an unknown again code still stops auto`() {
+        fun retry(code: String, phone: String) =
+            """{"go":false,"refused":{"code":"board_changed","phone":"$phone","text":"board changed","cells":[],"again":"fresh_frame"},"auto":{"may_continue":false,"reason":"board changed","code":"board_changed","phone":"$phone"},"again":{"code":"$code","phone":"$phone","after_ms":400,"try":1,"of":2}}"""
+        for (code in listOf("grid_hidden", "grid_doubt")) {
+            val rig = script(
+                *word, "session/wave" to STEPPED, "plan" to PLANNED,
+                "ticket" to TICKET, "confirm" to retry(code, "Checking under the green grid."),
+                "ticket" to TICKET, "confirm" to GO_ON, "result" to CHANGED, "session/stop" to "{}",
+            ) { run(start(), plan, *auto) }
+            assertEquals(code, Phase.CHANGED, rig.last.phase)
+            assertEquals(code, 1, rig.plays.size)
+        }
+        val stopped = script(
+            *word, "session/wave" to STEPPED, "plan" to PLANNED,
+            "ticket" to TICKET, "confirm" to retry("unknown_reason", "Unknown reason."),
+            "session/stop" to "{}",
+        ) { run(start(), plan, *auto) }
+        assertEquals(Phase.IDLE, stopped.last.phase)
+        assertEquals(0, stopped.plays.size)
+        assertEquals("board_changed", stopped.last.code)
+        assertEquals("Unknown reason.", stopped.last.said)
+    }
+
+    @Test
+    fun `lock_sparkle need captures more frames, shield_held stops auto, and owner_cell_lock and not_first_count refuse`() {
+        val sparkle = """{"need":{"frames":2,"gap_ms":400,"code":"lock_sparkle","phone":"Sparkle near a locked rune. Looking again.","why":"unknown_or_special_cell:3,4"},"auto":null}"""
+        val needRig = script(*word, "session/wave" to STEPPED, "plan" to sparkle, "plan" to PLANNED, "ticket" to TICKET, "confirm" to GO_ON, "result" to CHANGED, "session/stop" to "{}") {
+            run(start(), plan, *auto)
+        }
+        assertEquals(Phase.CHANGED, needRig.last.phase)
+        assertEquals(1, needRig.plays.size)
+        assertEquals(2, needRig.service.seen.filter { it.call == "plan" }[1].frames.size)
+
+        val heldPhone = "The HP bar did not fall. Does the shield still hold? Check Strategy, then tap Auto."
+        val heldResult = SAME.replace("\"auto\": null", """"auto": {"may_continue": false, "reason": "no enemy HP bar is lower than before the move", "code": "shield_held", "phone": "$heldPhone"}""").replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"unknown\"")
+        val heldRig = script(*word, "session/wave" to STEPPED, "plan" to PLANNED, "ticket" to TICKET, "confirm" to GO_ON, "result" to heldResult, "session/stop" to "{}") {
+            run(start(), plan, *auto)
+        }
+        assertEquals(listOf(Phase.IDLE, "shield_held", heldPhone, true, false), listOf(heldRig.last.phase, heldRig.last.code, heldRig.last.said, heldRig.last.dropped, heldRig.last.auto))
+        assertEquals(1, heldRig.plays.size)
+
+        for ((code, phone) in listOf(
+            "owner_cell_lock" to "A rune beside a locked one cannot be set. Clear it, then tap Plan.",
+            "not_first_count" to "The second count of this path does not hold \"Not in 1st batch\". Plan again.",
+        )) {
+            val refused = """{"refused":{"code":"$code","text":"$code: reason","cells":["1,2"],"again":"look","phone":"${phone.replace("\"", "\\\"")}"},"auto":null}"""
+            val rig = script(*word, "session/wave" to STEPPED, "plan" to refused, "session/stop" to "{}") {
+                run(start(), plan, *auto)
+            }
+            assertEquals(code, listOf(Phase.IDLE, code, phone, true, true, false), listOf(rig.last.phase, rig.last.code, rig.last.said, rig.last.look, rig.last.dropped, rig.last.auto))
+            assertEquals(code, 0, rig.plays.size)
+        }
+    }
 }
 
 private val TURN = recorded("uncertain") // start, plan, ticket, confirm, result (not settled), result (settled), stop

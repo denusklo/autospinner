@@ -1147,7 +1147,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val MOST_LIVES = 5 // bridge/PROTOCOL.md: "A plan takes at most 5 live frames" (`TRIES` in bridge/core.py). A wish that names more is not followed
 
         /** The reasons of the service for one more live picture ([more]; `again.code` of a confirm; bridge/PROTOCOL.md, "Another capture"). A wish with another code is not followed. */
-        val LOOKS = setOf("bar_hidden", "picture_moves", "too_old")
+        val LOOKS = setOf("bar_hidden", "picture_moves", "too_old", "grid_hidden", "grid_doubt")
 
         /**
          * The stops of auto AFTER a move (`auto.code` of a result, `phone_texts.STOPS` in bridge/) after which "no rule" still counts, when the service has judged the move whole (the touch is sure, settled,

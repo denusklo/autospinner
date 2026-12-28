@@ -3,6 +3,7 @@ package dev.autospinner.client.ui
 import dev.autospinner.client.net.Cell
 import dev.autospinner.client.net.Clears
 import dev.autospinner.client.net.Draft
+import dev.autospinner.client.net.Plan
 import dev.autospinner.client.net.SetCell
 import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Clock
@@ -11,6 +12,7 @@ import dev.autospinner.client.session.Phase
 import dev.autospinner.client.session.STRATEGY
 import dev.autospinner.client.session.Tap
 import dev.autospinner.client.session.View
+import dev.autospinner.client.session.WhyGo
 import dev.autospinner.client.session.word
 
 /** LOOK: the user must look at the game before the next tap. MOVING: hands off. */
@@ -149,6 +151,8 @@ class Presenter(private val clock: Clock) {
      * The status line: the wave, then the rules of the wave as the LAST answer of the service said them ([View.rules]; never a mark of the panel), then the text of the view.
      * Without a list of the service the line is the one of before work order 153. The whole line has [STATUS_MOST] letters at most ([letters]): a longer one first loses words in front of its text that
      * say nothing new ([fronted]), then the end of its text, with a mark, and never its front, the word about the touch or the plan time.
+     * A chance of the path ([Plan.chances]) is never cut (work order 179: he must always see it). The names of the kinds of a first live use go for it, then ": tap Strategy" behind "Check it" ([fitted]). With the longest
+     * lines of the rules in front the end of that line gives way, with a mark, and never the word that a rule is to check.
      * The switches that change what a tap does stand in front of each line: NO TOUCH, [NO_ER] while Enemy read is OFF (work order 159), and [NO_GO] while the switch of the panel Strategy is ON (work order 172).
      */
     private fun status(v: View, doubt: String?, form: Form): String {
@@ -158,7 +162,7 @@ class Presenter(private val clock: Clock) {
         val short = (NAMED[v.code]?.takeIf { v.listed && v.said?.startsWith(OTHER_BATTLE) != true } ?: v.said ?: Words.of(v.code))?.let { atRest(it, v.phase) }?.let { if (v.listed) it.replace(OLD_NAME, "ap $STRATEGY") else it }
         var text = when {
             v.phase == Phase.STARTING -> "Starting. Allow root when the phone asks"
-            short != null && v.phase == Phase.READY -> listOfNotNull(v.plan!!.caution?.plus("."), v.go.why?.text?.plus("."), short, v.plan.brief).joinToString(" ")
+            short != null && v.phase == Phase.READY -> listOfNotNull(v.plan!!.caution?.plus("."), v.go.why?.text?.plus("."), short, (listOf(v.plan.brief) + v.plan.chances).joinToString(". ")).joinToString(" ")
             // The ONE code with a text of the app in the place of the text of the answer. The short text of `enemy_rule` says "has a rule" also when the PC only cannot name the icon. Then the answer
             // of the app is "No rule", and the bar must not say the opposite.
             v.code == "enemy_rule" && v.read?.iconRead != null -> "$UNNAMED $THEN_TAP"
@@ -168,7 +172,7 @@ class Presenter(private val clock: Clock) {
             else -> v.text
         } + Runes.hint(v)
         // With the rules in front ("W2 · plain") the text of a rest does not name the wave a second time.
-        val head = head(v)
+        var head = head(v)
         if (head != null) text = text.removePrefix("Wave ${v.wave}").let { if (it.isEmpty() || it.startsWith(". ")) it.removePrefix(". ") else text }
         val tail = (if (v.look && doubt != null) " (touch: $doubt)" else "") + planMs?.takeIf { v.phase == Phase.READY || v.phase == Phase.CHECKING }?.let { " | %d.%d s".format(it / 1000, it % 1000 / 100) }.orEmpty()
         fun front(text: String) = no + when {
@@ -180,10 +184,19 @@ class Presenter(private val clock: Clock) {
         val most = STATUS_MOST - (if (form.noTouch) 2 * listOf(!form.enemyRead, v.go.on).count { it } else 0) - letters(tail)
         val all = fronted(v, way(v, text)).let { if (v.go.on) it + it.last().replace(AT_THE_PATH, "") else it }
         text = all.firstOrNull { letters(front(it)) + letters(it) <= most } ?: all.last()
+        text = fitted(v, text, most - letters(front(text)))
+        val sure = v.plan?.takeIf { p -> v.phase == Phase.READY && p.chances.any { it in text } }
+        if (sure != null) {
+            val rules = head.orEmpty()
+            val spare = maxOf(0, letters(rules) - letters(CHECK) - 2) // so much of the line of the rules can go
+            // with the word that a rule is to check behind the chances, else without it: `strategy?` in front says it too, and so does this reason for Go
+            val lack = listOf(true, false).filter { !it || v.go.why != WhyGo.STRATEGY }.map { least(sure, text, it) + (if (sure.runes.isEmpty()) 0 else RUNES) + letters(front(text)) - most }.firstOrNull { it <= spare }
+            if (lack == null) text = sure.chances.fold(text) { said, chance -> said.replaceFirst(". $chance", "") } // half of a number is worse than none
+            else if (lack > 0) head = cut(rules, letters(rules) - lack - 1).trimEnd() + "\u2026"
+        }
         val front = front(text)
         val room = most - letters(front)
-        text = unnamed(v, text, room)
-        text = Runes.first(v, text, room) // the runes of the owner that this plan counts come first of all
+        text = Runes.first(v, text, room, v.plan?.let { least(it, text, true) } ?: 0) // the runes of the owner that this plan counts come first of all
         return front + (if (letters(text) <= room) text else cut(text, room - 1) + "\u2026") + tail
     }
 
@@ -200,21 +213,46 @@ class Presenter(private val clock: Clock) {
      * Work order 173: a path can rest on four kinds that nobody has played ("First live use (two_match_first+turned_runes+turned_number+turned_start): look at the path before Go"). The bar breaks no word, so such a long
      * one left a hole in its two lines, and the combos were lost behind them. More than [MOST_NAMES] letters of names: the first one, and how many more. When what he must do, the combos and the word about a rule for
      * one turn behind them ([ONE_TURN]; review 173P, L2) are still not whole in [room], no name: the line of the rules in front has the rules themselves. With NO TOUCH it is the same (L3).
+     * With a chance of the path (work order 179) it must be whole too, and the word that a rule is to check directly behind it: for these two "Check it: tap Strategy" gets shorter, after the names.
      */
-    private fun unnamed(v: View, text: String, room: Int): String {
+    private fun fitted(v: View, text: String, room: Int): String {
         val plan = v.plan?.takeIf { v.phase == Phase.READY } ?: return text
-        val names = KINDS.find(text)?.groupValues?.get(1) ?: return text
-        val kinds = names.split('+')
-        val some = if (names.length <= MOST_NAMES || kinds.size == 1) text else text.replaceFirst("($names)", "(${kinds[0]} + ${kinds.size - 1} more)")
-        val caution = KINDS.find(some)!!.range
-        val combos = some.indexOf(plan.brief)
-        val turn = if (combos < 0) -1 else some.indexOf(ONE_TURN, combos) // "轉化 (1 turn) is over", "Was the last move played? 2消 (1 turn) still counts"
-        val end = if (combos < 0) caution.last + 1 else if (turn < 0) combos + plan.brief.length else some.indexOfAny(charArrayOf('.', ':'), turn).let { if (it < 0) some.length else it }
-        val needs = letters(some.take(end)) + (if (some.length > end) 1 else 0) + if (plan.runes.isEmpty()) 0 else RUNES // what stands behind it is cut with a mark, and the line about his runes comes in front
-        if (needs <= room) return some
-        val short = "First live use: look before Go"
-        return some.replaceRange(caution, if (needs - letters(some.substring(caution)) + letters(short) <= room) short else "Look before Go") // the last one: with "no Go" and "no ER" in front, runes of the owner, and the longest line
+        val names = KINDS.find(text)?.groupValues?.get(1)
+        if (names == null && plan.chances.isEmpty()) return text
+        val kinds = names.orEmpty().split('+')
+        val some = if (names == null || names.length <= MOST_NAMES || kinds.size == 1) text else text.replaceFirst("($names)", "(${kinds[0]} + ${kinds.size - 1} more)")
+        fun caution(words: String) = KINDS.find(some)?.let { some.replaceRange(it.range, words) } ?: some
+        fun short(said: String): String {
+            val from = end(plan, said, turn = false, check = false)
+            val to = end(plan, said, turn = false)
+            return if (to > from) said.replaceRange(from, to, ". $CHECK_IT") else said // "Check it: tap Strategy", or "Check 2消 and 轉化" when another battle has begun
+        }
+        val steps = listOf(some, caution(SHORT_CAUTION), short(caution(SHORT_CAUTION)), short(caution(LAST_CAUTION))) // the last one: with "no Go" and "no ER" in front, runes of the owner, and the longest line
+        fun whole(said: String, turn: Boolean): Boolean {
+            val end = end(plan, said, turn)
+            // what stands behind it is cut with a mark, and the line about his runes comes in front
+            return letters(said.take(end)) + (if (said.length > end) 1 else 0) + (if (plan.runes.isEmpty()) 0 else RUNES) <= room
+        }
+        return steps.firstOrNull { whole(it, true) } ?: steps.takeIf { plan.chances.isNotEmpty() }?.firstOrNull { whole(it, false) } ?: steps.last()
     }
+
+    /**
+     * Where the words end that the bar keeps of the text [said] of a path: the combos, the chances behind them, the word that a rule is to check behind the chances ([check]); with [turn] the word about a rule for one turn
+     * too. A text without the combos: the caution of a first live use, else all of it.
+     */
+    private fun end(plan: Plan, said: String, turn: Boolean, check: Boolean = true): Int {
+        val combos = said.indexOf(plan.brief)
+        if (combos < 0) return if (turn) KINDS.find(said)?.let { it.range.last + 1 } ?: said.length else said.length
+        fun close(from: Int, vararg marks: Char) = said.indexOfAny(marks, from).let { if (it < 0) said.length else it }
+        var end = combos + plan.brief.length
+        for (chance in plan.chances) if (said.startsWith(". $chance", end)) end += 2 + chance.length
+        if (check && plan.chances.isNotEmpty() && said.startsWith(". Check ", end)) end = close(end + 2, '.')
+        val word = if (turn) said.indexOf(ONE_TURN, combos) else -1 // "轉化 (1 turn) is over", "Was the last move played? 2消 (1 turn) still counts"
+        return if (word < 0) end else maxOf(end, close(word, '.', ':'))
+    }
+
+    /** The letters of [text] up to that place, with the mark of a cut behind them. */
+    private fun least(plan: Plan, text: String, check: Boolean) = end(plan, text, turn = false, check).let { letters(text.take(it)) + if (text.length > it) 1 else 0 }
 
     /**
      * The room of [text] in the status line, in letters: a Chinese sign is as wide as two (work order 169: the line of the rules has a sign for each rune type). The service counts the line of the rules in
@@ -378,6 +416,13 @@ class Presenter(private val clock: Clock) {
 
         /** In the word about a rule for one turn, which `Turns.ready` puts directly behind the combos. */
         private const val ONE_TURN = "(1 turn)"
+
+        /** The caution of a first live use without the names of its kinds, and the shortest one ([fitted]). */
+        private const val SHORT_CAUTION = "First live use: look before Go"
+        private const val LAST_CAUTION = "Look before Go"
+
+        /** The shortest form of the word that a rule is to check, when a chance of the path needs the room ([fitted]; the long ones: `check` in `Turns.ready`). */
+        private const val CHECK_IT = "Check it"
 
         /** So long takes the key Go no tap after a path came that is the answer to Use of the pane "Board" or to Yes ([View.used]), and the key Auto after the question "Another enemy?" came. */
         const val AFTER_USE_MS = 1_500L

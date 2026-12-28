@@ -665,6 +665,95 @@ class PresenterTest {
     }
 
     @Test
+    fun `a chance of the path is never cut - the names of the kinds go for it, then the words tap Strategy, then the end of the longest lines of the rules, and never the word that a rule is to check`() {
+        // Work order 179 (2026-12-28): he must always see `\u706B stays 79%`, also with NO TOUCH on, beside a first live use, and while the rules are to check. The texts are those of `Turns.ready` (`NoGoTest`)
+        fun letters(text: String) = text.length + text.count { it > '\u2E80' }
+        val both = "2\u6D88 and \u8F49\u5316"
+        val rules = listOf("keep: \u706B", "keep: \u706B \u00B7 2\u6D88: \u706B\u6728\u5FC3", "keep: \u6C34\u706B\u6728 \u00B7 2\u6D88: \u706B\u6728\u5FC3 \u00B7 shield: all", "2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8")
+        assertEquals("a usual line, the one of his battle of 2026-12-27, one with 40 letters, and the longest one of `options.line`", listOf(8, 22, 40, 71), rules.map(::letters))
+        val kinds = listOf(null, "two_match", "two_match_first+turned_runes+turned_number+turned_start")
+        val gone = java.util.TreeMap<String, Int>()
+        for (line in rules) for (chances in listOf(listOf("\u706B stays 79%"), listOf("<= 4 holds 97%"), listOf("\u6C34\u706B\u6728\u5149\u6697 stay 100%", "<= 20 holds 100%"))) for (kind in kinds)
+            for (word in listOf(null, "2\u6D88 (1 turn) is over.", "Was the last move played? $both (1 turn) still count.")) for ((open, battle) in listOf(false to false, true to false, true to true))
+                for (noTouch in listOf(true, false)) for (enemyRead in listOf(true, false)) for (noGo in listOf(true, false)) {
+                    val p = Plan("p1", 12, "f1", route, emptyList(), 10, 12, chances, null, null, null, kind)
+                    val why = if (!noGo) null else if (kind != null) WhyGo.FIRST_LIVE else if (open) WhyGo.STRATEGY else null
+                    val check = if (!open) null else if (battle) "Check $both" else "Check it: tap Strategy"
+                    val texts = listOfNotNull("Another battle".takeIf { battle }, p.caution, why?.text, p.brief) + chances + listOfNotNull(check, word, "first live use (x): this board has a rule that no live wave has proven: look at the path before Go")
+                    presenter.bar(view(Phase.PLANNING, wave = 12), Form(noTouch = false))
+                    now += 12_340
+                    val text = texts.reduce { a, b -> a + (if (a.endsWith(".")) " " else ". ") + b }
+                    val v = View(Phase.READY, text, null, emptyList(), false, 12, false, p, null, false, null, listed = true, rules = Rules(line, open), go = GoNow(noGo, why = why))
+                    val status = presenter.bar(v, Form(noTouch = noTouch, enemyRead = enemyRead)).status
+                    val name = "$line, $kind, $open $battle, $word, NO TOUCH $noTouch, Enemy read $enemyRead, no Go $noGo: $status"
+                    assertTrue(name, letters(status) <= Presenter.STATUS_MOST && lines(status) <= 2 && status.endsWith(" | 12.3 s"))
+                    val whole = (listOf(p.brief) + chances).joinToString(". ")
+                    assertTrue("the combos and each chance: $name", "$whole." in status || "$whole\u2026" in status || "$whole |" in status)
+                    val head = status.substringAfter("W12 \u00B7 ").substringBefore(" | ")
+                    assertTrue("the front: $name", status.startsWith((if (noTouch) "NO TOUCH | " else "") + (if (enemyRead) "" else "no ER | ") + (if (noGo) "no Go | " else "") + "W12 \u00B7 ") && (if (open) "strategy? " else "") + line == head || (head.endsWith("\u2026") && (!open || head.startsWith("strategy? "))))
+                    // what gave way, in this order
+                    val named = "First live use (" in status
+                    val short = open && "$whole. $check" !in status
+                    val cut = head.endsWith("\u2026")
+                    // (with "no Go" the reason for Go says it in front of the combos: then the second word is the first one that gives way)
+                    if (open) assertTrue("the word that a rule is to check: $name", "$whole. Check it" in status || "$whole. Check $both" in status || " | strategy" in " | $head" && "Check the strategy before Go. ${p.brief}" in status)
+                    if (named) assertFalse("the names go first: $name", short || cut)
+                    if (cut && open) assertTrue("then the words tap Strategy: $name", short)
+                    if (cut && kind != null) assertTrue("a line of the rules gives way last: $name", " | Look before Go. " in status || " | Another battle. Look before Go. " in status)
+                    if (cut && chances.size == 1) assertTrue("with one chance only the longest line, or one with 40 letters with NO TOUCH on after another battle has begun: $name", letters(line) == 71 || (letters(line) == 40 && noTouch && battle))
+                    if (kind != null) gone.merge("${chances.size}: " + (if (named) "all" else "no names") + (if (short) ", Check it" else "") + if (cut) ", a cut line of ${letters(line)}" else "", 1, Int::plus)
+                }
+        // beside a first live use, with the largest numbers of a path, 288 lines for each line of the rules with one chance and 144 with two
+        assertEquals(
+            "how often each of them, with one chance and with two",
+            "{1: all=215, 1: no names=443, 1: no names, Check it=326, 1: no names, Check it, a cut line of 40=12, 1: no names, Check it, a cut line of 71=150, 1: no names, a cut line of 71=6, " +
+                "2: all=45, 2: no names=133, 2: no names, Check it=182, 2: no names, Check it, a cut line of 22=18, 2: no names, Check it, a cut line of 40=60, 2: no names, Check it, a cut line of 71=96, 2: no names, a cut line of 71=42}",
+            gone.toString(),
+        )
+    }
+
+    @Test
+    fun `a refused Go with a long text - the chance is whole or it is not there, and never the half of a number`() {
+        // The text of the PC stands in front of the combos and names the key to tap: the two of today, and one of each length up to the 90 letters that the PC promises. With the longest line of the rules in front there is
+        // no room for all of it
+        val today = listOf("The picture was too old. Tap Go again.", "A rune was not clear under the green grid. Tap Go again.")
+        val every = today + (46..76).map { "The light of a rune is not clear here. ".repeat(3).take(it).trim() + " Tap Go again." }
+        val rules = listOf("keep: \u706B", "2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8")
+        val not = every.map { said ->
+            rules.sumOf { line ->
+                (0..15).count { n -> // each switch, and a first live use or not
+                    val noGo = n and 1 == 1
+                    val p = Plan("p1", 12, "f1", route, emptyList(), 10, 12, listOf("\u706B stays 79%"), null, null, null, "two_match".takeIf { n and 2 == 2 })
+                    val v = View(Phase.READY, "x", "capture_too_old", emptyList(), false, 12, false, p, null, false, said, listed = true, rules = Rules(line, true), go = GoNow(noGo, why = WhyGo.REFUSED.takeIf { noGo }))
+                    val status = presenter.bar(v, Form(noTouch = n and 4 == 4, enemyRead = n and 8 == 0)).status
+                    assertTrue(status, lines(status) <= 2 && " \u00B7 strategy?" in status)
+                    ("${p.brief}. \u706B stays 79%" !in status).also { if (it) assertFalse(status, "${p.brief}. \u706B" in status) }
+                }
+            }
+        }
+        assertEquals("of 32 lines with each of the two texts of today", listOf(0, 2), not.take(today.size))
+        assertTrue("and with the longest text: ${not.last()}", not.last() in 10..20)
+    }
+
+    @Test
+    fun `his battle of 2026-12-27 - the rules are to check, a first live use and Never clear, with each switch in front`() {
+        val rules = Rules("keep: \u706B \u00B7 2\u6D88: \u706B\u6728\u5FC3", true)
+        val pairs = "Pairs of \u706B did not clear. Does 2\u6D88 count in the 1st batch only? Tap Strategy."
+        val p = Plan("p1", 1, "f1", route, emptyList(), 2, 2, listOf("\u706B stays 82%"), null, null, null, "two_match")
+        fun line(noTouch: Boolean, noGo: Boolean): String {
+            val v = View(Phase.READY, "${p.caution}. ${p.brief}. \u706B stays 82%. Check it: tap Strategy. $pairs", null, emptyList(), false, 1, false, p, null, false, null, listed = true, rules = rules, go = GoNow(noGo, why = WhyGo.FIRST_LIVE.takeIf { noGo }))
+            return presenter.bar(v, Form(noTouch = noTouch, enemyRead = false)).status
+        }
+        val head = "W1 \u00B7 strategy? ${rules.line}"
+        val said = "2 combos, first 2. \u706B stays 82%. Check it: tap Strategy. Pairs of" // the app of before: "2 combos, first 2. Check it: tap Strategy. Pairs of ...", and with NO TOUCH on nothing of the chance
+        assertEquals(
+            listOf("no ER | HEAD | First live use (two_match): look at the path before Go. $said\u2026", "NO TOUCH | no ER | HEAD | First live use: look before Go. $said \u706B did not\u2026",
+                "no ER | no Go | HEAD | First live use (two_match): look before Go. $said \u706B \u2026", "NO TOUCH | no ER | no Go | HEAD | First live use: look before Go. $said \u2026"),
+            listOf(line(false, false), line(true, false), line(false, true), line(true, true)).map { it.replace(head, "HEAD") },
+        )
+    }
+
+    @Test
     fun `the question about another enemy is whole in two lines - with both switches in front and with each strategy in which it can come`() {
         // Work order 162 round 2: the service asks it only with Enemy read OFF and only while no rule is about the enemy (bridge/options.py, `enemy`): then nothing is "to check" and no word about the enemy is gone.
         val question = "Another enemy? New battle or wave: tap Next wave. The same enemy: tap Auto again."

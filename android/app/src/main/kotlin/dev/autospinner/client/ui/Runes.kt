@@ -94,14 +94,12 @@ object Runes {
     }
 
     /**
-     * The [text] of the bar with this line in front, in READY with runes of the owner only. The line takes only the room that is left beside the text up to the combos of the plan: "First live use", the
-     * path and the combos are never cut away for it (review 153, M1). [most]: the longest text.
+     * The [text] of the bar with this line in front, in READY with runes of the owner only. The line takes only the room that is left beside the text up to the combos of the plan and its chances: "First live use", the
+     * path, the combos and a chance are never cut away for it (review 153, M1; work order 179). [most]: the longest text. [least]: the letters of the text that stay, with the mark of a cut behind them.
      */
-    fun first(v: View, text: String, most: Int): String {
+    fun first(v: View, text: String, most: Int, least: Int): String {
         val plan = v.plan?.takeIf { v.path != null && it.runes.isNotEmpty() } ?: return text
-        val least = text.indexOf(plan.brief).let { if (it < 0) text.length else it + plan.brief.length }
-        val mark = if (text.length > least) 1 else 0 // what stands behind the combos can be cut, and the mark of a cut takes one place
-        return "${line(plan.runes, most - least - mark - 2)}. $text"
+        return "${line(plan.runes, most - least - 2)}. $text"
     }
 
     /**

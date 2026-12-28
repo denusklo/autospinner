@@ -92,6 +92,12 @@ class Plan(
     val brief: String get() = "$combos combos, first $firstCombos"
 
     /**
+     * The chances of this path against the runes that fall in, as the PC says them in [warnings] (bridge/PROTOCOL.md): `火 stays 93%` for what never clears, `<= 4 holds 97%` for a number of combos. The bar keeps them
+     * whole, directly behind the combos (work order 179).
+     */
+    val chances: List<String> = warnings.filter(CHANCE::matches)
+
+    /**
      * What stands beside the plan before Go when no live wave has proven its kind of board, in the words of the service ("first live use (NAME)"). It goes in front: the end of a long line can be cut.
      * With runes of the owner the bar begins with them ("Your runes: ..."), so their own kind ([OWNER]) is not named a second time, and another
      * kind has shorter words.
@@ -103,6 +109,7 @@ class Plan(
 
     private companion object {
         const val OWNER = "owner_cells" // `first_live.HELD` of the service: the board has runes that the owner set
+        val CHANCE = Regex("(?:[\\u2E80-\\uFFFF]{1,6} stays?|<= \\d{1,2} holds) \\d{1,3}%") // `_rune_lines` in bridge/core.py
     }
 }
 

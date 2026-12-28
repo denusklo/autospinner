@@ -743,12 +743,15 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val lines = (if (why == null) emptyList() else p.unread) + if (hint == null) rest else rest.filter { Answers.icon(it) == null } + hint
         val warnings = if (why == WhyGo.WARNING) lines.sortedBy { it in p.infos.orEmpty() } else lines // the end of the line of the bar can be cut: what Go is necessary for stands first
         // Directly behind the combos (review 171, M1): the path can count on that rule, and the bar cuts the end of a long text. With a warning as the reason for Go the order above says it already.
+        // A chance of the path stands in front of it, whatever the reason for Go is, and the word that a rule is to check directly behind the chance: the bar keeps these two whole (`Presenter.status`, work order 179)
         val turn = if (why == WhyGo.WARNING) emptyList() else warnings.filter { ONE_TURN in it }
         // Another battle: its name stands in front of the caution of a first live use. Behind it, it was rarely whole on the bar (review REL5, L2). Behind the combos, "Check 2消": the PC names the rules that were set for the
         // battle before
         val other = said.firstOrNull { open && OTHER_BATTLE in it }?.substringAfter(OTHER_BATTLE)
         val check = other?.substringAfter(": ")?.replaceFirstChar(Char::uppercase) ?: CHECK_RULES
-        val texts = listOfNotNull(note?.text, "Another battle".takeIf { other != null }, p.caution, why?.text, p.brief) + turn + listOfNotNull(check.takeIf { open }, named(p)?.let { "$it: does the path obey its rule?" }) + (warnings - turn.toSet())
+        val checks = listOfNotNull(check.takeIf { open })
+        val behind = if (p.chances.isEmpty()) turn + checks else p.chances + checks + turn
+        val texts = listOfNotNull(note?.text, "Another battle".takeIf { other != null }, p.caution, why?.text, p.brief) + behind + listOfNotNull(named(p)?.let { "$it: does the path obey its rule?" }) + (warnings - behind.toSet())
         show(Phase.READY, texts.reduce { a, b -> a + (if (a.endsWith(".")) " " else ". ") + b }, note, used = used)
     }
 

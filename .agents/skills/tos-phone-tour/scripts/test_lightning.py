@@ -22,10 +22,10 @@ LABELS = [turn.NAMES[letter] for letter in 'wlwdhg lgdghg ldlgdh gglhhd gfgwwd'.
 SHOCKED = {(3, 1): 'Wood', (0, 2): 'Light'}
 
 
-def check(board, shocked=SHOCKED, spill=True):
-    """The stop of the cell check, or None."""
+def check(board, shocked=SHOCKED, spill=True, go=()):
+    """The stop of the cell check, or None. GO: cells that are said to have a GO tag."""
     try:
-        turn.ordinary(board, LABELS, turn.atlas(), shocked, spill=turn.spill_of(None, shocked if spill else ()))
+        turn.ordinary(board, LABELS, turn.atlas(), {**shocked, **dict.fromkeys(go, 'go')}, spill={**turn.spill_of(None, shocked if spill else ()), **dict.fromkeys(go, 'go')})
     except turn.Stop as e:
         return str(e)
     return None
@@ -63,6 +63,7 @@ class Lightning(unittest.TestCase):
         words = ': a mark or a crack in the middle of the rune'
         self.assertIn('unknown_or_special_cell:4,1' + words, check(shaded((4, 1), -45)) or 'None')   # beside 3,1
         self.assertIn('unknown_or_special_cell:1,3' + words, check(shaded((1, 3), -45, slice(24, 66), slice(43, 46))) or 'None')   # beside 0,2, a thin crack
+        self.assertIn('unknown_or_special_cell:4,1' + words, check(shaded((4, 1), -45), go=[(5, 2)]) or 'None')   # also when a GO tag stands on the other side: its light makes nothing darker either
         self.assertIsNone(check(shaded((4, 1), 30)))
 
     def test_another_rune_stops(self):

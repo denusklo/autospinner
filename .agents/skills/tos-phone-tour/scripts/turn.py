@@ -1316,7 +1316,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     masks = soft_masks(soft)
     left_out = {}   # {cell: spark sliver pixels that the rule of work order 110 left out}, for the log line of rule a
     spills = spill_masks(spill or {}, left_out)   # work order 80: the burst and the sparks of a GO / END cell over the edge of its neighbours
-    lightning = {(x, y) for x, y in spills if (x, y) not in masks and all(kind == 'shock' for (u, v), kind in spill.items() if max(abs(u - x), abs(v - y)) == 1)}   # beside shocked runes, and no other mark reaches in
+    lightning = {(x, y) for x, y in spills if (x, y) not in masks and any(kind == 'shock' and max(abs(u - x), abs(v - y)) == 1 for (u, v), kind in spill.items())}   # the runes beside a shocked one
     cells = tiles(board)
     inexact = [i for i, (cell, label) in enumerate(zip(cells, [owner.get((i % 6, i // 6), label) for i, label in enumerate(labels)], strict=True))
                if (i % 6, i // 6) not in exempt

@@ -121,8 +121,9 @@ test('beside the shape: each option of the frame mode that is another target or 
   // the names in the list of the frame mode of autospin.js, so an option that is added there later is asked here too
   const source = fs.readFileSync(path.join(__dirname, 'autospin.js'), 'utf8'), list = source.slice(source.indexOf('// This mode has no capture fallback'), source.indexOf("throw Error('Use --turn-frame only with --dry"));
   const names = new Set([...list.matchAll(/--([a-z][a-z-]+[a-z])/g)].map(m => m[1]).filter(n => n !== 'stop' && n !== 'no'));
-  for (const m of list.matchAll(/--\(\?:([a-z|-]+)\)(-cell)?=/g)) for (const n of m[1].split('|')) names.add(n + (m[2] ?? ''));
-  for (const n of ['first-runes', 'clear-all', 'shield-rule', 'l-groups', 'stop-cell', 'no-end-cell', 'start', 'end', 'combo-policy', 'outline-ignored', 'total-combos', 'dissolve-later', 'beam', 'ladder', 'inspect-cells']) assert(names.has(n), `the list holds ${n}`);
+  // two forms: --(?:one|two)= and --(?:(?:one|two)-cell|three)= (issue #207)
+  for (const [, cells, one, other, two] of list.matchAll(/--\(\?:(?:\(\?:([a-z|-]+)\)(-cell)\|)?([a-z|-]+)\)(-cell)?=/g)) for (const [some, end] of [[cells, one], [other, two]]) for (const n of some?.split('|') ?? []) names.add(n + (end ?? ''));
+  for (const n of ['first-runes', 'clear-all', 'shield-rule', 'l-groups', 'stop-cell', 'no-end-cell', 'enhanced-cell', 'lit-cells', 'one-touch', 'start', 'end', 'combo-policy', 'outline-ignored', 'total-combos', 'dissolve-later', 'beam', 'ladder', 'inspect-cells']) assert(names.has(n), `the list holds ${n}`);
   const accepted = [...shape.FLAGS, ...shape.VALUES].map(n => n.slice(2));
   const others = [...names].filter(n => !accepted.includes(n) && n !== 'cell');
   assert(others.length >= 28, others.join(' '));

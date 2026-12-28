@@ -144,7 +144,8 @@ CELLS THE ROUTE KEEPS OUT OF, AND THE GATE DECISIONS OF 2026-12-22 (work order 1
   glow or a skill effect, is the old stop for an unknown special cell: HAND), `sticky_answer_missing`, `sticky_looks_shocked`, `sticky_too_many` (more
   than 6), `sticky_looks_locked` (a rune under the lock glow beside sticky ones), `sticky_colour_unreadable`, `sticky_under_mark` (also when the board has locked runes too: no such board was recorded), `sticky_with_shocked`, `outline_with_sticky_rune`; after the solver `plan_sticky_cell:C,R`. Before the touch the same picture test runs on
   the fresh capture (the same cells still sticky and no other, none shocked, the colours unchanged), and no pixel may have changed that the slime does not reach (`glow_board.py`: 18 px from the nearest
-  sticky rune on nothing), else `The sticky board changed after planning: ...` (turn.py: `board_did_not_settle:sticky:...`). The handling of sticky is always "do not touch" (owner decision of 2026-12-22): a stored answer that
+  sticky rune on nothing), else `The sticky board changed after planning: ...` (turn.py: `board_did_not_settle:sticky:...`). `--sticky-count N` (issue #3): the number of positions in the enemy text. A capture that shows
+  another number stops (`sticky_count_differs`), also a later one that shows none. spin.sh does not have it: count its lines `STICKY C,R`. The handling of sticky is always "do not touch" (owner decision of 2026-12-22): a stored answer that
   calls a rune sticky with the handling normal never opens the cell as a normal rune. `--sticky` does not go with `--dissolve-later` or `--shocked-series`. A beam over a row (shot cells) is not
   planned by this rule: name the rows with `--stop-rows` as before.
   Round 2: `--sticky` is the enemy text of ONE wave, the wave where the run starts. At a wave change the loop prints `STICKY the declaration ... has ended` and plays the next wave without it (a sticky

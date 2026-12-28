@@ -1188,20 +1188,25 @@ def use_owed(t):
 
 
 def use_next(t):
-    """Issue #138: a lost Use, then the step to the next wave: the answer of the step is the last word about the rules. (1) The lost Use comes after the step. The service takes no Use of another wave. (2) In the next wave a Use
-    with 2\u6d88 for the battle is lost, and it comes BEFORE the step. The service takes it, 2\u6d88 stays after the step, and the answer says so."""
+    """Issue #138 (review AGY2 round 3, R3-M2): a lost Use, then the step to the next wave. 2\u6d88 and \u8f49\u5316 of the battle stay after that step, so a lost Use with one of them can count in the next wave, and nobody has said
+    yes to it there. Each of the two in both orders: the Use comes after the step (the service takes no Use of another wave), and before it (the rule counts in the next wave). Each time only his next Use opens the way."""
     now = today(t, enemy_read=False)
     if not now:
         return False
-    now.use({NOT_FIRST: 'f'})
-    _, come = now.lose({NOT_FIRST: 'w,f'})
-    assert t.step('next')['flags'] == {}
-    come()
-    now.wave = 2
-    late, _ = now.lose({TWO: 'h'})
-    assert late()['flags'] == {TWO: 'h'}
-    assert t.step('next')['rules_now']['flags'] == {TWO: 'h'}
-    assert t.plan(frame(other(), **NEW_WAVE))['rules_now']['flags'] == {TWO: 'h'}
+    for rule in ({TWO: 'h'}, {CONVERT: 'start:5'}):
+        for before in (False, True):
+            late, come = now.lose(rule)
+            if before:
+                assert late()['flags'] == rule
+            stays = rule if before else {}
+            assert t.step('next')['rules_now']['flags'] == stays
+            if not before:
+                come()
+            now.wave += 1
+            for _ in range(3):   # Plan, Auto, Strategy
+                assert now.ask()['rules_now']['flags'] == stays
+            now.use(stays if CONVERT in stays else {})
+    assert t.plan(frame(other(), **NEW_WAVE))['rules_now']['flags'] == {CONVERT: 'start:5'}
     t.say('session/stop')
 
 

@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
  * the owner, and the app never sends a set by itself: that would be his word about rules that he has perhaps to check.
  *
  * The conversations `use_*` are recorded with the real service (../../../../../../record/record_answers.py): each of them brings the lost request there late, and the recorder asserts what it does: after a later Use, and in another
- * wave, it changes no rule. They have the examples of the reviews of 2026-12-28 (M1, R2-M1, R2-M2, R2-M3, R2-L2). The rig checks in each test that no plan, no ticket and no step into auto leaves the app while a Use has no answer,
+ * wave, it changes no rule. They have the examples of the reviews of 2026-12-28 (M1, R2-M1, R2-M2, R2-M3, R2-L2, R3-M2). The rig checks in each test that no plan, no ticket and no step into auto leaves the app while a Use has no answer,
  * and that each Use has a new number.
  */
 class LostUseTest {
@@ -263,24 +263,95 @@ class LostUseTest {
     }
 
     @Test
-    fun `the real service - Next wave after a Use without an answer - the PC takes no Use of another wave, so the answer of the step says the rules of the new one`() {
-        val rig = play("use_next", user = arrayOf(start, strategy, mark(notFirst, "f"), use, strategy, mark(notFirst, "w"), use, { v ->
+    fun `the real service - Next wave after a Use without an answer - the rules of the answer are to check, and only his next Use on the new wave opens the way`() {
+        // R3-M2: 2\u6D88 and \u8F49\u5316 of the battle stay after the step, so a lost Use with one of them can count in the next wave. Each of the two comes after the step (the PC refuses it) and before it (it counts there)
+        val turned = "--convert" to "start:5"
+        val two = "--2-match" to "h"
+        fun wave(rule: Pair<String, String>, line: String, stays: Boolean, keep: Boolean = false) = arrayOf<(View) -> Tap>(strategy, mark(rule.first, rule.second), use, { v ->
             lost(v)
             Tap.Wave(WaveStep(next = true))
-        }, { v ->
-            assertEquals(listOf(Phase.ASKING, "Wave 2?", true), listOf(v.phase, v.text, v.unanswered))
-            Tap.Yes
-        }, { v ->
-            assertEquals("the lost Use comes after this answer, and the PC refuses it", listOf(Phase.IDLE, 2, false, false, "plain"), listOf(v.phase, v.wave, v.unknown, v.unanswered, v.rules!!.line))
-            Tap.Rules
-        }, mark("--2-match", "h"), use, { v ->
-            lost(v)
-            Tap.Wave(WaveStep(next = true)) // this one came to the PC before the step, and 2\u6D88 of the battle stays: the answer says it
         }, yes, { v ->
-            assertEquals(listOf(Phase.IDLE, 3, false, false, "2\u6D88: \u5FC3"), listOf(v.phase, v.wave, v.unknown, v.unanswered, v.rules!!.line))
+            assertEquals("the step is made, and nobody has said yes to these rules", listOf(Phase.IDLE, false, true, line), listOf(v.phase, v.unknown, v.unanswered, v.rules!!.line))
+            assertTrue(bar(v).status, bar(v).status.startsWith("W${v.wave} \u00B7 strategy? $line | $words"))
+            Tap.Plan
+        }, { v ->
+            asked(v, line, open = false)
+            Tap.Auto
+        }, { v ->
+            asked(v, line, open = false)
+            Tap.Rules
+        }, { v ->
+            marks(v, if (stays) mapOf(rule) else emptyMap())
+            if (keep) use(v) else Tap.Clear
+        }, *(if (keep) emptyArray() else arrayOf(use)))
+        val rig = play("use_next", user = arrayOf(start, *wave(two, "plain", false), *wave(two, "2\u6D88: \u5FC3", true), *wave(turned, "plain", false), *wave(turned, "\u8F49\u5316 5", true, keep = true), { v ->
+            assertEquals(listOf(Phase.IDLE, 5, false, "\u8F49\u5316 5"), listOf(v.phase, v.wave, v.unanswered, v.rules!!.line))
             Tap.Plan
         }))
-        assertEquals(listOf(Phase.READY, "2\u6D88: \u5FC3"), listOf(rig.last.phase, rig.last.rules!!.line))
+        assertEquals(listOf(Phase.READY, 1), listOf(rig.last.phase, rig.captures))
+        assertEquals("a new number on the new wave each time", listOf(1L to 1L, 2L to 2L, 2L to 3L, 3L to 4L, 3L to 5L, 4L to 6L, 4L to 7L, 5L to 8L), rig.uses().filter { it.second != null }.map { it.first to it.second })
+    }
+
+    @Test
+    fun `Next wave keeps the state from each phase - after a refusal that asks for the step, and after the end of the battle`() {
+        val set = ByHand.ruled(fire, "never: Fire")
+        val asks = ByHand.refused("wave_step", "The enemy is not clear. The same enemy: tap Plan, then Yes. A new enemy: tap Next wave.", line = "never: Fire", open = true)
+        val next = ByHand.with("""{"wave": 2, "mode": "preview", "flags": {}, "auto": null}""")
+        val plain = ByHand.ruled(emptyMap(), "plain", wave = 2)
+        val over = ByHand.refused("battle_over", "The battle is over. On the board of the next battle: tap Next wave.", line = "never: Fire", open = true)
+        val first = arrayOf("session/start" to START, "session/rules" to "!", "session/rules" to set, "session/rules" to asks)
+        val step = { _: View -> Tap.Wave(WaveStep(next = true)) }
+        for ((phase, more, to) in listOf(Triple(Phase.UNSURE, emptyArray<Pair<String, String>>(), emptyArray<(View) -> Tap>()), Triple(Phase.OVER, arrayOf("session/wave" to over), arrayOf<(View) -> Tap>(plan, yes)))) {
+            script(*first, *more, "session/wave" to next, "session/rules" to plain, "session/rules" to plain, "session/rules" to plain, "session/stop" to "{}") {
+                run(start, strategy, mark(notFirst, "f"), use, strategy, use, *to, { v ->
+                    assertEquals(phase, v.phase)
+                    step(v)
+                }, yes, { v ->
+                    assertEquals("$phase", listOf(Phase.IDLE, 2, true), listOf(v.phase, v.wave, v.unanswered))
+                    Tap.Plan
+                }, { v ->
+                    asked(v, "plain", open = false)
+                    Tap.Rules
+                }, use, { v ->
+                    assertEquals("$phase", listOf(Phase.IDLE, false), listOf(v.phase, v.unanswered))
+                    Tap.End
+                })
+            }
+        }
+    }
+
+    @Test
+    fun `the list of rules goes away while a Use has no answer - the session ends and says so, because no key leads to a Use any more`() {
+        // R3-M1: the panel cannot open, and the app went on without the rules on the bar: the next tap on Plan played with rules that nobody had said yes to
+        val gone = "The PC did not answer to Use, and this app has no list of rules any more. Tap Start."
+        val none = FakeService.HEALTH to ByHand.answer()
+        val unshown = """{"service": "bridge", "protocol": 1, "features": ["options", "use_count"]}""" to ByHand.answer(ByHand.made(41))
+        for ((case, now) in listOf("no list" to none, "a list that this app cannot show" to unshown)) for (lost in listOf(true, false)) {
+            var said = unshown.first to ByHand.answer()
+            val first = if (lost) arrayOf("!", ByHand.ruled(emptyMap(), "plain")) else emptyArray()
+            val rules = ArrayDeque(first.toList() + ByHand.refused("options_changed", ByHand.CHANGED, line = "plain"))
+            val rig = Rig(get = { name -> Act.Answer(200, if (name == "health") said.first else said.second) }) { _, r ->
+                if (r.call == "session/start") Act.Answer(200, START) else if (r.call == "session/rules") rules.removeFirst().let { if (it == "!") Act.Die else Act.Answer(200, it) } else if (r.call == "plan") Act.Answer(200, PLAN) else Act.Answer(200, "{}")
+            }
+            rig.use {
+                it.run(start, strategy, *(if (lost) arrayOf(mark(notFirst, "f"), use, strategy) else emptyArray()), use, { v ->
+                    assertEquals(case, listOf(Phase.IDLE, "options_changed", lost), listOf(v.phase, v.code, v.unanswered))
+                    said = now
+                    Tap.Rules
+                }, { v ->
+                    if (!lost) return@run Tap.Plan.also { assertEquals("$case: as before", listOf(Phase.IDLE, false), listOf(v.phase, v.listed)) }
+                    assertEquals(case, listOf(Phase.OFF, false, null), listOf(v.phase, v.listed, v.rules))
+                    assertEquals(gone, bar(v).status)
+                    assertEquals("only Start leads on", listOf("Start"), bar(v).places.filter { key -> key.tap != null }.map { key -> key.label })
+                    assertFalse(it.turns.tap(Tap.Plan) || it.turns.tap(Tap.Auto))
+                    Tap.Start(Settings(enemyRead = false))
+                }, { v ->
+                    assertEquals("$case, $lost", listOf(if (lost) Phase.IDLE else Phase.READY, false), listOf(v.phase, v.unanswered))
+                    Tap.End
+                })
+                assertEquals("$case: a plan only where no Use was lost", if (lost) 0 else 1, it.captures)
+            }
+        }
     }
 
     @Test

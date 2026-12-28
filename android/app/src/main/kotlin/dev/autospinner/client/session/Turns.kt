@@ -55,7 +55,7 @@ import kotlin.concurrent.withLock
  *   rules, which changes nothing), and Plan and Auto stop there: the user sees the rules of the service before a path or auto follows (the stricter reading of section 4.6).
  *   A service that numbers the Uses (`use_count`, issue #138): the read is for his eye only ([unanswered]). The lost Use can still come there after it. Only his own next Use, which the service has taken, says which rules
  *   count: it has a higher number, so the service refuses the late one. Until then no plan and no auto starts, whatever he taps, and the app never sends a set by itself: that would be his word about rules that he has
- *   perhaps to check. The step to the next wave ends it too (the service takes no Use of another wave), and so does a new session.
+ *   perhaps to check. Only a new session ends it too. The step to the next wave does not: a rule of the lost Use that stays (2消, 轉化) can count there, and Yes was his word about the wave, not about that rule.
  * - The refusal `wave_step` of that call does NOT say that the wave changed (PROTOCOL-NOTES-154, point 4): the service sends it for each state that needs a wave step, also after an
  *   ended HP bar of the same wave, and only its text says which. The app reads no text. So after it nobody on the phone knows the wave ([unsure]): Plan and Auto ask "Still wave N?",
  *   and Next wave is open. CHANGED would leave only Next wave, which is a wrong word after an ended HP bar.
@@ -118,7 +118,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var renew = false // the service said that its list is another one now (`options_changed`): the next tap on Rules asks for it first
     private var rules: Rules? = null // which rules count, in the words of the last answer of the service that said it
     private var known = true // false: an answer of `session/rules` with rules was lost, so the service has the old rules or the new ones
-    private var unanswered = false // issue #138: a Use of this wave got no answer, and the service has taken no later one. It can still come there, so [known] after a read is not enough: no plan and no auto. Only with `use_count`
+    private var unanswered = false // issue #138: a Use got no answer, and the service has taken no later one. Nobody said yes to the rules that count now, so [known] is not enough: no plan and no auto, also in the next wave. Only with `use_count`
     private var draft: Draft? = null // the marks of the panel, in RULES only
     private var uses = 0 // the taps on Use in this session (issue #138): the number of a Use, sent as `use` beside `wave` when the service has `use_count`. A number is never used two times, also when its set was not sent
     private var numbers = emptyMap<String, Int>() // the numbers that the rows of the panel showed last (work order 173): the next panel begins with them. They are no rules, and no answer changes them
@@ -481,7 +481,10 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             if (options == null) { // the service has no list any more: no key Strategy, as with a service from before the list
                 rules = null
                 known = true
-                unanswered = false // a late Use names the list of before, and the service does not take it (`options_changed`)
+                if (unanswered) { // and so no way to the Use that he owes: nothing plays in this session any more
+                    session = false
+                    return rest(LIST_GONE, Fault(Fault.Kind.PHONE, NO_LIST, LIST_GONE, phone = LIST_GONE), look = true)
+                }
                 return if (bridge.unshown) unshown() else rest("The PC has no list of rules any more")
             }
         }
@@ -676,7 +679,6 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             said.rules?.let(::counts) // the rules of the wave after this step, in the words of the service
             known = true
         }
-        if (step.next) unanswered = false // the service takes no Use of another wave, however late it comes, and this answer says the rules of the new one
         if (step.next && step.defender == null) textRead = false
         if (step.next || step.flags != null) strange = false // answered
         if (step.next) board.forget() else if (step.defender != null) board.answered(null) // after a read the service has no picture of before (`kept` in bridge/core.py)
@@ -1202,6 +1204,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         const val NOT_KNOWN = "$STRATEGY: not known. Tap $STRATEGY"
         const val SET_ONE = "Tap $STRATEGY to set your spin strategy"
         const val NO_KEY = "The PC has a list of rules that this app cannot show: there is no key $STRATEGY"
+        const val LIST_GONE = "The PC did not answer to Use, and this app has no list of rules any more. Tap Start."
         const val ENDED = "battle_over" // the refusal of a plan after the end of a battle (bridge/PROTOCOL.md, "The end of a battle")
         const val ANOTHER = "another_enemy" // the one question of auto with Enemy read OFF (bridge/PROTOCOL.md, "Enemy read OFF")
 

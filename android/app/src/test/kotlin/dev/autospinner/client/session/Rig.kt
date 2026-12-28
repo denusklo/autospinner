@@ -77,7 +77,6 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         act(i, r).also { said ->
             val taken = said is Act.Answer && said.status == 200 && "\"refused\": {" !in said.body
             if (r.call == "session/rules" && "use" in r.fields) unanswered = !taken && (unanswered || said !is Act.Answer || said.status >= 500) // a refusal is no answer that opens the way
-            if (r.call == "session/wave" && r.fields["step"] == "next" && taken) unanswered = false
         }
     }
     @Volatile private var word = false // the last tap permits ONE wave step: Yes, Use in a panel for the next wave, or Auto (or Plan, to leave auto, or to make the service forget a word about the enemy) while the wave is known
@@ -89,7 +88,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     @Volatile private var another = false // the bar has shown the question "Another enemy?" (`another_enemy`), and no step has answered it
     @Volatile private var tapped: Tap? = null // the last tap of the user that the state machine took
     @Volatile private var sent = false // that tap has had its `session/rules`
-    @Volatile private var unanswered = false // issue #138: a Use with a number got no answer, and none after it was taken, in this wave
+    @Volatile private var unanswered = false // issue #138: a Use with a number got no answer, and none after it was taken. A wave step ends it never
     @Volatile private var number = 0L // the highest number of a Use in this session
     private var moved = false // that tap has had its move
     val views = ArrayList<View>()

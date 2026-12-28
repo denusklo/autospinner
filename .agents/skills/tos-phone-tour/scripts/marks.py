@@ -50,6 +50,11 @@ NOENTRY_V = (95, 135)
 NOENTRY_CONTEXT = 8
 NOENTRY_WEAK = 0.75     # work order 127: the sign in its brighter phase (0.80 and 0.81 on the two recorded cells), accepted only with the context of find_noentry
 NOENTRY_WEAK_CONTEXT = 3
+# Issue #177: the ORANGE sign over a Light rune. The grey picture does not match it (score 0.24), so it has a picture of its own (fixtures/marks/noentry-light.png, from two cells of gods-night/b/m144). Measured on
+# 5,940 recorded boards: 181 signed Light runes on 39 of them (each one looked at) score 0.980 to 0.998, with hue 15 or 16, saturation 210 to 219 and value 132 to 147; a plain Light rune scores 0.908 at most, with
+# hue 22 or 23, also on a dimmed screen. No other cell is named.
+ORANGE_MIN = 0.95
+ORANGE_HUE, ORANGE_S, ORANGE_V = (13, 19), (200, 230), (120, 160)
 LOCK_MIN_RUNES = 3
 POSITION_SHARE = 0.6
 POSITION_CORNERS = 3
@@ -67,7 +72,7 @@ _templates = {}
 
 def template(name):
     if name not in _templates:
-        gray = name in ('go', 'noentry')
+        gray = name in ('go', 'noentry', 'noentry-light')
         image = cv2.imread(str(HERE/'fixtures/marks'/f'{name}.png'), cv2.IMREAD_GRAYSCALE if gray else cv2.IMREAD_COLOR)
         if image is None:
             raise FileNotFoundError(f'fixtures/marks/{name}.png')
@@ -342,8 +347,8 @@ def disc_stats(frame, x, y):
     return hue, float(s.mean()), float(v.mean()), float((v > 235).mean()), float(((s < 60) & (v > 220)).mean())
 
 
-def noentry_scores(frame):
-    tpl = template('noentry')
+def noentry_scores(frame, picture='noentry'):
+    tpl = template(picture)
     out = np.zeros((5, 6))
     for y in range(5):
         for x in range(6):
@@ -353,14 +358,14 @@ def noentry_scores(frame):
 
 
 def find_noentry(frame):
-    """{(x, y): base colour} of the runes under a grey no-entry sign ({} when none). The base colour is the hue of
-    the greyed rune; a cell whose colour is unreadable is left out (so its reader label still refuses)."""
+    """{(x, y): base colour} of the runes under a no-entry sign ({} when none): the grey sign (Water was recorded), and the orange one over a Light rune (orange_signs). The base colour is the hue of
+    the greyed rune; a cell whose colour is unreadable is left out (so its reader label still refuses). The callers play a colour only with the answer of the user for that colour."""
     stats = {(x, y): disc_stats(frame, x, y) for y in range(5) for x in range(6)}
     bright = sum(1 for _, s, v, _, _ in stats.values() if s >= 140 and v >= 170)
     if bright < NOENTRY_CONTEXT:
         return {}
     scores = noentry_scores(frame)
-    found, weak = {}, {}
+    found, weak = orange_signs(frame, stats), {}
     for (x, y), (_, s, v, _, _) in stats.items():
         if NOENTRY_S[0] <= s <= NOENTRY_S[1] and NOENTRY_V[0] <= v <= NOENTRY_V[1] and scores[y, x] >= NOENTRY_WEAK:
             colour = base_colour(frame, x, y)
@@ -377,14 +382,20 @@ def find_noentry(frame):
     return found
 
 
+def orange_signs(frame, stats):
+    """{(x, y): 'Light'} of the Light runes under the orange no-entry sign (ORANGE_MIN). STATS: disc_stats of the 30 cells."""
+    scores = noentry_scores(frame, 'noentry-light')
+    return {(x, y): 'Light' for (x, y), (hue, s, v, _, _) in stats.items() if scores[y, x] >= ORANGE_MIN and all(low <= value <= high for value, (low, high) in ((hue, ORANGE_HUE), (s, ORANGE_S), (v, ORANGE_V)))}
+
+
 def noentry_weak(frame):
     """{(x, y): score} of the cells that find_noentry accepts below NOENTRY_MIN (the brighter phase of the sign, work order 127): for the log line of the callers."""
     scores = noentry_scores(frame)
-    return {cell: round(float(scores[cell[1], cell[0]]), 2) for cell in find_noentry(frame) if scores[cell[1], cell[0]] < NOENTRY_MIN}
+    return {cell: round(float(scores[cell[1], cell[0]]), 2) for cell, colour in find_noentry(frame).items() if NOENTRY_WEAK <= scores[cell[1], cell[0]] < NOENTRY_MIN}   # (an orange sign has 0.24 there)
 
 
 # Work order 127 (the open point of work order 116): a rune under a 淨化印記 mark that ALSO carries a no-entry sign. The grey sign template (noentry_scores) is the picture of a dimmed Water rune under the sign
-# and does not match the orange sign over a Light rune (gods-night/b c44-after.png, cells 3,0 4,0 2,2: score 0.24). What every recorded sign does is DIM the rune: the mean value of the central disc
+# and does not match the orange sign over a Light rune (gods-night/b c44-after.png, cells 3,0 4,0 2,2: score 0.24; under the mark its own picture reaches 0.69 only). What every recorded sign does is DIM the rune: the mean value of the central disc
 # is 95 to 135 under the grey sign and 135 to 145 under the orange one, against 196 on the 46 recorded Light runes with the mark alone (daji-yizhuan) and 170 and more on a plain rune (the "bright rune"
 # test of find_noentry). CLEAN_S and CLEAN_V are those bright limits: a rune under the mark that is below one of them is not a clean rune (a sign, a dim overlay or a pale rune): the gate refuses it by rule.
 CLEAN_S = 140

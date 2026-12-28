@@ -143,8 +143,8 @@ def look_of(tile):
 
 
 def dimmed(frame, cell):
-    """True when the LIGHT rune at CELL is dimmed: the value of its disc is below marks.CLEAN_V (170; work order 127, marks.sign_over). The orange no-entry sign does that, and no other reader names it
-    (marks.find_noentry knows the grey sign). Measured: 7 signed cells 135 to 146 (gods-night/b c44-after.png and m144); without the sign, on 61 recorded boards: 129 plain Light runes 182 to 203, 56 enhanced
+    """True when the LIGHT rune at CELL is dimmed: the value of its disc is below marks.CLEAN_V (170; work order 127, marks.sign_over). The orange no-entry sign does that. marks.find_noentry
+    reads the sign itself since issue #177 (`no-entry`); under another mark, or on a board with few bright runes, it does not. Measured: 7 signed cells 135 to 146 (gods-night/b c44-after.png and m144); without the sign, on 61 recorded boards: 129 plain Light runes 182 to 203, 56 enhanced
     225 to 244, 3 weathered 188, 6 under a grid 188 to 199, one under the red tint of 血浴地型 has 174. Below the limit too, but with another name first (`named`): a burning position 163, a dim board 150 to 160 (all with a shield), a sealed column 109 to 133.
     For Light only: clean runes of another colour have other values (Wood 168 to 181)."""
     import marks

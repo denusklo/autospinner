@@ -190,7 +190,7 @@ class Names(unittest.TestCase):
     AT = {'weathered-water': (0, 0), 'weathered-wood': (1, 0), 'weathered-dark': (2, 0), 'weathered-heart': (3, 0), 'skull-water': (4, 0), 'skull-heart': (5, 0), 'glass-heart': (0, 2), 'curse-dark': (1, 2),
           'fire-dark': (2, 2), 'bomb-dark': (3, 2), 'frozen': (4, 2), 'noentry-light': (5, 2), 'glow-light': (0, 4), 'badge-heart': (1, 4), 'dragon-water': (2, 4), 'thorn-water': (4, 4)}
     NAMED = {'skull-water': 'skull', 'skull-heart': 'skull', 'glass-heart': 'shield', 'curse-dark': 'curse', 'fire-dark': 'fire', 'bomb-dark': 'ice', 'frozen': 'frozen', 'glow-light': 'glow', 'thorn-water': 'thorn',
-             'noentry-light': 'unclear'}   # (the orange sign over a rune that the owner calls Water; over Light it is `dimmed`)
+             'noentry-light': 'no-entry'}   # (the orange sign over a Light rune: the reader knows it since issue #177)
 
     @classmethod
     def setUpClass(cls):
@@ -229,11 +229,16 @@ class Names(unittest.TestCase):
         open_ = {name for name in self.AT if name not in self.NAMED}
         self.assertEqual({look.marks for look in self.look(True, open_).values()}, {()})
 
-    def test_a_light_rune_under_the_orange_sign_is_dimmed_and_no_other_light_rune_is(self):
+    def test_a_light_rune_under_the_orange_sign_has_a_name_and_a_dimmed_one_too(self):
         where = self.AT['noentry-light']
-        for touch in (True, False):
-            with owner({where: ('l', touch)}), self.assertRaisesRegex(special_cells.Refused, '^owner_cell_mark:5,2 dimmed: '):
-                special_cells.owner_look(self.board)
+        x, y = where
+        dim = self.board.copy()   # the same rune without the ring and the bar of the sign: no reader knows it, and its light says that something lies on it
+        cell = dim[620 + 90 * y:710 + 90 * y, 90 * x:90 * x + 90]
+        cell[:] = cv2.medianBlur(cell, 31)
+        for board, name in ((self.board, 'no-entry'), (dim, 'dimmed')):
+            for touch in (True, False):
+                with owner({where: ('l', touch)}), self.assertRaisesRegex(special_cells.Refused, f'^owner_cell_mark:5,2 {name}: '):
+                    special_cells.owner_look(board)
         lights = {cell: ('l', True) for cell in ALL - set(self.AT.values()) if letter(cell) == 'l'}
         self.assertGreater(len(lights), 3)
         with owner(lights):
@@ -245,7 +250,7 @@ class Names(unittest.TestCase):
     def test_the_names_of_all_30_cells_for_the_service(self):
         looks = special_cells.marks_of(self.board)
         self.assertEqual(set(looks), ALL)
-        self.assertEqual({cell: look.marks for cell, look in looks.items() if look.marks}, {**{self.AT[name]: (mark,) for name, mark in self.NAMED.items()}, self.AT['noentry-light']: ('dimmed',)})
+        self.assertEqual({cell: look.marks for cell, look in looks.items() if look.marks}, {self.AT[name]: (mark,) for name, mark in self.NAMED.items()})
         self.assertEqual((looks[1, 0].label, looks[5, 4]), ('Wood+', rules.Look('plain', ())))
         fog = put(frame(), (2, 1), cv2.imread(str(FX / 'wo116' / 'fog-cells.png'))[:90, :90])
         self.assertEqual(special_cells.marks_of(fog), {})

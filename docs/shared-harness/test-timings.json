@@ -241,6 +241,7 @@
  "phone/test-puzzle-policy.js": 66,
  "phone/test-puzzle-realclock.js": 2,
  "phone/test-puzzle-route.js": 2.7,
+ "phone/test-refused-188.js": 5,
  "phone/test-relic-61.js": 1.5,
  "phone/test-shield-rule-74.js": 74,
  "phone/test-signatures.js": 0.2,

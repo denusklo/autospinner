@@ -254,6 +254,7 @@ class Texts(unittest.TestCase):
             # work order 177: beside types that only do not clear in the first batch. The words are true for the two rows together
             'No path: the runes that can clear in the 1st batch are too few for a combo. Tap Rules. ': (['--keep=l,g', '--first-wave-no=w,f,h'], one),
             'With these rules only 3 combos in the 1st batch are possible at most. Tap Rules.': (['--keep=l', '--first-wave-no=g', '--first-combos=5+'], one.replace('d', 'g')),
+            'With these rules only 3 combos in the 1st batch are possible at most. Tap Rules. ': (['--first-wave-no=l,g', '--first-combos=5+'], one.replace('d', 'g')),   # issue #188: also without a kept type
             'Shielded Light runes must clear, and you keep them. Tap Rules.': (['--keep=l', '--shield-rule=clear_all'], one.replace('l l/h g', 'l+ l+/h g')),
             'Light cannot stay and clear in one move. Tap Rules.': (['--keep=l,f', '--clear-all=l'], one),
             'So many non-Heart combos are not possible: with these rules 4 at most. Tap Rules.': (['--first-attr-combos=5+', '--keep=l'], one),

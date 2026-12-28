@@ -150,6 +150,8 @@
  *   node phone/autospin.js --first-wave-no=f,g   # first wave must NOT dissolve
  *                                                # Fire or Wood; those types may
  *                                                # still dissolve after gravity
+ *                                                # With --first-combos N+ (or N): a number that the other types
+ *                                                # cannot make is refused by count, before any search (ABORT=keep-count)
  *   node phone/autospin.js --convert=start:5     # work order 173 (issue #167, 轉化, phone/turn-runes.js): each of the first 5 MOVES turns the rune that the finger enters into the type of the START rune (the
  *                                                # start rune does not count, a rune that is entered again counts again), before the first batch clears. Also in the frame modes. N 1 to 99, each of the six types
  *                                                # as the start rune: the search picks it, for the most combos or for the demands of the wave (every other rule goes beside it but --rearrange, --dissolve-later,
@@ -2494,6 +2496,7 @@ const WORTH_LEFT = 0.25;   // work order 170: no further step when the counts sa
 const POLICY_STEP_DOWN = /ABORT=(first-combos|total-combos|first-attr-combos|first-runes|clear-all|shield-rule|first-wave|start-end|no-route|keep |type-runes |equal-groups |most-combos )|NOT_FOUND/;   // (`keep ` is the search that broke the rule; keep-all and keep-too-few hold for every target)
 // Work order 170 (天降): beside --keep a plan is worth its combos less the risk that new runes clear a kept one (the line KEEP_RISK of its log; planWorth of algorithm.js). Without --keep: its combos, as before.
 // Issue #96: and less a price for each locked rune that it clears (--avoid-clear, the line AVOID_CLEAR_RESULT) that no number of combos makes good.
+let policyStep = false;   // a step of the combo policy solves now (issue #188)
 const policyBetter = (a, b) => b === null || a.worth > b.worth || (a.worth === b.worth && (a.first > b.first || (a.first === b.first && a.moves < b.moves)));
 async function runComboPolicy(args) {
   const flagList = args.filter(a => a.startsWith('--combo-policy'));
@@ -2549,7 +2552,9 @@ async function runComboPolicy(args) {
     process.argv = [realArgv[0], realArgv[1], ...base, ...flags, `--search-states=${Math.max(1, states)}`, `--search-ms=${ms}`, '--work-log'];
     process.exitCode = undefined;
     let error = null;
+    policyStep = true;
     try { await mainSolve(); } catch (e) { error = e; }
+    policyStep = false;
     console.log = realLog;
     const text = out.join('\n');
     const locked = Number((/\[TOS\] AVOID_CLEAR_RESULT=\S+ locked_cleared=(\d+) /.exec(text) || [])[1] || 0), tooMany = best !== null && locked > best.locked;   // issue #96: such a plan is none
@@ -3828,9 +3833,9 @@ async function mainSolve() {
     }
     // Work order 170 (--keep): what counting says before any search. A drag adds no rune, and each combo takes 3 runes of ONE type that is not kept (2 with 2消), so these are proofs: a rune
     // that is counted although it cannot clear (a sealed column, a shield) only makes the limit larger. Nothing else may call "no plan" a proof beside --keep (TargetPlanner.noTarget).
+    const allowed = (batch, more) => computeMaxTotalCombosBound(board, { twoMatch: batch === 1 ? firstTwos : twoMatch, noSolvableTypes: [...noSolvableTypes, ...keepTypes, ...more] });
+    const free = (count, more) => TYPE_NAMES.map((name, t) => [name, t]).filter(([, t]) => ![...noSolvableTypes, ...keepTypes, ...more].includes(t)).map(([name, t]) => `${name}:${count.counts[t]}`).join(' ') || 'no type is left';
     if (keepTypes.length > 0) {
-      const allowed = (batch, more) => computeMaxTotalCombosBound(board, { twoMatch: batch === 1 ? firstTwos : twoMatch, noSolvableTypes: [...noSolvableTypes, ...keepTypes, ...more] });
-      const free = (count, more) => TYPE_NAMES.map((name, t) => [name, t]).filter(([, t]) => ![...noSolvableTypes, ...keepTypes, ...more].includes(t)).map(([name, t]) => `${name}:${count.counts[t]}`).join(' ') || 'no type is left';
       const first = allowed(1, firstWaveNoTypes), whole = allowed(0, []);
       if (convertType === null) console.log(`[TOS] KEEP_ROOM=first:${first.bound} all:${whole.bound} (the most combos that the colour counts allow beside the kept types)`);
       if (convertType === null && first.bound === 0) {
@@ -3841,6 +3846,15 @@ async function mainSolve() {
         if (convertType !== null || need <= limit.bound) continue;
         console.log(`[TOS] NOT_FOUND by count: beside the kept ${keepNames} the colour counts allow at most ${limit.bound} combos ${where} (${free(limit, more)}): ${need} is out of reach on this board (a wider search cannot change this)`);
         console.log(`[TOS] ABORT=keep-count at most ${limit.bound} combo(s) ${where} beside the kept ${keepNames}, required ${exact ? 'exactly ' : '>='}${need} (no touch sent)`);
+        return;
+      }
+    } else if (firstWaveNoTypes.length > 0 && convertType === null && !policyStep) {
+      // Issue #188: the same count for types that stay out of the first batch only (--first-wave-no). A number of combos that the wave asks for there and that the other types cannot make is said at once, not after
+      // the whole search. Not in a step of the combo policy: it tries such numbers by itself, and with what a step did not use its next one could give another plan to a board that has a path.
+      const most = allowed(1, firstWaveNoTypes), without = `with no ${firstWaveNoTypes.map(t => TYPE_NAMES[t]).join(',')} in it`;
+      if (minFirstArg > most.bound) {
+        console.log(`[TOS] NOT_FOUND by count: the colour counts allow at most ${most.bound} combos in the first batch ${without} (${free(most, firstWaveNoTypes)}): ${minFirstArg} is out of reach on this board (a wider search cannot change this)`);
+        console.log(`[TOS] ABORT=keep-count at most ${most.bound} combo(s) in the first batch ${without}, required ${exactMode ? 'exactly ' : '>='}${minFirstArg} (no touch sent)`);
         return;
       }
     }

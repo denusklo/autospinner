@@ -370,6 +370,86 @@ function paintSilver(overrides, indices, skip = () => false) {
   checks += 2;
 }
 
+// ---- issue #184: the glow of locked runes on the wood is no border ---------------------------------------------------------------------------------------------------------------------------
+// locked-rgb.json: every pixel that detectOutline reads (the points of the gold test and of the silver test; `shines` reads some of these), cut from recorded pictures: boards with locked runes that stopped with
+// `puzzle_outline_uncertain`; a board with locked runes on which every cell has a gold border (the game asks for a column); borders of shapes without a locked rune. Made by:
+//   node phone/test-puzzle-outline.js --make THE-FOLDER-OF-THE-RECORDINGS
+const lockedPath = path.join(__dirname, 'fixtures', 'puzzle-outline', 'locked-rgb.json');
+const lockedPoints = [...new Map([...coordinates, ...silverCoordinates()].map(point => [point.join(), point])).values()];
+if (process.argv[2] === '--make') {
+  const { picture, native, half } = require('./bench-shape.js'), { deflateSync } = require('node:zlib');
+  const twenty = '4,0 5,0 0,1 4,1 5,1 0,2 2,2 3,2 4,2 5,2 0,3 2,3 3,3 4,3 5,3 0,4 2,4 3,4 4,4 5,4', all = Array.from({ length: 30 }, (_, i) => `${i % 6},${Math.floor(i / 6)}`).join(' ');
+  const cases = [   // name, picture, as the phone sends it (true) or at the size of the recorder, the locked cells, the cells of the border (null: none, 'stops': the reader cannot say it)
+    ['20 locked, two edges on the left border', 'op-20261227/5/h5.png', false, twenty, null],
+    ['20 locked, whole picture of the phone', 'op-20261227/5/h8.png', true, twenty, null],
+    ['30 locked, an edge between two runes', 'celestial-go-20261204-0904/start.png', false, all, null],
+    ['30 locked, an edge between two runes and one below the board', 'op-20261227/5/entry-5.png', false, all, null],
+    ['8 locked, the last look before a touch', 'arena-t1/drag-gate-1796749924821050100.raw', false, '0,0 3,0 0,1 3,1 1,2 4,2 5,3 4,4', null],
+    ['a border round every cell, over locked runes', 'op-20261227/5/g1-before.png', false, all, 'stops'],
+    ['gold, seven cells', 'arena-1214/cmd/c3w3.ref.raw', false, '', [4, 8, 9, 10, 14, 15, 16]],
+    ['gold, down to the lower border', 'arena-1215/b7/w1a.ref.raw', false, '', [4, 10, 16, 22, 28]],
+    ['silver', 'arena-1209/b2w3-ref.png', false, '', [10, 14, 15, 16, 22]],
+  ].map(([name, file, whole, locked, expected]) => {
+    const seen = picture(path.join(process.argv[3], file)), image = whole || seen.w === 540 ? native(seen) : native(half(seen));
+    return { name, picture: file, locked, expected, rgb: deflateSync(Buffer.from(lockedPoints.flatMap(([x, y]) => [0, 1, 2].map(c => image.buf[(y * 1080 + x) * 4 + c]))), { level: 9 }).toString('base64') };
+  });
+  fs.writeFileSync(lockedPath, JSON.stringify({ points: lockedPoints.length, cases }, null, 1) + '\n');
+}
+{
+  const data = JSON.parse(fs.readFileSync(lockedPath, 'utf8')), cellsOf = text => text.split(' ').filter(Boolean).map(cell => Number(cell[0]) + 6 * Number(cell[2]));
+  assert.strictEqual(data.points, lockedPoints.length);
+  const boards = data.cases.map(item => {
+    const rgb = require('node:zlib').inflateSync(Buffer.from(item.rgb, 'base64'));
+    return { ...item, locked: cellsOf(item.locked), colours: new Map(lockedPoints.map((point, i) => [point.join(), [...rgb.subarray(i * 3, i * 3 + 3)]])) };
+  });
+  const look = (board, more) => detectOutline((x, y) => board.colours.get(`${x},${y}`), { allowMissing: true, ...more });
+  const lights = boards.filter(board => board.locked.length > 0 && board.expected === null), borders = boards.filter(board => board.locked.length === 0);
+  assert.deepStrictEqual([lights.length, borders.length], [5, 3]);
+  for (const board of lights) {
+    assert.throws(() => look(board), /partial|ambiguous/, board.name);                        // the fault, and what stays when nobody names the locked runes
+    assert.strictEqual(look(board, { locked: board.locked }), null, board.name);
+    assert.strictEqual(look(board, { locked: new Set(board.locked) }), null, board.name);
+    checks += 3;
+  }
+  // The neighbour case: the same light beside cells that are not named as locked is an edge as before.
+  const first = lights[0];
+  assert.throws(() => look(first, { locked: first.locked.filter(cell => cell !== 6) }), /partial|ambiguous/);
+  checks++;
+  // The program knows them by the two options that the tools give for locked runes (turn.mark_info): the cells of --mark-cells that have a type of --avoid-clear. (The picture has these points alone, so the cells
+  // are dark: the reader comes to them, and stops there.)
+  const screen = Buffer.alloc(1080 * 2340 * 4);
+  for (const [point, rgb] of first.colours) { const [x, y] = point.split(',').map(Number); Buffer.from(rgb).copy(screen, (y * 1080 + x) * 4); }
+  const cells = letter => '--mark-cells=' + first.locked.map(cell => `${cell % 6},${Math.floor(cell / 6)}:${cell === 6 ? letter : 'g'}`).join('+');
+  for (const [options, says] of [[['--avoid-clear=l,g', cells('l')], /ABORT=unknown-or-special/], [[cells('l')], /ABORT=puzzle_outline_uncertain/], [['--avoid-clear=g', cells('l')], /ABORT=puzzle_outline_uncertain/],
+    [['--avoid-clear=l,g', cells('l@')], /ABORT=puzzle_outline_uncertain/]]) {
+    const run = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--turn-frame', '--dry', '--inspect-cells', ...options], { input: screen, encoding: 'utf8' });
+    assert.match(run.stdout, says, options.join(' ') + run.stderr);
+    checks++;
+  }
+  // A real border still stops: over locked runes, as it was recorded ...
+  const frame = boards.find(board => board.expected === 'stops');
+  assert.throws(() => look(frame, { locked: frame.locked }), /partial|ambiguous/);
+  checks++;
+  // ... and below the light of each recorded board. A light only adds, so the picture with it is not brighter than the sum of the two pictures.
+  const kinds = { cells: 0, stops: 0 };
+  for (const border of borders) {
+    assert.deepStrictEqual(look(border), border.expected, border.name);                       // a board without a locked rune: as before
+    assert.deepStrictEqual(look(border, { locked: [] }), border.expected, border.name);
+    checks += 2;
+    for (const light of lights) {
+      const both = { colours: new Map([...border.colours].map(([point, colour]) => [point, colour.map((value, c) => Math.min(255, value + light.colours.get(point)[c]))])) };
+      let seen;
+      try { seen = look(both, { locked: light.locked }); } catch (error) { assert.match(error.message, /partial|ambiguous/); seen = 'stops'; }
+      assert.notStrictEqual(seen, null, `${border.name} below ${light.name}`);
+      if (seen !== 'stops') assert.deepStrictEqual(seen, border.expected, `${border.name} below ${light.name}`);
+      kinds[seen === 'stops' ? 'stops' : 'cells']++;
+      checks++;
+    }
+  }
+  assert.deepStrictEqual(kinds, { cells: 4, stops: 11 });   // (the silver border, and the lower part of the one down to the frame of the board: the gold test does not find the edges that are not beside a locked rune)
+  checks++;
+}
+
 assert.strictEqual(typeof detectBrackets, 'function');
 
 console.log(`puzzle-outline: ${checks} checks passed`);

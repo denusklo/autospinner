@@ -2697,6 +2697,9 @@ async function mainSolve() {
     // Only a frame with no detected puzzle edges is eligible for ordinary play.
     const { detectOutline, detectBrackets } = require('./puzzle-outline');
     const outlineIgnored = args.includes('--outline-ignored');
+    // Issue #184: the locked runes that the caller names (turn.mark_info: their cells in --mark-cells, their colours in --avoid-clear): their glow on the wood is no border.
+    const lockedTypes = parseRuneTypeList('--avoid-clear').map(t => TYPE_LETTERS[t]);
+    const locked = (argValue('--mark-cells') ?? '').split('+').filter(part => lockedTypes.includes(part.slice(4))).map(part => Number(part[0]) + 6 * Number(part[2]));
     try {
       const pixelAt = (x, y) => {
         const i = (1080 * y + x) * 4;
@@ -2705,7 +2708,7 @@ async function mainSolve() {
       // Work order 77: yellow position brackets (符石轉光) are information only and no outline (puzzle-outline.js).
       const brackets = detectBrackets(pixelAt);
       if (brackets.size) console.log('[TOS] POSITION_CELLS=' + [...brackets].sort((a, b) => a - b).map(i => `${i % 6},${Math.floor(i / 6)}`).join(' ') + ' (yellow position brackets: information only, the runes inside play as their colour; the wave rule is a plan note)');
-      const outline = detectOutline(pixelAt, { allowMissing: true, brackets });
+      const outline = detectOutline(pixelAt, { allowMissing: true, brackets, locked });
       if (outline !== null) {
         // Work order 90: --outline-ignored (turn.py / special_cells.py, only when the team profile has phone evidence that the team ignores
         // the shape rule of this wave) does not stop: the cells are read below by the same reader and every cell must pass its own check.

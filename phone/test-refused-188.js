@@ -65,6 +65,15 @@ test('#188: a number that the counts allow is searched as before, and the combo 
   assert.doesNotMatch(run(OWNER, '--first-wave-no=l', '--convert=water:6', '--first-combos=7+'), /by count|keep-count/);
 });
 
+test('#201: a number of runes and a number of combos are two targets of the first batch: the pair is refused, as by spin.sh and the service', () => {
+  for (const [option, name] of [['--first-combos=5+', '--first-combos'], ['--first-combos=max', '--first-combos'], ['--first-min-combos=5', '--first-combos'], ['--first-attr-combos=3', '--first-attr-combos']]) {
+    const says = [`[TOS] ABORT=first-runes-combined --first-runes does not go with ${name}: two targets of the first batch, select the required one (no touch sent)`];
+    assert.deepStrictEqual(refused(OWNER, '--first-runes=12', option), says);
+    assert.deepStrictEqual(refused(OWNER, option, '--first-runes=12+'), says);
+  }
+  for (const alone of ['--first-runes=9+', '--first-combos=3+', '--first-attr-combos=2+']) assert.match(run(OWNER, alone), /DRY_RUN=1/, alone);   // each one alone has its path
+});
+
 let finished = false;
 process.on('exit', () => { fs.rmSync(dir, { recursive: true, force: true }); if (!finished) { console.log('FAIL the test file ended before all tests ran'); process.exitCode = 1; } });
 let failed = 0;

@@ -3556,6 +3556,10 @@ async function mainSolve() {
     const rawRunes = argValue('--first-runes');
     const exactRunesMode = rawRunes !== null && !String(rawRunes).endsWith('+');
     const minFirstRunes = Number(String(rawRunes ?? 0).replace(/\+$/, ''));
+    if (rawRunes !== null && (rawTarget !== null || rawAttr !== null)) {   // issue #201: as spin.sh and the service. Before, the number of combos was left out without a word
+      console.log(`[TOS] ABORT=first-runes-combined --first-runes does not go with ${rawTarget !== null ? '--first-combos' : '--first-attr-combos'}: two targets of the first batch, select the required one (no touch sent)`);
+      return;
+    }
     // --first-wave-no TYPES: listed types may not dissolve in wave 1. They
     // may still match after gravity/cascades.
     const firstWaveNoTypes = parseRuneTypeList('--first-wave-no');

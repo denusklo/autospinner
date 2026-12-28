@@ -6,15 +6,16 @@
 const assert = require('assert');
 const { spawnSync } = require('child_process');
 const path = require('path');
-// Each worker that parallel.js starts from here on, with the data that it got. The class is changed before parallel.js takes it.
-const threads = require('worker_threads'), started = [];
-threads.Worker = class extends threads.Worker { constructor(file, options) { super(file, options); started.push(options.workerData); } };
-const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, solveMaxFirstCombos, ENHANCED_BASE, demandsOk, needsLater, fallLimit, openLines, overSign, playFalls, planWorth } = require('../algorithm.js');
+// Each worker that parallel.js starts from here on, with the data that it got, and what it answered (at the same place of the two lists, whoever is ready first). The class is changed before parallel.js takes it.
+const threads = require('worker_threads'), started = [], answered = [];
+threads.Worker = class extends threads.Worker { constructor(file, options) { super(file, options); const n = started.push(options.workerData) - 1; this.on('message', m => { answered[n] = m; }); } };
+const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, solveMaxFirstCombos, ENHANCED_BASE, demandsOk, needsLater, fallLimit, openLines, overSign, playFalls, planWorth, FALL_SEED } = require('../algorithm.js');
 const parallel = require('./parallel.js');
 const shield = require('./shield-demands.js');
 
 const LETTERS = 'wfgldh', [WATER, FIRE, WOOD, LIGHT, DARK, HEART] = [0, 1, 2, 3, 4, 5];
 const ARENA = 'ghddgf/hdgdwg/ghglhh/wwhlhl/lhdggh', OWNER = 'dldgfh/gldgfl/dhhlhf/wlwgdf/dwwgld';   // a board of an arena battle (2026-12-09) and one of the owner's battles (2026-12-25)
+const ENHANCED = 'gfwglw/flfhfw/dlwfdl/hfgwhw/hwhhfd';   // an arena board of 2026-12-15
 const board = rows => { const b = new Board(6, 5); b.fromArray(rows.split('/').map(r => [...r].map(c => (c === '.' ? -1 : LETTERS.indexOf(c))))); return b; };
 const rowsOf = b => b.grid.map(row => row.map(v => LETTERS[v] ?? '.').join('')).join('/');
 const tests = [];
@@ -171,6 +172,16 @@ test('the worker threads have the demands, and their merged plan meets them', as
     assert.strictEqual(meets(ARENA, plan, demands), true, name);
   }
 });
+test('issue #205, L5: the merge of the worker threads takes the plan that is worth the most, not the one with the most points', async () => {
+  let other = 0;
+  for (const [rows, combos] of [[ARENA, 3], [OWNER, 3], [ARENA, 4], [OWNER, 4]]) {
+    started.length = answered.length = 0;
+    const plan = await asking({ most: { combos } }, () => parallel.solveDoraParallel(board(rows), { beamWidth: 240, maxPath: 26 }, 3)), found = answered.filter(s => s.comboCount > 0 && s.comboCount <= combos);
+    assert.ok(found.length > 1 && found.every(s => s.worth <= plan.worth), `${rows} ${combos}: ${found.map(s => s.worth)}, taken ${plan.worth}`);
+    other += found.sort((a, b) => b.score - a.score || b.comboCount - a.comboCount || a.moves.length - b.moves.length)[0].worth < plan.worth;   // (the plan that the merge takes without the worth)
+  }
+  assert.ok(other > 0, 'the points name the same plan in each case: this proves nothing');
+});
 test('HaveSearch: equal groups of five types, and an enhanced rune of each type', async () => {
   const FIVE = 'wfgldh/hldgfw/wfghld/fglhwd/dwlgfh', equal = [WATER, FIRE, WOOD, LIGHT, DARK];
   const plan = await asking({ equal }, () => new HaveSearch(board(FIVE), { firstWaveHaveTypes: equal, maxPath: 40 }).solve());
@@ -234,7 +245,7 @@ function autospin(rows, ...options) {
   const file = path.join(__dirname, `.shield-${process.pid}.txt`);
   require('fs').writeFileSync(file, rows.split('/').map(r => [...r].join(' ')).join('\n') + '\n');
   try {
-    const run = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file, '--dry', '--raw-board-log', '--search-ms=0', '--search-states=400000', '--threads=2', ...options], { encoding: 'utf8', cwd: path.join(__dirname, '..') });
+    const run = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file, '--dry', '--raw-board-log', ...options, '--search-ms=0', '--search-states=400000', '--threads=2'], { encoding: 'utf8', cwd: path.join(__dirname, '..') });
     return run.stdout + run.stderr;
   } finally { require('fs').unlinkSync(file); }
 }
@@ -257,8 +268,35 @@ test('autospin.js: the lines of a plan, with the combo policy and with a number 
   assert.match(grid, /^\[TOS\] MOST_COMBOS_RESULT=3 of 3 at most ok$/m);
   assert.ok(!/MOST_COMBOS_RISK/.test(grid) && /^\[TOS\] DRY_RUN=1/m.test(grid));
 });
-test('autospin.js: two enhanced types that the beams miss: the ladder asks HaveSearch too', () => {   // (an arena board of 2026-12-15: the beams alone end without a path after 1,000,000 states)
-  const text = autospin('gfwglw/flfhfw/dlwfdl/hfgwhw/hwhhfd', '--first-wave-have-enhanced=l,d', '--enhanced-cell=0,2+1,2+4,0', '--max-moves=120');
+test('issue #205, M2: a number of combos at least beside --most-combos: the ladder asks for exactly that number. And the chance on the bar comes from other falls than those that chose the plan, rounded down', () => {
+  const seen = [];
+  for (const [rows, most] of [[ARENA, 5], [OWNER, 6]]) {   // (the work of the fast speed: before, neither had a path)
+    const text = autospin(rows, `--most-combos=${most}`, '--total-combos=5+', '--combo-policy=auto', '--max-moves=57', '--search-states=150000'), after = moved(rows, path_(text));
+    assert.match(text, /^\[TOS\] DRY_RUN=1/m, `${rows} ${most}`);
+    assert.strictEqual(played(after).reduce((n, batch) => n + batch.length, 0), 5, `${rows} ${most}`);
+    const [chose, bar] = [FALL_SEED, FALL_SEED + 1].map(seed => playFalls(board(after), [], { falls: 400, most, seed }).holds);
+    assert.strictEqual(Number(/^\[TOS\] MOST_COMBOS_RISK=\d holds in (\d+)% of 400 falls/m.exec(text)[1]), Math.floor(bar / 4), `${rows} ${most}`);
+    seen.push([chose, bar]);
+  }
+  assert.ok(seen.some(([chose, bar]) => Math.floor(chose / 4) !== Math.floor(bar / 4)) && seen.some(([, bar]) => bar % 4 >= 2), `these plans prove nothing about the chance: ${JSON.stringify(seen)}`);
+  // a plan of the first search stays: more than the lower number, when there is room
+  const wide = autospin(OWNER, '--most-combos=10', '--total-combos=5+', '--max-moves=57', '--search-states=150000');
+  assert.ok(!/LADDER first search/.test(wide) && played(moved(OWNER, path_(wide))).reduce((n, batch) => n + batch.length, 0) > 5, wide.slice(-900));
+});
+test('issue #205, M1: beside --most-combos the wish of --prefer counts in the combo policy too', () => {
+  const text = autospin(ARENA, '--most-combos=5', '--prefer=h', '--combo-policy=auto', '--max-moves=57'), batches = played(moved(ARENA, path_(text)));
+  assert.deepStrictEqual([runes(batches, 'h').reduce((a, b) => a + b, 0), batches.reduce((n, batch) => n + batch.length, 0) <= 5], [9, true]);   // (before: 3 of 9)
+  assert.ok(Number(/^\[TOS\] MOST_COMBOS_RISK=5 holds in (\d+)%/m.exec(text)[1]) >= 95);
+});
+test('issue #205, L5: a hard demand gets nine tenths of the work in the first step of the combo policy', () => {
+  assert.match(autospin(ENHANCED, '--type-runes=h,6', '--combo-policy=auto', '--max-moves=8'), /^\[TOS\] LADDER first search did not reach the floor \(type-runes\).* work budget 360000 states/m);
+});
+test('issue #205, L2: the wide beams run for one or two enhanced types too, and not beside three types, as before', () => {
+  const lines = (types, cells) => (autospin(ENHANCED, `--first-wave-have-enhanced=${types}`, `--enhanced-cell=${cells}`, '--total-combos=9+', '--max-moves=6').match(/^\[TOS\] WIDE_RUNG beam=6000 /gm) ?? []).length;
+  assert.deepStrictEqual([lines('l,d', '0,2+1,2+4,0'), lines('l', '1,2'), lines('w,l,d', '0,2+1,2+4,0+2,0')], [1, 1, 0]);
+});
+test('autospin.js: two enhanced types that the beams miss: the ladder asks HaveSearch too', () => {   // (the beams alone end without a path after 1,000,000 states)
+  const text = autospin(ENHANCED, '--first-wave-have-enhanced=l,d', '--enhanced-cell=0,2+1,2+4,0', '--max-moves=120');
   assert.match(text, /^\[TOS\] FIRST_WAVE_HAVE_ENHANCED_RESULT=Light:1,Dark:1 ok$/m);
   assert.match(text, /^\[TOS\] SOLVE .* engine=HaveSearch\(/m);
 });

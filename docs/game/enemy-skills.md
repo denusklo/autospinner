@@ -203,6 +203,8 @@ Texts of the skill list of the stage editor. In each one the enemy takes damage 
 | 6 | 5.0, 88 % | 4.4, 95 % | **4.0, 99 %** | 3.4, 100 % |
 | 8 | 6.3, 87 % | 6.0, 93 % | **5.1, 99 %** | 5.0, 99 % |
 
+**More combos beside it (issue #205).** With a number for the whole move too (`--total-combos 5+` beside at most 6) the search asks for exactly the lower number when its first look misses it. 20 recorded boards, 300,000 states: with the same number in both, or one less, a path on 119 of 120 (before: on none). The number holds less often then: in 55 to 72 % with the same number, in 77 to 88 % with one less.
+
 Not known: combos that a skill of the team adds, and a 天降 of the team (more runes of one type): `--fall-chances` of `autospin.js` for a dry run.
 
 ### Count shields, counters and freezing (team 1-29, phone-proven on 12-16)

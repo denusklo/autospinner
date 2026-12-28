@@ -693,7 +693,7 @@ A list for an app whose panel scrolls. It has room for more rows, and for a row 
 - **Auto-wave holds at each of the five** until one live move has proven it (`first_live_kind`: `rune_count`, `enhanced_runes`, `type_runes`, `equal_groups`, `most_combos`). At most eight names come in `first_live_kind`: an app takes no more.
 - Each finished plan is counted again by code that is not the solver. A difference is the refusal `shield_count`. After a move ONE line `shield` in `actions.log` has the numbers of the plan, if the runes that stay are where the plan has them, and the HP bars: as long as one of the kinds has no live proof.
 - Under the green grid the runes and the combos of the first batch count, and `at_most` is not there: nothing falls in.
-- A `no_plan` that counting proves says why: `Water >= 6 is not possible: the board has 3 Water runes. Tap Rules.`
+- A `no_plan` that counting proves says why: `Water >= 6 is not possible: only 3 Water runes can clear. Tap Rules.`
 
 ### The board pane (work order 161)
 

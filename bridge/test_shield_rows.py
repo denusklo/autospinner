@@ -299,7 +299,7 @@ class Plans(Http):
         few, name = turn.PLAIN.count(rare), turn.NAMES[rare]
         self.assertLess(few, 3)
         self.app.start(**KNOWS)
-        for flags, phone in (({TYPE: 'l,10'}, 'Light >= 10 is not possible: the board has 9 Light runes. Tap Rules.'), ({EQUAL: ','.join(sorted(('w', rare), key='wfgldh'.index))}, f'Equal groups: the board has only {few} {name} rune{"" if few == 1 else "s"}. Tap Rules.'),
+        for flags, phone in (({TYPE: 'l,10'}, 'Light >= 10 is not possible: only 9 Light runes can clear. Tap Rules.'), ({EQUAL: ','.join(sorted(('w', rare), key='wfgldh'.index))}, f'Equal groups: only {few} {name} rune{"" if few == 1 else "s"} can clear. Tap Rules.'),
                              ({MOST: '1', '--first-wave-have': 'w,l'}, '2 colours must clear: that is 2 combos at least, and 1 may come. Tap Rules.'), ({RUNES: '30'}, None)):
             with self.subTest(flags):
                 self.use(flags)
@@ -320,13 +320,13 @@ class Plans(Http):
     def test_the_line_of_the_log_after_the_move(self):
         """ONE line decides if a live move proves the rule: the numbers of the plan, the board, the HP bars."""
         met = r'^t\d+ \| shield \| \d+ Light runes, \d+ of them in the first batch \(at least 6 asked for\): met by the plan; \d combos \(at most 4 asked for\): met by the plan'
-        for board, words in ((base.other_board(), r'; how many combos the new runes made is not on the picture \| NOT all runes that stay are where the plan has them: \d+ of \d+ \(.*\)'),
+        for board, words in ((base.other_board(), r'; the runes that fell in can have made more combos: read the number on the screen \| NOT all runes that stay are where the plan has them: \d+ of \d+ \(.*\)'),
                              (None, r' \| the board did not change')):   # issue #195, L1
             line, = self.line(self.planned({TYPE: 'l,6', MOST: '4'}), self.shot(40, board))
             self.assertRegex(line, met + words + r' \| enemy HP \d+% -> \d+% \(wave same\)$')
         plan = self.planned({TYPE: 'l,6', MOST: '4'})
         line, = self.line(plan, self.shot(40, drawn(rested(plan))))   # the board that the plan leaves
-        self.assertRegex(line, met + r'; no new rune cleared, so these are all the combos \| the runes that stay are where the plan has them: (\d+) of \1 \| enemy HP')
+        self.assertRegex(line, met + r'; the runes that fell in can have made more combos: read the number on the screen \| the runes that stay are where the plan has them: (\d+) of \1 \| enemy HP')
         self.app.start(**KNOWS)   # a move without such a rule: no line
         self.assertEqual(self.line(self.app.plan(self.shot()), self.shot(40, base.other_board())), [])
 

@@ -280,8 +280,8 @@ def _few_shapes(m):
 
 def _few_groups(found):
     """Work order 179: the same number of groups cannot be, because of the colours FOUND [(colour, number of runes)]: they have too few runes for one group."""
-    texts = ([f'only {_runes(found[0][1], found[0][0])}'] if len(found) == 1 else [f'only {", ".join(f"{number} {colour}" for colour, number in found)}', f'too few {", ".join(colour for colour, _ in found)} runes', 'too few of these runes'])
-    return next(text for text in (f'Equal groups: the board has {said}. {TAP_RULES}' for said in texts) if len(text) <= 90)
+    texts = ([f'only {_runes(found[0][1], found[0][0])} can clear'] if len(found) == 1 else [f'only {", ".join(f"{number} {colour}" for colour, number in found)} can clear', f'too few {", ".join(colour for colour, _ in found)} runes', 'too few of these runes'])
+    return next(text for text in (f'Equal groups: {said}. {TAP_RULES}' for said in texts) if len(text) <= 90)
 
 
 _SHAPE = r'ABORT=mech-not-found (?:(?P<shape>[T+]) shape: )?'
@@ -304,7 +304,7 @@ PROOFS = (
     (r'ABORT=(?:keep-too-few|first-wave-no-too-few) ', lambda m: f'No path: the runes that can clear in the 1st batch are too few for a combo. {TAP_RULES}'),   # (the second one is the service itself: core.Bridge._clears)
     # work order 179: the shields that count runes, groups or combos (phone/shield-demands.js). A number of runes in the first batch is a line of autospin.js from before
     (rf'ABORT=type-runes-count (?P<want>\d+) {_COLOUR} runes must clear, and (?P<can>\d+) can at most(?P<by> with \d+ turned runes?)?', lambda m: f'{m[2]} >= {m["want"]} is not possible: '
-     + (f'{m["can"]} can clear at most{m["by"]}' if m['by'] else f'the board has {_runes(m["can"], m[2])}') + f'. {TAP_RULES}'),
+     + (f'{m["can"]} can clear at most{m["by"]}' if m['by'] else f'only {_runes(m["can"], m[2])} can clear') + f'. {TAP_RULES}'),   # (issue #205, L3: some runes of the board cannot clear, as the shielded ones with `clear none`)
     (rf'ABORT=equal-groups-too-few .*?need \d {_COLOUR}, board has \d+', lambda m: _few_groups(re.findall(rf'need \d {_COLOUR}, board has (\d+)', m.string))),
     (r'ABORT=most-combos-count --\S+ asks for (\d+) combos, and at most (\d+) may come', lambda m: f'{m[2]} combo{"" if m[2] == "1" else "s"} at most, and another rule asks for {m[1]}. {TAP_RULES}'),
     (r'ABORT=most-combos-count (\d) types must clear in the first batch .*? at most (\d+) combo', lambda m: f'{m[1]} colours must clear: that is {m[1]} combos at least, and {m[2]} may come. {TAP_RULES}'),

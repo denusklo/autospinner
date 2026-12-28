@@ -120,15 +120,14 @@ def counted(options, text):
 
 def after_move(options, text, frame, why=None, grid=False):
     """After a move with one of these demands (OPTIONS): the line for the log, from the plan log TEXT and FRAME, the picture of the board at rest (WHY, GRID: shape_groups.landing). None without a demand, or when the plan
-    cannot be read again. What the runes that fell in did is not on the picture: when every rune that stays is in place, none of them cleared, and then the combos of the plan are all that there were."""
+    cannot be read again. How many combos came is on the screen only: three new runes in a line at the top clear, and no rune that stays moves (issue #205, L1: 139 of 1,220 made moves)."""
     import shape_groups   # (it imports spin_one when it is asked, and spin_one imports this module)
     problem, found = judged(options, text)
     if problem or not found:
         return None
-    landed, fell = shape_groups.landing(text, frame, why, grid)
+    landed, _ = shape_groups.landing(text, frame, why, grid)
     words = '; '.join(f'{words}: {"met" if met else "NOT met"} by the plan' for met, words, _ in found)
     most = asked(options).get('--most-combos', FIRST)
     if not most.endswith(FIRST) and not why:
-        n = sum(map(len, plan_replay.groups(text)[1]))
-        words += ('; no new rune cleared, so these are all the combos' if fell == 0 else f'; one new rune cleared on its way, so {n} or {n + 1} combos came' if fell == 1 else '; how many combos the new runes made is not on the picture')
+        words += '; the runes that fell in can have made more combos: read the number on the screen'
     return f'{words} | {landed}'

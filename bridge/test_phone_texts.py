@@ -260,11 +260,12 @@ class Texts(unittest.TestCase):
             'Light cannot stay and clear in one move. Tap Rules.': (['--keep=l,f', '--clear-all=l'], one),
             'So many non-Heart combos are not possible: with these rules 4 at most. Tap Rules.': (['--first-attr-combos=5+', '--keep=l'], one),
             # work order 179: the shields that count runes, groups or combos
-            'Water >= 6 is not possible: the board has 3 Water runes. Tap Rules.': (['--type-runes=w,6'], one),
-            'Dark >= 5 is not possible: the board has 1 Dark rune. Tap Rules.': (['--type-runes=d,5', '--combo-policy=auto'], one),
+            'Water >= 6 is not possible: only 3 Water runes can clear. Tap Rules.': (['--type-runes=w,6'], one),
+            'Dark >= 5 is not possible: only 1 Dark rune can clear. Tap Rules.': (['--type-runes=d,5', '--combo-policy=auto'], one),
+            'Light >= 8 is not possible: only 7 Light runes can clear. Tap Rules.': (['--type-runes=l,8', '--shield-rule=clear_none'], one.replace('l l/h g', 'l+ l+/h g')),   # issue #205, L3: the board has 9, two of them shielded
             'Water >= 9 is not possible: 5 can clear at most with 2 turned runes. Tap Rules.': (['--type-runes=w,9', '--convert=start:2'], one),
-            'Equal groups: the board has only 1 Dark rune. Tap Rules.': (['--equal-groups=w,d'], one),
-            'Equal groups: the board has only 2 Fire, 2 Dark. Tap Rules.': (['--equal-groups=w,f,d'], two),
+            'Equal groups: only 1 Dark rune can clear. Tap Rules.': (['--equal-groups=w,d'], one),
+            'Equal groups: only 2 Fire, 2 Dark can clear. Tap Rules.': (['--equal-groups=w,f,d'], two),
             '4 combos at most, and another rule asks for 5. Tap Rules.': (['--first-combos=5+', '--most-combos=4'], one),
             '1 combo at most, and another rule asks for 3. Tap Rules.': (['--total-combos=3+', '--most-combos=1'], one),
             '3 colours must clear: that is 3 combos at least, and 2 may come. Tap Rules.': (['--equal-groups=w,g,l', '--most-combos=2'], one),

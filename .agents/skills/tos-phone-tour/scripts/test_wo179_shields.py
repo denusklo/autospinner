@@ -32,8 +32,8 @@ def solved(rows, *options):
     with tempfile.TemporaryDirectory() as tmp:
         board = Path(tmp) / 'board.txt'
         board.write_text(rows if '\n' in rows else '\n'.join(' '.join(row) for row in rows.split('/')) + '\n', encoding='utf-8')
-        done = subprocess.run(['node', str(SOLVER), '--board', str(board), '--dry', '--raw-board-log', '--search-ms=0', '--search-states=400000', '--max-moves=57', '--threads=2', *options], capture_output=True, text=True,
-                              encoding='utf-8', errors='replace', timeout=120)
+        done = subprocess.run(['node', str(SOLVER), '--board', str(board), '--dry', '--raw-board-log', '--search-ms=0', '--search-states=400000', '--threads=2',
+                               *([] if any(o.startswith('--max-moves=') for o in options) else ['--max-moves=57']), *options], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
     return done.stdout
 
 
@@ -89,6 +89,14 @@ class Count(unittest.TestCase):
         most = int(re.search(r'MOST_COMBOS_RESULT=(\d) of 3', logs['--most-combos=3'])[1])
         self.assertEqual(self.refused(logs['--most-combos=3'], f'--most-combos={most - 1}'), f'{most} combos (at most {most - 1} asked for)')
         self.assertIn('and the plan says another number', self.refused(logs['--most-combos=3'].replace(f'MOST_COMBOS_RESULT={most} of 3', f'MOST_COMBOS_RESULT={most - 1} of 3'), '--most-combos=3'))
+        # issue #205, L4: too many runes for an exact number, no group of either type, and a move that clears nothing
+        self.assertRegex(self.refused(logs['--first-runes=20+'], '--first-runes=13'), r'^2\d runes in the first batch \(13 asked for\)$')
+        cleared = {letter for letter, _ in plan_replay.first_batch(logs['--first-runes=13'])[1]}
+        one, two = [letter for letter in 'wfgldh' if letter not in cleared][:2]
+        self.assertEqual(self.refused(logs['--first-runes=13'], f'--equal-groups={one},{two}'), f'groups in the first batch: {shield_counts.NAMES[one]} 0, {shield_counts.NAMES[two]} 0')
+        nothing = solved('wfwfwf/glglgl/wfwfwf/glglgl/wfwfwf', '--most-combos=3', '--max-moves=2')
+        self.assertIn('[TOS] MOST_COMBOS_RESULT=0 of 3 at most MISS\n', nothing)
+        self.assertEqual(self.refused(nothing.replace('at most MISS', 'at most ok'), '--most-combos=3'), '0 combos (at most 3 asked for)')
         # a demand of the first batch: a later batch does not count
         said = shield_counts.judged(['--most-combos=1,first'], logs['--most-combos=3'])[1][0]
         self.assertEqual(said[1], f'{re.search(r" first=(\d+) ", logs["--most-combos=3"])[1]} combos in the first batch (at most 1 asked for)')
@@ -174,8 +182,8 @@ class After(unittest.TestCase):
         before, path, still, dead = plan_replay.played(text)
         rest = turned_runes._settled(plan_replay.moved(before, path), '', 'all', still, dead, lambda x, k: f'?{x}{k}')
         quiet = {cell: rune if rune in 'wfgldh' else None for cell, rune in rest.items()}   # the runes that stay (a new rune that was not read says nothing)
-        self.assertRegex(self.line(options, text, quiet), rf'^{n} combos \(at most 3 asked for\): met by the plan; no new rune cleared, so these are all the combos \| the runes that stay are where the plan has them: (\d+) of \1$')
-        self.assertRegex(self.line(options, text, dict(before)), rf'^{n} combos \(at most 3 asked for\): met by the plan; how many combos the new runes made is not on the picture \| NOT all runes that stay are where the plan has them: ')
+        self.assertRegex(self.line(options, text, quiet), rf'^{n} combos \(at most 3 asked for\): met by the plan; the runes that fell in can have made more combos: read the number on the screen \| the runes that stay are where the plan has them: (\d+) of \1$')
+        self.assertRegex(self.line(options, text, dict(before)), rf'^{n} combos \(at most 3 asked for\): met by the plan; the runes that fell in can have made more combos: read the number on the screen \| NOT all runes that stay are where the plan has them: ')
         self.assertIsNone(self.line([], text, quiet))
         self.assertIsNone(self.line(options, '', quiet))
         both = solved(BOARD, '--type-runes=h,6', '--equal-groups=g,h')
@@ -185,7 +193,7 @@ class After(unittest.TestCase):
     def test_a_picture_that_decides_nothing(self):
         """Issue #195, L1: the words say why, and nothing is said about new runes."""
         options, text = ['--most-combos=3'], solved(BOARD, '--most-combos=3')
-        for more, words in (({}, '; how many combos the new runes made is not on the picture | no still board of a battle is on the picture after the move'), (dict(why='the board did not change'), ' | the board did not change')):
+        for more, words in (({}, '; the runes that fell in can have made more combos: read the number on the screen | no still board of a battle is on the picture after the move'), (dict(why='the board did not change'), ' | the board did not change')):
             said = self.line(options, text, None, None, **more)
             self.assertTrue(said.endswith(' combos (at most 3 asked for): met by the plan' + words), said)
 

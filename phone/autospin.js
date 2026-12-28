@@ -2601,7 +2601,7 @@ async function runComboPolicy(args) {
     if (!best && !r.stepDown) realLog(`[TOS] POLICY stops: step ${count} failed for a reason that no other target changes`);
     const wishRoom = /\[TOS\] PREFER_ROOM=(\d+) of the wished runes and (\d+) combos /.exec(best ? best.text : '');   // what can clear at all, by count
     if (wishRoom) worthMost = planWorth(Number(wishRoom[2]), 0, Number(wishRoom[1]));
-    if (kind === 'most') worthMost = Math.min(worthMost, parseInt(rest.find(a => a.startsWith('--most-combos=')).slice(14), 10));   // (work order 179: so many combos, and all of it sure)
+    if (kind === 'most' && !wishRoom) worthMost = Math.min(worthMost, parseInt(rest.find(a => a.startsWith('--most-combos=')).slice(14), 10));   // (work order 179: so many combos, and all of it sure. Issue #205: with a wish that is not all, its runes count too)
     if (best && ranked && (keepRoom || kind === 'most' || best.later || best.wished < Number(wishRoom?.[1] ?? 0)) && worthMost - best.worth >= WORTH_LEFT && room()) {
       // A wish keeps the first floor of this policy (5+), or what the plan so far has of it: without a floor it took its runes from the later batches, and the first batch fell from 5.9 to 4.0 combos (30 boards).
       const least = wishRoom ? Math.min(reachedFirst, spec.climbFrom ?? (spec.start === 'base' ? 5 : spec.start)) : 0;
@@ -4504,6 +4504,9 @@ async function mainSolve() {
             if (touchEndsCells.length > 0) { rungs.unshift(exactRungs[0]); rungs.push(exactRungs[1]); }
             else rungs.push(...exactRungs);
           }
+          // Issue #205, M2: `at least K combos` beside --most-combos: the beams look for few combos there, and nothing led them to K. With K the highest number that may come, or one less, no path came with the work of
+          // the app (0 of 78 calls with 300,000 states). So the ladder asks for exactly K, the number that holds best when new runes fall in. The rungs after it (wide, worth) take K and more, as before.
+          const fewest = demands?.most && minTotalArg > 0 && !exactTotalMode ? { minTotalCombos: minTotalArg, exactTotalCombos: true } : {};
           let ranRungs = 0;
           for (const {kind, beam, eff} of rungs) {
             if (used >= searchStates) { stopped = 'states'; break; }
@@ -4529,7 +4532,7 @@ async function mainSolve() {
                 if (hsol) cands.push({s: hsol, engine: `HaveSearch(beam=${Math.max(4000, beam * 4)},maxPath=${eff})`});
               }
               if (used < searchStates) {
-                const dsol = await solveDoraParallel(board, doraOptions(beam, eff, budget()), workers);
+                const dsol = await solveDoraParallel(board, doraOptions(beam, eff, {...budget(), ...fewest}), workers);
                 used += dsol.workStates || 0;
                 cands.push({s: dsol, engine: `DoraSolver(beam=${beam},maxPath=${eff})`});
               }
@@ -4559,8 +4562,9 @@ async function mainSolve() {
           // appear at 6000 to 20000). A total floor also steers the beam toward N combos in the FIRST batch (steerFirstCombos: many groups at once is the way to a high total; the total
           // target alone steers worse). The time cap of the ladder (8 s) is not enough for the wide rungs: without an explicit --search-ms they get WIDE_EXTRA_MS more (an explicit
           // --search-ms N is the whole wall time and is kept). The work budget (--search-states) is shared with the ladder.
+          // Issue #205, L2: also when HaveSearch looked for one or two enhanced types: of 24 boards 2 lost their 7+ or 8+ combos without these rungs.
           // Issue #151: also for "at least N" in the first batch when a type clears in twos there: ten combos and more are asked then, and "exactly 10" was found where "at least 10" ended without a path.
-          const wideApplies = !found && minFirstRunes === 0 && !haveSearchApplies && (minTotalArg > 0 || ((exactMode || firstTwos !== null) && minFirstArg > 0));
+          const wideApplies = !found && minFirstRunes === 0 && !(haveSearchApplies && eachType >= 3) && (minTotalArg > 0 || ((exactMode || firstTwos !== null) && minFirstArg > 0));
           let wideRan = 0;
           if (wideApplies) {
             const wideDeadline = searchMs > 0 ? (searchMsRaw === null ? t0 + searchMs + WIDE_EXTRA_MS : deadline) : Infinity;

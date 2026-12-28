@@ -43,7 +43,7 @@ HELD = {
     'plus_shape': ('the solver got --shape-groups=+,N: the first batch must make + shapes (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for + shapes'),
     # work order 179 (issue #183): the shields that count runes, groups or combos. Five entries: a live move of one of them proves nothing about the others. What proves one: ONE move of the app at an enemy with that
     # shield, whose line `shield` in actions.log says `met by the plan` and `the runes that stay are where the plan has them`, and the HP bar of the enemy fell, or he died by it (a shield that holds makes the damage 1). For
-    # `most_combos` the line must also say `no new rune cleared`, or the number that came was read on the screen: the runes that fall in count too
+    # `most_combos` the number of combos that came must also be read on the screen: the runes that fall in count too, and no line can say it (issue #205, L1)
     'rune_count': ('the solver got --first-runes: exactly N runes in the first batch, or N at least (replay-proven only; the owner sets it with the rule of the panel. An operator of the PC played such a count by hand)',
                    'a rule for the number of runes'),
     'enhanced_runes': ('the solver got --first-wave-have-enhanced: the first batch clears an enhanced rune of each of these types (replay-proven only)', 'a rule for enhanced runes'),

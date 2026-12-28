@@ -221,7 +221,7 @@
  "phone/test-two-match-workers.js": 26.2,
  "phone/test-keep-161.js": 22,
  "phone/test-keep-170.js": 46.4,
- "phone/test-shield-demands.js": 26,
+ "phone/test-shield-demands.js": 38,
  "phone/test-turn-runes.js": 59,
  "phone/test-prefer-170.js": 35.2,
  ".agents/skills/tos-phone-tour/scripts/test_wo170_keep.py": 32,

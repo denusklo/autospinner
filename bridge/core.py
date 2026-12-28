@@ -181,6 +181,7 @@ class Session:
         self.need_step = None      # the wave changed: no plan before the wave step (a Why)
         self.still_full = False    # review 138 round 2 (R2-M1): the last judged move read `the same wave` with an HP bar that was full before and after it. A TEXT only: one line with the next preview plan
         self.looks = 0             # how often the next plan has asked for more captures of a hidden enemy (or of a hidden green grid)
+        self.sparked = False       # the last plan asked for more captures because of a spark of a locked rune (issue #185)
         self.said = []             # work order 166: the warnings of a planning picture that asked for more captures; they go with the plan
         self.cut = None            # issue #130: the planning capture (a Shot) that asked for more because something stands in front of one end of an enemy HP bar: `_ends_first`
         self.plan = self.move = None
@@ -224,6 +225,7 @@ class Bridge:
         self.records, self.later, self.known = records, [], board_pane.Known()
         self.cells, self.look = {}, None   # of the plan request that runs now: the runes that the owner set, and what the tools read on its frame
         self.unlooked = False   # the request that runs now is for a move that nobody looks at (`_nobody_looks`)
+        self.spark = False      # its pictures are the answer to a `need` for a spark of a locked rune (issue #185)
 
     def close(self):
         self._do_later()
@@ -242,7 +244,7 @@ class Bridge:
         try:
             began = time.perf_counter()
             self._do_later()
-            self.stages, self.ids, self.searched, self.solved, self.cells, self.look, self.unlooked = {}, [], None, None, {}, None, False
+            self.stages, self.ids, self.searched, self.solved, self.cells, self.look, self.unlooked, self.spark = {}, [], None, None, {}, None, False, False
             self._came(received, whole, frames)
             session = None
             if name != 'session/start':
@@ -861,6 +863,7 @@ class Bridge:
         if s.mode == 'auto-wave' and cells:
             raise Refusal('preview_only', 'a rune that the owner sets is his word about one picture, and he looks at its path before Go: preview only', cells=[])
         self.cells, self.unlooked = cells, self._nobody_looks(s, body)
+        self.spark, s.sparked = s.sparked and len(frames) > 1, False   # (the answer to a `need` has two frames or more)
         if self.unlooked and (cells or body.get('frame') is not None or body.get('exclude')):
             raise BadRequest('nobody_looks: only a plan on new pictures, without cells and without exclude')
         if self.unlooked and len(frames) == 1:   # a new tap on Plan (the answer to a `need` has two frames or more): it has its own looks, as a tap on Auto after its wave step
@@ -939,6 +942,7 @@ class Bridge:
                 answer = self._run_plan(s, name, options, second, f'full after {s.speed}', merged, flags, shots, received, icon, until)
         except Refusal as refusal:
             if refusal.code == 'unknown_rune' and not cells and self._may_look(s, body, shots) and refusal.cells and set(refusal.cells) <= self._by_lock(frame):
+                s.sparked = True
                 return self._look_again(s, 'lock_sparkle', refusal.text, warnings)
             if refusal.code == 'owner_cell_mark' and not (board_pane.box_helps(refusal.text) and any(cells.get(cell, ('', False))[1] for cell in refusal.cells)):   # work order 161: `Tap Don't touch` is not true for a cell that has it already, nor for a mark that this box does not open
                 refusal.why = Why('owner_cell_closed', refusal.text)
@@ -1103,7 +1107,7 @@ class Bridge:
     def _by_lock(frame):
         """The cells of FRAME beside a locked rune, at a side or at a corner (marks.find_locked: at least three of them on a board). The light of a locked rune moves and sparkles, and it reaches over them.
         Issue #185: a spark can lie over such a rune (1 of 13 recorded pictures of one still board), and then nobody knows it. The next picture is planned as it stands: a mark that stays is refused as before.
-        Auto-wave holds each path of such a board (first_live.py, `lock_glow`).
+        Auto-wave holds each path that comes after such a picture (first_live.py, `lock_spark`).
         Issue #194: between two pictures of one still board such a cell nearly never keeps its pixels: 0 of 672 recorded pairs at a side, 17 of 252 at a corner. Each other cell does: 692 of 692."""
         locked = turn.marks.find_locked(frame)
         return {(x, y) for x, y in board_pane.BOARD if (x, y) not in locked and any(abs(x - a) <= 1 and abs(y - b) <= 1 for a, b in locked)}
@@ -1607,7 +1611,7 @@ class Bridge:
                       grid_left=1, grid_said='--overlay' in merged, unlooked=self.unlooked, looks=False, live=False, unclear=False)   # work order 166: under the green grid the plan stays open for one more live picture (`_grid_go`)
         # Work order 127 round 2 (review 127, Medium 2): a plan that rests on a kind of board that no live wave has proven (first_live.HELD) says so, and auto-wave stops for this turn: the
         # confirm of an auto-wave session with a stop is refused (`auto_stopped`), so no GO goes out for it. In preview the user sees the path and taps Go himself.
-        held = s.plan['first_live'] = first_live.kinds(call, self.solved or (), text)
+        held = s.plan['first_live'] = first_live.kinds(dict(call, spark=self.spark), self.solved or (), text)
         if held:
             self._log(s, f'{name} | first_live_kind: {first_live.label(held)} | ' + ('auto-wave holds this turn' if s.mode == 'auto-wave' else 'preview: the user decides'))
             if s.mode == 'auto-wave':

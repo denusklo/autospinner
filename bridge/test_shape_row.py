@@ -209,16 +209,16 @@ class Http(base.Http):
 
 class Plans(Http):
     def test_each_shape_with_a_number_and_a_type(self):
-        for value, name in (('T,2', 't_shape'), ('+,1', 'plus_shape'), ('T,1,l', 't_shape'), ('L,2', None), ('L,1,w', None)):
+        for value in ('T,2', '+,1', 'T,1,l', 'L,2', 'L,1,w'):
             with self.subTest(value):
                 plan = self.planned(value)
                 hits = self.holds(plan, value)
-                self.assertEqual(plan.get('first_live_kind'), name)
+                self.assertNotIn('first_live_kind', plan)   # each shape has its live proof (T and +: 2026-12-28)
                 solver = rules.typed({ROW: value})
                 self.assertEqual({r['rule']: r['value'] for r in plan['rules'] if r['source'] == 'the user, this wave'}, solver)
                 self.assertEqual(plan['results'], {('L' if value[0] == 'L' else 'SHAPE') + '_GROUPS_RESULT': f'{len(hits)}/{value[2]} ok'})
                 self.assertEqual(plan['rules_now']['line'], options.line({ROW: value}, **KNOWS))
-                self.assertEqual([w for w in plan['warnings'] if 'first live' in w], [first_live.warning([name])] if name else [])
+                self.assertEqual([w for w in plan['warnings'] if 'first live' in w], [])
                 self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])   # he looked, and tapped Go
         with patch.object(seam.spin_one.shape_groups, 'found', return_value=(None, [])):   # the second count, before any touch
             self.use({ROW: 'T,1'})
@@ -233,9 +233,11 @@ class Plans(Http):
         old = self.app.plan(self.shot())
         self.assertEqual((new['path'], new['results'], new.get('first_live_kind')), (old['path'], old['results'], old.get('first_live_kind')))
 
-    def test_auto_plays_an_l_and_holds_at_a_t_and_a_plus(self):
-        for value, name, words in (('L,1', None, None), ('T,1', 't_shape', 'T shapes'), ('+,1', 'plus_shape', '+ shapes')):
-            with self.subTest(value):
+    def test_auto_plays_each_shape_and_holds_at_one_without_a_live_proof(self):
+        """T and + have their live proof since 2026-12-28. A shape whose entry comes back (after a wrong live move) holds at once, with its own words."""
+        back = {**first_live.HELD, 't_shape': ('it went wrong on the phone', 'a rule for T shapes')}
+        for value, held, name in (('L,1', first_live.HELD, None), ('T,1', first_live.HELD, None), ('+,1', first_live.HELD, None), ('T,1', back, 't_shape')):
+            with self.subTest(value, name=name), patch.object(first_live, 'HELD', held):
                 self.app.start(mode='auto-wave', enemy_read=False, flags={ROW: value}, **KNOWS)
                 self.app.post('session/wave', dict(step='same', mode='auto-wave'))
                 plan = self.app.plan(self.shot())
@@ -244,7 +246,7 @@ class Plans(Http):
                 answer = self.app.confirm(plan['plan'], self.shot)
                 self.assertEqual((answer['go'], (answer.get('refused') or {}).get('code')), (name is None, 'auto_stopped' if name else None), answer)
                 if name:
-                    said = f'Auto does not play with {words} yet. Tap Plan, look at the path, then tap Go.'
+                    said = 'Auto does not play with T shapes yet. Tap Plan, look at the path, then tap Go.'
                     self.assertEqual((plan['auto']['phone'], answer['refused']['phone']), (said, said))
                     self.assertLessEqual(len(said), 90)
 
@@ -279,12 +281,14 @@ class Plans(Http):
             answer = self.judged(plan['plan'], after)
             self.app.post('session/rules', {})   # (the line is written when the answer has left: the next call on this connection waits for it)
             return plan, answer, [line.partition(' | ')[2] for line in self.log().splitlines() if ' | shapes | ' in line]
-        plan, _, lines = moved('T,1', self.shot(40, base.other_board()))
+        with patch.object(first_live, 'HELD', {**first_live.HELD, 't_shape': ('it went wrong on the phone', 'a rule for T shapes')}):   # (since 2026-12-28 T and + have their live proof)
+            plan, _, lines = moved('T,1', self.shot(40, base.other_board()))
         self.assertEqual(len(lines), 1)
         self.assertRegex(lines[0], r'^t\d+ \| shapes \| the first batch of the plan has \d T \(1 asked for\): (Water|Fire|Wood|Light|Dark|Heart) (upright|upside down|on its side) at \d,\d .* \| NOT all runes that stay are where the plan has them: \d+ of \d+ \(.*\) \| enemy HP \d+% -> \d+% \(wave same\)$')
-        with patch.object(shape_groups, 'landing') as looked:   # issue #195, L2: an L has its live proof. No line, and no look at the board before the next search
-            _, _, lines = moved('L,1', self.shot(40, base.other_board()))
-        self.assertEqual((lines, looked.called), ([], False))
+        for value in ('L,1', 'T,1', '+,1'):   # issue #195, L2: a shape with its live proof. No line, and no look at the board before the next search
+            with patch.object(shape_groups, 'landing') as looked:
+                _, _, lines = moved(value, self.shot(40, base.other_board()))
+            self.assertEqual((lines, looked.called), ([], False), value)
         self.app.start(**KNOWS)   # a move without a shape: no line
         plan = self.app.plan(self.shot())
         self.app.confirm(plan['plan'], self.shot)
@@ -342,13 +346,13 @@ class Grid(grid.Grid):
     def test_under_the_green_grid(self):
         """The first batch is the only one that clears there, and the shapes speak of the first batch already."""
         self.service.bridge.speeds['full'] = (('--search-ms=0', '--search-states=300000'), None)
-        for value, name in (('T,1', 't_shape'), ('+,1', 'plus_shape'), ('L,1', None)):
+        for value in ('T,1', '+,1', 'L,1'):
             with self.subTest(value):
                 self.app.start(flags={ROW: value}, **KNOWS)
                 plan = self.app.plan(grid.picture(0.4))
                 self.assertIn('plan', plan, plan)
                 Http.holds(self, plan, value)
-                self.assertEqual((plan.get('first_live_kind'), grid.FIRST in plan['warnings']), (name, True), plan)
+                self.assertEqual((plan.get('first_live_kind'), grid.FIRST in plan['warnings']), (None, True), plan)
 
 
 if __name__ == '__main__':

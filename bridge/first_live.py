@@ -19,8 +19,11 @@ import re
 
 # name -> (how the kind is found in a plan, the text for the screen of the phone). The order of the names in `first_live_kind` is the one of `signs`.
 HELD = {
-    'lock_glow': ('the solver got --avoid-clear: runes with the lock glow, the plan may clear none (work order 127, decision 2 of 2026-12-22)', 'locked runes'),
-    'sticky': ('the plan has sticky cells: the route keeps out of them (work order 127, issue #3)', 'sticky runes'),
+    'lock_spark': ('the plan was made on another picture, because on the first one a spark of a locked rune lay over the rune beside it (issue #185). The live moves of `lock_glow` had no spark', 'a spark of a locked rune'),
+    # 2026-12-28 (issue #169): two whole routes with `spin.sh --sticky` landed on such boards (op-20261228/7 go3 and 7w go1: 6 Light runes, 3 Water ones). It stays here: this service has no such option. It plays a board
+    # with sticky runes only when each of them looks like one that the user answered, and nobody played a plan of that way. That reading named every sticky rune on 12 of 15 pictures of the Water board, and on 2 of
+    # them one rune less than the board has (the gate refused each route through it). What proves the kind here: a move of the app on such a board with Go
+    'sticky': ('the plan has sticky cells: the route keeps out of them (work order 127, issue #3). Proven with the option --sticky of spin.sh alone, which this service does not have', 'sticky runes'),
     'shocked_series': ('the shocked cells of the plan come from a series of captures (work orders 101 and 105; no series comes over HTTP today: the entry holds the path for the day it does)',
                        'shocked runes read from a series'),
     'shocked_cell': ('the plan has a named shocked cell, --dissolve-later (work order 90; replay-proven only as the others. It names a cell, so it can come in preview only: the entry marks it)',
@@ -35,12 +38,6 @@ HELD = {
     'turned_runes': ('the solver got --convert=start:N: the first N touched runes turn into the type of the start rune (replay-proven only; the owner sets it with the rule of the panel)', 'runes that turn'),
     'turned_number': ('the same with another N than 10: no recording has one', 'a number of runes that turn that was never seen'),
     'turned_start': ('the same with a route that starts on Water, Fire or Heart (the line CONVERT_RESULT of the plan log): no recording has one', 'a start rune of a type that was never seen'),
-    # work order 177 (issue #180): the shapes T and + beside the L (PROVEN: `l_shield`). Two entries: a live move of one shape proves nothing about the other. What proves one: ONE move of the app whose line `shapes` in
-    # actions.log says `the runes that stay are where the plan has them`, at an enemy with that shield whose HP bar fell or who died by it (a shield that holds makes the damage 1). For the T one of its T must be `on its side`, of a type that a
-    # card of the team attacks with: every T that was ever played stood upright (by hand, story-1217: a T of Light at a T shield, 100% to 69%; two of them where two are asked for; and a + of Light killed at a + shield).
-    # The only T on its side was of Wood runes, and the team was one Light card: it says nothing about the direction
-    't_shape': ('the solver got --shape-groups=T,N: the first batch must make T shapes (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for T shapes'),
-    'plus_shape': ('the solver got --shape-groups=+,N: the first batch must make + shapes (replay-proven only; the owner sets it with the rule of the panel)', 'a rule for + shapes'),
     # work order 179 (issue #183): the shields that count runes, groups or combos. Five entries: a live move of one of them proves nothing about the others. What proves one: ONE move of the app at an enemy with that
     # shield, whose line `shield` in actions.log says `met by the plan` and `the runes that stay are where the plan has them`, and the HP bar of the enemy fell, or he died by it (a shield that holds makes the damage 1). For
     # `most_combos` the number of combos that came must also be read on the screen: the runes that fall in count too, and no line can say it (issue #205, L1)
@@ -63,6 +60,7 @@ Proof = namedtuple('Proof', 'found day runs moves shows')
 BATTLE = ('tailscale-test-20261225/runs/20261226-154419-db26', 'tailscale-test-20261225/runs/20261226-155227-4504', 'tailscale-test-20261225/runs/20261226-160002-ba23',
           'tailscale-test-20261225/runs/20261226-160807-7329')
 L_AND_GRID = ('L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9', 'L10')
+FREE = 'tailscale-test-20261225/runs/20261228-120411-b796'   # moves of the app on the free custom stage
 PROVEN = {
     'no_entry_sign': Proof(
         'the solver got --no-solvable: every rune of one colour carries the no-entry sign (the slashed-Water path, 消水禁咒; work order 127, issue #6 and decision 1 of 2026-12-22)',
@@ -86,6 +84,22 @@ PROVEN = {
         'the same ten moves: each board read right, and only the first batch cleared (lines of three stood after three of them, with a living enemy). They were played by the first form of the reader of '
         'the grid (order 164, with a patch of that day). The one of today (order 166) reads the recorded pictures of these boards right and has no live move. Nor has a grid without an L shield, or a '
         'plan of the search for the most first-batch combos'),
+    'lock_glow': Proof(
+        'the solver got --avoid-clear: runes with the lock glow, the plan may clear none (work order 127, decision 2 of 2026-12-22; order 175, issue #168)',
+        '2026-12-28', (FREE, 'op-20261228/4'), ('t013', 'a3'),
+        't013, a move of the app: it named the three locked Wood runes by itself, and no batch of the plan took one; then a new Wood fell between two of them. a3, with spin.sh: seven locked runes, and all seven '
+        'stood where the plan has them after it. Neither move had the refusal that the board changed after planning. Wood only; the other types are replay-proven'),
+    # work order 177 (issue #180). A shield that holds makes the damage 1. Before these moves each T that was ever played stood upright
+    't_shape': Proof(
+        'the solver got --shape-groups=T,N: the first batch must make T shapes (the owner sets it with the rule of the panel)',
+        '2026-12-28', (FREE,), ('t002', 't003'),
+        'two moves of the app at 【T字限盾 (≥1 組)】: a T of Water on its side and one upside down, and the enemy lost 38 percent and died. On the picture at the release each rune that can be read is the one of the '
+        'plan. A third one stood upright: its shield fell too, but the finger had lost three corners of the route. One group; two and three are replay-proven, and so is a rule with no type'),
+    'plus_shape': Proof(
+        'the solver got --shape-groups=+,N: the first batch must make + shapes (the owner sets it with the rule of the panel)',
+        '2026-12-28', (FREE,), ('t005', 't006'),
+        'two moves of the app at 【十字限盾 (≥1 組)】, one + of Water each: the bar fell from 100 to 95 percent and from 95 to 12. On the picture at the release each rune that can be read is the one of the plan. '
+        'One group; two and three are replay-proven, and so is a rule with no type'),
 }
 
 
@@ -95,7 +109,7 @@ def _value(options, name):
 
 def signs(call, options, log):
     """{name: does this plan rest on it} for every kind, with a live proof or without. CALL: the arguments of drag.execute_plan as spin_one.run made them (animated = the shocked and
-    the sticky cells, shocked, shocked_series, overlay), with the cells that the owner set (owner_cells: core.py keeps them with the call). OPTIONS: the options that the solver got. LOG: the text of the
+    the sticky cells, shocked, shocked_series, overlay), with the cells that the owner set and the spark of a locked rune (owner_cells, spark: core.py adds them). OPTIONS: the options that the solver got. LOG: the text of the
     plan log."""
     names = {o.partition('=')[0] for o in options}
     shocked = {tuple(c) for c in call.get('shocked') or ()}
@@ -104,6 +118,7 @@ def signs(call, options, log):
     return {
         'no_entry_sign': '--no-solvable' in names,
         'lock_glow': bool(names & {'--avoid-clear', '--avoid-clear-penalty'}),
+        'lock_spark': bool(call.get('spark')),
         'sticky': bool({tuple(c) for c in call.get('animated') or ()} - shocked),
         'glass_under_go_end': bool(shields and ends & set(shields[1].split())),
         'shocked_series': bool(call.get('shocked_series')),

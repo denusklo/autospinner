@@ -241,7 +241,7 @@ class ExposureRules(unittest.TestCase):
                    'FIRST_ATTR_COMBOS_RESULT', 'MECH_TARGET', 'COLOUR_RUNES_RESULT', 'SQUARES_RESULT', 'L_GROUPS_RESULT', 'SHAPE_TARGET', 'SHAPE_RESULT', 'START_PORTRAIT_RESULT',
                    'EQUAL_GROUPS_RESULT'}   # (the last one: work order 179)
     OTHER_REASON = {'SHIELD_RESULT': 'its rule is followed through every batch', 'FROZEN_RESULT': 'a frozen rune is in no group, whatever the other runes are', 'PREFER_RESULT': 'a wish, no demand',
-                    'TOUCH_RESULT': 'touches of the columns, no dissolve'}
+                    'TOUCH_RESULT': 'touches of the columns, no dissolve', 'ONE_TOUCH_RESULT': 'the cells of the route, no dissolve'}
 
     def test_each_result_line_of_the_solver_is_in_the_list_or_has_a_reason(self):
         """Issue #162: KEEP_RESULT was missing in EVERY_BATCH_LINES for some hours. A new line of the solver fails here until somebody decides: into the list (it speaks about every batch, or

@@ -2618,7 +2618,7 @@ async function runComboPolicy(args) {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.some(a => /^--shape/i.test(a))) return require('./shape-mode').run(args, { solve: mainSolve, readBoard: readBoardFromFile, cellLabel, logBoard, started: STARTED });   // work order 163 (issue #129): --shape-cells, its own list of accepted options, dry only
+  if (args.some(a => /^--shape(?!-groups=)/i.test(a))) return require('./shape-mode').run(args, { solve: mainSolve, readBoard: readBoardFromFile, cellLabel, logBoard, started: STARTED });   // work order 163 (issue #129): --shape-cells, its own list of accepted options, dry only
   // Work order 88: a touch route or probe (phone/touch-mode.js) runs the ordinary solve (solveDispatch) with its own route limit and adds the padding walk inside it.
   // Work order 131 (issue #5): --convert start:10 --convert-link usb (the forced team P2, with its bonus and its badges) is planned by phone/convert-start.js on a typed board, dry only, with its own list of
   // accepted options. Without the link --convert=start:N is an option of the ordinary solve (work order 173, phone/turn-runes.js). The ordinary --convert TYPE:N (a fixed colour) runs as before.
@@ -2629,7 +2629,7 @@ async function main() {
 }
 
 async function solveDispatch(args) {
-  if (args.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a)) && args.some(a => a.startsWith('--combo-policy'))) throw Error('A mechanic target (--l-groups, --squares, --colour-runes) has no combo policy (work order 75)');
+  if (args.some(a => /^--(?:l-groups|shape-groups|squares|colour-runes)=/.test(a)) && args.some(a => a.startsWith('--combo-policy'))) throw Error('A mechanic target (--l-groups, --shape-groups, --squares, --colour-runes) has no combo policy (work order 75)');
   if (!args.some(a => a.startsWith('--puzzle')) && args.some(a => a.startsWith('--combo-policy'))) return runComboPolicy(args);   // a puzzle search has its own --combo-policy (puzzle-mode.js)
   return mainSolve();
 }
@@ -2659,7 +2659,7 @@ async function mainSolve() {
       (!spinFrame && /^--(?:start|end)=[0-5],[0-4]$/.test(s)) ||
       (/^--mark-cells=[0-5],[0-4]:[wfgldh](?:#[1-3]?|@)?(?:\+[0-5],[0-4]:[wfgldh](?:#[1-3]?|@)?){0,29}$/.test(s)) ||
       /^--shield-rule=(?:clear_all|keep_one|clear_none|keep:[1-9])$/.test(s) ||   // work order 74: what the wave wants done with the glass-shield (加護) runes
-      /^--(?:l-groups|squares|colour-runes)=[a-z0-9,]+$/.test(s) ||   // work order 75 (phone/mech-mode.js)
+      /^--(?:l-groups|squares|colour-runes)=[a-z0-9,]+$/.test(s) || /^--shape-groups=[T+],[1-3](?:,[wfgldh])?$/.test(s) ||   // work orders 75 and 177 (phone/mech-mode.js)
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms|total-combos|combo-policy|min-total-combos)=[a-z0-9+,]+$/.test(s) ||
       /^--2-match=(?:[wfgldh]|water|fire|wood|light|dark|heart)(?:,(?:[wfgldh]|water|fire|wood|light|dark|heart)){0,5}$/.test(s) || /^--2-match-when=(?:all|first|later)$/.test(s) ||   // work order 168: 2消, the colours that the team clears in twos, and in which batch
       /^--keep=(?:[wfgldh]|water|fire|wood|light|dark|heart)(?:,(?:[wfgldh]|water|fire|wood|light|dark|heart)){0,5}$/.test(s) || /^--fall-chances=\d{1,3}(?:,\d{1,3}){5}$/.test(s) ||   // work order 170: the types that clear in no batch of the move, and how often each type falls in
@@ -2981,7 +2981,7 @@ async function mainSolve() {
     logBoard('BOARD — DETECTED', cells.map(row => row.map(cellLabel)), 'BOARD_ROW');
     if (!turnCells) for (const line of badgeLines(cells)) console.log(line);   // work order 85: --check and the live modes name the eye-badge cells too (the frame modes printed them above)
     // Work order 75: first-batch shape and colour-count targets of the enemy mechanics (L shield, 靈罩 squares, 氣 aura colour); dry only, own module.
-    if (process.argv.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a))) return require('./mech-mode').run(process.argv.slice(2), cells, { cellLabel, logBoard, started: STARTED });
+    if (process.argv.some(a => /^--(?:l-groups|shape-groups|squares|colour-runes)=/.test(a))) return require('./mech-mode').run(process.argv.slice(2), cells, { cellLabel, logBoard, started: STARTED });
     // Work order 88: the probe of the touch gain (one column, exactly N touches); the route planner itself works after the solve (see touchPlan below).
     if (touchSpec && touchSpec.mode === 'probe') return require('./touch-mode').probe(touchSpec, cells, { cellLabel, logBoard, CELL_FLAGS, noEndCells });
 

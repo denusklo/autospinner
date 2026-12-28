@@ -44,9 +44,9 @@ The ID of an earlier frame (`frame`) does not help: a result frame that is not `
 
 - **The helper must capture with the scaling of the recorder** (`screenrecord --size 540x1170 --output-format=raw-frames`, the first frame) **and with nothing else.** It must not make a native picture smaller itself.
 - The helper gives the label together with the picture, from the command that it ran. The app never sets or guesses a label. If a picture has no label, the app does not send it.
-- The reason is three recorded boards: `arena-t1/g3` (cell 5,0), `yizhuan-2/b/d12` (cell 0,0) and `preset-run/s1/t2` (cell 1,4). With the frame of the recorder, the service refuses each of them (`unknown_rune`). The same frame with the 2x2 scaling and the label `recorder` gets `go: true` on all three, because one check goes blind.
+- The reason: a check goes blind. Three recorded boards showed it: `arena-t1/g3` (cell 5,0), `yizhuan-2/b/d12` (cell 0,0) and `preset-run/s1/t2` (cell 1,4). With the frame of the recorder, the service refused each of them (`unknown_rune`). The same frame with the 2x2 scaling and the label `recorder` got `go: true` on all three. (These three runes are plain, and since work order 175 the check takes them. A rune with a faint line or a crack is still a stop with the frame of the recorder only.)
 
-**Why a plan needs the frame of the recorder.** The phone does not make a picture smaller with the plain average of 2x2 pixels: most boards differ from it by 1 or 2 levels on some pixels. The cell check of the tools compares each cell with examples in the scaling of the phone. With the average, more cells are not identical to an example. From 21 such cells on, the check no longer looks for an outline or a crack on a cell. On the recorded pairs it never looked with the average, and 3 boards that the tools refuse got `go: true` (1,166 pairs of the same board). A native frame does not help: the service makes it smaller with the same average, byte for byte. `reduced_table.py` makes these tables again.
+**Why a plan needs the frame of the recorder.** The phone does not make a picture smaller with the plain average of 2x2 pixels: most boards differ from it by 1 or 2 levels on some pixels. The cell check of the tools compares each cell with examples in the scaling of the phone. With the average, more cells are not identical to an example. From 21 such cells on, the check no longer looks for an outline or a crack on a cell. The look with the pictures of today (issue #95) does not come either, because with the average no rune equals its picture. On the recorded pairs the check never looked with the average, and 3 boards that the tools refused then got `go: true` (1,166 pairs of the same board). A native frame does not help: the service makes it smaller with the same average, byte for byte. `reduced_table.py` makes these tables again.
 
 ### Time stamps
 
@@ -190,7 +190,7 @@ There is no wish when another capture cannot help: nothing is known of the bar b
 
 ### `session/start`
 
-`{mode, team?, stage?, flags?, arena?, defender?, use_team_ignores?, hp_floor?, speed?, enemy_read?, twos_stay?, turned_runes?}` gives `{session, wave, mode, speed, auto, limits, rules, rules_now}`. A new session ends the old one. `rules` and `rules_now`: see "The options".
+`{mode, team?, stage?, flags?, arena?, defender?, use_team_ignores?, hp_floor?, speed?, enemy_read?, twos_stay?, turned_runes?, long_list?}` gives `{session, wave, mode, speed, auto, limits, rules, rules_now}`. A new session ends the old one. `rules` and `rules_now`: see "The options".
 
 - `mode`: `preview` or `auto-wave`.
 - `flags`: an object with the options of `spin.sh`, for example `{"--first-combos": "5+"}`. They are the rules of this wave. Options that name files are not accepted. In auto-wave, options that name cells are not accepted.
@@ -201,6 +201,7 @@ There is no wish when another capture cannot help: nothing is known of the bar b
 - `enemy_read` (work order 159): the switch Enemy read, `true` or `false`. `true` is ON, the default: the service asks about the enemy icon. `false` is OFF: see "Enemy read OFF". The answer says `enemy_read: false` back for OFF, and nothing for ON.
 - `twos_stay` (work order 171): `true` or `false` (the default). `true`: the app takes the set of the rules from each answer, so 2消 can count for the battle or for one turn. See "2消 for the battle or for one turn". A service from before this order refuses the field (status 400): send it only when `features` has `twos_stay`.
 - `turned_runes` (work order 173): `true` or `false` (the default). `true`: the app has the row 轉化 with its number. It needs `twos_stay: true` too (else status 400). See "轉化 in the panel". Send it only when `features` has the word.
+- `long_list` (work order 177): `true` or `false` (the default). `true`: the panel of the app scrolls and knows rows of the kind `picks`. It needs `turned_runes: true` too (else status 400). See "The long list". Send it only when `features` has the word.
 
 ### `plan`
 
@@ -405,7 +406,7 @@ The service reads the skill icon beside the enemy on each planning frame and on 
 
 **After a read with `unlisted` the service keeps its own reading.** `unlisted` says that the user read the text and that the list has no entry for it. It answers `icon_unnamed`, and nothing else: an icon with a rule still needs the flags, and an icon for which the tools stop stays closed in auto-wave. Before work order 138 every name opened every icon.
 
-**A named entry of the defender list** (a read with its key or one of its names) opens the question only with its rule: the flags of the wave must hold each demand of the entry (a demand with a placeholder, `--clear-all=X`: the option with any value. For `--first-wave-no=X` that is the key `1st only` of `Never clear` too, but not a colour that the wave keeps in the whole move: that is a word about the team, issue #161) and each demand of the icon that the entry does not contradict (a combo floor of a side mark is an added demand). It opens an `icon_stops` only when the entry is about that kind of icon. A name without a recorded read is only a name.
+**A named entry of the defender list** (a read with its key or one of its names) opens the question only with its rule: the flags of the wave must hold each demand of the entry (a demand with a placeholder, `--clear-all=X`: the option with any value. For `--first-wave-no=X` that is the key `1st only` of `Never clear` or the row `Not in 1st batch`, but not a colour that the wave keeps in the whole move: that is a word about the team, issue #161) and each demand of the icon that the entry does not contradict (a combo floor of a side mark is an added demand). It opens an `icon_stops` only when the entry is about that kind of icon. A name without a recorded read is only a name.
 
 An entry speaks against a demand of the icon only when it is about the icon in the SLOT: one of its icon patterns fits the label, and the first part of that pattern fits the first part of the label (review 138, L2). The entry `tsukuyomi` (`first_no:*`, `--first-wave-no=d`) is about the icon `first_no:l`: its Dark stands in the place of the Light that the icon reads, as in the tools. It is not about the icon `five_colour`: after that read the five colours are still asked (`icon_uncovered`), as after `unlisted`. The entry `combo-side-mark` fits `clear_all:w+combo_floor:6@side` only by the mark beside the slot: Water is still asked. `choices` never offers an entry that speaks against the icon.
 
@@ -456,7 +457,7 @@ OFF is for each of the three questions: `icon_unnamed`, `icon_uncovered` (an ico
 
 The service owns the list of what an app can offer as a choice. An app has no table of options: it draws what `GET /v1/options` gives, and it sends back values that the list gave. The one table is `options.py`: each option of `spin.sh` and each field of a session start has a class there (A: a choice of the app; B: later; C: never), and a test fails for an option without a class.
 
-`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes", "nobody_looks"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes", "nobody_looks", "long_list"]}`. The word `options` in `features` says that the service has the two calls of this section. A service without `features` (before work order 154) answers 404 for both: the app then shows no rules. Both `GET` calls need the token.
 
 #### `GET /v1/options`
 
@@ -485,9 +486,9 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 
 - `version`: a hash of the list. It changes when a title, a choice, a rule of `not_together`, the default search or the team list changes. `session/rules` wants it back.
 - `session`: the choices of a session start, each with the `id` of its field (`team`, `speed`, `hp_floor`), its `choices` (`value` is what the field takes) and the `default` of the service. The team list has only the IDs that a session start accepts, and the label is the ID. It is read at each call.
-- `wave`: the rules of a wave, in the order of the panel. `id` is the flag. `kind`: `one` (one value of the choices, or not set), `set` (one or more values, joined with `join` **in the order of the list**, each one time), or `number` (only in the list for an app that says `turned_runes`: "轉化 in the panel"). `group`: `enemy` (the rule is the word of the user about ONE enemy), `path` (it is about the path only: it can only make the path shorter) or `team` (work order 168: it says what the team can do). An app needs no `group`.
+- `wave`: the rules of a wave, in the order of the panel. `id` is the flag. `kind`: `one` (one value of the choices, or not set), `set` (one or more values, joined with `join` **in the order of the list**, each one time), `number` (only in the list for an app that says `turned_runes`: "轉化 in the panel"), or `picks` (only for one that says `long_list`: "The long list"). `group`: `enemy` (the rule is the word of the user about ONE enemy), `path` (it is about the path only: it can only make the path shorter) or `team` (work order 168: it says what the team can do). An app needs no `group`.
 - The short texts: each choice of a row `one` has its `short`; a row `set` has one `short` for the row. `part` groups the choices of a row (`at least`, `exactly`); a choice can have none. The choices of one `part` stand in one line of keys.
-- **The room of the app (work orders 158 and 173).** The panel of the app has at most 14 lines of keys and 8 keys in a line, a title of 60 and a label of 40 characters (`Options.kt`). An app from before work order 173 has 12 lines and does not know the kind `number`. A list above that, another `kind`, or another rule in `not_together` takes the key Strategy away from an app (issue #134; an app from before that ends each start). So the service gives a row that needs a newer app only to an app that says that it has the room. The list for an app of before has 12 lines, and the one with 轉化 has 13.
+- **The room of the app (work orders 158 and 173).** The panel of the app has at most 14 lines of keys and 8 keys in a line, a title of 60 and a label of 40 characters (`Options.kt`). An app from before work order 173 has 12 lines and does not know the kind `number`. A list above that, another `kind`, or another rule in `not_together` takes the key Strategy away from an app (issue #134; an app from before that ends each start). So the service gives a row that needs a newer app only to an app that says that it has the room. The list for an app of before has 12 lines. The one for an app that says `turned_runes` has 14: 轉化, and `Not in 1st batch` (work order 177). An app that says `long_list` (work order 178) has a panel that scrolls: 40 lines, and the kind `picks`.
 - `not_together`: `same_value` (the two sets cannot share a value) or `both` (the two options cannot both be set: `--l-groups` beside each rule but `--overlay` and `--move-time-ms`). `spin.sh` and the calls of before take these pairs, and the solver then refuses each board; `session/rules` refuses them at once. An app makes the keys that would break a pair grey.
 - What the list cannot say: `--first-combos` `max` beside `--total-combos`, in the rows `--2-match`, `--keep` and `--clear-all` a choice that is no colour (`first`, `later`, `most`) without a colour, and `first` beside `later` (work orders 168 and 170). An app lets the user mark it, and `session/rules` refuses it with its own words.
 - `presets`: empty. An app stores its own.
@@ -499,11 +500,13 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 | `--total-combos` | `5+` to `10+`, `max` |
 | `--first-wave-have` | `w f g l d h` (Water, Fire, Wood, Light, Dark, Heart) |
 | `--clear-all` | `w f g l d h`, and then `most` (work order 170, the row `Clear a colour`). `w,f`: the first batch clears EVERY rune of these colours, a strict rule. `w,f,most`: a wish and no rule: the path clears as many runes of them as it can in the whole move and still makes good combos (`--prefer` of `spin.sh`). It is never a reason for a refusal, and no sign puts it in doubt. `most` without a colour is refused with its own words. A plan with the wish has the field `preferred`, and its numbers are counted again by code that is not the solver (a difference: `prefer_count`) |
-| `--keep` | `w f g l d h`, and then `first` (work order 170, the row `Never clear`). `f,w`: NO batch of the move clears a rune of these colours, so they stay on the board (new runes that fall in from above are not known). `f,w,first`: the first batch clears none of them, and a later one can: that is `--first-wave-no` of `spin.sh`. `first` without a colour is refused with its own words. All six colours can be set: each plan is then the refusal `no_plan`, at once, with the reason in `phone`. The service counts a plan with kept colours again with code of its own; a kept rune that clears there is the refusal `keep_count`. Under the green grid only the first batch clears |
+| `--keep` | `w f g l d h`, and then `first` (work order 170, the row `Never clear`). `f,w`: NO batch of the move clears a rune of these colours, so they stay on the board (new runes that fall in from above are not known). `f,w,first`: the first batch clears none of them, and a later one can: that is `--first-wave-no` of `spin.sh`. (An app that says `turned_runes` has a row of its own for it, and no key `first` here: the next line.) `first` without a colour is refused with its own words. All six colours can be set: each plan is then the refusal `no_plan`, at once, with the reason in `phone`. The service counts a plan with kept colours again with code of its own; a kept rune that clears there is the refusal `keep_count`. Under the green grid only the first batch clears |
+| `--first-wave-no` | only for an app that says `turned_runes`: `w f g l d h`, the row `Not in 1st batch` directly below `Never clear` (work order 177). `w,h`: the first batch clears no rune of these colours, and a later one can. It goes together with `--keep` for another colour. See "Not in 1st batch" |
 | `--2-match` | `w f g l d h`, and then `first` or `later` (group `team`): 2消, the colours that the team clears in twos: a line of two runes is a combo (work order 168). `w,h`: in every batch; `w,h,first`: in the first batch only; `w,h,later`: in every batch but the first. The two words are two keys of the same row; both of them, or one without a colour, is refused with its own words. A call of before can also send `--2-match-when` (`all`, `first`, `later`) beside the colours: the service keeps the one form of the row. Not beside `--l-groups`. A plan with it has the `first_live_kind` `two_match`, `two_match_first` or `two_match_later`, so auto-wave holds. The service counts such a plan again with code of its own; a difference is the refusal `two_match_count`. An app that knows how long 2消 counts has `turn` in the place of `later`: see "2消 for the battle or for one turn" |
 | `--convert` | only for an app that says `turned_runes`: one number, `start:1` to `start:30`, and then `turn` (group `team`): 轉化, the first N runes that the finger touches turn into the type of the start rune (work order 173). See "轉化 in the panel". Not beside `--l-groups` |
 | `--shield-rule` | `clear_all`, `keep_one`, `keep:2` to `keep:6`, `clear_none` |
-| `--l-groups` | `1`, `2`, `3`: L shapes in the first batch. It goes alone; only `--move-time-ms` and `--overlay` can stand beside it (and `--max-moves` of a call of before). Auto-wave plays such a plan (work order 174) |
+| `--l-groups` | `1`, `2`, `3`: L shapes in the first batch. It goes alone; only `--move-time-ms` and `--overlay` can stand beside it (and `--max-moves` of a call of before). Auto-wave plays such a plan (work order 174). An app that says `long_list` has the next row in its place |
+| `--shape-groups` | only for an app that says `long_list`: a shape, a number and perhaps a rune type, `T,2` or `T,2,w` (work order 177, the row `Shape alone, 1st batch`). The first batch makes at least so many groups that are each exactly this shape of five runes: `L`, `T` or `+`, in any direction. It goes alone, as `--l-groups`. See "The long list" |
 | `--overlay` | `grid`: the enemy text names 結界地型, so only the first batch clears (work order 164). The PC sees the grid on the picture by itself; it goes with every other rule |
 | `--move-time-ms` | `1000` to `4500` in steps of 500 (group `path`). The solver gets it as a path cap (1500: 32 cells), and the service judges the time of the move against it |
 
@@ -511,7 +514,7 @@ The service owns the list of what an app can offer as a choice. An app has no ta
 
 `--max-moves` (a shorter path) had a row until work order 168. The list has no line for it now; `session/start`, `session/wave` and `plan` take it as before.
 
-`--first-wave-no` had a row until work order 170, and the key `1st only` of `Never clear` says it now. `session/start`, `session/wave` and `plan` take it as before and give it back as it was sent. What the service itself offers as `flags` (`icon.flags`, `choices`, and the rule in the words `the enemy icon reads ... (its rule: ...)`) has the form of the list: `--keep=d,first` in the place of `--first-wave-no=d`. When the wave has that row with another value (`--keep=f`), the rule keeps its own name, so that a client can add it beside the value of the wave (issue #161). A wave that keeps a colour in the whole move holds the demand of an icon that bans it in the first batch. `--prefer` never had a row: a call can send it, and the list says it as `most` of `Clear a colour`.
+`--first-wave-no` had a row until work order 170. For an app without the word `turned_runes` the key `1st only` of `Never clear` says it. `session/start`, `session/wave` and `plan` take each form from each app, and `flags` of the answer gives it back as it was sent. What the service itself offers as `flags` (`icon.flags`, `choices`, and the rule in the words `the enemy icon reads ... (its rule: ...)`) has the form of the list of THIS app: `--keep=d,first` for an app with the key, `--first-wave-no=d` for one with the row. When the wave has another value under that name (`--keep=f`, or `--first-wave-no=f`), the rule has the other name, so that a client can add it beside the value of the wave (issue #161). A wave that keeps a colour in the whole move holds the demand of an icon that bans it in the first batch. `--prefer` never had a row: a call can send it, and the list says it as `most` of `Clear a colour`.
 
 #### `session/rules`
 
@@ -619,6 +622,47 @@ After an ended HP bar on a wave with a rule, the taps of the app are: Auto (the 
 - In a session without `turned_runes`: `session/rules` refuses the row (`rules_refused`), and `turn` behind the number in `flags` gets status 400. `--convert=start:N` without `turn` is a rule of ONE wave there, as each option that the list does not offer. `spin.sh` takes each number from 1 to 99.
 - **Each plan with it is a first live use** (`turned_runes`, `turned_number`, `turned_start`), so auto-wave holds. After the move the service writes one line into `actions.log`: which number of turned runes the board fits (N, one less or one more), and how the board looks with each of them. One such line is no proof (`bridge/first_live.py`). It changes no answer.
 - The board after such a move is an ordinary board. The next plan reads its picture, and nothing takes the turned runes of a plan for what a picture shows.
+
+#### Not in 1st batch (work order 177)
+
+One colour that never clears in the whole move, and at the same time another one that only does not clear in the first batch (issue #181). The key `1st only` of `Never clear` counts for all marked colours of that row, so it could not say this.
+
+- The row `--first-wave-no` (`set`, the six colours) stands directly below `--keep` in the list for an app that says `turned_runes`. No other word is necessary: such an app has room for 14 lines, and it knows the kind. In that list `--keep` has no key `first`. The two lists of before stay as they are, with their versions.
+- `not_together` has four more pairs there: a colour cannot be in this row and in `Never clear`, `Must clear, 1st batch` or `Clear a colour` (`same_value`), and L shapes go alone (`both`).
+- **`rules_now.flags` has the form of the list of this app**, whatever form a call had. `{"--keep": "w,first"}` of a call of before is `{"--first-wave-no": "w"}` there, and for an app without the row `{"--first-wave-no": "w"}` is `{"--keep": "w,first"}`. A colour that a call named in both ways stands in `--keep` alone. `flags` of the answer stays as it was sent, because an app compares the two. So the panel marks what counts, and Use sends it back.
+- `line`: `keep: 火 · never 1st: 水`.
+- **No path.** When the two rows together hold all six colours, nothing can clear: the refusal `no_plan` comes at once with the reason in `phone`. So does a board on which the other colours have too few runes for one combo. A path that clears nothing is no plan for a wave with `--first-wave-no`, in both modes (until this order it was one, and auto-wave played it).
+
+#### The long list (work orders 177 and 178)
+
+A list for an app whose panel scrolls. It has room for more rows, and for a row with groups of keys.
+
+- `features` of `GET /v1/health` has the word `long_list`. An app that knows this section asks `GET /v1/options?twos_stay&turned_runes&long_list`, and says `"twos_stay": true, "turned_runes": true, "long_list": true` in `session/start`. The version of THAT list goes with `session/rules`. There are four lists now. The three of before stay as they are, with their versions. Another query gets status 404.
+- The list has 40 lines of keys at most, and 8 keys in a line, as before.
+- **The kind `picks`: groups of keys, one marked choice of each.**
+
+```
+{"id": "--shape-groups", "title": "Shape alone, 1st batch", "group": "enemy", "kind": "picks", "join": ",",
+ "picks": [{"id": "shape"}, {"id": "number", "begin": "1"}, {"id": "type", "free": true}],
+ "choices": [{"value": "L", "label": "L", "pick": "shape"}, {"value": "T", "label": "T", "pick": "shape"}, {"value": "+", "label": "+", "pick": "shape"},
+             {"value": "1", "label": "1", "pick": "number"}, {"value": "2", "label": "2", "pick": "number"}, {"value": "3", "label": "3", "pick": "number"},
+             {"value": "w", "label": "水", "pick": "type", "part": "rune type"}, {"value": "f", "label": "火", "pick": "type", "part": "rune type"}]}
+```
+
+- The value is one choice of each group, in the order of `picks`, joined with `join`: `T,2` or `T,2,w`.
+- **The FIRST group is the head of the row.** Without a mark there the row counts nothing, and the keys of the other groups are grey. It has no `begin` and no `free`. Each other group has exactly ONE of the two. `begin`: this value gets the mark together with the first mark of the head, and one value of the group is always marked then. `free`: the group can stay without a mark.
+- The choices stand in the order of the groups, all of one group together. A new line of keys begins where `part` changes. All values of a row are distinct. An app takes a row that breaks one of these rules for an unknown list (no key Strategy), so `test_shape_row.py` holds each row of the kind to them.
+- The service judges each value again: a value that is not of this form is refused (`rules_refused`), with the title of the row.
+
+**The row `Shape alone, 1st batch`** stands in the place of `L shapes alone, 1st batch`, which this list does not have. (L字限盾, T字限盾, 十字限盾, each also for one type.)
+
+- L is the rule of before: `L,2,w` goes to the solver as `--l-groups=2,w`, and the plan is the one of that option. T and + are `--shape-groups` of `spin.sh`. A call of before with `--l-groups` is taken from each app. `rules_now.flags` has the form of the list of THIS app: `{"--shape-groups": "L,2"}` for one with `long_list`, `{"--l-groups": "2"}` for each other one. `line`: `T x2`, `T x2 水`.
+- **Without a type each group can have another one, and Heart comes last** (issue #155): when the plan needs a Heart group, the solver looks a second time, inside the same time limit, for as many groups with fewer Heart ones. With the type Heart it has Heart groups.
+- **Auto-wave plays L and holds at T and +** (`first_live_kind`: `t_shape`, `plus_shape`): "Auto does not play with T shapes yet. Tap Plan, look at the path, then tap Go." Each of the two needs its own live proof (`first_live.py`).
+- The shapes of each finished plan are counted again by code that is not the solver. A difference is the refusal `shape_count`.
+- After a played move with such a rule the service writes ONE line into `actions.log`: the shapes of the first batch with their types and the direction of each T, if the board of the game is the one of the plan, and the HP bars before and after. It changes no answer.
+- It goes alone (`both`): only `--overlay` and `--move-time-ms` can stand beside it. "A shape goes alone: clear the other rules first."
+- No path: "The PC found no path with so many T shapes. ..." is no proof. "This board has Water runes for 1 T shape at most." is one: the PC counted the runes.
 
 ### The board pane (work order 161)
 
@@ -747,4 +791,4 @@ The read is a step of its own. The user reads the text of the enemy and closes t
 
 A name without a frame, a name at `session/start` and a wave step inside `plan` record nothing. Never send the read without the user: the name says that a person read the text.
 
-`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes", "nobody_looks"]}`. It needs the token too. `features`: see "The options", "The board pane", "2消 for the battle or for one turn" and "轉化 in the panel".
+`GET /v1/health` answers `{"service": "bridge", "protocol": 1, "features": ["options", "board", "twos_stay", "turned_runes", "nobody_looks", "long_list"]}`. It needs the token too. `features`: see "The options", "The board pane", "2消 for the battle or for one turn", "轉化 in the panel" and "The long list".

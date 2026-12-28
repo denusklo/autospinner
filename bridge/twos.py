@@ -110,9 +110,9 @@ class Turned(Twos):
 
 
 class Team:
-    """The memory of a session for the two rules about the team. Each one has its own; the coin count is a sign for both. TWOS_STAY, TURNED_RUNES: what the app said at the session start."""
-    def __init__(self, twos_stay=False, turned_runes=False):
-        self.asks = dict(twos_stay=twos_stay, turned_runes=turned_runes)   # as options.listing, options.check and options.line take it
+    """The memory of a session for the two rules about the team. Each one has its own; the coin count is a sign for both. TWOS_STAY, TURNED_RUNES, LONG_LIST: what the app said at the session start."""
+    def __init__(self, twos_stay=False, turned_runes=False, long_list=False):
+        self.asks = dict(twos_stay=twos_stay, turned_runes=turned_runes, long_list=long_list)   # as options.listing, options.check and options.line take it
         self.on = twos_stay
         self.each = Twos(twos_stay), Turned(turned_runes)
 

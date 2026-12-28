@@ -54,6 +54,7 @@ while (( $# )); do
     --max-moves) pattern='^([1-9]|[1-9][0-9]|1[0-2][0-9])$' ;;   # work order 89: a cap of the route in cells (never above the room of the move time); it pins no search
     --shock-bases) pattern="^${letters}$" ;;
     --l-groups) pattern='^[1-3](,[wfgldh])?$' ;;           # work order 75: first-batch L groups (phone/mech-search.js); alone, see docs/game/mechanics-plan.md
+    --shape-groups) pattern='^[T+],[1-3](,[wfgldh])?$' ;;   # work order 177: the same for the shapes T and + (an L is --l-groups)
     --squares) pattern='^[34],[wfgldha]$' ;;
     --colour-runes) pattern='^[wfgldh],([1-9]|[12][0-9]|30)$' ;;
     *) die "Unsupported spin option: $arg" ;;
@@ -77,9 +78,9 @@ if has --first-runes && { has --first-combos || has --first-attr-combos; }; then
   die 'Cannot combine --first-runes with --first-combos or --first-attr-combos. Select the required target.'
 fi
 if has --2-match-when && ! has --2-match; then die 'Use --2-match-when with --2-match (the colours that clear in twos).'; fi
-# Work order 75: a mechanic target (--l-groups, --squares, --colour-runes) is solved alone: one of them, and no other target or search option.
-mech=0; for k in --l-groups --squares --colour-runes; do if has "$k"; then mech=$((mech+1)); fi; done
-if (( mech > 1 )); then die 'Use one of --l-groups, --squares, --colour-runes.'; fi
+# Work order 75: a mechanic target (--l-groups, --shape-groups, --squares, --colour-runes) is solved alone: one of them, and no other target or search option.
+mech=0; for k in --l-groups --shape-groups --squares --colour-runes; do if has "$k"; then mech=$((mech+1)); fi; done
+if (( mech > 1 )); then die 'Use one of --l-groups, --shape-groups, --squares, --colour-runes.'; fi
 if (( mech == 1 )); then
   for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --convert --keep --prefer --2-match --2-match-when --stop-rows --stop-cell --no-end-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series --sticky; do
     ! has "$k" || die "A mechanic target is solved alone: remove $k."

@@ -122,11 +122,11 @@ def replace_cell(raw, dst, source=None):
 
 def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', stream_exit=137,
                fault=None, wait_timeouts=0, pre_fault=None, gate_kind='exact', audit_fault=None, archived_gate=None,
-               compare_seconds=0.0, archived_post=None, path=((0,0),(1,0)), mask=(), wifi=False, png_seconds=0.8):
-    """Run the production CLI, including observation. All device I/O and elapsed time are fake."""
+               compare_seconds=0.0, archived_post=None, path=((0,0),(1,0)), mask=(), wifi=False, png_seconds=0.8, solver_lines=()):
+    """Run the production CLI, including observation. All device I/O and elapsed time are fake. SOLVER_LINES: these lines of a solver log are in the plan too (a hand-typed plan has the path alone)."""
     folder = Path(tempfile.mkdtemp(dir=run))
     plan = folder / 'plan.txt'
-    plan.write_text('PATH='+' '.join(f'{x},{y}' for x,y in path)+'\n', encoding='utf-8')
+    plan.write_text('PATH='+' '.join(f'{x},{y}' for x,y in path)+'\n'+''.join(line+'\n' for line in (*solver_lines, '[TOS] DRY_RUN=1') if solver_lines), encoding='utf-8')
     raw = ref.read_bytes()
     masked = replace_cell(raw,(4,1))  # Large change in one off-path cell.
     gate_raw = {'exact': raw, 'animated': masked, 'mismatch': replace_cell(raw,(5,4),(1,0)), 'short': raw[:-1]}[gate_kind]

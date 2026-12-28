@@ -218,9 +218,14 @@ class NoGoTest {
             Case("a line that nobody knows, behind one that only informs", WhyGo.WARNING, "plain | Read the warning before Go. $path. A line of a later order. Grid: only the first batch clears.") { // the PC has them the other way round
                 it.warn("Grid: only the first batch clears.", "A line of a later order").replace("\"infos\": []", "\"infos\": [\"Grid: only the first batch clears.\"]")
             },
+            // review REL5, L7: what Go is necessary for stands first, also in front of the line about a rule for one turn, which has the place behind the combos in each other path
+            Case("a line that nobody knows, behind the one that 2\u6D88 for one turn is over", WhyGo.WARNING, "plain | Read the warning before Go. $path. A line of a later order. 2\u6D88 (1 turn) is over.") {
+                it.warn("2\u6D88 (1 turn) is over.", "A line of a later order").replace("\"infos\": []", "\"infos\": [\"2\u6D88 (1 turn) is over.\"]")
+            },
             Case("nobody saw if the last move was played, and 2\u6D88 for one turn still counts", WhyGo.WARNING, "plain | Read the warning before Go. $path. $kept") { it.warn(kept) },
             Case("what an earlier plan said and nobody has read", WhyGo.WARNING, "plain | Read the warning before Go. $path. $still") { it.replace("\"infos\": [], ", "\"infos\": [], \"unread\": [\"$still\"], ") },
             Case("a kind of board without a live proof", WhyGo.FIRST_LIVE, "plain | First live use (sticky): look at the path before Go. $path") { "{\"first_live_kind\": \"sticky\", " + it.drop(1) },
+            Case("runes that turn, and no other line of the PC says it: the kind alone is a reason (review REL5, L7)", WhyGo.FIRST_LIVE, "plain | First live use (turned_runes): look at the path before Go. $path") { "{\"first_live_kind\": \"turned_runes\", " + it.drop(1) },
             Case("the same with its line", WhyGo.FIRST_LIVE, "plain | First live use (grid): look at the path before Go. $path. first live use (grid): look") { "{\"first_live_kind\": \"grid\", " + it.warn("first live use (grid): look").drop(1) },
             Case("the same, and what nobody has read: the line is whole, with shorter words in front", WhyGo.FIRST_LIVE, "plain | First live use (sticky): look before Go. $path. $still") {
                 "{\"first_live_kind\": \"sticky\", " + it.replace("\"infos\": [], ", "\"infos\": [], \"unread\": [\"$still\"], ").drop(1)
@@ -232,7 +237,7 @@ class NoGoTest {
             Case("rules that are to check, and nobody saw if the last move was played", WhyGo.STRATEGY, "strategy? total 5+ | Check the strategy before Go. $path. $kept Check it: tap Strategy") {
                 it.warn("rules to check (total 5+): the enemy may have changed", kept).replace("\"rules_now\": {\"line\": \"plain\", \"open\": false", "\"rules_now\": {\"line\": \"total 5+\", \"open\": true")
             },
-            Case("another battle, and the rule about the runes that turn was set for the one before: the PC says which rule it is", WhyGo.STRATEGY, "strategy? \u8F49\u5316 5 | Check the strategy before Go. $path. Another battle: check \u8F49\u5316") {
+            Case("another battle, and the rule about the runes that turn was set for the one before: the PC says which rule it is", WhyGo.STRATEGY, "strategy? \u8F49\u5316 5 | Another battle. Check the strategy before Go. $path. Check \u8F49\u5316") {
                 it.warn("rules to check (\u8F49\u5316 5): another battle has begun: check \u8F49\u5316").replace("\"rules_now\": {\"line\": \"plain\", \"open\": false", "\"rules_now\": {\"line\": \"\u8F49\u5316 5\", \"open\": true")
             },
             Case("a first live use, and nobody saw if the last move was played", WhyGo.FIRST_LIVE, "plain | First live use (grid): look before Go. $path. $kept first live use (grid): look") {
@@ -446,7 +451,7 @@ class NoGoTest {
     }
 
     @Test
-    fun `a wish for another live picture is followed only inside the bounds of auto - else the path waits or the app rests, and nothing is played by itself`() {
+    fun `a wish for another live picture is followed only inside the bounds of auto - else the path waits or the app rests, nothing is played by itself, and Re-plan is no answer`() {
         val cases = mapOf(
             "a reason that this app does not know" to unclear(1, "glow_moves"), "the reason of a result, not of a confirm" to unclear(1, "board_moves"), "the reason of the green grid" to unclear(1, "grid_hidden"),
             "the count of the service is not the count of the app" to unclear(2), "this was the last try" to unclear(1, tries = "\"try\": 1, \"of\": 1"), "more tries than a plan can have" to unclear(1, tries = "\"try\": 1, \"of\": 6"),
@@ -466,6 +471,19 @@ class NoGoTest {
             })
             assertEquals(hint, listOf(0, 1), listOf(rig.plays.size, rig.confirms().size))
         }
+        // Review 172, B-L2: Re-plan is no answer to the question of that check. In a wave without a rule the new path has nothing else to look at, and a tap on Plan played it. Each path for this board waits for Go
+        val asks = { v: View ->
+            assertEquals(listOf(Phase.READY, WhyGo.REFUSED, null), listOf(v.phase, v.go.why, key(v, "Plan")))
+            assertTrue(bar(v).status, bar(v).status.startsWith("no Go | W1 \u00B7 plain | Look, then tap Go. "))
+        }
+        fun after(vararg then: (View) -> Tap) = play(switch(true), AnyOrder(confirm = { n, a -> if (n == 1) unclear(1, null) else a }), start, press("Plan"), { v -> asks(v); press("Re-plan")(v) }, { v -> asks(v); press("Re-plan")(v) }, { v -> asks(v); then[0](v) }, *then.drop(1).toTypedArray())
+        val free = { v: View ->
+            assertEquals(listOf(Phase.READY, null, true), listOf(v.phase, v.go.why, v.go.plays))
+            Tap.End
+        }
+        assertEquals("a Go plays it, and the next path is free", 1, after(press("Go"), free).plays.size)
+        assertEquals("new pictures: a tap on Plan at rest is one move again", 1, after(press("Stop"), press("Plan"), free).plays.size)
+        assertEquals("a step to the next wave", 1, after(press("Next wave"), press("Yes"), press("Plan"), free).plays.size)
         // the app counts its own live pictures: a service that says "1 of 5" again and again gets no second try for the same count
         val same = play(switch(true), AnyOrder(confirm = { _, _ -> unclear(1) }), start, press("Plan"), { Tap.End })
         assertEquals(listOf(0, 2), listOf(same.plays.size, same.confirms().size))

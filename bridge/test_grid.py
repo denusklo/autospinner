@@ -449,7 +449,7 @@ class FirstBatch(Grid):
                 asked = [r for r in plan['rules'] if r['rule'] in ('--keep', '--first-wave-no')]
                 self.assertEqual([(r['rule'], set(r['value'].split(',')), r['source']) for r in asked], [('--first-wave-no', set(keep), 'the user, this wave')])
         plan = self.planned(0.4, flags={'--keep': 'w,f,g,l,d,h'})
-        self.assertEqual((plan['refused']['code'], plan['refused']['phone']), ('no_plan', 'No path: you keep all six types, so no rune can clear. Tap Rules.'), plan)
+        self.assertEqual((plan['refused']['code'], plan['refused']['phone']), ('no_plan', 'No path: all six types are marked, so no rune can clear. Tap Rules.'), plan)
 
     def test_many_runes_of_a_colour(self):
         """Work order 170 (`--prefer`): under the grid the wish counts the first batch alone."""

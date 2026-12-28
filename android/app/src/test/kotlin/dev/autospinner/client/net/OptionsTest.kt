@@ -77,13 +77,13 @@ class OptionsTest {
             assertEquals(part, listOf(null, 1), listOf(read.session, read.wave.size))
         }
         broken("""{"version": "v", "session": [], "wave": [], "presets": {}}""") // `presets` is a list
-        // the room of the panel: 14 lines of keys (work order 173; before, 12), 8 keys in a line
-        assertEquals(14, list(ByHand.made(14)).wave.size)
-        broken(ByHand.made(15))
+        // the room of the panel: 40 lines of keys, which scroll (work order 178; before, 14), 8 keys in a line
+        assertEquals(40, list(ByHand.made(40)).wave.size)
+        broken(ByHand.made(41))
         assertEquals(8, list(ByHand.made(8, most = 8)).wave.last().choices.size)
         broken(ByHand.made(9, most = 9))
-        val parts = (1..8).joinToString(", ") { """{"value": "a$it", "label": "A", "part": "p$it"}""" } // one row with eight parts is eight lines
-        assertEquals(8, list(made(row(choices = parts))).wave[0].lines.size)
+        val parts = (1..21).joinToString(", ") { """{"value": "a$it", "label": "A", "part": "p$it"}""" } // one row with 21 parts is 21 lines
+        assertEquals(21, list(made(row(choices = parts))).wave[0].lines.size)
         broken(made(row(choices = parts) + ", " + row(id = "y", choices = parts)))
         // another service, or another protocol
         for (head in listOf(""""service": "other", "protocol": 1""", """"service": "bridge", "protocol": 2""")) assertThrows(Broken::class.java) { Options.of(fields("""{$head, "options": ${ByHand.LIST}}""")) }
@@ -200,9 +200,9 @@ class OptionsTest {
         fun choices(n: Int) = (1..n).joinToString(", ") { """{"value": "v$it", "label": "L"}""" }
         assertEquals("eight keys", 8, list(made(choices = choices(5))).wave[0].width)
         broken(made(choices = choices(6)))
-        // 14 lines: this row is one of them
-        val rows = ByHand.made(14).replace(Regex("""\{"id": "id-14".*?]}"""), """{"id": "id-14", "title": "T", "kind": "number", "before": "n", "least": 1, "most": 9, "begin": 5, "join": ",", "choices": []}""")
-        assertEquals(listOf(14, 14), list(rows).wave.let { listOf(it.size, it.sumOf { e -> e.height }) })
+        // 40 lines: this row is one of them
+        val rows = ByHand.made(40).replace(Regex("""\{"id": "id-40".*?]}"""), """{"id": "id-40", "title": "T", "kind": "number", "before": "n", "least": 1, "most": 9, "begin": 5, "join": ",", "choices": []}""")
+        assertEquals(listOf(40, 40), list(rows).wave.let { listOf(it.size, it.sumOf { e -> e.height }) })
         broken(rows.replace("\"wave\": [", "\"wave\": [{\"id\": \"one more\", \"title\": \"T\", \"kind\": \"one\", \"choices\": [{\"value\": \"a\", \"label\": \"A\"}]}, "))
     }
 
@@ -252,6 +252,155 @@ class OptionsTest {
         for (gone in listOf(0, 31, -5)) assertEquals("another list with another range", listOf(5, none, none), at(none, mapOf(convert to gone)))
         for (other in listOf("start:31", "start:0", "start:05", "turn", "turn,start:5", "start:5,start:6", "start:5,turn,turn", "start:5,later", "wood:10", "")) assertEquals(other, listOf(6, none, mapOf(convert to other)), at(mapOf(convert to other), mapOf(convert to 6)))
         assertEquals("a list without such a row has no number", emptyMap<String, Int>(), Draft.of(options, emptyMap(), mapOf(convert to 6)).numbers)
+    }
+
+    // ---- a row with groups of choices (work order 178; the format of TASK-177, "The list")
+
+    private val long = list(LongList.of(21))
+    private val shapes = LongList.SHAPES
+
+    @Test
+    fun `a row of the kind picks - it is read as the two sides froze it, a new line begins where the part changes, and each other form is no list`() {
+        val row = long.entry(shapes)!!
+        assertEquals(listOf("shape" to null, "number" to "1", "type" to null), row.picks!!.map { it.id to it.begin })
+        assertEquals(listOf(listOf("L", "T", "+"), listOf("1", "2", "3"), listOf("w", "f", "g", "l", "d", "h")), row.picks.map { pick -> pick.choices.map { it.value } })
+        assertEquals(listOf(null to 6, "rune type" to 6), row.lines.map { it.first().part to it.size })
+        assertEquals(listOf<Any>(2, 6, ",", false), listOf(row.height, row.width, row.join, row.set))
+        assertTrue("only a row of this kind has groups", long.wave.all { (it.picks != null) == (it.id in setOf(shapes, LongList.MANY)) } && long.wave.all { e -> e.choices.all { (it.pick != null) == (e.picks != null) } })
+        fun made(picks: String = """{"id": "a"}, {"id": "b", "begin": "1"}, {"id": "c", "free": true}""", choices: String = """"L:a", "T:a", "1:b", "2:b", "w:c", "f:c"""", more: String = ", \"join\": \",\"") =
+            """{"version": "v", "wave": [{"id": "x", "title": "T", "kind": "picks", "picks": [$picks], "choices": [${Regex("\"(.+?):(.*?)\"").findAll(choices).joinToString(", ") { """{"value": "${it.groupValues[1]}", "label": "A", "pick": "${it.groupValues[2]}"}""" }}]$more}]}"""
+        assertEquals("the control: this form is read", 3, list(made()).wave[0].picks!!.size)
+        assertEquals("what says nothing may be there", 3, list(made("""{"id": "a", "free": false, "begin": null}, {"id": "b", "begin": "2", "free": false}, {"id": "c", "begin": null, "free": true, "later": 1}""")).wave[0].picks!!.size)
+        assertEquals("a head alone", 1, list(made("""{"id": "a"}""", """"L:a", "T:a"""")).wave[0].picks!!.size)
+        broken(made(more = "")) // no `join`
+        broken(made(more = ", \"join\": \"\""))
+        broken(made(more = ", \"join\": \"w\"")) // a value has the join in it
+        broken(made(choices = """"L:a", "1:b", "T:a", "w:c"""")) // the choices of a group do not stand together
+        broken(made(choices = """"1:b", "L:a", "w:c"""")) // not in the order of the groups
+        broken(made(choices = """"L:a", "1:b", "w:c", "z:z"""")) // a choice of no group
+        broken(made(choices = """"L:a", "1:b"""")) // a group without a choice
+        broken(made(choices = """"L:a", "1:b", "L:c"""")) // one value two times: nobody could say which group it is
+        broken(made(choices = ""))
+        broken(made(picks = ""))
+        broken(made(picks = """{"id": "a"}, {"id": "a", "free": true}"""))
+        broken(made(picks = """{"id": "a", "begin": "L"}, {"id": "b", "begin": "1"}, {"id": "c", "free": true}""")) // the head begins with nothing
+        broken(made(picks = """{"id": "a", "free": true}, {"id": "b", "begin": "1"}, {"id": "c", "free": true}""")) // and it is not free
+        broken(made(picks = """{"id": "a"}, {"id": "b"}, {"id": "c", "free": true}""")) // neither of the two: what is the row without a mark there?
+        broken(made(picks = """{"id": "a"}, {"id": "b", "begin": "1", "free": true}, {"id": "c", "free": true}""")) // both
+        broken(made(picks = """{"id": "a"}, {"id": "b", "begin": "w"}, {"id": "c", "free": true}""")) // a value of another group
+        broken(made(picks = """{"id": "a"}, {"id": "b", "begin": 1}, {"id": "c", "free": true}"""))
+        broken(made(picks = """{"id": "a"}, {"id": "b", "begin": "1"}, {"id": "c", "free": "yes"}"""))
+        broken(made(picks = """{"id": "a"}, {"begin": "1"}, {"id": "c", "free": true}"""))
+        broken(made().replace("\"picks\": [", "\"other\": ["))
+        broken(made().replaceFirst(", \"pick\": \"a\"", ""))
+        assertEquals("eight keys in a line", 8, list(made("""{"id": "a"}""", (1..8).joinToString(", ") { "\"$it:a\"" })).wave[0].width)
+        broken(made("""{"id": "a"}""", (1..9).joinToString(", ") { "\"$it:a\"" }))
+        assertEquals("an app from before does not know the kind: the control for its installed classes is in the report", listOf(15, 40), listOf(15, 40).map { n -> list(LongList.of(n)).wave.sumOf { it.height } })
+    }
+
+    @Test
+    fun `the marks of a row with groups - nothing without its head, the number comes with it and always stays, the type can stay away, and the value has the order of the groups`() {
+        var d = Draft.of(long, emptyMap())
+        val row = long.entry(shapes)!!
+        fun alive() = row.choices.map { it.value }.filter { d.takes(shapes, it) }
+        assertEquals("grey while the head has no mark", listOf("L", "T", "+"), alive())
+        for (value in listOf("1", "2", "3", "w", "h")) assertNull(value, d.tap(shapes, value))
+        d = d.tap(shapes, "T")!!
+        assertEquals("the number begins with 1", mapOf(shapes to "T,1"), d.flags())
+        assertEquals("each key takes a tap now", row.choices.map { it.value }, alive())
+        d = d.tap(shapes, "2")!!
+        assertEquals("T,2", d.flags()[shapes])
+        d = d.tap(shapes, "w")!!
+        assertEquals("T,2,w", d.flags()[shapes])
+        assertEquals(listOf("T", "2", "w"), row.choices.map { it.value }.filter { d.marked(shapes, it) })
+        d = d.tap(shapes, "h")!!
+        assertEquals("one type", "T,2,h", d.flags()[shapes])
+        assertEquals("another shape keeps the number and the type", "+,2,h", d.tap(shapes, "+")!!.flags()[shapes])
+        assertEquals("one value of the number always has the mark: a second tap on it changes nothing", "T,2,h", d.tap(shapes, "2")!!.flags()[shapes])
+        assertEquals("a second tap takes the type away", "T,2", d.tap(shapes, "h")!!.flags()[shapes])
+        d = d.tap(shapes, "T")!!
+        assertEquals("a second tap on the head takes the whole row away", listOf<Any?>(true, emptyMap<String, String>()), listOf(d.empty, d.flags()))
+        assertEquals(listOf("L", "T", "+"), alive())
+        assertEquals("and the next first mark begins with 1 again", "L,1", d.tap(shapes, "L")!!.flags()[shapes])
+        assertTrue(d.tap(shapes, "L")!!.cleared().empty)
+        for (value in listOf("", "4", "T,1", "x")) assertNull(value, d.tap(shapes, "L")!!.tap(shapes, value))
+        assertNull("no number to count", d.tap(shapes, "L")!!.count(shapes, 2))
+        // the order of the rows is that of the list
+        assertEquals(listOf("--shield-rule" to "keep_one", "--move-time-ms" to "2500"), Draft.of(long, emptyMap()).tap("--move-time-ms", "2500")!!.tap("--shield-rule", "keep_one")!!.flags().toList())
+    }
+
+    @Test
+    fun `the value of a row with groups and the way back - each value that the keys can make, its words, and what the row does not have is counted and not marked`() {
+        // each way of the taps, against the list of all values in other words: a shape, a number, and a type or none
+        val all = listOf("L", "T", "+").flatMap { s -> listOf("1", "2", "3").flatMap { n -> (listOf(null) + listOf("w", "f", "g", "l", "d", "h")).map { t -> listOfNotNull(s, n, t).joinToString(",") } } }
+        assertEquals(63, all.size)
+        for (value in all) {
+            var d = Draft.of(long, emptyMap())
+            for (v in value.split(",").let { if (it[1] == "1") it - "1" else it }) d = d.tap(shapes, v)!!
+            assertEquals(mapOf(shapes to value), d.flags())
+            val back = Draft.of(long, d.flags())
+            assertEquals(value, listOf(d.flags(), emptyMap<String, String>()), listOf(back.flags(), back.unlisted))
+            assertEquals(value.split(","), long.entry(shapes)!!.choices.map { it.value }.filter { back.marked(shapes, it) })
+        }
+        assertEquals(listOf("Shape alone, 1st batch: T, 2, \u6C34", "Shape alone, 1st batch: +, 1"), listOf("T,2,w", "+,1").map { long.words(shapes, it) })
+        assertEquals("the words of the marks", listOf("Never clear: \u706B", "Shape alone, 1st batch: L, 3", "Many runes of a type: \u5FC3, 6"), Draft.of(long, mapOf(LongList.MANY to "h,6", shapes to "L,3", "--keep" to "f")).words())
+        for (other in listOf("", "T", "2", "w", "T,w", "T,2,w,h", "T,L,2", "2,T", "T,w,2", "T,2,2", "T,4", "T,2,", ",T,2", "T,2,x", "t,2", "T, 2", "max")) {
+            val d = Draft.of(long, mapOf(shapes to other, "--keep" to "f"))
+            assertEquals("`$other`", listOf(mapOf("--keep" to "f"), mapOf(shapes to other)), listOf(d.flags(), d.unlisted))
+            assertNull("`$other`", long.words(shapes, other))
+        }
+    }
+
+    @Test
+    fun `a row with groups and the pairs of the list - the whole row waits for the other one, and one value cannot be in two rows`() {
+        val none = Draft.of(long, emptyMap())
+        // `both`: the shapes go alone
+        val fire = none.tap("--keep", "f")!!
+        assertEquals("Shapes go alone: clear the other rules first.", fire.blocked(shapes, "T")!!.phone)
+        assertTrue(long.entry(shapes)!!.choices.none { fire.takes(shapes, it.value) })
+        val shape = none.tap(shapes, "T")!!
+        for (id in listOf("--keep", "--first-combos", LongList.NOT_FIRST, "--convert")) assertTrue(id, long.entry(id)!!.choices.none { shape.takes(id, it.value) })
+        assertTrue("a row in no pair with it", shape.takes("--move-time-ms", "2500"))
+        // from the service both can be there: a tap can only take a mark away
+        val had = Draft.of(long, mapOf("--keep" to "f", shapes to "T,2"))
+        assertTrue(had.conflict != null)
+        assertEquals(listOf("T", "2"), long.entry(shapes)!!.choices.map { it.value }.filter { had.takes(shapes, it) })
+        assertNull(had.tap(shapes, "T")!!.conflict)
+        // `same_value`: a type that must stay cannot be the type of which many clear
+        val many = LongList.MANY
+        assertFalse(fire.takes(many, "f"))
+        assertEquals("These runes cannot clear and stay.", fire.blocked(many, "f")!!.phone)
+        val heart = fire.tap(many, "h")!!
+        assertEquals(mapOf("--keep" to "f", many to "h,6"), heart.flags())
+        assertFalse(heart.takes(many, "f") || heart.takes("--keep", "h"))
+        assertTrue(heart.takes(many, "w") && heart.takes(many, "9") && heart.takes("--keep", "w"))
+        // the value that comes with the head can break a pair too: then the head takes no tap
+        val begins = list(LongList.of(21).replace("\"--made-few\"", "\"--made-few-x\"").replace("\"not_together\":[", "\"not_together\":[{\"ids\":[\"$many\",\"--move-time-ms\"],\"rule\":\"same_value\"},").replace("\"value\":\"4500\"", "\"value\":\"6\""))
+        val six = Draft.of(begins, emptyMap()).tap("--move-time-ms", "6")!!
+        assertTrue(begins.entry(many)!!.choices.none { six.takes(many, it.value) })
+    }
+
+    @Test
+    fun `the word long_list - the app asks for the long list and says the word at the start only when the service has it, and a list that it cannot show is as before`() {
+        fun asked(features: String, list: String = LongList.of(21)): Triple<List<String>, Map<String, Any?>, Bridge> {
+            FakeService(get = { name -> if (name == "health") Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": [$features]}""") else Act.Answer(200, ByHand.answer(list)) }, act = LongList.Service()).use { service ->
+                val bridge = service.bridge()
+                bridge.options()
+                bridge.start(Settings())
+                return Triple(service.asked.toList(), service.seen[0].fields - listOf("mode", "stage", "flags", "arena", "use_team_ignores"), bridge)
+            }
+        }
+        val all = """"options", "board", "twos_stay", "turned_runes", "nobody_looks", "long_list""""
+        val true3 = mapOf("twos_stay" to true, "turned_runes" to true, "long_list" to true)
+        assertEquals(listOf("health", "options?twos_stay&turned_runes&long_list") to true3, asked(all).let { it.first to it.second })
+        assertEquals("the order of the words of `health` says nothing", true3, asked(""""long_list", "turned_runes", "twos_stay", "options"""").second)
+        assertEquals("a service of today", listOf("health", "options?twos_stay&turned_runes") to true3 - "long_list", asked(all.replace(", \"long_list\"", ""), LongList.of(13)).let { it.first to it.second })
+        assertEquals("the word alone is no word that this app can say", listOf("health", "options?twos_stay") to mapOf("twos_stay" to true), asked(all.replace("\"turned_runes\", ", ""), LongList.of(13)).let { it.first to it.second })
+        for (list in listOf(LongList.of(41), LongList.of(21).replace("\"kind\":\"picks\"", "\"kind\":\"wheel\""))) {
+            val (calls, said, bridge) = asked(all, list)
+            assertEquals("no key Strategy, and the session starts without a word", listOf(2, emptyMap<String, Any?>(), true), listOf(calls.size, said, bridge.unshown))
+        }
+        assertEquals(40, list(LongList.of(40)).wave.sumOf { it.height })
     }
 
     /** The names of the fields of a JSON object. */
@@ -423,7 +572,7 @@ class OptionsTest {
         assertEquals("broken_answer", fault { Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": "options"}""") }.code)
         assertEquals(listOf(Fault.Kind.REJECTED, "token"), fault { Act.Answer(401, "{}") }.let { listOf(it.kind, it.code) })
         // Issue #134 (review 153, M3): an answer of the bridge with a list that this app cannot read or show is no fault. For this app the service is one without a list, and `unshown` says why
-        for (list in listOf("""{"version": "v", "session": [], "wave": [{"id": "x"}]}""", ByHand.made(15), "[]")) {
+        for (list in listOf("""{"version": "v", "session": [], "wave": [{"id": "x"}]}""", ByHand.made(41), "[]")) {
             var health = has
             FakeService(get = { if (it == "health") Act.Answer(200, health) else Act.Answer(200, ByHand.answer(list)) }) { _, _ -> Act.Answer(200, ByHand.with(recorded("preview")[0].answer, "never: Fire")) }.use { service ->
                 val bridge = service.bridge()

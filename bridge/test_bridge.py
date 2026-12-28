@@ -1320,7 +1320,7 @@ class WaveRules(Http):
 
     def test_the_list_and_the_feature(self):
         health = self.app.get('health')
-        self.assertEqual(health, dict(service='bridge', protocol=1, features=['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks']))
+        self.assertEqual(health, dict(service='bridge', protocol=1, features=['options', 'board', 'twos_stay', 'turned_runes', 'nobody_looks', 'long_list']))
         self.assertLess(len(json.dumps(health)), 1000)   # the limit of `Test connection` in the app
         found = self.app.get('options')
         self.assertEqual((found['service'], found['protocol'], found['options']), ('bridge', 1, options.listing('full')))
@@ -1719,7 +1719,7 @@ class WaveRules(Http):
             self.app.start()
             self.assertEqual(self.app.rules({'--keep': six})['flags'], {'--keep': six})
             answer = self.app.plan(self.shot())
-            self.assertEqual((answer['refused']['code'], answer['refused']['phone']), ('no_plan', 'No path: you keep all six types, so no rune can clear. Tap Rules.'), answer)
+            self.assertEqual((answer['refused']['code'], answer['refused']['phone']), ('no_plan', 'No path: all six types are marked, so no rune can clear. Tap Rules.'), answer)
             self.assertNotIn('LADDER', ''.join(p.read_text(encoding='utf-8') for p in self.session.folder.glob('t*.log')))
         self.app.start()
         self.app.rules({'--keep': 'l'})
@@ -3191,6 +3191,9 @@ class Rules(unittest.TestCase):
         self.assertEqual(set(rules.FLAGS) - set(found), set())
         samples = ['auto', 'off', 'max', '5', '5+', '05+', '100+', 'w', 'w,f', 'w,x', 'water', 'water,fire', 'keep:2', 'keep:0', 'clear_all', '0,4', '5,5', '1,1+2,2', '3', '30', '129', '130', '5000', '500', '3,w', '4,a', 'h,30', 'h,31',
                    '0', '0,1,2', '5\n', ' 5', '']
+        shape = lambda value: (bool(re.fullmatch(rules.FLAGS['--shape-groups'], value, re.A)), bool(re.search(found['--shape-groups'], value, re.A)))   # noqa: E731
+        self.assertEqual({value: shape(value) for value in ('T,1', '+,3,h', 'T,2,w', 'L,2', 'L,1,w', 'T', 'T,4', '+,0', 'T,1,x', 'T,1,w,f')},   # work order 177: the row has the L too, and spin.sh gets it as --l-groups (rules.typed)
+                         {**dict.fromkeys(('T,1', '+,3,h', 'T,2,w'), (True, True)), **dict.fromkeys(('L,2', 'L,1,w'), (True, False)), **dict.fromkeys(('T', 'T,4', '+,0', 'T,1,x', 'T,1,w,f'), (False, False))})
         for flag in rules.FLAGS:
             pattern = found[flag]
             for value in samples:

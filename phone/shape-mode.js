@@ -67,14 +67,14 @@ function shapeOf(text) {
 
 const FLAGS = ['--dry', '--spin-frame', '--turn-frame', '--raw-board-log', '--no-final', '--work-log'];
 const VALUES = ['--board', '--mark-cells', '--max-moves', '--first-combos', '--search-ms', '--search-states'];
-/** The command line: { given: Map, shapes: the values of each option that begins with --shape, refused: the options that cannot stand beside the shape }. */
+/** The command line: { given: Map, shapes: the values of each option that begins with --shape (but for --shape-groups: T and + of mech-mode.js, another target), refused: the options that cannot stand beside the shape }. */
 function parse(args) {
   const given = new Map(), shapes = [], refused = [];
   for (let i = 0; i < args.length; i++) {
     const text = args[i], cut = text.indexOf('='), key = cut > 0 ? text.slice(0, cut) : text;
     if (FLAGS.includes(text)) { given.set(text, true); continue; }
     const value = cut > 0 ? text.slice(cut + 1) : i + 1 < args.length && !args[i + 1].startsWith('--') ? args[++i] : null;
-    if (/^--shape/i.test(key)) shapes.push(key === '--shape-cells' ? value : null);
+    if (/^--shape/i.test(key) && key !== '--shape-groups') shapes.push(key === '--shape-cells' ? value : null);
     else if (!VALUES.includes(key) || value === null || given.has(key) || (key === '--first-combos' && !/^(?:[1-9]|10)\+$/.test(value))) refused.push(cut > 0 || value === null ? text : `${text} ${value}`);
     else given.set(key, value);
   }

@@ -14,8 +14,8 @@ sealed class Shape {
     class Word(val text: String, val x: Float, val y: Float, val size: Float, val most: Float, val color: Int) : Shape()
 }
 
-/** A part of the pane that takes a tap. */
-class Area(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+/** A part of the pane or of the panel, for example one that takes a tap. */
+data class Area(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     fun has(x: Float, y: Float) = x >= left && x < right && y >= top && y < bottom
 }
 

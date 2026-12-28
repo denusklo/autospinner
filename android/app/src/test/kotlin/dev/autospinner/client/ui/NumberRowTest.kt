@@ -155,24 +155,4 @@ class NumberRowTest {
         assertEquals(listOf<Any?>(mapOf(row.id to "start:8")), rig.service.seen.filter { it.call == "session/rules" }.map { it.fields["flags"] })
         assertEquals("no picture and no touch", listOf(0, 0), listOf(rig.log.count { it == "capture" }, rig.touches))
     }
-
-    @Test
-    fun `the height of a key - with the 13 lines of today a tap has 81 pixels, 77 below a note, and no list that the app takes makes it lower than before`() {
-        assertEquals(listOf(12, 13, Options.MOST_LINES), listOf(list.wave.size, list.wave.sumOf { it.height }, 14))
-        fun line(lines: Int, rows: Int) = listOf(false, true).map { note -> PanelPlace.line(lines, rows, note) }
-        assertEquals("today: 13 lines in 12 rows", listOf(81, 77), line(13, 12))
-        assertEquals("the longest list: 14 lines", listOf(75, 71), line(14, 13))
-        assertEquals("the list of a service from before", listOf(88, 84), line(12, 11))
-        // Before: the lines had (1175 - 6 - 80 - 11 * 6) / 12 = 85 pixels, 79 below a note, and a tap counted in the drawn box only, which was 10 pixels lower
-        val before = listOf(0, 70).map { note -> (Place.RULES_HEIGHT - 6 - 80 - note - 11 * 6) / 12 - 10 }
-        assertEquals(listOf(75, 69), before)
-        for (lines in 1..Options.MOST_LINES) for (rows in 1..lines) assertTrue("$lines lines in $rows rows", line(lines, rows).zip(before).all { (now, then) -> now >= then })
-        assertEquals("the drawn box: 13 lines, without and with a note", listOf(75, 71), line(13, 12).map { it - 2 * PanelPlace.GAP })
-        // the smallest letters of a title fit three times into the lowest line (a line of Roboto has 1.17 times the size of its letters)
-        assertTrue(3 * RulesView.SMALLEST * 1.172 <= line(14, 13).min())
-        val source = PaneRig.source("RulesView.kt")
-        for (used in listOf("HEAD_HEIGHT = PanelPlace.HEAD", "NOTE_HEIGHT = PanelPlace.NOTE", "bottomMargin = PanelPlace.EDGE", "topMargin = if (n == 0) PanelPlace.ROW else 0", "PanelPlace.SIDE, PanelPlace.GAP, PanelPlace.SIDE, PanelPlace.GAP)"))
-            assertTrue("the view lays the panel out with these numbers: $used", used in source)
-        assertTrue("a key has the whole height of its line and no margin", "}, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))" in source && "setMargins" !in source.substringAfter("for (key in line.keys)"))
-    }
 }

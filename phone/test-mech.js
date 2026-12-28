@@ -9,6 +9,7 @@ const os = require('os');
 const SCRATCH = require('fs').mkdtempSync(require('path').join(os.tmpdir(), 'scratch-'));
 process.on('exit', () => { try { require('fs').rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js is removed by the runner */ } });
 const path = require('path');
+const { createHash } = require('crypto');
 const { Board, BoardSimulator } = require('../algorithm.js');
 const M = require('./mech-search.js');
 
@@ -85,6 +86,36 @@ test('negative: two Ls of one colour that touch merge into one group of ten cell
   const { hits, groups } = M.shapeGroups(flat, 'L');
   assert.strictEqual(hits.length, 0);
   assert.strictEqual(groups.find(g => g.type === W).cells.length, 10);
+});
+
+// ----------------------------------------------------------------------------------------------------------- the T and the + (work order 177, issue #180)
+// The shapes as they are drawn here, by hand: no code of mech-search.js.
+const DRAWN = { T: ['XXX/.X./.X.', '.X./.X./XXX', 'X../XXX/X..', '..X/XXX/..X'], '+': ['.X./XXX/.X.'], L: ['XXX/X../X..', 'XXX/..X/..X', 'X../X../XXX', '..X/..X/XXX'] };
+const drawn = (text, x0, y0) => text.split('/').flatMap((row, y) => [...row].flatMap((c, x) => (c === 'X' ? [[x0 + x, y0 + y]] : [])));
+const at = (cells, shape) => DRAWN[shape].findIndex(text => [0, 1, 2].some(y => [0, 1, 2, 3].some(x => drawn(text, x, y).map(([a, b]) => idx(a, b)).sort((p, q) => p - q).join() === cells.join())));   // the direction, or -1
+
+test('T and +: each direction at each place is one group of its shape and of no other one; the T has four directions and 48 places, the + one and 12', () => {
+  for (const [shape, texts] of Object.entries(DRAWN)) {
+    let places = 0;
+    texts.forEach((text, n) => {
+      for (let y0 = 0; y0 < 3; y0++) for (let x0 = 0; x0 < 4; x0++) {
+        const flat = put(filler([F, G, D, H]), drawn(text, x0, y0), W);
+        places++;
+        for (const other of Object.keys(DRAWN)) assert.strictEqual(M.shapeGroups(flat, other).hits.length, other === shape ? 1 : 0, `${text} at ${x0},${y0} as ${other}`);
+        assert.deepStrictEqual([M.shapeGroups(flat, shape, W).hits.length, M.shapeGroups(flat, shape, F).hits.length, at(M.shapeGroups(flat, shape).hits[0].cells, shape)], [1, 0, n]);
+      }
+    });
+    assert.strictEqual(M.placements(M.SHAPES[shape]).length, places);
+  }
+});
+
+test('T and +: a sixth rune of the type that clears with the five takes the shape away, one that does not clear leaves it (as for L)', () => {
+  const six = (shape, x, y, more) => M.shapeGroups(put(filler([F, G, D, H]), [...drawn(DRAWN[shape][0], x, y), ...more], W), shape).hits.length;
+  assert.deepStrictEqual([six('T', 1, 1, [[4, 1]]), six('T', 1, 1, [[2, 4]]), six('T', 1, 1, [[2, 0]])], [0, 0, 0]);   // an arm of three more, a stem of three, a stem on both sides
+  assert.deepStrictEqual([six('+', 1, 1, [[4, 2]]), six('+', 1, 1, [[2, 4]]), six('+', 1, 1, [[2, 0]])], [0, 0, 0]);
+  assert.deepStrictEqual([six('T', 1, 1, [[1, 2]]), six('+', 1, 1, [[1, 1]])], [1, 1]);   // the rune beside it stands in no line of three
+  const two = put(put(filler([F, G, D, H]), drawn(DRAWN['+'][0], 0, 0), W), drawn(DRAWN['+'][0], 2, 1), W);   // two + that touch are one group of ten
+  assert.deepStrictEqual([M.shapeGroups(two, '+').hits.length, M.firstGroups(two).find(g => g.type === W).cells.length], [0, 10]);
 });
 
 test('negative: T, plus and a line of five are five-rune groups but no L', () => {
@@ -280,6 +311,95 @@ test('moreCombos: each plan has the L groups that were asked for: one, two, thre
     assert.ok(r.seen.length >= 1 && r.best.groups.length > first.groups.length, `${count} asked`);
     r.seen.forEach(p => assert.ok(right(p) >= count, `${right(p)} of ${count}`));
   }
+});
+
+test('T and +: both phases find 1, 2 and 3 groups, of any type and of one type; each plan of the way has them by an own count, and each direction of the T comes', () => {
+  const directions = new Set(), few = { maxMoves: 120, beam: 100, states: 240000 };
+  for (const types of [FIRST_L, HARD_L, ...[21, 22, 23, 24].map(seed => randomBoard(seed))]) for (const [shape, count, one] of [['T', 1], ['T', 2], ['T', 3], ['+', 1], ['+', 2], ['+', 3], ['T', 1, true], ['+', 1, true]]) {
+    const counts = M.colourCounts(types), colour = one ? counts.indexOf(Math.max(...counts)) : null, o = { ...few, shape, count, colour }, first = M.planShapes(types, o), seen = [];
+    if (counts.reduce((n, c, t) => n + (colour === null || t === colour ? Math.floor(c / 5) : 0), 0) < count) { assert.strictEqual(first.proven, true); continue; }
+    const r = M.moreCombos(types, first.path ? first : null, { ...o, states: 200000, onPlan: p => seen.push(p) });
+    assert.ok(r.best, `${shape} x${count}: no path`);
+    for (const p of [...(first.path ? [first] : []), ...seen]) {
+      const after = replayOn(types, p.path), hits = ownGroups(after).filter(g => at(g, shape) >= 0 && (colour === null || after[g[0]] === colour));
+      assert.ok(hits.length >= count, `${shape} x${count}: ${hits.length}`);
+      if (shape === 'T') hits.forEach(g => directions.add(at(g, 'T')));
+    }
+    assert.strictEqual(r.best.groups.length, ownGroups(replayOn(types, r.best.path)).length);
+  }
+  assert.deepStrictEqual([...directions].sort(), [0, 1, 2, 3]);
+});
+
+test('the + has few places: each set of them is tried with more than one colouring, and L and T with one as before', () => {
+  const tried = shape => Number(/\((\d+) configurations tried/.exec(M.planShapes(FIRST_L, { shape, count: 3, colour: null, maxMoves: 1, beam: 20, states: 5000 }).why)[1]);
+  assert.deepStrictEqual([tried('+') > 8, tried('L'), tried('T')], [true, 60, 60]);   // 8 sets of three + that do not overlap
+  const sets = M.configurations(FIRST_L, M.SHAPES['+'], 3, null, 60, Infinity, 12), key = c => c.placements.map(p => p.key).join('/') + ' ' + c.colours.join();
+  assert.ok(new Set(sets.map(key)).size === sets.length && sets.every((c, i) => i === 0 || c.cost >= sets[i - 1].cost));
+  assert.deepStrictEqual(M.configurations(FIRST_L, M.SHAPES.L, 2, null, 60), M.configurations(FIRST_L, M.SHAPES.L, 2, null, 60, Infinity, 1));
+});
+
+test('a board holds the shapes with at most so many Heart ones: a Heart shape does not stand for one of another type', () => {
+  const heart = put(filler([F, G, D]), L_CELLS.a(1, 1), H), water = put(filler([F, G, D]), L_CELLS.a(1, 1), W), both = put(put(filler([F, G]), L_CELLS.a(0, 0), W), L_CELLS.d(3, 2), H);
+  const holds = (flat, count, hearts, colour = null) => M.holds(flat, { shape: 'L', count, colour, hearts });
+  assert.deepStrictEqual([holds(heart, 1, 0), holds(heart, 1, 1), holds(heart, 1, Infinity), holds(water, 1, 0)], [false, true, true, true]);
+  assert.deepStrictEqual([holds(both, 1, 0), holds(both, 2, 0), holds(both, 2, 1), holds(both, 3, Infinity)], [true, false, true, false]);
+  assert.strictEqual(holds(heart, 1, Infinity, H), true);   // the type that he marked
+});
+
+// The plans of --l-groups=N before Heart came last (05d340b3): random boards, 60 steps, 60,000 states, no time limit. [seed, N, combos of the first batch, all combos, steps, hash of the route]
+const BEFORE_HEART = [
+  [1,1,'4 4 14 d6c7abcc37'], [1,2,'5 5 54 19a0283d15'], [1,3,'4 4 45 4f4585f122'], [3,1,'5 5 24 3c41e9d2bb'], [3,2,'4 4 32 795ef46cdf'], [4,1,'6 6 22 ff67889d08'],
+  [4,2,'6 6 53 e4513c5d89'], [5,1,'7 7 54 af311c1aa3'], [5,2,'6 6 41 d96dcab431'], [5,3,'4 5 22 2f6acd6035'], [6,1,'6 6 30 84faf36601'], [6,2,'4 4 10 eede398acf'],
+  [6,3,'4 4 37 d9c8be96e7'], [7,1,'6 6 50 5f06636fb2'], [8,1,'6 6 27 1bc7527086'], [9,1,'6 6 30 a082e44491'], [9,2,'5 5 30 a4b1fea050'], [9,3,'5 5 41 d2e1cf10aa'],
+  [10,1,'7 7 31 bd8899f926'], [10,2,'4 4 46 b2cde6f8d8'], [11,1,'7 7 56 0fb77a9481'], [11,2,'5 5 53 f0e7587d35'], [12,1,'5 6 14 5e8cfdd11c']];
+const NEEDED_HEART = [   // the same, and the plan had fewer than N groups of the other types
+  [2,1,'5 5 41 e5b04c5f8d'], [2,2,'3 5 39 f2d84a5315'], [2,3,'3 3 47 57c20aafb4'], [3,3,'4 4 59 bc7c725c63'], [7,2,'5 5 57 3a7b3ad825'], [7,3,'4 4 39 5420ea3aa9'],
+  [8,2,'4 4 27 d4f5dfbdb8'], [8,3,'4 4 31 31b7dadd6b'], [12,2,'4 4 21 345e8aba6a'], [12,3,'3 3 32 5ef24bb6f0']];
+const heartless = (lines, name = 'L_GROUPS=') => lineOf(lines, name).slice(name.length).split(' ').filter(g => !g.startsWith('Heart@')).length;
+const planOf = lines => { const s = /moves=(\d+) first=(\d+) .* combos=(\d+)/.exec(lineOf(lines, 'SOLVE')); return `${s[2]} ${s[3]} ${s[1]} ${createHash('sha256').update(lineOf(lines, 'PATH=').slice(5)).digest('hex').slice(0, 10)}`; };
+const small = n => [`--l-groups=${n}`, '--max-moves=60', '--search-ms=0', '--search-states=60000'];
+
+test('Heart comes last (issue #155, L4): each L plan that needs no Heart L is the one of before, and one that needs it gives way to a plan with as many L and fewer Heart ones', () => {
+  for (const [seed, n, was] of BEFORE_HEART) { const lines = mode(randomBoard(seed), small(n)); assert.deepStrictEqual([planOf(lines), lineOf(lines, 'L_GROUPS_HEART')], [was, ''], `board ${seed}, ${n}`); }
+  let other = 0, kept = 0;
+  for (const [seed, n, was] of NEEDED_HEART) {
+    const types = randomBoard(seed), lines = mode(types, small(n)), heart = lineOf(lines, 'L_GROUPS_HEART='), others = M.colourCounts(types).slice(0, 5).reduce((sum, c) => sum + Math.floor(c / 5), 0);
+    if (planOf(lines) === was) { kept++; assert.match(heart, others < n ? /the other types have runes for \d at most$/ : /no path with fewer came$/); continue; }
+    other++;
+    assert.match(heart, /^L_GROUPS_HEART=\d of \d groups, in the place of [123] of \d \(first=\d for \d\)$/);
+    assert.ok(heartless(lines) >= Math.min(n, others) && lineOf(lines, 'L_GROUPS_RESULT').endsWith(' ok'), `board ${seed}, ${n}: ${lineOf(lines, 'L_GROUPS=')}`);
+    const route = lineOf(lines, 'PATH=').slice(5).split(' ').map(p => { const [x, y] = p.split(',').map(Number); return { x, y }; }), after = replayOn(types, route), mine = ownGroups(after).filter(isL);
+    assert.ok(mine.length >= n && mine.filter(g => after[g[0]] !== H).length === heartless(lines));
+  }
+  assert.ok(other >= 5 && kept >= 2, `${other} other plans, ${kept} kept`);
+});
+
+test('Heart comes last: a marked Heart is what he wants; the time limit is one for both searches, and a second search that it cuts leaves the first plan; never fewer groups', () => {
+  const [seed, n, was] = NEEDED_HEART.find(([s, k]) => planOf(mode(randomBoard(s), small(k))) !== NEEDED_HEART.find(x => x[0] === s && x[1] === k)[2]), types = randomBoard(seed);
+  const marked = [2, 7, 8, 9].map(s => randomBoard(s)).find(b => M.colourCounts(b)[H] >= 5), h = mode(marked, ['--l-groups=1,h', '--max-moves=60', '--search-ms=0', '--search-states=60000']);
+  assert.deepStrictEqual([lineOf(h, 'L_GROUPS_HEART'), h.filter(l => l.startsWith('L_GROUPS_WORK')).length, lineOf(h, 'L_GROUPS=').includes('Heart@')], ['', 1, true]);
+  // the second search gets the options of the first one, the groups that its plan has, and what is left of the time
+  const asked = [], real = M.moreCombos, spy = { moreCombos: (t, found, o) => { asked.push([o.count, o.hearts, o.states, o.late()]); return real(t, found, o); } };
+  mode(types, small(n), {}, spy);
+  assert.deepStrictEqual(asked, [[n, Infinity, 60000, false], [n, asked[1][1], 60000, false]]);
+  assert.ok(asked[1][1] < n);
+  let calls = 0;
+  const cut = mode(types, [`--l-groups=${n}`, '--max-moves=60', '--search-ms=2000', '--search-states=60000'], { started: 0, now: () => (calls === 2 ? 1e6 : 0) }, { moreCombos: (t, found, o) => { calls++; return real(t, found, o); } });
+  assert.strictEqual(planOf(cut), was);
+  assert.match(cut.filter(l => l.startsWith('L_GROUPS_WORK'))[1], /^L_GROUPS_WORK states=0 of 60000 ms=\d+ stopped_by=time \(the time limit of 10000 ms from the start of the program cut the search for fewer Heart groups: /);
+  assert.match(lineOf(cut, 'L_GROUPS_HEART='), /the time cut the second search, so the first plan stays$/);
+  calls = 0;   // also when it had found one already
+  const late = mode(types, [`--l-groups=${n}`, '--max-moves=60', '--search-ms=2000', '--search-states=60000'], {}, { moreCombos: (t, found, o) => (++calls === 2 ? { ...real(t, found, o), over: 'time' } : real(t, found, o)) });
+  assert.deepStrictEqual([planOf(late), calls, late.some(l => l.includes('fewer Heart groups, beam'))], [was, 2, true]);
+  for (const [groups, needed] of [[[W, H], 1], [[W, F], 0], [[H, H], 2], [[W, F, H], 0], [[W, H, H], 1]]) assert.strictEqual(M.heartsNeeded(groups.map(type => ({ type })), 2), needed);
+  // two are asked, and by chance three came, two of them Heart: the second search asks for three, first without Heart and then with one
+  const solved = filler([D, F]), walk = [{ x: 2, y: 1 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 1 }];
+  put(solved, L_CELLS.b(0, 0), W); put(solved, L_CELLS.c(3, 0), H); put(solved, L_CELLS.a(1, 2), H);
+  const start = replayOn(solved, walk), path = walk.slice().reverse(), plan = { path, after: solved, states: 5, ...M.shapeGroups(solved, 'L') }, more = [];
+  assert.deepStrictEqual([replayOn(start, path), plan.hits.length], [solved, 3]);
+  const lines = mode(start, small(2), {}, { planShapes: () => plan, moreCombos: (t, found, o) => { more.push([o.count, o.hearts]); return { best: found, states: 0, over: null }; } });
+  assert.deepStrictEqual(more, [[2, Infinity], [3, 0], [3, 1]]);
+  assert.deepStrictEqual([lineOf(lines, 'L_GROUPS_HEART='), lineOf(lines, 'PATH=')], ['L_GROUPS_HEART=2 of 3 groups: no path with fewer came', 'PATH=' + path.map(p => `${p.x},${p.y}`).join(' ')]);
 });
 
 test('planShapes: a proof by colour counts is said as a proof, a search that ends is not', () => {
@@ -514,6 +634,32 @@ test('a plan of the second phase that is not what it says is an error and no pla
   assert.strictEqual(good.hits.length, 3);
 });
 
+test('autospin --shape-groups: the same lines with the name of the shape, and each refusal names it; L is no value of it, and no other spelling is one', () => {
+  for (const [value, count, shape, colour] of [['T,2', 2, 'T', 'any'], ['+,1', 1, '+', 'any'], ['T,1,g', 1, 'T', 'Wood']]) {
+    const { code, out } = cli(HARD_L.map((t, i) => (i % 7 === 0 ? G : t)), `--shape-groups=${value}`, '--max-moves=120', '--search-states=100000', '--search-ms=0');
+    assert.strictEqual(code, 0, out);
+    assert.match(out, new RegExp(`^\\[TOS\\] MECH_TARGET=shape-groups shape=\\${shape} groups=${count} colour=${colour} `.replace('\\T', 'T'), 'm'));
+    assert.match(out, new RegExp(`^\\[TOS\\] SHAPE_GROUPS_RESULT=\\d/${count} ok$`, 'm'));
+    assert.match(out, /^\[TOS\] SHAPE_GROUPS_WORK states=\d+ of 100000 ms=\d+ (?:stopped_by=states|finished=all_rungs) \(the same plan on every machine\)$/m);
+    assert.match(out, /^\[TOS\] SOLVE ms=\d+ engine=MechSearch\(shape-groups\) /m);
+    assert.doesNotMatch(out, /ABORT|MISS|WARNING|L_GROUPS=/i);
+    const board0 = [...out.matchAll(/^\[TOS\] BOARD_ROW\d=(.*)$/gm)].flatMap(m => m[1].split(',')).map(name => NAME_TYPE[name]), route = /^\[TOS\] PATH=(.*)$/m.exec(out)[1].split(' ').map(p => { const [x, y] = p.split(',').map(Number); return { x, y }; });
+    const after = replayOn(board0, route), hits = ownGroups(after).filter(g => at(g, shape) >= 0 && (colour === 'any' || after[g[0]] === G)).map(g => M.NAMES[after[g[0]]] + '@' + g.map(i => `${i % 6},${(i / 6) | 0}`).join('+'));
+    assert.deepStrictEqual(/^\[TOS\] SHAPE_GROUPS=(.*)$/m.exec(out)[1].split(' ').sort(), hits.sort());
+    assert.ok(hits.length >= count);
+  }
+  const types = randomBoard(2), said = (...args) => cli(types, ...args).out;
+  assert.match(said('--shape-groups=+,1', '--start=0,0'), /ABORT=mech-combined \+ shape: --start=0,0 cannot/);
+  assert.match(said('--shape-groups=T,1', '--first-combos=5+'), /ABORT=mech-combined T shape: --first-combos=5\+ cannot/);
+  assert.match(said('--shape-groups=T,3', '--max-moves=2', '--search-ms=0'), /ABORT=mech-not-found T shape: no exact route within 2 moves and /);
+  assert.match(cli(types.map(t => (t === W ? F : t)), '--shape-groups=+,1,w').out, /ABORT=mech-not-found \+ shape: count: the board holds Water 0, .*: at most 0 group\(s\) of 5 runes of Water can form/);
+  for (const wrong of ['L,1', 'T', 'T,4', 'T,0', '+,1,x', 't,1', '1,T', 'T,1,w,f']) assert.match(said(`--shape-groups=${wrong}`), /ABORT=mech-combined --shape-groups|ERROR=--shape-groups=SHAPE,N/, wrong);
+  assert.notStrictEqual(cli(types, '--shape-groups=T,1', '--l-groups=1').code, 0);
+  assert.notStrictEqual(cli(types, '--shape-groups=T,1', '--combo-policy=auto').code, 0);
+  const marked = mode(types, ['--shape-groups=T,1'], { cellLabel: () => 'Water+' });
+  assert.match(lineOf(marked, 'ABORT'), /^ABORT=mech-unknown-cell T shape: 0,0:Water\+ 1,0:Water\+ /);
+});
+
 test('autospin --l-groups takes --search-ms as the time limit of the second phase; the other mechanic targets refuse it as before', () => {
   const types = randomBoard(2);
   assert.match(cli(types, '--l-groups=1', '--search-ms=2000', '--search-states=30000').out, /^\[TOS\] L_GROUPS_RESULT=\d\/1 ok$/m);
@@ -550,7 +696,7 @@ test('an ordinary run without a mechanic flag does not load the mechanic modules
   const source = fs.readFileSync(path.join(__dirname, 'autospin.js'), 'utf8');
   assert.match(source, /require\('\.\/mech-mode'\)/);
   assert.strictEqual((source.match(/require\('\.\/mech-mode'\)/g) || []).length, 1, 'one require, inside the guarded branch');
-  assert.match(source, /if \(process\.argv\.some\(a => \/\^--\(\?:l-groups\|squares\|colour-runes\)=\/\.test\(a\)\)\) return require/);
+  assert.match(source, /if \(process\.argv\.some\(a => \/\^--\(\?:l-groups\|shape-groups\|squares\|colour-runes\)=\/\.test\(a\)\)\) return require/);
 });
 
 let failed = 0;

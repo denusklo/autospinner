@@ -19,8 +19,9 @@ enum class Tone { NORMAL, LOOK, MOVING }
 /**
  * One key of the bar. [tap] null: the key is grey and does nothing. [restMs]: how long it takes no tap after it came alive (`KeyRest`).
  * [live]: this key can move runes in this overlay, because NO TOUCH is off: `BarView` draws the word [LIVE] below its label (issue #109).
+ * [grey]: while it was grey, with the same label, it was this key already, so it keeps its time when it comes alive (`KeyRest`). For the panel of the rules, whose labels say the value and its mark ([Panel.rests]).
  */
-class Key(val label: String, val tap: Tap?, val restMs: Long = KeyRest.DEAD_MS, val live: Boolean = false) {
+class Key(val label: String, val tap: Tap?, val restMs: Long = KeyRest.DEAD_MS, val live: Boolean = false, val grey: Boolean = false) {
     companion object {
         const val LIVE = "LIVE"
     }
@@ -54,8 +55,8 @@ class Bar(
 /** One value of the panel. [tap] null: grey, it cannot go with a marked value. [on]: it has a mark. */
 class PanelKey(val label: String, val tap: Tap?, val on: Boolean)
 
-/** One line of keys of a row. [part]: the word in front of it ("at least", "exactly"), or null. */
-class PanelLine(val part: String?, val keys: List<PanelKey>)
+/** One line of keys of a row. [part]: the word in front of it ("at least", "exactly"), or null. [groups]: the numbers of the keys with which another group begins (a row of the kind `picks`): there is a gap in front of them. */
+class PanelLine(val part: String?, val keys: List<PanelKey>, val groups: List<Int> = emptyList())
 
 /** One rule: its title and its lines of keys. */
 class PanelRow(val title: String, val lines: List<PanelLine>)
@@ -64,16 +65,32 @@ class PanelRow(val title: String, val lines: List<PanelLine>)
  * The panel of the rules as the overlay draws it (work order 153): one row for each entry of the list of the service, in its order, with the texts of the service. [head]: whose rules
  * these are and which rules count now (the line of the service). [note]: what the user must know before Use, or null.
  * [noGo]: the switch at the right end of the head (work order 172). It is no rule: the one tap changes it at once.
+ * [marks]: each marked row in the words of the list ("Shape alone, 1st batch: T, 2, \u6C34"). [short]: the [head] without the words about the search. The two make the text of the head ([headline]).
  */
-class Panel(val head: String, val note: String?, val rows: List<PanelRow>, val noGo: Boolean = false) {
+class Panel(val head: String, val note: String?, val rows: List<PanelRow>, val noGo: Boolean = false, val marks: List<String> = emptyList(), private val short: String = head) {
     /** Each key in the order of the panel: the place of a key in this list is its number for the half second (`KeyRest`). */
-    val keys: List<PanelKey> get() = rows.flatMap { row -> row.lines.flatMap { it.keys } }
+    val keys: List<PanelKey> = rows.flatMap { row -> row.lines.flatMap { it.keys } }
+
+    /** What a tap on the key with this number does, by the numbers of [rests]: the switch "no Go" has the last one. Null: nothing. */
+    fun tap(number: Int): Tap? = if (number == keys.size) Tap.NoGo else keys.getOrNull(number)?.tap
+
+    /**
+     * The text of the head (work order 178): [head], and below it EVERY mark, also one in a row that he cannot see at this moment. [fits]: the view has the room for this text. When it has none for all of it, first the words
+     * about the search give way (a mark stands in their place), then the last marks: `+2` says how many are not named. A mark is never cut in the middle, and never one is left out in silence.
+     */
+    fun headline(fits: (String) -> Boolean): String {
+        fun text(front: String, named: Int) =
+            "$front\n${Presenter.MARKED} " + if (marks.isEmpty()) "nothing" else (marks.take(named) + listOfNotNull("+${marks.size - named}".takeIf { named < marks.size })).joinToString(" \u00B7 ")
+        val all = listOf(text(head, marks.size)) + (marks.size downTo 0).map { text(short, it) }
+        return all.firstOrNull(fits) ?: all.last()
+    }
 
     /**
      * [keys] for the half second: the name of a key says if it has a mark, so a value waits its half second after each tap that changed its mark, and each other value takes the next tap at once. The second
      * tap of a double tap would take away the mark that the first one made (issue #134; review 153, L5). The switch "no Go" is the last one, in the same way, so no other key changes its number.
+     * A key that was only grey is no new key ([Key.grey]): the numbers come alive with the shape, and "T, 2" as two quick taps must give T, 2 (review 178, L4).
      */
-    val rests: List<Key> get() = keys.map { Key("${it.label} ${it.on}", it.tap) } + Key("${Presenter.NO_GO} $noGo", Tap.NoGo)
+    val rests: List<Key> get() = keys.map { Key("${it.label} ${it.on}", it.tap, grey = true) } + Key("${Presenter.NO_GO} $noGo", Tap.NoGo)
 }
 
 /** What is above the board: the route that waits for Go, the cells that a refusal names, and the runes of the owner that the plan of this route counts (never those that he only tapped). */
@@ -116,13 +133,16 @@ class Presenter(private val clock: Clock) {
         val draft = v.panel?.takeIf { v.phase == Phase.RULES && !v.folded } ?: return null
         val rows = draft.options.wave.map { entry ->
             entry.count?.let { PanelRow(entry.title, listOf(NumberRow.line(entry, it, draft))) } ?:
-            PanelRow(entry.title, entry.lines.map { line -> PanelLine(line.first().part, line.map { c -> PanelKey(c.label, Tap.Mark(entry.id, c.value).takeIf { draft.takes(entry.id, c.value) }, draft.marked(entry.id, c.value)) }) })
+            PanelRow(entry.title, entry.lines.map { line ->
+                PanelLine(line.first().part, line.map { c -> PanelKey(c.label, Tap.Mark(entry.id, c.value).takeIf { draft.takes(entry.id, c.value) }, draft.marked(entry.id, c.value)) }, line.indices.drop(1).filter { line[it].pick != line[it - 1].pick })
+            })
         }
         val counts = v.rules?.let { (if (it.open) "$CHECK " else "") + it.line } ?: "?"
         val whose = if (v.ahead) "$STRATEGY for the next wave (${v.wave + 1}): " + (if (v.rules?.stays.isNullOrEmpty()) "it starts with none" else "what stays is marked") else "$STRATEGY of wave ${v.wave} | counts now: $counts"
         val head = "$whose | search: ${if (form.fast) "Fast" else "Full"}" + if (form.team.isEmpty()) "" else ", team ${form.team}"
+        val short = "$whose | \u2026"
         val note = draft.conflict?.let { it.phone ?: APART } ?: draft.unlisted.size.takeIf { it > 0 }?.let { "$it of the rules that count ${if (it == 1) "is" else "are"} not in this list: Use takes ${if (it == 1) "it" else "them"} away." } ?: v.news.takeIf { v.ahead }
-        return Panel(head, note, rows, v.go.on)
+        return Panel(head, note, rows, v.go.on, draft.words(), short)
     }
 
     /**
@@ -320,7 +340,7 @@ class Presenter(private val clock: Clock) {
 
         /** The caution of a plan with the names of its kinds (`Plan.caution`), the most letters of names, and the shortest line about the runes of the owner ("Runes: 30. "): [unnamed]. */
         private val KINDS = Regex("First live use \\(([^)]*)\\): look(?: at the path)?(?: before Go)?")
-        private const val MOST_NAMES = 20
+        private const val MOST_NAMES = 18 // 19 and 20 letters ("lock_glow+two_match") are one long word too: some lines then had three rows (review REL5, L1)
         private const val RUNES = 11
 
         /** The code of the end of a battle (bridge/PROTOCOL.md): the stop of auto after a move, and the refusal of a plan. */
@@ -369,6 +389,9 @@ class Presenter(private val clock: Clock) {
         /** The keys of the bar while the panel of the rules is open (work order 153). The key that opens it: [STRATEGY]. */
         const val USE = "Use"
         const val CLEAR = "Clear"
+
+        /** In the head of the panel, in front of its marks: they count only after [USE]. */
+        const val MARKED = "Marked:"
         const val BACK = "Back"
 
         /** In the status line, in front of the line of the rules: they are to check ([dev.autospinner.client.net.Rules.open]). */

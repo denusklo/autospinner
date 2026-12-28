@@ -88,16 +88,18 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         run=Path(td); f=run/'ref.raw'; frame=cv2.imread(str(ref))
         def raw(): return cv2.cvtColor(frame,cv2.COLOR_BGR2RGB).tobytes()
-        f.write_bytes(raw()); touch_case(f,run,0,archived_gate=gate.read_bytes())
-        touch_case(f,run,3,archived_gate=gate.read_bytes(),mode='shimmer-only')
-        touch_case(f,run,1,archived_gate=gate.read_bytes(),age=2.90,compare_seconds=.11)
+        # All 30 runes of this board are locked, in six colours. Since work order 175 the gate knows that, and it takes no plan without the count of the locked runes that it clears (none).
+        count=('[TOS] AVOID_CLEAR_RESULT=Wood:0 locked_cleared=0 attack_loss_percent=0 ok',)
+        f.write_bytes(raw()); touch_case(f,run,0,archived_gate=gate.read_bytes(),solver_lines=count)
+        touch_case(f,run,3,archived_gate=gate.read_bytes(),mode='shimmer-only',solver_lines=count)
+        touch_case(f,run,1,archived_gate=gate.read_bytes(),age=2.90,compare_seconds=.11,solver_lines=count)
         for change in (repl,swap):
-            drag.board(frame)[:]=change; touch_case(f,run,1,archived_gate=raw())
+            drag.board(frame)[:]=change; touch_case(f,run,1,archived_gate=raw(),solver_lines=count)
         # The post frame differs from the planning reference, but not enough from the actual gate.
         drag.board(frame)[:]=left; cell=drag.board(frame)[:90,:90]
         cell[:20]^=128; actual_gate=raw(); cell[20:40]^=128
         assert drag.changed_cells(left,drag.board(frame))==[(0,0)]
-        touch_case(f,run,3,archived_gate=actual_gate,archived_post=raw())
+        touch_case(f,run,3,archived_gate=actual_gate,archived_post=raw(),solver_lines=count)
     print('PASS: calibration, zero-packet refusals, age including comparison, and stable observation.')
 
 

@@ -17,7 +17,7 @@ enum class WhyGo(val text: String?) {
     /** The PC asks about the enemy, or his icon has a rule that the app does not know in the rules of the wave. */
     ENEMY("Read the enemy before Go"),
 
-    /** The last check refused the move of a tap on Plan, and the path is still open: only his look and his Go play it. (A tap on Plan in front of it would say that he looked, and the PC would compare nothing.) */
+    /** The last check refused the move of a tap on Plan, and the path is still open: only his look and his Go play it. (A tap on Plan in front of it would say that he looked, and the PC would compare nothing.) So does each path that Re-plan brings for this board. */
     REFUSED("Look, then tap Go"),
 
     /** The PC warns, and it does not name that line as one that only informs: also a line that this app or that PC does not know. */

@@ -5,7 +5,7 @@ usage (repo root, .venv python; CS = .agents/skills/tos-phone-tour/scripts/custo
   custom_stage.py set-skill "迷霧" [--detail "10 個位置"] [--wave N]
                                                          replace ALL enemy skills of wave N (default 1) with the named one,
                                                          then save the stage
-  custom_stage.py play                                   save if needed, 進入預覽, 確定 -> board on screen (frame board-*.png)
+  custom_stage.py play                                   save if needed, 進入預覽, 確定 -> board on screen (frame board-*.png). From a 戰鬥準備 that it did not open itself: only the one of the free preview
   custom_stage.py leave                                  board -> 離開預覽 -> editor
   custom_stage.py editor                                 picker / 敵人設定 -> back to the editor
   custom_stage.py go "迷霧" [--detail ...] [--wave N]     set-skill + play, prints the total seconds
@@ -242,6 +242,21 @@ FAST = {  # the states the tool waits for, each label checked in its own small c
     'picker': [(('技能名稱', '選擇敵人技能', '擇敵人技能', '選人技能'), (0, 300, 1080, 1360))],
     'editor': [('角色剪貼板', (20, 1580, 460, 1690)), ('另存新檔', (500, 1770, 820, 1870))],
 }
+
+
+# Issue #203 (review of group H, L2): the 戰鬥準備 of a REAL stage has the same title, the same tabs and the same 確定, and there 確定 starts the battle and takes stamina. The one of the free preview has the label
+# DEFAULT TEAM over the team and no name on the black flag beside 確定. Both are asked: a story stage with a fixed team has DEFAULT TEAM too (story-1217/s10.png). Measured on the flag: 2,057 recorded pictures of real stages have 1,009 pixels or more over gray 90 there, the 155 pictures of the free
+# stage of the phone and the 40 previews of the emulator have 80 at most.
+FLAG = (150, 2098, 560, 2134)   # x1, y1, x2, y2 on the 1080x2340 screen
+FLAG_NAME = 300
+
+
+def is_preview(fr):
+    """True when the 戰鬥準備 on FR is the one of the free preview: DEFAULT TEAM, and no name of a stage on the flag. Any doubt is False."""
+    if fr.img is None or fr.img.shape[:2] != (2340, 1080) or not fr.find('DEFAULT TEAM', (0, 180, 1080, 1100)):
+        return False
+    x1, y1, x2, y2 = FLAG
+    return int((cv2.cvtColor(fr.img[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY) > 90).sum()) <= FLAG_NAME
 
 
 def is_state(fr, name):
@@ -737,6 +752,8 @@ def cmd_play(dev, a, fr=None):
         return fr
     if st is None:
         raise Stop(f'play needs the editor (saw {state_of(fr)}, {fr.path.name})')
+    if st == 'battle_prep' and not is_preview(fr):   # issue #203: this command did not open it, so it can be the one of a real stage
+        raise Stop(f'this 戰鬥準備 is not the one of the free preview (DEFAULT TEAM and an empty flag): on a real stage 確定 starts the battle and takes stamina. No tap. Go back by hand, then `open` and `play` ({fr.path.name})')
     if st == 'editor':
         if not a.no_save:
             fr = save(dev, fr)

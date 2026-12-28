@@ -53,6 +53,18 @@ class Lightning(unittest.TestCase):
             with self.subTest(cell):
                 self.assertIn(f'unknown_or_special_cell:{x},{y}', check(board) or 'None')
 
+    def test_a_faint_mark_in_the_middle_stops(self):
+        """Issue #206, L1: a mark that is only a little darker than the rune. Beside a shocked rune nobody asked for it any more, also on a rune without lightning. Light there is lightning and no mark."""
+        def shaded(cell, levels, rows=slice(36, 52), columns=slice(38, 54)):
+            out, (x, y) = BOARD.copy(), cell
+            part = out[90 * y:90 * y + 90, 90 * x:90 * x + 90][rows, columns]
+            part[:] = np.clip(part.astype(int) + levels, 0, 255)
+            return out
+        words = ': a mark or a crack in the middle of the rune'
+        self.assertIn('unknown_or_special_cell:4,1' + words, check(shaded((4, 1), -45)) or 'None')   # beside 3,1
+        self.assertIn('unknown_or_special_cell:1,3' + words, check(shaded((1, 3), -45, slice(24, 66), slice(43, 46))) or 'None')   # beside 0,2, a thin crack
+        self.assertIsNone(check(shaded((4, 1), 30)))
+
     def test_too_much_light_is_no_lightning(self):
         with patch.object(turn, 'SHOCK_MAX', 100):
             self.assertRegex(check(BOARD), 'unknown_or_special_cell:(3,0|2,1)')

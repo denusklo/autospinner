@@ -1123,7 +1123,8 @@ SPILL_MAX = 450         # more new pixels of the spill colours than this in the 
 SPILL_KINDS = ('go', 'end', 'shock')
 # Issue #12: the lightning of a SHOCKED rune (電擊) reaches into the runes beside it: on 80 recorded boards with shocked runes the cell check refused 377 of 614 neighbours that the reader calls plain. The
 # lightning is ADDED light that is blue or white (shock_light). On the 32 of these boards with plain runes (381 neighbours) nearly all strong differences of a neighbour are such light (at most 45 others on 379
-# of them), they lie in the 30 pixels at the shocked rune (farther away 29 pixels at most in one cell), and one cell has 1,205 of them at most. Everything else in the cell is judged as before.
+# of them), they lie in the 30 pixels at the shocked rune (farther away 29 pixels at most in one cell), and one cell has 1,205 of them at most. Everything else in the cell is judged as before, but for one thing
+# (issue #206, L1): light makes nothing darker, so in the middle of such a rune only darker pixels are a mark or a crack (stands_out).
 SHOCK_DEPTH = 30
 SHOCK_MAX = 1250
 SHOCK_BLUE = 225          # a blue channel that is full: the light adds nothing to it on a Water rune or in the white core of an arc
@@ -1315,6 +1316,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     masks = soft_masks(soft)
     left_out = {}   # {cell: spark sliver pixels that the rule of work order 110 left out}, for the log line of rule a
     spills = spill_masks(spill or {}, left_out)   # work order 80: the burst and the sparks of a GO / END cell over the edge of its neighbours
+    lightning = {(x, y) for x, y in spills if (x, y) not in masks and all(kind == 'shock' for (u, v), kind in spill.items() if max(abs(u - x), abs(v - y)) == 1)}   # beside shocked runes, and no other mark reaches in
     cells = tiles(board)
     inexact = [i for i, (cell, label) in enumerate(zip(cells, [owner.get((i % 6, i // 6), label) for i, label in enumerate(labels)], strict=True))
                if (i % 6, i // 6) not in exempt
@@ -1349,7 +1351,8 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         takes = lambda saved: tolerant_cell_match(cells[i], label, saved, bottom=row == 4, mask=mask)   # noqa: E731, B023  (called in this pass of the loop only)
         fine = takes(gallery) and (whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=others >= CELL_SHIMMER_MIN, mask=mask)
                                    or today and (looks[i] or neighbours_light(cells, label, i, mask, exempt)))   # issue #175: the same question against the picture of this place
-        odd = stands_out(cells[i], label, i, mask, middle=mask is None, glow=glows.get(i)) if fine and today and not looks[i] else ''
+        beside = (col, row) in lightning
+        odd = stands_out(cells[i], label, i, mask, middle=mask is None or beside, glow=np.ones((90, 90), bool) if beside else glows.get(i)) if fine and today and not looks[i] else ''
         if odd and takes(atlas()[-6:]):   # a saved rune with a Pandora skull: the skull is no line and no crack
             odd = ''
         if fine:   # (also when the look stops the cell: rule d below must know what the reader says of it)

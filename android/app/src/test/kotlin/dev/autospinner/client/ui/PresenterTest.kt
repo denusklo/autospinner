@@ -145,7 +145,7 @@ class PresenterTest {
         val tight = presenter.bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules(longLine, true), go = GoNow(on = true), typeConflict = true), Form(noTouch = true, enemyRead = false)).status
         assertTrue(tight, tight.endsWith(Presenter.MARK_IN))
         val unopenable = bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules("first 5+", true), typeConflict = false))
-        assertEquals("W2 \u00B7 first 5+ | Look at the game. $short", unopenable.status)
+        assertEquals("W2 \u00B7 strategy? first 5+ | Look at the game. $short", unopenable.status)
         assertFalse(Presenter.MARK_IN in unopenable.status)
         assertEquals("W2 | Look at the game. The enemy icon reads `x` [icon_rule]", bar(view(Phase.IDLE, "The enemy icon reads `x`", "icon_rule", look = true)).status)
     }

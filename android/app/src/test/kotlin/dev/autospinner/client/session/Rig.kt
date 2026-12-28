@@ -40,10 +40,12 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         if (r.call == "session/rules") {
             val set = r.fields["flags"]
             val tap = tapped
+            val recovery = sent && !recovered && set != null && "wave" in r.fields && "use" in r.fields && (tap == Tap.Rules || tap == Tap.Plan || tap == Tap.Auto || tap is BoardTap.Use) // issue #138 (M1)
             if (views.lastOrNull()?.phase != Phase.SENDING) wrong += "session/rules in ${views.lastOrNull()?.phase}"
-            if (set != null && !(tap is Tap.Use && tap.flags == set)) wrong += "session/rules with $set, and the last tap was ${tap?.button}"
+            if (set != null && !recovery && !(tap is Tap.Use && tap.flags == set)) wrong += "session/rules with $set, and the last tap was ${tap?.button}"
             if (set == null && tap != Tap.Rules && tap != Tap.Plan && tap != Tap.Auto && tap !is BoardTap.Use) wrong += "session/rules that only asks, after ${tap?.button}"
-            if (sent) wrong += "a second session/rules for one tap"
+            if (sent && !recovery) wrong += "a second session/rules for one tap"
+            if (recovery) recovered = true
             sent = true
             if (set != null) another = false
         } else if (r.call != "session/stop" && views.lastOrNull()?.phase in setOf(Phase.RULES, Phase.SENDING, Phase.BOARD)) wrong += "${r.call} in ${views.last().phase}" // End closes the session from each phase
@@ -79,6 +81,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     @Volatile private var another = false // the bar has shown the question "Another enemy?" (`another_enemy`), and no step has answered it
     @Volatile private var tapped: Tap? = null // the last tap of the user that the state machine took
     @Volatile private var sent = false // that tap has had its `session/rules`
+    @Volatile private var recovered = false // that tap has had its recovery write (issue #138, M1)
     private var moved = false // that tap has had its move
     val views = ArrayList<View>()
     val phases get() = views.map { it.phase }.let { all -> all.filterIndexed { i, p -> i == 0 || p != all[i - 1] } } // a phase that is shown again counts once
@@ -177,6 +180,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
         asked = tap == Tap.Yes && views.last().read == null
         tapped = tap
         sent = false
+        recovered = false
         moved = false
         assertTrue("${tap.button} in ${views.last().phase}: ${views.last().text}", turns.tap(tap))
     }

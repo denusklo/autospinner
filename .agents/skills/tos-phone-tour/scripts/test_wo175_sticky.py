@@ -289,6 +289,17 @@ class Send(unittest.TestCase):
             self.assertTrue(path)
             self.assertEqual(path & set(named[planning][1]), set())
 
+    def test_both_tools_name_the_slime_to_the_reader_of_the_outline(self):
+        """Issue #207: its light on the wood passed for the border of a shape (phone/test-puzzle-outline.js has the recorded picture). The first look of turn.py asks the same reader."""
+        asked, real, named = [], turn.sp.run, '--lit-cells=4,0+4,1+4,4'
+        with patch.object(turn.sp, 'run', lambda cmd, *a, **k: asked.append(list(map(str, cmd))) or real(cmd, *a, **k)):
+            self.send(frame('water'), frame('water-live'), '--sticky')
+            self.assertEqual([named in cmd for cmd in asked if '--spin-frame' in cmd], [True])
+            asked.clear()
+            cells, lines = answered(turn.sticky_marks, frame('water'), True, cracks=True)
+            turn.inspect_cells(frame('water'), turn.atlas(), 60, animated=turn.Animated([], sticky=cells, lines=lines))
+        self.assertIn(named, next(cmd for cmd in asked if '--turn-frame' in cmd and '--cell-rgb' not in cmd))
+
     def test_without_the_option_nothing_is_sent(self):
         for name, board, _ in PHASES[:2]:
             touches, said, path = self.send(board, board)
@@ -315,6 +326,7 @@ class Send(unittest.TestCase):
 
         def dry(picture, flags, timeout, log, *more):
             self.assertIn('--stop-cell=4,0+4,1+4,4', flags)
+            self.assertIn('--lit-cells=4,0+4,1+4,4', flags)
             log.write_text(plan, encoding='utf-8')
             return route, board
 

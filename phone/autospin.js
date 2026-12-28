@@ -2702,7 +2702,7 @@ async function mainSolve() {
       /^--(?:type-runes=[wfgldh],\d{1,2}(?:,first)?|equal-groups=[wfgldh](?:,[wfgldh]){1,5}|most-combos=\d{1,2}(?:,first)?)$/.test(s) ||   // work order 179 (phone/shield-demands.js)
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
       /^--convert=start:[1-9][0-9]?$/.test(s) || /^--no-turn-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) ||   // work order 173 (phone/turn-runes.js)
-      /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced|no-end)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || /^--dissolve-later=[0-5],[0-4](?:\+[0-5],[0-4]){0,5}$/.test(s) || s === '--ladder')) {
+      /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:(?:stop|enhanced|no-end)-cell|lit-cells)=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || /^--dissolve-later=[0-5],[0-4](?:\+[0-5],[0-4]){0,5}$/.test(s) || s === '--ladder')) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
     }
     const buf = fs.readFileSync(0);
@@ -2711,8 +2711,9 @@ async function mainSolve() {
     const { detectOutline, detectBrackets } = require('./puzzle-outline');
     const outlineIgnored = args.includes('--outline-ignored');
     // Issue #184: the locked runes that the caller names (turn.mark_info: their cells in --mark-cells, their colours in --avoid-clear): their glow on the wood is no border.
+    // Issue #207: nor is the light of the slime of the sticky runes, on the cells that the tools name in --lit-cells (turn.lit_flag). Nothing else reads that option.
     const lockedTypes = parseRuneTypeList('--avoid-clear').map(t => TYPE_LETTERS[t]);
-    const locked = (argValue('--mark-cells') ?? '').split('+').filter(part => lockedTypes.includes(part.slice(4))).map(part => Number(part[0]) + 6 * Number(part[2]));
+    const locked = (argValue('--mark-cells') ?? '').split('+').filter(part => lockedTypes.includes(part.slice(4))).concat((argValue('--lit-cells') ?? '').split('+').filter(Boolean)).map(part => Number(part[0]) + 6 * Number(part[2]));
     try {
       const pixelAt = (x, y) => {
         const i = (1080 * y + x) * 4;

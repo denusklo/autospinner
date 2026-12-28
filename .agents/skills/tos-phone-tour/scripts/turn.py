@@ -1878,6 +1878,11 @@ def sticky_flags(flags, cells):
     return out
 
 
+def lit_flag(cells):
+    """Issue #207: the sticky CELLS on which the tools have seen the slime, for the solver: its light on the wood beside them is no border of a shape (phone/puzzle-outline.js: 3 of 57 pictures of such boards read as one)."""
+    return ['--lit-cells=' + '+'.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))] if cells else []
+
+
 def sticky_plan_check(cells, labels, path):
     """The plan plays each sticky cell as the colour that was read and the route never enters it (the second guard behind --stop-cell and --no-end-cell)."""
     for cell, colour in cells.items():
@@ -2206,7 +2211,8 @@ def inspect_cells(frame, gallery, timeout, more=None, animated=None):
         animated.under_mark({**enhanced, **frozen, **shielded, **marked['exempt'], **marked.get('plain', {})})
     try:
         proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells', *([outline_play.NODE_FLAG] if special_cells.OUTLINE_IGNORED is not None else []),   # work order 90
-                       *[f for f in with_info_cells(merge_mark_cells(marked['flags'], {**enhanced, **frozen, **shielded}), extra) if f.startswith(('--mark-cells=', '--avoid-clear='))]],   # (issue #184: the locked cells are those of the two options together, and their glow is no border of a shape)
+                       *[f for f in with_info_cells(merge_mark_cells(marked['flags'], {**enhanced, **frozen, **shielded}), extra) if f.startswith(('--mark-cells=', '--avoid-clear='))],   # (issue #184: the locked cells are those of the two options together, and their glow is no border of a shape)
+                       *lit_flag(animated.lit if animated is not None else ())],
                       input=frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout, check=False)
     except sp.TimeoutExpired as e:
         raise Stop('solver_timeout') from e
@@ -2824,7 +2830,12 @@ class Animated:
 
     def solver(self, flags):
         """FLAGS of one planning call with the animated cells as their colours and as cells that the route never enters."""
-        return with_info_cells(sticky_flags(flags, self.sticky), self.colours)
+        return with_info_cells(sticky_flags(flags, self.sticky), self.colours) + lit_flag(self.lit)
+
+    @property
+    def lit(self):
+        """The sticky cells with the slime. The weathered runes, stop cells of the same kind (sticky_marks), have no light."""
+        return () if any(line.startswith('WEATHERED ') for line in self.lines) else tuple(self.sticky)
 
     def under_mark(self, marked):
         """A cell that animates may not also carry a mark of another reader (review 101: no evidence for the pair): Stop."""
@@ -3165,7 +3176,7 @@ def _run_turns(a, adb, output, profile, session):
                 if sent == a.max_turns:
                     with timed(record, 'final_cells'):
                         try:
-                            layout = inspect_cells(frame, gallery, a.solver_seconds, more=more, animated=Animated([], sticky=sticky_marks(frame, getattr(a, 'sticky', False), cracks=True)[0]))   # work order 127: the sticky cells of the wave are still there after the move; a shocked cell of the move before is not named again
+                            layout = inspect_cells(frame, gallery, a.solver_seconds, more=more, animated=Animated([], **dict(zip(('sticky', 'lines'), sticky_marks(frame, getattr(a, 'sticky', False), cracks=True), strict=True))))   # work order 127: the sticky cells of the wave are still there after the move; a shocked cell of the move before is not named again
                         except Stop as e:
                             raise Stop('final_board:' + str(e)) from e
                     raise Stop(UNCHANGED if layout == previous_layout else 'max_turns')

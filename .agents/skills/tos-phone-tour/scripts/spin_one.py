@@ -705,7 +705,7 @@ def _run(folder, name, flags):
             if both:
                 raise turn.Stop('sticky_under_mark: ' + _cells_text(both) + ' is also read as a marked rune (shield, enhanced, frozen, GO/END): a sticky rune under another mark is not covered by any evidence. HAND')
             turn.sticky_without_locks(sticky, route_marked['marked'])   # work order 175
-            options = turn.sticky_flags(options, sticky)
+            options = turn.sticky_flags(options, sticky) + turn.lit_flag(sticky)   # (issue #207)
             special_cells.STICKY_DECLARED = dict(sticky)   # the gate of the send (PreTouch._sticky) judges exactly these cells on every capture; run() clears it
         if set(owner) & {*shocked, *sticky}:   # a cell that the operator named as shocked or that a declared glow covers has its own rules
             raise turn.Stop('owner_cell_mark:' + owner_rules.text(set(owner) & {*shocked, *sticky}) + ' glow: a rune that the owner set is a shocked or a sticky rune of this move')

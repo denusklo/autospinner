@@ -81,6 +81,7 @@ class Planning(unittest.TestCase):
         self.assertEqual(cells, colours())
         self.assertEqual([re.match(r'WEATHERED (\d),(\d) (\w+) ', line).groups() for line in lines], [(str(x), str(y), colours()[x, y]) for x, y in sorted(colours(), key=lambda c: (c[1], c[0]))])
         self.assertEqual(turn.sticky_flags([], cells), ['--stop-cell=5,1+4,2+0,3+2,4', '--no-end-cell=5,1+4,2+0,3+2,4'])
+        self.assertEqual([flag for flag in turn.Animated([], sticky=cells, lines=lines).solver([]) if 'lit' in flag], [])   # (issue #207: they are stop cells, and nothing on them shines)
         self.assertEqual(turn.sticky_marks(frame(), False, cracks=True), ({}, []))
         self.assertEqual(turn.sticky_marks(cracked(), False), ({}, []))   # spin.sh: as before
 

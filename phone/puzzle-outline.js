@@ -51,7 +51,8 @@ function isNearGold([r, g, b]) {   // recorded: r 62 to 178, g 45 to 146, b 23 t
 // the left border of the board, where only 4 points are read, and the plan stopped with `puzzle_outline_uncertain`. `locked` has the cell indexes of the locked runes that the caller names. An edge of such a cell
 // is judged by what lit wood does not have: the bright lines of the metal (`shines`). A light only adds, so a border below it shines too, a gold one and a silver one: its edge counts, also when the light took it
 // out of the gold range, and a real outline on a board with locked runes still stops. The lower border of the board lies on the metal frame of the board, which shines everywhere: there the gold test stays, and
-// an edge of a locked cell starts no outline (as one that a bracket owns).
+// an edge of a locked cell starts no outline (as one that a bracket owns). Issue #207: the slime of a sticky rune lights the wood in the same way (3 of 57 recorded pictures of such boards had such an edge), so the caller
+// names these cells too.
 const SHINE = 110;       // red and green of the brightest pixel at each anchor. Recorded: a border has 147 or more (gold or silver; below the glow 141; 73 where a skull covers it), the wood of a still board with locked runes 81 or less
 const SHINE_REACH = 4;   // so many pixels on each side of the edge line are looked at
 function detectOutline(pixel, { allowMissing = false, brackets = null, locked = null } = {}) {

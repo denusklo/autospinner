@@ -135,7 +135,8 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
      */
     @Volatile private var long = false
     /** The service takes `wave` and `use` beside `flags` in `session/rules` (issue #138; `features` of `health` has `use_count`). */
-    @Volatile private var useCount = false
+    @Volatile var useCount = false
+        private set
     private val packing = Packing()
 
     /**

@@ -931,6 +931,101 @@ class RulesTurnsTest {
         }
     }
 
+    @Test
+    fun `M1 - after a lost Use with use_count, recovery reads then writes back the read set with the next use number`() {
+        val withUse: (String) -> Act = { name ->
+            when (name) {
+                "health" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "features": ["options", "use_count"]}""")
+                "options" -> Act.Answer(200, """{"service": "bridge", "protocol": 1, "options": ${ByHand.LIST}}""")
+                else -> Act.Answer(404, """{"error": "no such call"}""")
+            }
+        }
+        // Use 1 (fire, use=1), lost Use 2 (plain, use=2), recovery read (returns fire), recovery write (fire, use=3)
+        val rig = script(
+            "session/start" to START,
+            "session/rules" to ByHand.ruled(fire, "never: Fire"),
+            "session/rules" to "!",
+            "session/rules" to ByHand.ruled(fire, "never: Fire"),
+            "session/rules" to ByHand.ruled(fire, "never: Fire"),
+            "session/wave" to step(mode = "auto-wave", flags = """{"--first-wave-no": "f"}""", line = "never: Fire", auto = GOES),
+            "plan" to asks("never: Fire"),
+            "session/stop" to "{}",
+            get = withUse,
+        ) {
+            run(
+                start, rules, mark("--first-wave-no", "f"), use,
+                rules, mark("--first-wave-no", "f"), use, // clears Fire (lost Use 2)
+                { v ->
+                    assertEquals(Phase.IDLE, v.phase)
+                    assertTrue(v.text, "not known" in v.text)
+                    Tap.Auto // recovery: read + write, no wave step or plan yet
+                },
+                { v ->
+                    assertEquals(Phase.IDLE, v.phase)
+                    assertEquals("never: Fire", v.rules!!.line)
+                    Tap.Auto
+                },
+                end,
+            )
+        }
+        val calls = rig.service.seen.filter { it.call == "session/rules" }.map { Triple(it.fields["flags"], it.fields["wave"], it.fields["use"]) }
+        assertEquals(listOf(
+            Triple(fire, 1L, 1L),
+            Triple(emptyMap<String, String>(), 1L, 2L),
+            Triple(null, null, null),
+            Triple(fire, 1L, 3L),
+        ), calls)
+
+        // With "no Go" on and a lost recovery write: rules stay NOT known and Plan plays nothing
+        val lostWrite = script(
+            "session/start" to START,
+            "session/rules" to ByHand.ruled(fire, "never: Fire"),
+            "session/rules" to "!",
+            "session/rules" to ByHand.ruled(fire, "never: Fire"),
+            "session/rules" to "!",
+            "session/stop" to "{}",
+            get = withUse,
+        ) {
+            run(
+                start, rules, { _ -> Tap.NoGo }, mark("--first-wave-no", "f"), use,
+                rules, mark("--first-wave-no", "f"), use,
+                { v ->
+                    assertEquals(Phase.IDLE, v.phase)
+                    Tap.Plan // triggers read + lost write
+                },
+                { v ->
+                    assertEquals(Phase.IDLE, v.phase)
+                    assertTrue(v.text, "not known" in v.text)
+                    Tap.End
+                },
+            )
+        }
+        assertEquals(0, lostWrite.plays.size)
+        assertEquals(0, lostWrite.captures)
+
+        // Without use_count: recovery is ONLY the read (no follow-up write)
+        val old = script(
+            "session/start" to START,
+            "session/rules" to ByHand.ruled(fire, "never: Fire"),
+            "session/rules" to "!",
+            "session/rules" to ByHand.ruled(fire, "never: Fire"),
+            "session/stop" to "{}",
+        ) {
+            run(
+                start, rules, mark("--first-wave-no", "f"), use,
+                rules, mark("--first-wave-no", "f"), use,
+                auto,
+                { v ->
+                    assertEquals(Phase.IDLE, v.phase)
+                    assertEquals("never: Fire", v.rules!!.line)
+                    Tap.End
+                },
+            )
+        }
+        assertEquals(listOf(fire, emptyMap(), null), old.sets())
+        assertTrue(old.service.seen.filter { it.call == "session/rules" }.all { "use" !in it.fields && "wave" !in it.fields })
+    }
+
     private companion object {
         val TURN = recorded("uncertain") // start, plan, ticket, confirm, result (not settled), result (settled), stop
         val START = ByHand.with(TURN[0].answer)

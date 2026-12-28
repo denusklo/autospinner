@@ -564,6 +564,11 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         if (said.wave != wave || (serviceMode != null && said.mode != serviceMode) || (set != null && said.flags != set)) throw otherSession()
         flags = said.flags
         counts(said.rules)
+        if (set == null && !known && bridge.useCount) {
+            // Issue #138 (M1): a read without flags does not cancel a lost Use that can still arrive.
+            // Write back the exact set just read with the next use number; rules are known only when that write is acknowledged.
+            return ruled(said.rules.flags ?: said.flags)
+        }
         known = true
         return said
     }

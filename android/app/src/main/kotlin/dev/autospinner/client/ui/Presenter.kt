@@ -166,7 +166,8 @@ class Presenter(private val clock: Clock) {
             // The ONE code with a text of the app in the place of the text of the answer. The short text of `enemy_rule` says "has a rule" also when the PC only cannot name the icon. Then the answer
             // of the app is "No rule", and the bar must not say the opposite.
             v.code == "enemy_rule" && v.read?.iconRead != null -> "$UNNAMED $THEN_TAP"
-            v.code in ENEMY -> "$short ${if (v.read != null) THEN_TAP else if (v.listed) MARK_IN else BY_HAND}"
+            v.code == "enemy_rule" && v.read == null && v.typeConflict -> MARK_IN
+            v.code in ENEMY -> if (v.read != null) "$short $THEN_TAP" else if (v.listed) short.orEmpty() else "$short $BY_HAND"
             short != null -> short
             v.code != null -> "${v.text} [${v.code}]"
             else -> v.text

@@ -259,7 +259,7 @@ class View(
     val read: dev.autospinner.client.net.WaveStep? = null, val dropped: Boolean = false, val said: String? = null, val word: Boolean = false, val folded: Boolean = false,
     val listed: Boolean = false, val rules: dev.autospinner.client.net.Rules? = null, val unknown: Boolean = false, val panel: dev.autospinner.client.net.Draft? = null,
     val ahead: Boolean = false, val news: String? = null,
-    val board: BoardNow? = null, val used: Boolean = false, val clears: dev.autospinner.client.net.Clears? = null, val go: GoNow = GoNow(),
+    val board: BoardNow? = null, val used: Boolean = false, val clears: dev.autospinner.client.net.Clears? = null, val go: GoNow = GoNow(), val typeConflict: Boolean = false,
 ) {
     /**
      * True when [Turns] takes a tap on [button] while this view is on the screen (a tap that names a plan, an answer or a value of the panel has its own checks more). The bar asks this
@@ -280,7 +280,7 @@ class View(
     val pane: BoardDraft? get() = board?.draft
 
     /** This view one more time, after a tap that starts nothing (Fold, Unfold, a Stop at rest): the same phase, code and cells, with what that tap changed. [text] null: the same text. Without [clears]: a Fold and a Stop end that line. */
-    fun again(dropped: Boolean, word: Boolean, folded: Boolean, text: String? = null) = View(phase, text ?: this.text, code, cells, look, wave, auto, plan, read, dropped, said, word, folded, listed, rules, unknown, panel, ahead, news, board, used, go = go)
+    fun again(dropped: Boolean, word: Boolean, folded: Boolean, text: String? = null) = View(phase, text ?: this.text, code, cells, look, wave, auto, plan, read, dropped, said, word, folded, listed, rules, unknown, panel, ahead, news, board, used, go = go, typeConflict = typeConflict)
 
     /** True when this view names a reason: a refusal, a stop of auto, a fault, or "look at the game". A Stop at rest keeps such a view on the bar (work order 150, point 6). */
     val reasoned: Boolean get() = code != null || said != null || look

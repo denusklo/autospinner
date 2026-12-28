@@ -388,6 +388,20 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     }
 
     /**
+     * True when [e] has a rule for a `set` row of the list (a rune type), the wave already has a value for that row, and marking
+     * the type in Strategy can open the stop (issue #187, M2). False for `icon_stops` (no rule) and `one` rows (like combo counts).
+     */
+    private fun typeConflict(e: Enemy?): Boolean {
+        val o = options ?: return false
+        if (e == null || e.label == null || e.label == UNKNOWN || e.rule.isEmpty()) return false
+        return e.rule.entries.all { (name, value) ->
+            val row = o.entry(name)?.takeIf { it.set } ?: return false
+            val current = flags[name] ?: return false
+            current != value && value.split(row.join).any { it !in current.split(row.join) }
+        }
+    }
+
+    /**
      * The enemy may be another one, or the same one in another phase (each HP bar is a phase): "no rule" does not count any more. No step says it again, the next view at rest says that it is gone
      * ([View.dropped]), and the next plan comes only after a wave step, at which the service forgets it too. Then the service judges the icon again, as in a new wave, and asks.
      * A rule that the user took ("Use rule") stays: it is a rule of the wave at the service, one more demand, and the service compares it with its own reading of the icon at each plan. The read of the
@@ -1112,7 +1126,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             pending = null
             if (still) stop = false
             // [folded] is true here only after a fault in the app while the bar is folded: the handle stays, and the view of the unfold says what happened.
-            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null, folded, options != null, rules, !known && !over, panel, panel != null && ahead, first, board.now, used, outcome.of(next, plan), now).also { seen = it; reads = it.takes(Button.BOARD) }
+            View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan, read, dropped, said ?: why?.phone, icon != null, folded, options != null, rules, !known && !over, panel, panel != null && ahead, first, board.now, used, outcome.of(next, plan), now, why?.code == "enemy_rule" && read == null && typeConflict(enemy)).also { seen = it; reads = it.takes(Button.BOARD) }
         }
         try {
             screen.show(view)

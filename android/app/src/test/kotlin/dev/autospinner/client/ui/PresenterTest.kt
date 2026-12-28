@@ -138,9 +138,15 @@ class PresenterTest {
         val shut = bar(view(Phase.IDLE, "x", "enemy_rule", look = true))
         assertEquals("W2 | Look at the game. $short ${Presenter.BY_HAND}", shut.status)
         assertNull(shut.enemy)
-        val listedShut = bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules("never: Fire", true)))
-        assertEquals("W2 \u00B7 strategy? never: Fire | Look at the game. $short ${Presenter.MARK_IN}", listedShut.status)
+        val listedShut = bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules("never: Fire", true), typeConflict = true))
+        assertEquals("W2 \u00B7 strategy? never: Fire | Look at the game. ${Presenter.MARK_IN}", listedShut.status)
         assertFalse("play this wave by hand" in listedShut.status)
+        val longLine = "2\u6D88 1st: \u6C34\u706B\u6728\u5149\u5FC3 (1 turn) \u00B7 \u8F49\u5316 30 (1 turn) \u00B7 shield: clear none +8"
+        val tight = presenter.bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules(longLine, true), go = GoNow(on = true), typeConflict = true), Form(noTouch = true, enemyRead = false)).status
+        assertTrue(tight, tight.endsWith(Presenter.MARK_IN))
+        val unopenable = bar(view(Phase.IDLE, "x", "enemy_rule", look = true, listed = true, rules = Rules("first 5+", true), typeConflict = false))
+        assertEquals("W2 \u00B7 first 5+ | Look at the game. $short", unopenable.status)
+        assertFalse(Presenter.MARK_IN in unopenable.status)
         assertEquals("W2 | Look at the game. The enemy icon reads `x` [icon_rule]", bar(view(Phase.IDLE, "The enemy icon reads `x`", "icon_rule", look = true)).status)
     }
 
